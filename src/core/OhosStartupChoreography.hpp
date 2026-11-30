@@ -75,13 +75,11 @@ struct OhosStartupState
 class OhosStartupChoreography
 {
 public:
-	// Start origami unfolding right as the StartupSky title dissolves out of the dark dome (zero dead pause).
-	static constexpr float kLiftStartSec = 0.24f;
-	static constexpr float kLiftEndSec   = 1.94f;
-	static constexpr float kIgniteAtSec  = 2.02f;
-	static constexpr float kDayTotalSec  = 3.45f;
-	static constexpr float kNightTotalSec = 3.65f;
-	static constexpr float kSkipFinishSec = 0.26f;
+	// Handoff mode after StartupSky completes accordion prop-up & star homing:
+	// Landscape is already upright in StartupSky, so C++ performs a zero-dip seamless reveal.
+	static constexpr float kDayTotalSec   = 1.25f;
+	static constexpr float kNightTotalSec = 1.15f;
+	static constexpr float kSkipFinishSec = 0.22f;
 
 	static OhosStartupState& state()
 	{
@@ -297,104 +295,91 @@ private:
 	{
 		const float t = s.elapsed;
 
-		// Beat 1: Landscape staggered pop-up (0.14s -> 1.62s)
-		if (t <= kLiftStartSec)
-			s.landscapeLift = 0.0f;
-		else if (t >= kLiftEndSec)
-			s.landscapeLift = 1.0f;
-		else
-			s.landscapeLift = (t - kLiftStartSec) / (kLiftEndSec - kLiftStartSec);
+		// While Armed (StartupSky is unfolding accordion trees & homing stars on top),
+		// keep C++ ready at dark silhouette state with stars pre-positioned at 100% for zero-dip handoff.
+		if (s.phase == OhosStartupState::Phase::Armed)
+		{
+			s.landscapeLift = 2.0f;
+			s.landscapeIllum = 0.0f;
+			s.domeGridAlpha = 0.0f;
+			s.domeUnfold = 1.0f;
+			s.flashIntensity = 0.0f;
+			s.flashProgress = 0.0f;
+			s.uiChromeOpacity = 0.0f;
+			if (s.isDaytime)
+			{
+				s.atmosphereReveal = 0.0f;
+				s.solarSystemReveal = 0.0f;
+				s.starfieldReveal = 0.0f;
+				s.starMagCutoff = 99.0f;
+				s.starSparkle = 0.0f;
+				s.milkyWayReveal = 0.0f;
+				s.nebulaReveal = 0.0f;
+				s.constellationReveal = 0.0f;
+				s.cardinalsReveal = 0.0f;
+			}
+			else
+			{
+				// Nighttime: real stars & planets are ALREADY at 100% underneath the locked StartupSky stars!
+				s.atmosphereReveal = 0.15f;
+				s.solarSystemReveal = 1.0f;
+				s.starfieldReveal = 1.0f;
+				s.starMagCutoff = 99.0f;
+				s.starSparkle = 0.0f;
+				s.milkyWayReveal = 0.0f;
+				s.nebulaReveal = 0.0f;
+				s.constellationReveal = 0.0f;
+				s.cardinalsReveal = 0.0f;
+			}
+			return;
+		}
 
-		// Restrained dark planetarium meridian/altitude dome lines:
-		// Present during dark handoff & landscape rise, dissolve sharply at ignition.
-		const float domeIn = 0.55f + 0.45f * smoothstep(0.0f, 0.45f, t);
-		const float domePulse = 0.88f + 0.12f * std::sin(t * 2.5f);
-		const float domeOut = 1.0f - smoothstep(kIgniteAtSec, kIgniteAtSec + 0.24f, t);
-		s.domeGridAlpha = clamp01(domeIn * domePulse * domeOut);
-		s.domeUnfold = 0.52f + 0.48f * easeOutCubic(t / 0.65f);
+		// Playing / Skipping: StartupSky has finished accordion prop-up & star homing!
+		s.landscapeLift = 2.0f;
+		s.domeGridAlpha = 0.0f;
+		s.domeUnfold = 1.0f;
 
 		if (s.isDaytime)
 		{
-			// DAYTIME: Dark silhouette stage -> sudden solar flash from real Sun -> full daylight
-			const float igniteU = clamp01((t - kIgniteAtSec) / 0.46f);
-			s.atmosphereReveal = easeOutCubic(igniteU);
-			s.landscapeIllum = easeOutCubic(clamp01((t - kIgniteAtSec) / 0.42f));
-			s.solarSystemReveal = smoothstep(kIgniteAtSec, kIgniteAtSec + 0.20f, t);
-			s.starfieldReveal = smoothstep(kIgniteAtSec + 0.04f, kIgniteAtSec + 0.44f, t);
+			// DAYTIME: Immediate solar flash from exact real Sun position -> full sunlit sky & landscape
+			s.atmosphereReveal = easeOutCubic(clamp01(t / 0.36f));
+			s.landscapeIllum = easeOutCubic(clamp01(t / 0.34f));
+			s.solarSystemReveal = smoothstep(0.0f, 0.16f, t);
+			s.starfieldReveal = smoothstep(0.05f, 0.35f, t);
 			s.starMagCutoff = 99.0f;
 			s.starSparkle = 0.0f;
-			s.milkyWayReveal = smoothstep(kIgniteAtSec + 0.12f, kIgniteAtSec + 0.55f, t);
-			s.nebulaReveal = smoothstep(kIgniteAtSec + 0.15f, kIgniteAtSec + 0.60f, t);
-			s.constellationReveal = smoothstep(kIgniteAtSec + 0.25f, kIgniteAtSec + 0.70f, t);
-			s.cardinalsReveal = smoothstep(kIgniteAtSec + 0.45f, kIgniteAtSec + 0.85f, t);
+			s.milkyWayReveal = smoothstep(0.10f, 0.45f, t);
+			s.nebulaReveal = smoothstep(0.15f, 0.50f, t);
+			s.constellationReveal = smoothstep(0.25f, 0.65f, t);
+			s.cardinalsReveal = smoothstep(0.35f, 0.75f, t);
 
-			// Solar flash burst: crisp 90ms rise to peak, graceful 0.82s warm optical decay
-			if (t < kIgniteAtSec)
-			{
-				s.flashIntensity = 0.0f;
-				s.flashProgress = 0.0f;
-			}
+			s.flashProgress = clamp01(t / 0.92f);
+			if (t < 0.08f)
+				s.flashIntensity = 0.65f + 0.35f * easeOutCubic(t / 0.08f);
 			else
 			{
-				const float ft = t - kIgniteAtSec;
-				s.flashProgress = clamp01(ft / 0.90f);
-				if (ft < 0.09f)
-					s.flashIntensity = easeOutCubic(ft / 0.09f);
-				else
-				{
-					const float decay = 1.0f - clamp01((ft - 0.09f) / 0.82f);
-					s.flashIntensity = decay * decay * std::sqrt(decay);
-				}
+				const float decay = 1.0f - clamp01((t - 0.08f) / 0.84f);
+				s.flashIntensity = decay * decay * std::sqrt(decay);
 			}
-
-			s.uiChromeOpacity = smoothstep(2.80f, 3.35f, t);
+			s.uiChromeOpacity = smoothstep(0.55f, 1.15f, t);
 		}
 		else
 		{
-			// NIGHTTIME: Dark silhouette stage -> celestial ripple -> magnitude-cascaded real star ignition
-			s.atmosphereReveal = smoothstep(kIgniteAtSec + 0.08f, kIgniteAtSec + 0.88f, t);
-			s.landscapeIllum = smoothstep(kIgniteAtSec + 0.06f, kIgniteAtSec + 0.88f, t);
-			s.solarSystemReveal = smoothstep(kIgniteAtSec + 0.02f, kIgniteAtSec + 0.42f, t);
-
-			if (t < kIgniteAtSec)
-			{
-				s.starfieldReveal = 0.0f;
-				s.starMagCutoff = -10.0f;
-				s.starSparkle = 0.0f;
-			}
-			else
-			{
-				const float starU = clamp01((t - kIgniteAtSec) / 1.32f);
-				s.starfieldReveal = smoothstep(kIgniteAtSec, kIgniteAtSec + 0.10f, t);
-				s.starMagCutoff = (starU >= 0.985f) ? 99.0f : (-2.0f + 9.8f * std::pow(starU, 1.22f));
-				s.starSparkle = std::sin(starU * 3.14159265f);
-			}
-
-			s.milkyWayReveal = smoothstep(kIgniteAtSec + 0.36f, kIgniteAtSec + 1.32f, t);
-			s.nebulaReveal = smoothstep(kIgniteAtSec + 0.45f, kIgniteAtSec + 1.38f, t);
-			s.constellationReveal = smoothstep(kIgniteAtSec + 0.55f, kIgniteAtSec + 1.25f, t);
-			s.cardinalsReveal = smoothstep(kIgniteAtSec + 0.65f, kIgniteAtSec + 1.15f, t);
-
-			// Cool silver-blue celestial starlight ripple wave across dome
-			if (t < kIgniteAtSec)
-			{
-				s.flashIntensity = 0.0f;
-				s.flashProgress = 0.0f;
-			}
-			else
-			{
-				const float ft = t - kIgniteAtSec;
-				s.flashProgress = clamp01(ft / 0.85f);
-				if (ft < 0.12f)
-					s.flashIntensity = easeOutCubic(ft / 0.12f);
-				else
-				{
-					const float decay = 1.0f - clamp01((ft - 0.12f) / 0.74f);
-					s.flashIntensity = decay * decay;
-				}
-			}
-
-			s.uiChromeOpacity = smoothstep(2.95f, 3.55f, t);
+			// NIGHTTIME: Bright real stars are ALREADY 100% locked 1:1 with StartupSky's homed stars!
+			// Smoothly bloom in Milky Way, nebulae, night landscape illumination, grids & UI chrome.
+			s.atmosphereReveal = 0.15f + 0.85f * smoothstep(0.0f, 0.65f, t);
+			s.landscapeIllum = easeOutCubic(clamp01(t / 0.62f));
+			s.solarSystemReveal = 1.0f;
+			s.starfieldReveal = 1.0f;
+			s.starMagCutoff = 99.0f;
+			s.starSparkle = 0.0f;
+			s.milkyWayReveal = smoothstep(0.05f, 0.78f, t);
+			s.nebulaReveal = smoothstep(0.12f, 0.82f, t);
+			s.constellationReveal = smoothstep(0.20f, 0.85f, t);
+			s.cardinalsReveal = smoothstep(0.28f, 0.85f, t);
+			s.flashIntensity = 0.0f;
+			s.flashProgress = 0.0f;
+			s.uiChromeOpacity = smoothstep(0.42f, 1.02f, t);
 		}
 	}
 };

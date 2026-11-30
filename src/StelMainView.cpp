@@ -9849,6 +9849,177 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			return result;
 		}
 
+		if (commandName == "getStartupSkyTargets")
+		{
+			if (!core)
+			{
+				result["error"] = "core not ready";
+				return result;
+			}
+			StelMovementMgr* mvMgr = core->getMovementMgr();
+			StarMgr* starMgr = GETSTELMODULE(StarMgr);
+			SolarSystem* ssys = GETSTELMODULE(SolarSystem);
+			LandscapeMgr* landMgr = GETSTELMODULE(LandscapeMgr);
+
+			double sunAltDeg = -20.0;
+			double sunU = 0.5;
+			double sunV = 0.36;
+			bool sunOnScreen = false;
+			if (ssys)
+			{
+				if (PlanetP sun = ssys->getSun())
+				{
+					Vec3d sunAltAz = sun->getAltAzPosApparent(core);
+					if (sunAltAz.normSquared() > 1e-12)
+					{
+						sunAltAz.normalize();
+						sunAltDeg = std::asin(qBound(-1.0, sunAltAz[2], 1.0)) * M_180_PI;
+						if (const StelProjectorP prjAltAz = core->getProjection(StelCore::FrameAltAz))
+						{
+							const Vec4i vp = prjAltAz->getViewport();
+							const double vpW = std::max(1, vp[2]);
+							const double vpH = std::max(1, vp[3]);
+							Vec3d scr;
+							if (prjAltAz->project(sunAltAz, scr) && std::isfinite(scr[0]) && std::isfinite(scr[1]))
+							{
+								const double u = (scr[0] - vp[0]) / vpW;
+								const double v = 1.0 - (scr[1] - vp[1]) / vpH;
+								if (u >= -0.05 && u <= 1.05 && v >= -0.05 && v <= 1.05)
+								{
+									sunU = qBound(0.0, u, 1.0);
+									sunV = qBound(0.0, v, 1.0);
+									sunOnScreen = true;
+								}
+							}
+							if (!sunOnScreen)
+							{
+								Vec3d viewDir;
+								const auto center = prjAltAz->getViewportCenter();
+								if (prjAltAz->unProject(center[0] + vp[0], center[1] + vp[1], viewDir) &&
+								    viewDir.normSquared() > 1e-12)
+								{
+									viewDir.normalize();
+									Vec3d worldUp(0.0, 0.0, 1.0);
+									if (std::abs(viewDir.dot(worldUp)) > 0.98)
+										worldUp = Vec3d(1.0, 0.0, 0.0);
+									Vec3d right = viewDir ^ worldUp;
+									if (right.normSquared() > 1e-12)
+									{
+										right.normalize();
+										Vec3d up = right ^ viewDir;
+										up.normalize();
+										const double dx = sunAltAz.dot(right);
+										const double dy = sunAltAz.dot(up);
+										const double mag = std::hypot(dx, dy);
+										if (mag > 1e-6)
+										{
+											sunU = qBound(0.0, 0.5 + 0.48 * (dx / mag), 1.0);
+											sunV = qBound(0.0, 0.5 - 0.48 * (dy / mag), 1.0);
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+
+			const bool isDaytime = (sunAltDeg > -6.0);
+			struct StarTargetItem
+			{
+				double u;
+				double v;
+				float mag;
+				QString color;
+			};
+			std::vector<StarTargetItem> items;
+			items.reserve(512);
+
+			const StelProjectorP prjJ2000 = core->getProjection(StelCore::FrameJ2000);
+			if (prjJ2000 && mvMgr)
+			{
+				const Vec4i vp = prjJ2000->getViewport();
+				const double vpW = std::max(1, vp[2]);
+				const double vpH = std::max(1, vp[3]);
+				const double fovDeg = mvMgr->getCurrentFov();
+				const Vec3d viewJ2000 = mvMgr->getViewDirectionJ2000();
+
+				auto pushObj = [&](const StelObject* obj) {
+					if (!obj)
+						return;
+					Vec3d altAz = obj->getAltAzPosApparent(core);
+					if (altAz.normSquared() < 1e-12)
+						return;
+					altAz.normalize();
+					if (altAz[2] < 0.012)
+						return;
+					Vec3d scr;
+					if (!prjJ2000->project(obj->getJ2000EquatorialPos(core), scr) ||
+					    !std::isfinite(scr[0]) || !std::isfinite(scr[1]))
+						return;
+					const double u = (scr[0] - vp[0]) / vpW;
+					const double v = 1.0 - (scr[1] - vp[1]) / vpH;
+					if (u < 0.004 || u > 0.996 || v < 0.004 || v > 0.94)
+						return;
+					const float mag = obj->getVMagnitudeWithExtinction(core);
+					const Vec3f c = obj->getInfoColor();
+					const int r = qBound(0, static_cast<int>(std::lround(c[0] * 255.0f)), 255);
+					const int g = qBound(0, static_cast<int>(std::lround(c[1] * 255.0f)), 255);
+					const int b = qBound(0, static_cast<int>(std::lround(c[2] * 255.0f)), 255);
+					const QString hex = QStringLiteral("#%1%2%3")
+						.arg(r, 2, 16, QLatin1Char('0'))
+						.arg(g, 2, 16, QLatin1Char('0'))
+						.arg(b, 2, 16, QLatin1Char('0'));
+					items.push_back({ u, v, mag, hex });
+				};
+
+				if (starMgr)
+				{
+					const QList<StelObjectP> stars = starMgr->searchAround(viewJ2000, fovDeg * 0.90, core, 6.2f);
+					for (const auto& s : stars)
+						pushObj(s.data());
+				}
+				if (ssys)
+				{
+					const PlanetP sun = ssys->getSun();
+					const PlanetP earth = ssys->getEarth();
+					for (const auto& p : ssys->getAllPlanets())
+					{
+						if (!p || p == sun || p == earth)
+							continue;
+						if (p->getVMagnitudeWithExtinction(core) < 5.5f)
+							pushObj(p.data());
+					}
+				}
+			}
+
+			std::sort(items.begin(), items.end(), [](const StarTargetItem& a, const StarTargetItem& b) {
+				return a.mag < b.mag;
+			});
+			const int limit = std::min(static_cast<int>(items.size()), 360);
+			QJsonArray starsJson;
+			for (int i = 0; i < limit; ++i)
+			{
+				QJsonArray row;
+				row.append(std::round(items[i].u * 10000.0) / 10000.0);
+				row.append(std::round(items[i].v * 10000.0) / 10000.0);
+				row.append(std::round(static_cast<double>(items[i].mag) * 100.0) / 100.0);
+				row.append(items[i].color);
+				starsJson.append(row);
+			}
+
+			result["ok"] = true;
+			result["isDaytime"] = isDaytime;
+			result["sunAltDeg"] = sunAltDeg;
+			result["sunU"] = std::round(sunU * 10000.0) / 10000.0;
+			result["sunV"] = std::round(sunV * 10000.0) / 10000.0;
+			result["sunOnScreen"] = sunOnScreen;
+			result["landscapeId"] = landMgr ? landMgr->getCurrentLandscapeID() : QString();
+			result["groundVisible"] = landMgr ? landMgr->getFlagLandscape() : true;
+			result["stars"] = starsJson;
+			return result;
+		}
+
 		if (commandName == "selectAt")
 		{
 			if (!objectMgr || !core)

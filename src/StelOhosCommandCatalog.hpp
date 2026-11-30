@@ -60,7 +60,7 @@ inline QStringList names()
 			"getCalendarsData,setCalendarSetting,getMinorBodies,importMinorBodies,"
 			"getPlanetaryNomenclature,flyToNomenclature,setNomenclatureSetting,"
 			"getRocketLaunchCatalog,parseRocketNotam,simulateRocketLaunch,setRocketLaunchPreview,"
-			"beginStartupAnimation,replayStartupAnimation,skipStartupAnimation,getStartupAnimationState").split(',');
+			"beginStartupAnimation,replayStartupAnimation,skipStartupAnimation,getStartupAnimationState,getStartupSkyTargets").split(',');
 }
 
 inline QString categoryFor(const QString& name)

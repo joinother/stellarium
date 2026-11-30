@@ -94,6 +94,8 @@ struct ApplicationRoot {
                 .enableLoading(this.foreground)
             }.width('85%').justifyContent(FlexAlign.Center)
               .translate({ y: 88 }).hitTestBehavior(HitTestMode.None)
+              .opacity(this.skyReady ? 0 : 1)
+              .animation({ duration: 280, curve: Curve.EaseOut })
           }
         }.width('100%').height('100%').opacity(this.loadingOpacity)
       }
