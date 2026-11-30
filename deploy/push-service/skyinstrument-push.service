@@ -1,0 +1,27 @@
+[Unit]
+Description=Sky Instrument Push Kit V3 & Receipt Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=skyinstrument-push
+Group=skyinstrument-push
+WorkingDirectory=/opt/skyinstrument-push
+EnvironmentFile=/etc/skyinstrument-push/receipt.env
+ExecStart=/usr/bin/node /opt/skyinstrument-push/server.mjs
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/skyinstrument-push
+UMask=0077
+CapabilityBoundingSet=
+RestrictSUIDSGID=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
