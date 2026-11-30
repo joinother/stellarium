@@ -1099,59 +1099,6 @@ export struct AstronomyCalendarPanel {
                 .backgroundColor(this.c.soft)
                 .borderRadius(UI_RADIUS_CONTROL)
             }
-            if (this.activeLiveViewEventId === event.id || isEventEligibleForLiveView(event)) {
-              Column({ space: 4 }) {
-                Row({ space: 8 }) {
-                  Column({ space: 2 }) {
-                    Text(this.activeLiveViewEventId === event.id
-                      ? this.t('实况窗倒计时运行中', 'Live View Countdown Active')
-                      : this.t('实况窗倒计时（锁屏 / 胶囊）', 'Live View Countdown'))
-                      .fontSize(this.panelFontSize - 1)
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.c.text)
-                    Text(event.kind === 'satellite-pass'
-                      ? this.t('在状态栏与锁屏持续显示升起方位、仰角与精准倒计时',
-                        'Shows rise/set direction, peak elevation & countdown on lock screen')
-                      : this.t('在状态栏与锁屏同步倒计时，点击直达星图',
-                        'Live countdown on status bar & lock screen; tap to return'))
-                      .fontSize(this.panelFontSize - 3)
-                      .fontColor(this.c.sub)
-                      .maxLines(2)
-                  }
-                    .alignItems(HorizontalAlign.Start)
-                    .layoutWeight(1)
-                  Button(this.activeLiveViewEventId === event.id
-                    ? this.t('停止实况窗', 'Stop')
-                    : this.t('开启实况窗', 'Live View'), { type: ButtonType.Capsule })
-                    .height(34)
-                    .padding({ left: 12, right: 12 })
-                    .fontSize(this.panelFontSize - 2)
-                    .fontColor(this.activeLiveViewEventId === event.id ? this.c.text : this.c.onAccent)
-                    .backgroundColor(this.activeLiveViewEventId === event.id ? this.c.softStrong : this.c.accent)
-                    .clickEffect({ level: ClickEffectLevel.LIGHT })
-                    .onClick(() => {
-                      if (this.activeLiveViewEventId === event.id) {
-                        this.host.stopLiveView?.()
-                      } else {
-                        this.host.startLiveView?.(event)
-                      }
-                    })
-                }
-                  .width('100%')
-                  .alignItems(VerticalAlign.Center)
-                if (this.liveViewStatusText.length > 0) {
-                  Text(this.liveViewStatusText)
-                    .fontSize(this.panelFontSize - 3)
-                    .fontColor(this.c.sub)
-                    .width('100%')
-                }
-              }
-                .width('100%')
-                .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-                .backgroundColor(this.c.soft)
-                .border({ width: 0.8, color: this.activeLiveViewEventId === event.id ? this.c.accent : this.c.border })
-                .borderRadius(UI_RADIUS_CARD)
-            }
             Text(event.body).fontSize(this.panelFontSize + 1).lineHeight(this.panelFontSize * 1.8)
               .fontColor(this.c.text).width('100%')
             if ((event.kind === 'solar-eclipse' || event.kind === 'lunar-eclipse') && event.eclipseMap !== undefined) {

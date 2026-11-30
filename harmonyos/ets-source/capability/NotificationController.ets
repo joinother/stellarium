@@ -4,7 +4,7 @@ import preferences from '@ohos.data.preferences'
 import { AstronomyNotificationService } from '../qability/AstronomyNotificationService'
 import { AstronomyReminderService, AstronomyReminderRequest, AstronomyReminderResult } from '../qability/AstronomyReminderService'
 import { AstronomyQuietHours, AstronomyReminderPreferences, NotificationPreferenceSnapshot, validNotificationPreferences, validServiceId } from '../qability/AstronomyNotificationPolicy'
-import { hasCurrentPrivacyConsent } from '../qability/PrivacyConsent'
+import { hasCurrentPrivacyConsent, invalidatePrivacyConsentCache, primePrivacyConsentCache } from '../qability/PrivacyConsent'
 import { NotificationStore } from '../state/NotificationStore'
 import { AstronomyCalendarEvent } from '../state/AstronomyCalendarEvent'
 import { AstronomyCalendarReminderResult } from './AstronomyCalendarController'
@@ -31,8 +31,36 @@ export interface SyncedWidgetReminderEntry {
   source?: string
 }
 
+export interface CloudPushSyncPayload {
+  notificationEnabled: boolean
+  topicRocket: boolean
+  topicTransient: boolean
+  topicMeteor: boolean
+  topicPlanet: boolean
+  topicMoon: boolean
+  localReminderUnavailable?: boolean
+  highlightOnly: boolean
+  timingMode: string
+  dndEnabled: boolean
+  dndSatelliteOnly: boolean
+  dndStartMinutes: number
+  dndEndMinutes: number
+  coarseLat?: number
+  language: string
+}
+
+export interface CloudPushSyncOutcome {
+  ok: boolean
+  subscribed: boolean
+  skipped?: boolean
+  statusText: string
+  token?: string
+}
+
 export interface NotificationHostHooks {
   loadSubscriptionEvents?(category: AstronomySubscriptionCategory, from: number, until: number): Promise<AstronomySubscriptionFeed>
+  syncCloudPush?(payload: CloudPushSyncPayload): Promise<CloudPushSyncOutcome>
+  language?(): string
   canInteract?(): boolean
   openCalendar?(): void
   syncWidgetReminders?(activeEntries: SyncedWidgetReminderEntry[]): void
@@ -59,6 +87,11 @@ export class NotificationController {
   private subscriptionRun: Promise<void> | undefined = undefined
   private subscriptionRevision: number = 0
   private subscriptionRequested: boolean = false
+  private pendingCategories: Set<AstronomySubscriptionCategory> = new Set()
+  private reconcileDebounceTimer: number = -1
+  private widgetSyncTimer: number = -1
+  private cloudPushSyncTimer: number = -1
+  private localReminderPermissionDenied: boolean = false
 
   private canInteract(): boolean {
     try { return this.hooks.canInteract?.() ?? true } catch (error) { return false }
@@ -83,6 +116,8 @@ export class NotificationController {
       topicPlanet: this.store.topicPlanet,
       topicMoon: this.store.topicMoon,
       topicSolarTerm: this.store.topicSolarTerm,
+      topicRocket: this.store.topicRocket,
+      topicTransient: this.store.topicTransient,
       highlightOnly: this.store.subscriptionHighlightOnly,
       timingMode: normalizeTimingMode(this.store.timingMode),
       regionId: normalizeObserverRegionId(this.store.regionId)
@@ -97,6 +132,8 @@ export class NotificationController {
     this.store.topicPlanet = value.topicPlanet !== undefined ? value.topicPlanet : value.astronomyEventsEnabled
     this.store.topicMoon = value.topicMoon !== undefined ? value.topicMoon : value.astronomyEventsEnabled
     this.store.topicSolarTerm = value.topicSolarTerm !== undefined ? value.topicSolarTerm : value.astronomyEventsEnabled
+    this.store.topicRocket = value.topicRocket === true
+    this.store.topicTransient = value.topicTransient === true
     this.store.subscriptionHighlightOnly = value.highlightOnly === true
     this.store.timingMode = normalizeTimingMode(value.timingMode)
     // 通知暂时专注当前地球观测位置，统一跟随当前位置（避免旧自定义区域残留）
@@ -139,8 +176,22 @@ export class NotificationController {
     }
   }
 
-  public persistPreferences(reconcile: boolean = true): void {
+  public persistPreferences(
+    reconcile: boolean = true,
+    categories?: AstronomySubscriptionCategory[],
+    debounceMs: number = 220
+  ): void {
     this.subscriptionRevision += 1
+    if (reconcile) {
+      if (categories !== undefined && categories.length > 0) {
+        for (let i = 0; i < categories.length; i++) {
+          this.pendingCategories.add(categories[i])
+        }
+      } else {
+        this.pendingCategories.add('astronomy')
+        this.pendingCategories.add('satellite')
+      }
+    }
     const value = this.snapshot()
     if (!validNotificationPreferences(value)) {
       this.store.notificationPreferencesError = notificationText('静默时段或提前量无效。')
@@ -173,13 +224,77 @@ export class NotificationController {
     }).finally(() => {
       this.preferenceWrites -= 1
       this.store.notificationPreferencesBusy = this.preferenceWrites > 0
-      if (reconcile && this.preferenceWrites === 0 && this.hooks.loadSubscriptionEvents !== undefined) {
-        void this.refreshSubscriptions()
+      if (this.preferenceWrites === 0) {
+        if (reconcile && this.hooks.loadSubscriptionEvents !== undefined) {
+          this.scheduleDebouncedReconcile(debounceMs)
+        }
+        this.scheduleCloudPushSync(Math.max(200, debounceMs))
       }
     })
   }
 
-  setAstronomyEventsEnabled(enabled: boolean): void {
+  public scheduleCloudPushSync(delayMs: number = 260): void {
+    if (this.hooks.syncCloudPush === undefined) return
+    if (this.cloudPushSyncTimer >= 0) {
+      clearTimeout(this.cloudPushSyncTimer)
+      this.cloudPushSyncTimer = -1
+    }
+    const run = (): void => {
+      const syncFn = this.hooks.syncCloudPush
+      if (syncFn === undefined) return
+      const lat = this.hooks.observerLatitude ? this.hooks.observerLatitude() : undefined
+      const payload: CloudPushSyncPayload = {
+        notificationEnabled: this.store.astronomyNotificationEnabled,
+        topicRocket: this.store.topicRocket,
+        topicTransient: this.store.topicTransient,
+        topicMeteor: this.store.topicMeteor,
+        topicPlanet: this.store.topicPlanet,
+        topicMoon: this.store.topicMoon,
+        localReminderUnavailable: this.localReminderPermissionDenied,
+        highlightOnly: this.store.subscriptionHighlightOnly,
+        timingMode: normalizeTimingMode(this.store.timingMode),
+        dndEnabled: this.store.dndEnabled,
+        dndSatelliteOnly: this.store.dndSatelliteOnly,
+        dndStartMinutes: this.store.dndStartMinutes,
+        dndEndMinutes: this.store.dndEndMinutes,
+        coarseLat: lat !== undefined && Number.isFinite(lat) ? Math.round(lat) : undefined,
+        language: this.hooks.language ? this.hooks.language() : 'zh'
+      }
+      syncFn(payload).then((outcome: CloudPushSyncOutcome) => {
+        if (outcome.token !== undefined && outcome.token.length > 0) {
+          this.store.pushTokenText = outcome.token
+        }
+        if (outcome.statusText.length > 0 || !outcome.skipped) {
+          this.store.cloudPushStatus = outcome.statusText
+        }
+      }).catch(() => {})
+    }
+    if (delayMs <= 0) {
+      run()
+      return
+    }
+    this.cloudPushSyncTimer = setTimeout(() => {
+      this.cloudPushSyncTimer = -1
+      run()
+    }, delayMs)
+  }
+
+  private scheduleDebouncedReconcile(delayMs: number): void {
+    if (this.reconcileDebounceTimer >= 0) {
+      clearTimeout(this.reconcileDebounceTimer)
+      this.reconcileDebounceTimer = -1
+    }
+    if (delayMs <= 0) {
+      void this.refreshSubscriptions()
+      return
+    }
+    this.reconcileDebounceTimer = setTimeout(() => {
+      this.reconcileDebounceTimer = -1
+      void this.refreshSubscriptions()
+    }, delayMs)
+  }
+
+  setAstronomyEventsEnabled(enabled: boolean, immediate: boolean = false): void {
     this.store.astronomyEventsEnabled = enabled
     if (enabled && !this.store.topicMeteor && !this.store.topicPlanet && !this.store.topicMoon && !this.store.topicSolarTerm) {
       this.store.topicMeteor = true
@@ -192,17 +307,27 @@ export class NotificationController {
       this.store.topicMoon = false
       this.store.topicSolarTerm = false
     }
-    this.persistPreferences()
+    this.persistPreferences(true, ['astronomy'], immediate ? 0 : 220)
   }
 
-  setSatellitePassEnabled(enabled: boolean): void {
+  setSatellitePassEnabled(enabled: boolean, immediate: boolean = false): void {
     this.store.satellitePassEnabled = enabled
-    this.persistPreferences()
+    this.persistPreferences(true, ['satellite'], immediate ? 0 : 220)
   }
 
   setTopicEnabled(topic: NotificationTopicId, enabled: boolean): void {
     if (topic === 'satellite') {
       this.setSatellitePassEnabled(enabled)
+      return
+    }
+    if (topic === 'rocket' || topic === 'transient') {
+      if (topic === 'rocket') this.store.topicRocket = enabled
+      else this.store.topicTransient = enabled
+      if (enabled && !this.store.astronomyNotificationEnabled) {
+        this.store.cloudPushStatus = notificationText('请先开启系统通知，云端推送才会生效。')
+      }
+      // 云端专属主题不需要重跑本地代理提醒对账，直接落盘并异步同步至华为 Push 云端
+      this.persistPreferences(false, undefined, 220)
       return
     }
     if (topic === 'meteor') this.store.topicMeteor = enabled
@@ -215,30 +340,32 @@ export class NotificationController {
       moon: this.store.topicMoon,
       solarTerm: this.store.topicSolarTerm,
       satellite: this.store.satellitePassEnabled,
+      rocket: this.store.topicRocket,
+      transient: this.store.topicTransient,
       highlightOnly: this.store.subscriptionHighlightOnly
     }
     this.store.astronomyEventsEnabled = hasAnyAstronomyTopic(flags)
-    this.persistPreferences()
+    this.persistPreferences(true, ['astronomy'], 220)
   }
 
   setSubscriptionHighlightOnly(enabled: boolean): void {
     this.store.subscriptionHighlightOnly = enabled
-    this.persistPreferences()
+    this.persistPreferences(true, ['astronomy'], 220)
   }
 
   setTimingMode(mode: string): void {
     this.store.timingMode = normalizeTimingMode(mode)
-    this.persistPreferences()
+    this.persistPreferences(true, ['astronomy'], 220)
   }
 
   setRegionId(regionId: string): void {
     this.store.regionId = normalizeObserverRegionId(regionId)
-    this.persistPreferences()
+    this.persistPreferences(true, ['astronomy'], 220)
   }
 
   setPassLeadMinutes(minutes: number): void {
     this.store.passLeadMinutes = Math.min(60, Math.max(0, Math.round(minutes)))
-    this.persistPreferences()
+    this.persistPreferences(true, ['satellite'], 260)
   }
 
   applySubscriptionPreset(presetId: SubscriptionPresetId): void {
@@ -249,6 +376,8 @@ export class NotificationController {
     this.store.topicMoon = preset.flags.moon
     this.store.topicSolarTerm = preset.flags.solarTerm
     this.store.satellitePassEnabled = preset.flags.satellite
+    this.store.topicRocket = preset.flags.rocket === true
+    this.store.topicTransient = preset.flags.transient === true
     this.store.subscriptionHighlightOnly = preset.flags.highlightOnly
     this.store.astronomyEventsEnabled = hasAnyAstronomyTopic(preset.flags)
     this.store.timingMode = preset.timingMode
@@ -274,7 +403,19 @@ export class NotificationController {
     this.report(notificationText('已按当前日历筛选同步通知订阅。'))
   }
 
-  public refreshSubscriptions(): Promise<void> {
+  public refreshSubscriptions(categories?: AstronomySubscriptionCategory[]): Promise<void> {
+    if (this.reconcileDebounceTimer >= 0) {
+      clearTimeout(this.reconcileDebounceTimer)
+      this.reconcileDebounceTimer = -1
+    }
+    if (categories !== undefined && categories.length > 0) {
+      for (let i = 0; i < categories.length; i++) {
+        this.pendingCategories.add(categories[i])
+      }
+    } else if (this.pendingCategories.size === 0) {
+      this.pendingCategories.add('astronomy')
+      this.pendingCategories.add('satellite')
+    }
     this.subscriptionRevision += 1
     this.subscriptionRequested = true
     if (this.subscriptionRun !== undefined) return this.subscriptionRun
@@ -304,9 +445,9 @@ export class NotificationController {
     }
     this.store.astronomySubscriptionOk = false
     this.store.satelliteSubscriptionOk = false
-    if (category === 'astronomy') this.setAstronomyEventsEnabled(enabled)
-    else this.setSatellitePassEnabled(enabled)
-    await this.refreshSubscriptions()
+    if (category === 'astronomy') this.setAstronomyEventsEnabled(enabled, true)
+    else this.setSatellitePassEnabled(enabled, true)
+    await this.refreshSubscriptions([category])
     await this.preferenceQueue
     const actual = category === 'astronomy' ? this.store.astronomyEventsEnabled : this.store.satellitePassEnabled
     const confirmed = category === 'astronomy' ? this.store.astronomySubscriptionOk : this.store.satelliteSubscriptionOk
@@ -343,8 +484,29 @@ export class NotificationController {
   }
 
   private async reconcileSubscriptions(revision: number): Promise<void> {
-    this.store.astronomySubscriptionOk = false
-    this.store.satelliteSubscriptionOk = false
+    const categories: AstronomySubscriptionCategory[] = []
+    if (this.pendingCategories.size > 0) {
+      if (this.pendingCategories.has('astronomy')) categories.push('astronomy')
+      if (this.pendingCategories.has('satellite')) categories.push('satellite')
+      this.pendingCategories.clear()
+    } else {
+      categories.push('astronomy', 'satellite')
+    }
+    // Prime privacy consent cache ONCE for this reconciliation batch instead of blocking
+    // the ArkUI main thread with 40-80 synchronous AppGalleryKit Binder IPC calls (~80ms each).
+    primePrivacyConsentCache(2500)
+    try {
+      await this.reconcileSubscriptionsBody(revision, categories)
+    } finally {
+      invalidatePrivacyConsentCache()
+    }
+  }
+
+  private async reconcileSubscriptionsBody(revision: number, categories: AstronomySubscriptionCategory[]): Promise<void> {
+    for (let i = 0; i < categories.length; i++) {
+      if (categories[i] === 'astronomy') this.store.astronomySubscriptionOk = false
+      else this.store.satelliteSubscriptionOk = false
+    }
     const current = (): boolean => revision === this.subscriptionRevision && this.canInteract()
     const snapshot = this.snapshot()
     const listed = await AstronomyReminderService.list()
@@ -357,7 +519,6 @@ export class NotificationController {
     const status = await AstronomyNotificationService.status()
     if (!current()) return
     if (status.notificationEnabled !== undefined) this.store.astronomyNotificationEnabled = status.notificationEnabled
-    const categories: AstronomySubscriptionCategory[] = ['astronomy', 'satellite']
     let lastError = ''
     for (const category of categories) {
       if (!current()) return
@@ -452,6 +613,11 @@ export class NotificationController {
           this.reminderPreferences(), current, 24)
         if (!current()) return
         if (!result.ok) {
+          // Single imminent event crossing the 30-second guard must be skipped cleanly,
+          // never rolling back the user's entire astronomy/satellite subscription!
+          if (result.reason === 'too-soon') {
+            continue
+          }
           lastError = result.error ?? '订阅更新失败，已有提醒可能仍有效，请重试。'
           this.subscriptionStatus(category, result.error ?? '订阅更新失败，已有提醒可能仍有效，请重试。')
           if (owned.length === 0 && scheduled === 0 && result.reminderId === undefined) {
@@ -460,6 +626,9 @@ export class NotificationController {
           }
           failure = true
           if (result.code === 1700002 || result.reason === 'permission-denied' || result.reason === 'notification-disabled') {
+            if (result.reason === 'permission-denied') {
+              this.localReminderPermissionDenied = true
+            }
             const active = await AstronomyReminderService.list()
             if (!current()) return
             if (active.ok && active.items !== undefined) {
@@ -480,6 +649,7 @@ export class NotificationController {
       this.persistPreferences(false)
     }
     await this.refreshReminders()
+    this.scheduleCloudPushSync(400)
     if (lastError.length > 0) this.store.astronomyNotificationStatus = notificationText(lastError)
   }
 
@@ -521,7 +691,7 @@ export class NotificationController {
   setDndEndMinutes(minutes: number): void { this.store.dndEndMinutes = minutes; this.persistPreferences() }
   changeLeadMinutes(delta: number): void {
     this.store.passLeadMinutes = Math.min(60, Math.max(0, this.store.passLeadMinutes + delta))
-    this.persistPreferences()
+    this.persistPreferences(true, ['satellite'], 260)
   }
 
   private reminderPreferences(): AstronomyReminderPreferences {
@@ -569,7 +739,15 @@ export class NotificationController {
       }
       this.store.remindedEventIds = ids
       if (this.hooks.syncWidgetReminders !== undefined) {
-        try { this.hooks.syncWidgetReminders(syncedForWidgets) } catch (_) {}
+        if (this.widgetSyncTimer >= 0) {
+          clearTimeout(this.widgetSyncTimer)
+          this.widgetSyncTimer = -1
+        }
+        const entriesCopy = syncedForWidgets.slice()
+        this.widgetSyncTimer = setTimeout(() => {
+          this.widgetSyncTimer = -1
+          try { this.hooks.syncWidgetReminders?.(entriesCopy) } catch (_) {}
+        }, 80)
       }
       this.store.astronomyReminderListLoaded = true
       this.store.astronomyReminderListError = ''
@@ -588,6 +766,7 @@ export class NotificationController {
       await this.refreshReminders()
       this.store.astronomyNotificationStatus = !status.ok ? notificationText(status.error ?? '通知状态暂时不可用') :
         this.store.astronomyReminderListError || (status.notificationEnabled ? notificationText('通知已开启') : notificationText('通知未授权'))
+      this.scheduleCloudPushSync(300)
     } catch (error) {
       this.store.astronomyNotificationStatus = notificationText('通知状态暂时不可用')
     } finally {
@@ -605,6 +784,7 @@ export class NotificationController {
       this.store.astronomyNotificationEnabled = enabled
       this.store.astronomyNotificationStatus = enabled ? notificationText('通知已开启') : notificationText('通知授权未完成')
       await this.refreshReminders()
+      if (enabled) this.scheduleCloudPushSync(100)
     } catch (error) {
       this.report(notificationText('通知授权未完成'))
     } finally {

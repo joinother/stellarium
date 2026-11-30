@@ -169,8 +169,8 @@ export struct InfoTipButton {
       popupColor: this.popupBg(),
       backgroundBlurStyle: BlurStyle.NONE,
       transition: TransitionEffect.asymmetric(
-        TransitionEffect.OPACITY.animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-          .combine(TransitionEffect.scale({ x: 0.94, y: 0.94 }).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })),
+        TransitionEffect.OPACITY.animation({ duration: 150, curve: Curve.EaseOut })
+          .combine(TransitionEffect.translate({ x: 0, y: 4 }).animation({ duration: 150, curve: Curve.EaseOut })),
         TransitionEffect.OPACITY.animation({ duration: UI_MOTION_FAST_MS, curve: Curve.EaseIn })
       ),
       onStateChange: (event) => {

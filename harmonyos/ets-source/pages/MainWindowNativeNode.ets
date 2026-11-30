@@ -25,6 +25,8 @@ import { NotificationTopicId, SubscriptionPresetId } from '../qability/Astronomy
 import { formBindingData, formProvider } from '@kit.FormKit'
 import {
   WidgetRemindedEntry,
+  beginCardStoreBatch,
+  endCardStoreBatch,
   readRemindedEntries,
   resolveCardDataForForm,
   syncWidgetRemindedEntries
@@ -47,7 +49,7 @@ import { LOCATION_ZH_NAMES } from '../common/location/names_zh'
 import { ASTRONOMY_GUIDES, AstronomyGuide, GuideState, GuideStep, guideHasSkyAtmosphere } from '../common/derive/AstronomyGuide'
 
 import { StellariumBridgeResponse, SessionSnapshot, TonightPlanet, TonightShower, TonightEvents, WutTarget, EphemerisRow, AstroCalcContext, RtsCalendarDay, AltAzPoint, AnnualElevationPoint, ObservabilityDay, LunarElongationPoint, PlanetTimeSeriesPoint, PlanetPairDistancePoint, PlanetCalcItem, PhenomenonItem, EclipseItem, PlanetaryTransitItem, MoonPhaseItem, SeasonEvent, LangOption, HierCity, NameItem, SearchSug, WindowNativeNodeCreateInfo, ChipItem, LandscapeItem, ScriptMetadata, HeliocentricPosition, CelestialPosition, ObjectInfo, SkyCultureItem, SkyCultureRawItem, SkyCultureArtItem, SkyCultureDescriptionBlock, SkyCultureTerritoryEntry, SkyCultureTerritoryPolygon, PluginItem, Scenery3dItem, ShellAction, LocSearchItem, SavedLocation, ObjectDetailField, ObjectDetailModel, SatellitePass, StationComplexMember, KeyboardShortcutItem } from './StellariumTypes'
-import { setLifecycleListener } from '../common/StellariumLifecycle'
+import { setLifecycleListener, setCardRouteListener, peekPendingCardRoute, clearPendingCardRoute } from '../common/StellariumLifecycle'
 import { AudioEngine } from '../capability/AudioEngine'
 import { AetherisMaterialPreset, AetherisMoodId } from '../capability/AudioCatalog'
 import { I18n, LANGUAGE_DISPLAY, PROJECTION_KEYS } from './I18n'
@@ -87,10 +89,11 @@ import { saveScreenshot, exportScreenshotToUserStorage } from '../common/platfor
 import { speakSelectedObject } from '../common/SpeechService'
 import { StartupBridge, StartupHooks } from '../capability/StartupBridge'
 import { SensorController, GyroGuideLayout, SensorHostHooks } from '../capability/SensorController'
-import { NotificationController, NotificationHostHooks, SyncedWidgetReminderEntry } from '../capability/NotificationController'
+import { NotificationController, NotificationHostHooks, SyncedWidgetReminderEntry, CloudPushSyncPayload, CloudPushSyncOutcome } from '../capability/NotificationController'
 import { AstronomyQuietHours } from '../qability/AstronomyNotificationPolicy'
 import { AstronomySubscriptionFeedLoader, SubscriptionNativeResponse, SubscriptionObserver, decodeSubscriptionNativeResponse } from '../capability/AstronomySubscriptionFeed'
 import { PushTokenFetcher, PushTokenResult } from '../capability/PushTokenFetcher'
+import { CloudPushSubscriptionService } from '../capability/CloudPushSubscriptionService'
 import {
   LiveViewController,
   LiveViewCountdownRequest,
@@ -1596,8 +1599,10 @@ export struct WindowNativeNode {
   @State private obsListStore: ObservingListStore = new ObservingListStore()
   @State private isLoading: boolean = true
   @State private splashGone: boolean = false
+  @Watch('onStartupSkyReadyChanged') @StorageLink('stellariumStartupSkyReady') private startupSkyReady: boolean = false
   @Watch('onStartupArtCompleteChanged') @StorageLink('stellariumStartupArtComplete') private startupArtComplete: boolean = false
   @State private startupChromeOpacity: number = 0.0
+  private startupTargetsRequested: boolean = false
   private startupChoreographyActive: boolean = false
   private startupChoreographyStarted: boolean = false
   private startupChoreographyTimer: number = -1
@@ -1788,6 +1793,12 @@ export struct WindowNativeNode {
         this.refreshStateNow()
         this.syncRemoteCalendarFeed(false)
       }
+      this.consumeCardRoute()
+      setTimeout(() => {
+        if (this.applicationInForeground) {
+          this.consumeCardRoute()
+        }
+      }, 150)
       if (this.foregroundRefreshPaused) {
         this.foregroundRefreshPaused = false
         if (this.activePanel === 'time' && this.panelVisible) {
@@ -1884,6 +1895,7 @@ export struct WindowNativeNode {
     hilog.info(0, 'StellariumArkUI', '[startup] presented-frame-ready width=%{public}d height=%{public}d',
       viewportWidth, viewportHeight)
     AppStorage.setOrCreate('stellariumStartupSkyReady', true)
+    this.consumeCardRoute()
     this.objectInspectorMediaCtl().startBodyDetailWarmup()
   }
 
@@ -1899,6 +1911,25 @@ export struct WindowNativeNode {
 
   private stopTwinkle(): void {
     if (this.fpsTimer !== 0) { clearInterval(this.fpsTimer); this.fpsTimer = 0 }
+  }
+
+  private onStartupSkyReadyChanged(): void {
+    if (!this.startupSkyReady || this.startupTargetsRequested) return
+    this.startupTargetsRequested = true
+    const immediate = this.callNative('getStartupSkyTargets', '')
+    if (immediate.ok === true) {
+      try {
+        AppStorage.setOrCreate('stellariumStartupSkyTargetsJson', JSON.stringify(immediate))
+        return
+      } catch (_e) {}
+    }
+    this.commandPort().requestWhenReady('getStartupSkyTargets', '', (response: StellariumBridgeResponse) => {
+      if (response.ok === true) {
+        try {
+          AppStorage.setOrCreate('stellariumStartupSkyTargetsJson', JSON.stringify(response))
+        } catch (_e) {}
+      }
+    })
   }
 
   private onStartupArtCompleteChanged(): void {
@@ -1941,12 +1972,12 @@ export struct WindowNativeNode {
     this.startupChoreographyTimer = setTimeout(() => {
       this.startupChoreographyTimer = -1
       this.revealStartupChrome(520)
-    }, 2850) as number
+    }, 520) as number
     this.startupChoreographyEndTimer = setTimeout(() => {
       this.startupChoreographyEndTimer = -1
       this.startupChoreographyActive = false
       this.revealStartupChrome(320)
-    }, 3750) as number
+    }, 1400) as number
   }
 
   private skipStageBChoreography(): void {
@@ -2986,13 +3017,19 @@ export struct WindowNativeNode {
     this.unsubscribeApplicationLifecycle()
   }
 
+  private handleDirectCardRoute = (_routeJson: string): void => {
+    this.consumeCardRoute()
+  }
+
   private subscribeApplicationLifecycle(): void {
     setLifecycleListener(this.handleApplicationLifecycle)
+    setCardRouteListener(this.handleDirectCardRoute)
   }
 
   private unsubscribeApplicationLifecycle(): void {
     this.hapticFeedback?.setForeground(false)
     setLifecycleListener(undefined)
+    setCardRouteListener(undefined)
   }
 
   // validateTelescopeEditorStatus / selectTelescopeProfile / beginNewTelescopeProfile / selectTelescopeProtocol /
@@ -3022,6 +3059,7 @@ export struct WindowNativeNode {
       if (this.arControllerImpl !== null) {
         void this.arControllerImpl.disableArCamera(false)
       }
+      void CloudPushSubscriptionService.getInstance().unsubscribeIfRegistered()
       privacyManager.disableService()
       AppStorage.setOrCreate('stellariumPrivacyHostReady', false)
       this.privacyNativeStartupAllowed = false
@@ -3270,6 +3308,7 @@ export struct WindowNativeNode {
           return RemoteCalendarFeedService.getInstance().getEntries()
         }
       })
+      let lastSyncedWidgetRemindersJson = ''
       const hooks: NotificationHostHooks = {
         loadSubscriptionEvents: (category, from, until) => loader.load(category, from, until),
         canInteract: (): boolean => this.applicationInForeground && hasCurrentPrivacyConsent(),
@@ -3290,13 +3329,25 @@ export struct WindowNativeNode {
               reminderId: e.reminderId,
               source: e.source
             }))
+            const digest = JSON.stringify(mapped)
+            if (digest === lastSyncedWidgetRemindersJson) return
+            lastSyncedWidgetRemindersJson = digest
             syncWidgetRemindedEntries(ctx, mapped)
             void formProvider.getPublishedRunningFormInfos().then((forms) => {
               const now = Date.now()
-              for (let i = 0; i < forms.length; i++) {
-                if (forms[i].bundleName !== 'com.joinother.skyinstrument') continue
-                const data = resolveCardDataForForm(ctx, forms[i].formId, now)
-                void formProvider.updateForm(forms[i].formId, formBindingData.createFormBindingData(data)).catch(() => {})
+              beginCardStoreBatch(ctx)
+              try {
+                for (let i = 0; i < forms.length; i++) {
+                  if (forms[i].bundleName !== 'com.joinother.skyinstrument') continue
+                  const fname = forms[i].formName
+                  if (fname.length > 0 && fname !== 'satellite_pass_card' && fname !== 'astronomy_calendar_card' && fname !== 'celestial_events_card') {
+                    continue
+                  }
+                  const data = resolveCardDataForForm(ctx, forms[i].formId, now)
+                  void formProvider.updateForm(forms[i].formId, formBindingData.createFormBindingData(data)).catch(() => {})
+                }
+              } finally {
+                endCardStoreBatch()
               }
             }).catch(() => {})
           } catch (_) {}
@@ -3310,7 +3361,11 @@ export struct WindowNativeNode {
         meteorShowers: (): MeteorShowerItem[] => this.meteorStore.msShowerList,
         loadMeteorShowers: (): void => { this.meteorStore.loadMeteorShowers() },
         observerLatitude: (): number => this.observerLatitude,
-        bortleScale: (): number => this.layerViewStore.bortleScale
+        bortleScale: (): number => this.layerViewStore.bortleScale,
+        language: (): string => I18n.getLanguage(),
+        syncCloudPush: (payload: CloudPushSyncPayload): Promise<CloudPushSyncOutcome> => {
+          return CloudPushSubscriptionService.getInstance().sync(payload)
+        }
       }
       this.notificationControllerImpl = new NotificationController(this.notificationStore, hooks)
     }
@@ -5482,11 +5537,45 @@ export struct WindowNativeNode {
     this.consumeCardRoute()
   }
 
+  private lastConsumedCardRouteId: string = ''
+
+  private clearConsumedCardRoute(): void {
+    clearPendingCardRoute()
+    if (this.cardRoute.length > 0) {
+      this.cardRoute = ''
+    }
+    if ((AppStorage.get<string>('stellariumCardRoute') ?? '').length > 0) {
+      AppStorage.setOrCreate('stellariumCardRoute', '')
+    }
+  }
+
   private consumeCardRoute(): void {
-    if (this.cardRoute.length === 0 || !this.engineReady || !hasCurrentPrivacyConsent()) return
+    const directRoute = peekPendingCardRoute()
+    const rawRoute = directRoute.length > 0
+      ? directRoute
+      : (this.cardRoute.length > 0 ? this.cardRoute : (AppStorage.get<string>('stellariumCardRoute') ?? ''))
+    if (rawRoute.length === 0) return
+    const nativeReady = isEngineReady()
+    const readyNow = this.engineReady || this.splashGone || nativeReady
+    const consentOk = this.cachedPrivacyConsent || hasCurrentPrivacyConsent()
+    if (!readyNow || !consentOk) {
+      hilog.info(0x0000, 'StellariumArkUI', '[push-route] defer rawLen=%{public}d engineReady=%{public}s splashGone=%{public}s nativeReady=%{public}s consent=%{public}s',
+        rawRoute.length, String(this.engineReady), String(this.splashGone), String(nativeReady), String(consentOk))
+      return
+    }
     try {
-      const route = JSON.parse(this.cardRoute) as Record<string, Object>
+      const route = JSON.parse(rawRoute) as Record<string, Object>
+      const routeId = typeof route['routeId'] === 'string' ? String(route['routeId']).trim() : ''
+      if (routeId.length > 0 && routeId === this.lastConsumedCardRouteId) {
+        this.clearConsumedCardRoute()
+        return
+      }
+      if (routeId.length > 0) {
+        this.lastConsumedCardRouteId = routeId
+      }
       const panel = String(route['panel'] ?? '').trim()
+      hilog.info(0x0000, 'StellariumArkUI', '[push-route] consume panel=%{public}s kind=%{public}s source=%{public}s',
+        panel, String(route['kind'] ?? ''), String(route['landingSource'] ?? ''))
       const kind = typeof route['kind'] === 'string' ? String(route['kind']).trim() : ''
       const rawTarget = typeof route['target'] === 'string' ? String(route['target']).trim() : ''
       const rawRoutePlanet = typeof route['observerPlanet'] === 'string' ? String(route['observerPlanet']).trim() : ''
@@ -5513,15 +5602,16 @@ export struct WindowNativeNode {
 
       // 扩展落地页：通知设置直达、星图直飞 / 找星（陀螺仪）、卫星过境直达目标卫星与过境时刻。
       if (panel === 'notification-settings') {
+        this.clearConsumedCardRoute()
         this.pendingCalendarEvent = ''
         if (this.dismissLandingBanner !== undefined) this.dismissLandingBanner()
         this.configTab = -1
         this.openPanelFromCli('settings')
-        AppStorage.setOrCreate('stellariumCardRoute', '')
         return
       }
       const hasValidTargetJd = Number.isFinite(targetJd) && targetJd > 0
       if (panel === 'sky' || (panel === 'satellites' && kind === 'satellite-pass' && target.length > 0)) {
+        this.clearConsumedCardRoute()
         this.pendingCalendarEvent = ''
         this.setPanel('', true, true)
         const eventId = typeof route['eventId'] === 'string' ? String(route['eventId']).trim() : ''
@@ -5568,6 +5658,23 @@ export struct WindowNativeNode {
                     this.refreshState()
                   })
                 } else {
+                  // 若云端推送的目标星体（如 MPC 新收录亮彗星）暂不在本机星表中，自动回退打开天象日历并定位该事件
+                  if (response.found === false && landingSource === 'push') {
+                    const calendar = this.calendarCtl()
+                    calendar.showMonthEvents()
+                    this.calendarStore.selectedCategories = ['dynamic']
+                    this.calendarStore.highlightOnly = false
+                    this.calendarStore.searchQuery = ''
+                    this.calendarStore.filterRevision += 1
+                    const at = Number.isFinite(eventAtMs) ? eventAtMs : Date.now()
+                    const date = new Date(at)
+                    if (eventId.length > 0) {
+                      this.pendingCalendarEvent = JSON.stringify({ eventId: eventId, eventAt: at })
+                    }
+                    calendar.loadMonth(date.getFullYear(), date.getMonth() + 1)
+                    this.syncRemoteCalendarFeed(false)
+                    this.openPanelFromCli('calendar')
+                  }
                   this.refreshState()
                 }
               }
@@ -5604,9 +5711,6 @@ export struct WindowNativeNode {
         } else {
           runSkyLanding()
         }
-        if (isSatelliteLanding && this.handleSatelliteLandingLiveView !== undefined) {
-          this.handleSatelliteLandingLiveView(eventId, satId, eventAtMs, landingSource)
-        }
         if (this.showLandingBanner !== undefined) {
           const fallbackTitle = landingTitle.length > 0
             ? landingTitle
@@ -5620,11 +5724,14 @@ export struct WindowNativeNode {
             eventAtIso
           )
         }
-        AppStorage.setOrCreate('stellariumCardRoute', '')
         return
       }
 
-      if (!isCliPanelName(panel)) return
+      if (!isCliPanelName(panel)) {
+        this.clearConsumedCardRoute()
+        return
+      }
+      this.clearConsumedCardRoute()
       const tab = route['tab'] === undefined ? NaN : Number(String(route['tab']))
       this.pendingCalendarEvent = ''
       if (panel === 'calendar') {
@@ -5636,9 +5743,29 @@ export struct WindowNativeNode {
           const date = new Date(at)
           this.pendingCalendarEvent = JSON.stringify({ eventId: id, eventAt: at })
           calendar.loadMonth(date.getFullYear(), date.getMonth() + 1)
+        } else if (landingSource === 'push') {
+          const now = new Date()
+          calendar.loadMonth(now.getFullYear(), now.getMonth() + 1)
         } else if (id.length > 0 || route['eventAt'] !== undefined) {
           this.calendarStore.actionMessage = I18n.getLanguage().startsWith('zh')
             ? '通知缺少有效事件信息，请查看天象列表。' : 'This notification has incomplete event details. Please check the event list.'
+        }
+        if (landingSource === 'push') {
+          if (kind === 'spaceflight' || kind === 'rocket') {
+            this.calendarStore.selectedCategories = ['rocket']
+            this.calendarStore.highlightOnly = false
+            this.calendarStore.searchQuery = ''
+            this.calendarStore.filterRevision += 1
+          } else if (kind === 'comet-alert' || kind === 'aurora-alert' || kind === 'transient') {
+            this.calendarStore.selectedCategories = ['dynamic']
+            this.calendarStore.highlightOnly = false
+            this.calendarStore.searchQuery = ''
+            this.calendarStore.filterRevision += 1
+          }
+          this.syncRemoteCalendarFeed(false)
+          if (landingTitle.length > 0) {
+            this.flashHint(landingTitle)
+          }
         }
       }
       if (panel === 'astro') {
@@ -5675,9 +5802,9 @@ export struct WindowNativeNode {
       } else {
         this.openPanelFromCli(panel)
       }
-      AppStorage.setOrCreate('stellariumCardRoute', '')
     } catch (error) {
-      hilog.warn(0x0000, 'StellariumArkUI', '[form-route] ignored malformed route')
+      this.clearConsumedCardRoute()
+      hilog.warn(0x0000, 'StellariumArkUI', '[form-route] ignored malformed route: %{public}s', String(error))
     }
   }
 

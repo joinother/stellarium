@@ -26,6 +26,14 @@ interface TimingChoiceItem {
   descEn: string
 }
 
+interface TopicSwitchParam {
+  title: string
+  timingHint: string
+  detailTip: string
+  isOn: boolean
+  onFlip: (v: boolean) => void
+}
+
 const TIMING_MODE_CHOICES: TimingChoiceItem[] = [
   {
     id: 'smart',
@@ -72,6 +80,8 @@ export struct NotificationSection {
   @Prop @Watch('syncToggles') topicPlanet: boolean = false
   @Prop @Watch('syncToggles') topicMoon: boolean = false
   @Prop @Watch('syncToggles') topicSolarTerm: boolean = false
+  @Prop @Watch('syncToggles') topicRocket: boolean = false
+  @Prop @Watch('syncToggles') topicTransient: boolean = false
   @Prop @Watch('syncToggles') subscriptionHighlightOnly: boolean = false
   @Prop timingMode: string = 'smart'
   @Prop regionId: string = 'follow'
@@ -84,6 +94,8 @@ export struct NotificationSection {
   @State private moonOn: boolean = false
   @State private solarTermOn: boolean = false
   @State private satelliteOn: boolean = false
+  @State private rocketOn: boolean = false
+  @State private transientOn: boolean = false
   @State private highlightOnlyOn: boolean = false
   @State private dndOn: boolean = true
   @State private dndSatelliteOnlyOn: boolean = true
@@ -98,6 +110,7 @@ export struct NotificationSection {
   @Prop preferencesError: string = ''
   @Prop astronomySubscriptionStatus: string = ''
   @Prop satelliteSubscriptionStatus: string = ''
+  @Prop cloudPushStatus: string = ''
   @Prop pushTokenText: string
   @Prop liveViewActiveTitle: string = ''
   @Prop liveViewStatusText: string = ''
@@ -144,6 +157,8 @@ export struct NotificationSection {
     this.moonOn = this.topicMoon
     this.solarTermOn = this.topicSolarTerm
     this.satelliteOn = this.satellitePassEnabled
+    this.rocketOn = this.topicRocket
+    this.transientOn = this.topicTransient
     this.highlightOnlyOn = this.subscriptionHighlightOnly
     this.dndOn = this.dndEnabled
     this.dndSatelliteOnlyOn = this.dndSatelliteOnly
@@ -151,7 +166,8 @@ export struct NotificationSection {
 
   onWillApplyTheme(theme: Theme): void { this.c = slotsFromTheme(theme) }
 
-  private busy(): boolean { return this.notificationBusy || this.preferencesBusy }
+  // 只在偏好落盘(<10ms)期间防重入；后台对账期间保持开关随时流畅响应（新点击自动作废旧 revision）
+  private busy(): boolean { return this.preferencesBusy }
 
   private currentFlags(): SubscriptionTopicFlags {
     return {
@@ -160,6 +176,8 @@ export struct NotificationSection {
       moon: this.moonOn,
       solarTerm: this.solarTermOn,
       satellite: this.satelliteOn,
+      rocket: this.rocketOn,
+      transient: this.transientOn,
       highlightOnly: this.highlightOnlyOn
     }
   }
@@ -214,19 +232,28 @@ export struct NotificationSection {
   }
 
   @Builder
-  topicSwitchRow(
-    title: string,
-    timingHint: string,
-    isOn: boolean,
-    onFlip: (v: boolean) => void
-  ) {
-    Row({ space: 8 }) {
+  topicSwitchRow(param: TopicSwitchParam) {
+    Row({ space: 6 }) {
       Column({ space: 2 }) {
-        Text(title)
-          .fontSize(panelFontSize(13, this.readableUi))
-          .fontWeight(isOn ? FontWeight.Medium : FontWeight.Normal)
-          .fontColor(this.c.text)
-        Text(timingHint)
+        Row({ space: 2 }) {
+          Text(param.title)
+            .fontSize(panelFontSize(13, this.readableUi))
+            .fontWeight(param.isOn ? FontWeight.Medium : FontWeight.Normal)
+            .fontColor(this.c.text)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .constraintSize({ maxWidth: '86%' })
+          if (param.detailTip.length > 0) {
+            InfoTipButton({
+              title: param.title,
+              tip: param.detailTip,
+              iconSize: 13
+            })
+          }
+        }
+          .alignItems(VerticalAlign.Center)
+          .width('100%')
+        Text(param.timingHint)
           .fontSize(panelFontSize(10, this.readableUi))
           .fontColor(this.c.sub)
           .maxLines(1)
@@ -235,19 +262,19 @@ export struct NotificationSection {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
 
-      Toggle({ type: ToggleType.Switch, isOn: isOn })
+      Toggle({ type: ToggleType.Switch, isOn: param.isOn })
         .width(44).height(24)
         .selectedColor(this.c.accent)
         .enabled(!this.busy())
         .clickEffect({ level: ClickEffectLevel.LIGHT })
         .onChange((enabled: boolean) => {
-          if (enabled === isOn) return
-          onFlip(enabled)
+          if (enabled === param.isOn) return
+          param.onFlip(enabled)
         })
     }
       .width('100%')
-      .padding({ left: 12, right: 10, top: 8, bottom: 8 })
-      .backgroundColor(isOn ? this.c.soft : this.c.bg)
+      .padding({ left: 12, right: 10, top: 6, bottom: 6 })
+      .backgroundColor(param.isOn ? this.c.soft : this.c.bg)
       .borderRadius(UI_RADIUS_CONTROL)
       .animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
   }
@@ -326,11 +353,18 @@ export struct NotificationSection {
 
       // 2. 简洁主题开关（想开几个开几个，其他全自动）
       Column({ space: 4 }) {
-        Row() {
-          Text(this.tr('订阅主题开关', 'Topic Switches'))
-            .fontSize(panelFontSize(12, this.readableUi))
-            .fontColor(this.c.sub)
-            .layoutWeight(1)
+        Row({ space: 4 }) {
+          Row({ space: 2 }) {
+            Text(this.tr('订阅主题开关', 'Topic Switches'))
+              .fontSize(panelFontSize(12, this.readableUi))
+              .fontColor(this.c.sub)
+            InfoTipButton({
+              title: this.tr('本地提醒与云端推送分工', 'Local vs Cloud Alerts'),
+              tip: this.tr('常规天象与空间站过境由端侧离线历算并走本地代理提醒（精准且不上传位置）；火箭发射、亮彗星与极光等突发动态由华为 Push 云端独占推送，两个通道互不重复。',
+                'Predictable sky events & station passes use local offline reminders; rocket launches, bright comets & aurora use Huawei Push exclusively with zero duplicates.'),
+              iconSize: 13
+            })
+          }.layoutWeight(1).alignItems(VerticalAlign.Center)
           Row({ space: 4 }) {
             Text(this.tr('仅重磅', 'Major only'))
               .fontSize(panelFontSize(11, this.readableUi))
@@ -345,41 +379,89 @@ export struct NotificationSection {
               this.highlightOnlyOn = !this.highlightOnlyOn
               this.onToggleHighlightOnly(this.highlightOnlyOn)
             })
-        }.width('100%').padding({ left: 2, right: 2, bottom: 2 })
+        }.width('100%').padding({ left: 2, right: 2, bottom: 2 }).alignItems(VerticalAlign.Center)
 
-        this.topicSwitchRow(
-          this.tr('流星雨极大', 'Meteor Shower Peaks'),
-          this.tr('极大前一晚 19:00 入夜前预告（绝不凌晨吵醒）', 'Evening before peak at 19:00'),
-          this.meteorOn,
-          (v: boolean) => { this.meteorOn = v; this.onToggleTopic('meteor', v) }
-        )
-        this.topicSwitchRow(
-          this.tr('行星冲日 / 大距 / 合月', 'Planets & Conjunctions'),
-          this.tr('西大距与明晨合相前一晚 20:00；昏后天象日落前', 'Pre-dawn alerts night before; evening events before sunset'),
-          this.planetOn,
-          (v: boolean) => { this.planetOn = v; this.onToggleTopic('planet', v) }
-        )
-        this.topicSwitchRow(
-          this.tr('满月、超级月亮与新月', 'Full Moon, Supermoon & New Moon'),
-          this.tr('傍晚月升前 17:30 提醒赏月 / 入夜暗空提醒', 'Before moonrise (17:30) or dark-sky evening'),
-          this.moonOn,
-          (v: boolean) => { this.moonOn = v; this.onToggleTopic('moon', v) }
-        )
-        this.topicSwitchRow(
-          this.tr('二十四节气与分至点', 'Solar Terms & Solstices'),
-          this.tr('交节当日早间 09:00（按所选地理区域区分南北半球）', 'Morning of node (hemisphere-aware)'),
-          this.solarTermOn,
-          (v: boolean) => { this.solarTermOn = v; this.onToggleTopic('solar_term', v) }
-        )
-        this.topicSwitchRow(
-          this.tr('空间站与亮卫星过境', 'Space Stations & Bright Passes'),
-          this.tr(`过境前 ${this.passLeadMinutes} 分钟临场倒计时 · 自动避开静默时段`, `${this.passLeadMinutes}m before pass · respects quiet hours`),
-          this.satelliteOn,
-          (v: boolean) => { this.satelliteOn = v; this.onToggleTopic('satellite', v) }
-        )
+        this.topicSwitchRow({
+          title: this.tr('流星雨极大', 'Meteor Showers'),
+          timingHint: this.tr('前一晚 19:00 预告 · 本地提醒', 'Night before 19:00 · Local'),
+          detailTip: this.tr('年度重点流星雨（如双子座、英仙座、象限仪座等）默认在极大前一晚 19:00 入夜前预告，不凌晨吵醒。开启「仅重磅」时仅保留 ZHR 较高的主要流星雨。',
+            'Annual major meteor showers alert at 19:00 the evening before peak without overnight disturbance.'),
+          isOn: this.meteorOn,
+          onFlip: (v: boolean) => { this.meteorOn = v; this.onToggleTopic('meteor', v) }
+        })
+        this.topicSwitchRow({
+          title: this.tr('行星冲日 / 大距 / 合月', 'Planets & Conjunctions'),
+          timingHint: this.tr('智能最佳窗口 · 本地提醒', 'Smart window · Local'),
+          detailTip: this.tr('西大距与明晨合相在前一晚 20:00 提醒提前准备；昏后行星伴月、冲日等在日落前提醒；日食与月食提前一天傍晚预告。完全由本机离线历算。',
+            'Pre-dawn elongations/conjunctions alert the evening before; evening events before sunset; eclipses 1 day ahead. Computed offline.'),
+          isOn: this.planetOn,
+          onFlip: (v: boolean) => { this.planetOn = v; this.onToggleTopic('planet', v) }
+        })
+        this.topicSwitchRow({
+          title: this.tr('满月、超级月亮与新月', 'Moon Phases'),
+          timingHint: this.tr('傍晚 17:30 赏月 · 本地提醒', 'Evening 17:30 · Local'),
+          detailTip: this.tr('满月与超级月亮在傍晚 17:30 月升前提醒赏月；新月在入夜前提醒最佳深空暗夜窗口。开启「仅重磅」时仅保留满月/超级月亮与新月。',
+            'Full/supermoons alert at 17:30 before moonrise; new moons alert before dark-sky evening.'),
+          isOn: this.moonOn,
+          onFlip: (v: boolean) => { this.moonOn = v; this.onToggleTopic('moon', v) }
+        })
+        this.topicSwitchRow({
+          title: this.tr('二十四节气与分至点', 'Solar Terms'),
+          timingHint: this.tr('交节当日 09:00 · 本地提醒', 'Morning 09:00 · Local'),
+          detailTip: this.tr('二十四节气及二分二至在交节当日早间 09:00 推送提醒，并根据当前所在南北半球自动匹配季节文案。',
+            'Alerts at 09:00 on each solar term / equinox / solstice with hemisphere-aware seasonal wording.'),
+          isOn: this.solarTermOn,
+          onFlip: (v: boolean) => { this.solarTermOn = v; this.onToggleTopic('solar_term', v) }
+        })
+        this.topicSwitchRow({
+          title: this.tr('空间站与亮卫星过境', 'Station Passes'),
+          timingHint: this.tr(`过境前 ${this.passLeadMinutes} 分钟 · 本地提醒`, `${this.passLeadMinutes}m before · Local`),
+          detailTip: this.tr(`按当前观测点实时计算国际空间站（ISS）与中国空间站（天宫）可见过境，提前 ${this.passLeadMinutes} 分钟提醒并自动避开静默时段；打开应用时临近 30 分钟内还会自动弹出 3D 轨道过境卡片。`,
+            `Computes visible ISS & Tiangong passes locally for your site, alerts ${this.passLeadMinutes}m ahead respecting quiet hours, and shows an in-app 3D orbit card within 30m.`),
+          isOn: this.satelliteOn,
+          onFlip: (v: boolean) => { this.satelliteOn = v; this.onToggleTopic('satellite', v) }
+        })
+        this.topicSwitchRow({
+          title: this.tr('火箭发射与航天任务', 'Rocket Launches'),
+          timingHint: this.tr('发射前 30 分钟 · 云端推送', '30m before T-0 · Cloud'),
+          detailTip: this.tr('走华为 Push Kit 云端订阅通道：追踪长征、神舟、天舟、力箭、快舟、星舰、猎鹰重型等重点轨道发射（自动过滤日常星链噪音），在发射前 30 分钟推送提醒。',
+            'Delivered via Huawei Push Kit cloud subscription 30m before notable orbital launches (Long March, Shenzhou, Starship, etc.).'),
+          isOn: this.rocketOn,
+          onFlip: (v: boolean) => { this.rocketOn = v; this.onToggleTopic('rocket', v) }
+        })
+        this.topicSwitchRow({
+          title: this.tr('彗星、极光与突发天象', 'Comets & Aurora'),
+          timingHint: this.tr('突发即时触达 · 云端推送', 'Live alerts · Cloud'),
+          detailTip: this.tr('走华为 Push Kit 云端订阅通道：监测 MPC 亮彗星过近日点、NOAA 地磁暴极光预警（按所在纬度智能过滤）以及突发流星暴雨/新星爆发，云端独占触达，不与本地提醒重复。',
+            'Delivered exclusively via Huawei Push Kit for bright MPC comets, latitude-filtered NOAA aurora storms, and sudden meteor outbursts.'),
+          isOn: this.transientOn,
+          onFlip: (v: boolean) => { this.transientOn = v; this.onToggleTopic('transient', v) }
+        })
 
-        if (this.astronomySubscriptionStatus.length > 0) { this.hint(this.t(this.astronomySubscriptionStatus)) }
-        if (this.satelliteSubscriptionStatus.length > 0) { this.hint(this.t(this.satelliteSubscriptionStatus)) }
+        if (this.cloudPushStatus.length > 0) {
+          Text(this.cloudPushStatus)
+            .fontSize(panelFontSize(10, this.readableUi))
+            .fontColor(this.c.accent)
+            .width('100%')
+            .padding({ left: 10, right: 10 })
+            .margin({ top: 2, bottom: 2 })
+        }
+        if (this.astronomySubscriptionStatus.length > 0) {
+          Text(this.t(this.astronomySubscriptionStatus))
+            .fontSize(panelFontSize(10, this.readableUi))
+            .fontColor(this.c.sub)
+            .width('100%')
+            .padding({ left: 10, right: 10 })
+            .margin({ bottom: 2 })
+        }
+        if (this.satelliteSubscriptionStatus.length > 0) {
+          Text(this.t(this.satelliteSubscriptionStatus))
+            .fontSize(panelFontSize(10, this.readableUi))
+            .fontColor(this.c.sub)
+            .width('100%')
+            .padding({ left: 10, right: 10 })
+            .margin({ bottom: 2 })
+        }
       }
         .width('100%')
         .padding(8)
@@ -582,54 +664,6 @@ export struct NotificationSection {
         .padding({ bottom: 8 })
         .backgroundColor(this.c.bg)
         .border({ width: 1, color: this.c.dividerSoft })
-        .borderRadius(UI_RADIUS_CARD)
-
-      // 5.5 实况窗倒计时（标准 TIMER 场景：状态栏胶囊 + 锁屏卡片）
-      Column({ space: 6 }) {
-        Row({ space: 6 }) {
-          Row({ space: 2 }) {
-            Text(this.tr('实况窗倒计时', 'Live View Countdown'))
-              .fontSize(panelFontSize(13, this.readableUi))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.c.text)
-            InfoTipButton({
-              title: this.tr('实况窗倒计时', 'Live View Countdown'),
-              tip: this.tr('采用鸿蒙系统原生计时（TIMER）实况窗：在状态栏胶囊与锁屏卡片同步展示过境升起/落下方位、最大仰角与实时倒计时，退后台零耗电。调测阶段需在 AGC 实况窗白名单登记测试设备并满 24 小时生效。',
-                'Uses native HarmonyOS TIMER Live View for status-bar capsule and lock-screen countdown with rise/set azimuth and peak elevation.')
-            })
-          }.layoutWeight(1).alignItems(VerticalAlign.Center)
-          if (this.liveViewActiveTitle.length > 0) {
-            this.action(this.tr('停止实况窗', 'Stop'), true, () => { this.onStopLiveView() })
-          }
-        }.width('100%')
-        if (this.liveViewActiveTitle.length > 0) {
-          Text(this.tr('当前运行中：', 'Active: ') + this.liveViewActiveTitle)
-            .fontSize(panelFontSize(11, this.readableUi))
-            .fontColor(this.c.accent)
-            .width('100%')
-        } else {
-          Text(this.tr('当卫星过境临近 30 分钟内，应用内会自动弹出 3D 地球轨道过境卡片并支持一键开启实况窗。',
-            'A 3D Earth orbit pass card pops up automatically within 30 min of an upcoming pass.'))
-            .fontSize(panelFontSize(10, this.readableUi))
-            .fontColor(this.c.sub)
-            .width('100%')
-        }
-        Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) } }) {
-          this.action(this.tr('空间站过境实况窗', 'Station Pass Live View'), true, () => { this.onStartSatLiveView() })
-          this.action(this.tr('暗适应 20 分钟', 'Dark Adapt 20m'), true, () => { this.onStartDarkAdaptLiveView() })
-          this.action(this.tr('预览过境卡片', 'Preview Pass Card'), true, () => { this.onPreviewSatPassCard() })
-        }.width('100%')
-        if (this.liveViewStatusText.length > 0) {
-          Text(this.liveViewStatusText)
-            .fontSize(panelFontSize(10, this.readableUi))
-            .fontColor(this.c.sub)
-            .width('100%')
-        }
-      }
-        .width('100%')
-        .padding({ left: 12, right: 10, top: 9, bottom: 9 })
-        .backgroundColor(this.c.bg)
-        .border({ width: 1, color: this.liveViewActiveTitle.length > 0 ? this.c.accent : this.c.dividerSoft })
         .borderRadius(UI_RADIUS_CARD)
 
       // 6. 桌面小组件工作台快捷入口

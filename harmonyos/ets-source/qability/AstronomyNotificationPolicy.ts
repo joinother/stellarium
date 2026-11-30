@@ -42,6 +42,8 @@ export interface NotificationPreferenceSnapshot {
   topicPlanet?: boolean
   topicMoon?: boolean
   topicSolarTerm?: boolean
+  topicRocket?: boolean
+  topicTransient?: boolean
   highlightOnly?: boolean
   timingMode?: string
   regionId?: string
@@ -56,6 +58,8 @@ export function validNotificationPreferences(value: unknown): value is Notificat
     (value.topicPlanet === undefined || typeof value.topicPlanet === 'boolean') &&
     (value.topicMoon === undefined || typeof value.topicMoon === 'boolean') &&
     (value.topicSolarTerm === undefined || typeof value.topicSolarTerm === 'boolean') &&
+    (value.topicRocket === undefined || typeof value.topicRocket === 'boolean') &&
+    (value.topicTransient === undefined || typeof value.topicTransient === 'boolean') &&
     (value.highlightOnly === undefined || typeof value.highlightOnly === 'boolean') &&
     (value.timingMode === undefined || value.timingMode === 'smart' || value.timingMode === 'day_before' || value.timingMode === 'just_in_time') &&
     (value.regionId === undefined || (typeof value.regionId === 'string' && value.regionId.length <= 64)) &&

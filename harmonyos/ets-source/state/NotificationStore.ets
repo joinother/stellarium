@@ -15,6 +15,8 @@ export class NotificationStore {
   topicPlanet: boolean = false
   topicMoon: boolean = false
   topicSolarTerm: boolean = false
+  topicRocket: boolean = false
+  topicTransient: boolean = false
   subscriptionHighlightOnly: boolean = false
   // 通知时机策略：'smart'（按天象最佳观测窗口）| 'day_before'（提前一天傍晚预告）| 'just_in_time'（临场前 1 小时）
   timingMode: string = 'smart'
@@ -35,6 +37,7 @@ export class NotificationStore {
   subscriptionBusy: boolean = false
   astronomySubscriptionStatus: string = ''
   satelliteSubscriptionStatus: string = ''
+  cloudPushStatus: string = ''
   astronomySubscriptionOk: boolean = false
   satelliteSubscriptionOk: boolean = false
   // 统一已预约事件 ID 列表（涵盖订阅、日历单场预约、以及桌面小组件预约，规范化后用于双向状态同步）

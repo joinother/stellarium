@@ -12,7 +12,7 @@ import { systemShare } from '@kit.ShareKit';
 import BuildProfile from 'BuildProfile';
 import qpa from 'libqohos.so';
 import { command, setEnv } from 'libentry.so';
-import { notifyLifecycle } from '../common/StellariumLifecycle';
+import { notifyLifecycle, publishPendingCardRoute } from '../common/StellariumLifecycle';
 import { WINDOW_BACKGROUND_COLOR } from './WindowChrome';
 import {LOG_DOMAIN, LOG_TAG, APP_ICP_FILING_NUMBER, APP_ICP_FILING_URL} from '../common/QtAppConstants';
 import { hasCurrentPrivacyConsent } from './PrivacyConsent';
@@ -255,18 +255,38 @@ export default class QAbility extends UIAbility {
     let outer: Record<string, Object> = {};
     if (want.parameters !== undefined && want.parameters !== null) outer = want.parameters;
     let nested: Record<string, Object> = {};
-    try {
-      const raw = outer['params'];
-      if (typeof raw === 'string') nested = JSON.parse(raw) as Record<string, Object>;
-      else if (raw !== null && typeof raw === 'object') nested = raw as Record<string, Object>;
-    } catch (_) { return; }
-    if (nested === null || Array.isArray(nested) || typeof nested !== 'object') return;
+    // 兼容卡片/本地提醒的 `params` 与华为 Push Kit 的平铺参数或 `data` 嵌套 JSON；
+    // 任一可选嵌套字段解析失败时绝不提前 return，以免丢弃外层直传的路由键。
+    for (const containerKey of ['params', 'data']) {
+      try {
+        const raw = outer[containerKey];
+        if (typeof raw === 'string' && raw.trim().length > 0) {
+          const parsed = JSON.parse(raw) as Record<string, Object>;
+          if (parsed !== null && !Array.isArray(parsed) && typeof parsed === 'object') {
+            for (const k of Object.keys(parsed)) {
+              if (nested[k] === undefined) nested[k] = parsed[k];
+            }
+          }
+        } else if (raw !== null && raw !== undefined && !Array.isArray(raw) && typeof raw === 'object') {
+          const obj = raw as Record<string, Object>;
+          for (const k of Object.keys(obj)) {
+            if (nested[k] === undefined) nested[k] = obj[k];
+          }
+        }
+      } catch (_) {}
+    }
     const parameters: Record<string, Object> = {};
     for (const key of ['panel', 'tab', 'positionMode', 'eventId', 'kind', 'target', 'eventAt', 'jd', 'observerPlanet', 'landingTitle', 'landingSource']) {
       const value = fallback?.[key] !== undefined ? fallback[key] : (outer[key] !== undefined ? outer[key] : nested[key]);
       if (value !== undefined) parameters[key] = value;
     }
-    if (typeof parameters['panel'] !== 'string') return;
+    if (typeof parameters['panel'] !== 'string') {
+      const paramKeys = Object.keys(outer).slice(0, 12).join(',');
+      if (paramKeys.length > 0) {
+        hilog.info(LOG_DOMAIN, LOG_TAG, '[push-route] no panel key in want; outerKeys=%{public}s', paramKeys);
+      }
+      return;
+    }
     const route: Record<string, Object> = {};
     route['panel'] = String(parameters['panel']).trim();
     route['routeId'] = Date.now().toString();
@@ -286,7 +306,11 @@ export default class QAbility extends UIAbility {
       const at = (jd - 2440587.5) * 86400000;
       if (Number.isFinite(new Date(at).getTime())) route['eventAt'] = new Date(Math.round(at)).toISOString();
     }
-    AppStorage.setOrCreate('stellariumCardRoute', JSON.stringify(route));
+    hilog.info(LOG_DOMAIN, LOG_TAG, '[push-route] queued panel=%{public}s kind=%{public}s source=%{public}s',
+      String(route['panel'] ?? ''), String(route['kind'] ?? ''), String(route['landingSource'] ?? ''));
+    const serialized = JSON.stringify(route);
+    AppStorage.setOrCreate('stellariumCardRoute', serialized);
+    publishPendingCardRoute(serialized);
   }
 
   private queueCliRequest(want: Want): void {
@@ -947,6 +971,7 @@ export default class QAbility extends UIAbility {
       AppStorage.setOrCreate('stellariumPrivacyNativeStartupAllowed', false);
       AppStorage.setOrCreate('stellariumStartupSkyReady', false);
       AppStorage.setOrCreate('stellariumStartupArtComplete', false);
+      AppStorage.setOrCreate('stellariumStartupSkyTargetsJson', '');
       AppStorage.setOrCreate('stellariumQtContentReady', false);
       AppStorage.setOrCreate('stellariumPrivacyHostReady', false);
       const mainWindow = await windowStage.getMainWindow();
@@ -1290,6 +1315,7 @@ export default class QAbility extends UIAbility {
     this.publishSystemFontScale(this.context.config?.fontSizeScale);
     hilog.info(LOG_DOMAIN, LOG_TAG, '[privacy-gate] ability created; Qt initialization is blocked pending consent');
     this.readEarlyNightMode();
+    AppStorage.setOrCreate('stellariumStartupLandscapeMode', this.readStartupLandscapeModeFromEngineConfig());
     AppStorage.setOrCreate('stellariumStartupPreparing', false);
     setConsentAcceptedListener(() => { void this.requestPrivacyThenStart(); });
     setStartupCanvasReadyListener(() => {
@@ -1324,6 +1350,72 @@ export default class QAbility extends UIAbility {
       AppStorage.setOrCreate('stellariumNightMode', nightMode);
     } catch (e) {
       AppStorage.setOrCreate('stellariumNightMode', false);
+    }
+  }
+
+  private readStartupLandscapeModeFromEngineConfig(): string {
+    try {
+      const appFilesDir = this.context.getApplicationContext().filesDir;
+      const candidates: string[] = [
+        appFilesDir + '/stellarium_userdir/config.ini',
+        this.context.filesDir + '/stellarium_userdir/config.ini'
+      ];
+      let text = '';
+      for (let i = 0; i < candidates.length; i++) {
+        try {
+          text = fileIo.readTextSync(candidates[i]);
+          if (text.length > 0) break;
+        } catch (_ignored) {}
+      }
+      if (text.length === 0) return 'guereins';
+
+      const parseBool = (key: string, fallback: boolean): boolean => {
+        const re = new RegExp(`^\\s*${key}\\s*=\\s*([A-Za-z0-9]+)`, 'm');
+        const m = text.match(re);
+        if (m === null || m.length < 2) return fallback;
+        const v = m[1].toLowerCase();
+        return v === 'true' || v === '1';
+      };
+      const hasFlagLandscape = /^\s*flag_landscape\s*=/m.test(text);
+      const flagGround = parseBool('flag_ground', true);
+      const showLandscape = hasFlagLandscape ? parseBool('flag_landscape', true) : flagGround;
+      const mistEnabled = parseBool('mist_horizon_enabled', true);
+      let resolved = 'guereins';
+      if (!showLandscape) {
+        resolved = mistEnabled ? 'mist' : 'none';
+      } else {
+        const autoSelect = parseBool('flag_landscape_autoselection', false);
+        const locMatch = text.match(/^\s*location\s*=\s*(.+)$/m);
+        let planetLandscape = '';
+        if (autoSelect && locMatch !== null && locMatch.length >= 2) {
+          const locLower = locMatch[1].toLowerCase();
+          const planets: string[] = ['moon', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'sun'];
+          for (let i = 0; i < planets.length; i++) {
+            if (locLower.includes(', ' + planets[i]) || locLower.trim() === planets[i]) {
+              planetLandscape = planets[i];
+              break;
+            }
+          }
+        }
+        if (planetLandscape.length > 0) {
+          resolved = planetLandscape;
+        } else {
+          // On Earth, setLandscape persists user selection into [landscape] saved_earth_landscape_id,
+          // which restoreSavedEarthLandscape restores on startup; fall back to init_location/landscape_name.
+          const savedEarthMatch = text.match(/^\s*saved_earth_landscape_id\s*=\s*([A-Za-z0-9_-]+)/m);
+          const nameMatch = text.match(/^\s*landscape_name\s*=\s*([A-Za-z0-9_-]+)/m);
+          if (savedEarthMatch !== null && savedEarthMatch.length >= 2 && savedEarthMatch[1].length > 0) {
+            resolved = savedEarthMatch[1].toLowerCase();
+          } else if (nameMatch !== null && nameMatch.length >= 2 && nameMatch[1].length > 0) {
+            resolved = nameMatch[1].toLowerCase();
+          }
+        }
+      }
+      hilog.info(LOG_DOMAIN, LOG_TAG, '[startup] landscape-mode=%{public}s showLandscape=%{public}s mist=%{public}s',
+        resolved, String(showLandscape), String(mistEnabled));
+      return resolved;
+    } catch (_e) {
+      return 'guereins';
     }
   }
 

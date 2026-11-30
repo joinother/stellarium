@@ -1107,7 +1107,7 @@ export struct SatellitePassAlertCard {
           .width('100%')
 
         Row({ space: 10 }) {
-          Button(this.isZh() ? '星图追踪' : 'Track in Sky', { type: ButtonType.Capsule })
+          Button(this.isZh() ? '稍后再看' : 'Dismiss', { type: ButtonType.Capsule })
             .layoutWeight(1)
             .height(38)
             .fontSize(13)
@@ -1115,23 +1115,17 @@ export struct SatellitePassAlertCard {
             .fontColor(this.c.isNight ? '#F2B2A4' : '#E6ECF5')
             .backgroundColor(this.c.isNight ? 'rgba(255, 96, 76, 0.16)' : 'rgba(255, 255, 255, 0.11)')
             .clickEffect({ level: ClickEffectLevel.LIGHT })
-            .onClick(() => { this.onTrackInSky() })
+            .onClick(() => { this.onDismiss() })
 
-          Button(this.liveViewActive
-            ? (this.isZh() ? '停止实况窗' : 'Stop Live View')
-            : (this.isZh() ? '开启实况窗' : 'Start Live View'), { type: ButtonType.Capsule })
-            .layoutWeight(1.2)
+          Button(this.isZh() ? '星图追踪' : 'Track in Sky', { type: ButtonType.Capsule })
+            .layoutWeight(1.3)
             .height(38)
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
-            .fontColor(this.liveViewActive
-              ? (this.c.isNight ? '#F2B2A4' : '#E6ECF5')
-              : (this.c.isNight ? '#1A0606' : '#08111F'))
-            .backgroundColor(this.liveViewActive
-              ? (this.c.isNight ? 'rgba(255, 96, 76, 0.22)' : 'rgba(255, 255, 255, 0.16)')
-              : (this.c.isNight ? '#FF6B4A' : '#EBF2FC'))
+            .fontColor(this.c.isNight ? '#1A0606' : '#08111F')
+            .backgroundColor(this.c.isNight ? '#FF6B4A' : '#EBF2FC')
             .clickEffect({ level: ClickEffectLevel.LIGHT })
-            .onClick(() => { this.onToggleLiveView() })
+            .onClick(() => { this.onTrackInSky() })
         }
           .width('100%')
       }

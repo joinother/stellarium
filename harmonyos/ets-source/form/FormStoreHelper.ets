@@ -49,7 +49,26 @@ function planetTimelineKey(planet: string): string {
   return CARD_TIMELINE_KEY + '_' + planet.trim().toLowerCase()
 }
 
-export function openFreshCardStore(context: common.Context): preferences.Preferences | undefined {
+let batchCardStore: preferences.Preferences | undefined = undefined
+let batchCardStoreDepth: number = 0
+
+export function beginCardStoreBatch(context: common.Context): void {
+  if (batchCardStoreDepth === 0) {
+    batchCardStore = openFreshCardStoreUncached(context)
+  }
+  batchCardStoreDepth += 1
+}
+
+export function endCardStoreBatch(): void {
+  if (batchCardStoreDepth > 0) {
+    batchCardStoreDepth -= 1
+  }
+  if (batchCardStoreDepth === 0) {
+    batchCardStore = undefined
+  }
+}
+
+function openFreshCardStoreUncached(context: common.Context): preferences.Preferences | undefined {
   try {
     preferences.removePreferencesFromCacheSync(context, CARD_STORE)
   } catch (_) {
@@ -61,6 +80,13 @@ export function openFreshCardStore(context: common.Context): preferences.Prefere
     hilog.warn(DOMAIN, TAG, 'openFreshCardStore failed: %{public}s', String(error))
     return undefined
   }
+}
+
+export function openFreshCardStore(context: common.Context): preferences.Preferences | undefined {
+  if (batchCardStoreDepth > 0 && batchCardStore !== undefined) {
+    return batchCardStore
+  }
+  return openFreshCardStoreUncached(context)
 }
 
 export function readFormConfig(context: common.Context, formId: string): CardInstanceConfig {
@@ -501,17 +527,22 @@ export function writeFormCalendarMonthOffset(context: common.Context, formId: st
 }
 
 export function resolveCardDataForForm(context: common.Context, formId: string, now: number = Date.now()): Record<string, string> {
-  const config = readFormConfig(context, formId)
-  const offsetHours = readFormTimeOffset(context, formId)
-  const card = resolveCardDataForConfig(context, config, now, offsetHours)
-  card['orreryDayOffset'] = String(readFormOrreryDays(context, formId))
-  card['orreryInnerOnly'] = readFormOrreryInner(context, formId) ? '1' : '0'
-  card['satPassIndex'] = String(readFormSatPassIndex(context, formId))
-  card['calendarMonthOffset'] = String(readFormCalendarMonthOffset(context, formId))
-  card['widgetRegionId'] = readWidgetRegionId(context)
-  const savedColor = readFormTextColor(context, formId)
-  if (savedColor.length > 0) {
-    card['textColor'] = savedColor
+  beginCardStoreBatch(context)
+  try {
+    const config = readFormConfig(context, formId)
+    const offsetHours = readFormTimeOffset(context, formId)
+    const card = resolveCardDataForConfig(context, config, now, offsetHours)
+    card['orreryDayOffset'] = String(readFormOrreryDays(context, formId))
+    card['orreryInnerOnly'] = readFormOrreryInner(context, formId) ? '1' : '0'
+    card['satPassIndex'] = String(readFormSatPassIndex(context, formId))
+    card['calendarMonthOffset'] = String(readFormCalendarMonthOffset(context, formId))
+    card['widgetRegionId'] = readWidgetRegionId(context)
+    const savedColor = readFormTextColor(context, formId)
+    if (savedColor.length > 0) {
+      card['textColor'] = savedColor
+    }
+    return card
+  } finally {
+    endCardStoreBatch()
   }
-  return card
 }

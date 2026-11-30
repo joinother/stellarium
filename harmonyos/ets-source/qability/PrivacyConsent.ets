@@ -10,7 +10,28 @@ export interface PrivacyConsentResult {
   errorCode?: number;
 }
 
+let cachedConsentValue: boolean | undefined = undefined;
+let cachedConsentUntilMs: number = 0;
+
+export function invalidatePrivacyConsentCache(): void {
+  cachedConsentValue = undefined;
+  cachedConsentUntilMs = 0;
+}
+
+export function primePrivacyConsentCache(ttlMs: number = 2500): boolean {
+  invalidatePrivacyConsentCache();
+  const accepted = hasCurrentPrivacyConsent();
+  if (ttlMs > 0) {
+    cachedConsentValue = accepted;
+    cachedConsentUntilMs = Date.now() + ttlMs;
+  }
+  return accepted;
+}
+
 export function hasCurrentPrivacyConsent(): boolean {
+  if (cachedConsentValue !== undefined && Date.now() < cachedConsentUntilMs) {
+    return cachedConsentValue;
+  }
   try {
     const management = privacyManager.getAppPrivacyMgmtInfo();
     return allHostedAgreementsAccepted(management, privacyManager.getAppPrivacyResult());
@@ -57,6 +78,7 @@ export function requestPrivacyConsent(
 async function performPrivacyConsentRequest(
   context: common.UIAbilityContext,
 ): Promise<PrivacyConsentResult> {
+  invalidatePrivacyConsentCache();
   try {
     hilog.info(LOG_DOMAIN, LOG_TAG, '[privacy-probe] phase=management-query-start');
     const management = privacyManager.getAppPrivacyMgmtInfo();

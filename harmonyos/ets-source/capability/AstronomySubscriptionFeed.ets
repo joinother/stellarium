@@ -64,10 +64,17 @@ interface SubscriptionMonthCacheEntry {
   expiresAt: number
 }
 
+interface SubscriptionSatelliteCacheEntry {
+  events: AstronomyCalendarEvent[]
+  observerKey: string
+  expiresAt: number
+}
+
 export class AstronomySubscriptionFeedLoader {
   private hooks: SubscriptionNativeHooks
   private monthCache: Map<string, SubscriptionMonthCacheEntry> = new Map()
   private monthRequests: Map<string, Promise<AstronomyCalendarEvent[]>> = new Map()
+  private satelliteCache: Map<string, SubscriptionSatelliteCacheEntry> = new Map()
   private cacheGeneration: number = 0
   constructor(hooks: SubscriptionNativeHooks) { this.hooks = hooks }
 
@@ -75,6 +82,7 @@ export class AstronomySubscriptionFeedLoader {
     this.cacheGeneration += 1
     this.monthCache.clear()
     this.monthRequests.clear()
+    this.satelliteCache.clear()
   }
 
   private loadMonth(range: CalendarMonth, language: string): Promise<AstronomyCalendarEvent[]> {
@@ -127,21 +135,9 @@ export class AstronomySubscriptionFeedLoader {
         if (generation !== this.cacheGeneration) throw new Error('Subscription month cache invalidated')
         cursor.setMonth(cursor.getMonth() + 1)
       }
-      const remoteEntries = this.hooks.remoteEntries !== undefined ? this.hooks.remoteEntries() : []
-      if (remoteEntries.length > 0) {
-        const obs = await this.hooks.observer().catch((): undefined => undefined)
-        const merged = mergeRemoteCalendarEvents(events, remoteEntries, {
-          rangeStart: from,
-          rangeEnd: until,
-          observerPlanet: 'Earth',
-          observerLatitude: obs?.latitude,
-          observerLongitude: obs?.longitude,
-          regionId: obs?.regionId,
-          language: language,
-          nowMs: Date.now()
-        })
-        return { events: merged, generatedAt: Date.now() }
-      }
+      // 云端动态天象（亮彗星 / 极光地磁暴 / 突发事件）在天象日历里仍照常展示并支持手动单场预约；
+      // 但自动提醒渠道已统一交由华为 Push Kit 云端订阅（topicTransient）独占触发，
+      // 不再混入端侧本地代理提醒自动对账，彻底避免同一天象双渠道重复推送。
       return { events: events, generatedAt: Date.now() }
     }
     const observer = await this.hooks.observer()
@@ -149,6 +145,13 @@ export class AstronomySubscriptionFeedLoader {
     if (!observer || !observer.key.trim() || satelliteIds.length === 0 || satelliteIds.length > 8) {
       throw new Error('A chosen observer and one to eight satellite IDs are required')
     }
+    const satCacheKey = observer.key + '|' + satelliteIds.join(',')
+    const satCached = this.satelliteCache.get(satCacheKey)
+    if (satCached !== undefined && satCached.expiresAt > Date.now()) {
+      const validEvents = satCached.events.filter((ev: AstronomyCalendarEvent) => ev.at > from && ev.at < until)
+      return { events: validEvents, generatedAt: Date.now(), observerKey: observer.key }
+    }
+    const generation = this.cacheGeneration
     for (const id of satelliteIds) {
       if (!/^\d{1,9}$/.test(id)) throw new Error('Invalid NORAD ID')
       const response = await this.hooks.request('getSatellitePasses', JSON.stringify({
@@ -164,7 +167,6 @@ export class AstronomySubscriptionFeedLoader {
       const timestamp = /(?:Z|[+-]\d{2}:\d{2})$/.test(data.calculatedAt) ? data.calculatedAt : data.calculatedAt + 'Z'
       const calculatedAt = Date.parse(timestamp)
       if (!Number.isFinite(calculatedAt) || Math.abs(calculatedAt - from) > 120000) throw new Error('Satellite prediction uses simulation time')
-      if ((await this.hooks.observer())?.key !== observer.key) throw new Error('Observer changed during prediction')
       for (const pass of data.passes) {
         if (!pass || pass.visible !== true || pass.ongoing === true) continue
         if (!Number.isFinite(pass.startJD)) throw new Error('Invalid satellite pass time')
@@ -176,6 +178,20 @@ export class AstronomySubscriptionFeedLoader {
           title: data.name || data.englishName || id, body: '', at: at, jd: targetJD,
           target: data.englishName || id, panel: 'satellites', tab: 0
         })
+      }
+    }
+    if ((await this.hooks.observer())?.key !== observer.key) throw new Error('Observer changed during prediction')
+    if (generation === this.cacheGeneration) {
+      this.satelliteCache.set(satCacheKey, {
+        events: events.slice(),
+        observerKey: observer.key,
+        expiresAt: Date.now() + 3 * 60000
+      })
+      while (this.satelliteCache.size > 4) {
+        for (const oldest of this.satelliteCache) {
+          this.satelliteCache.delete(oldest[0])
+          break
+        }
       }
     }
     return { events: events, generatedAt: Date.now(), observerKey: observer.key }

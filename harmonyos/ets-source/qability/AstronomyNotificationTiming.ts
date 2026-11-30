@@ -16,7 +16,7 @@ import { isQuietMinute } from './AstronomyNotificationPolicy'
 
 export type NotificationTimingMode = 'smart' | 'day_before' | 'just_in_time'
 
-export type NotificationTopicId = 'meteor' | 'planet' | 'moon' | 'solar_term' | 'satellite'
+export type NotificationTopicId = 'meteor' | 'planet' | 'moon' | 'solar_term' | 'satellite' | 'rocket' | 'transient'
 
 export type SubscriptionPresetId = 'recommended' | 'stations' | 'dark_sky' | 'paused'
 
@@ -26,6 +26,8 @@ export interface SubscriptionTopicFlags {
   moon: boolean
   solarTerm: boolean
   satellite: boolean
+  rocket?: boolean
+  transient?: boolean
   highlightOnly: boolean
 }
 
@@ -47,9 +49,9 @@ export const SUBSCRIPTION_PRESETS: SubscriptionPresetDefinition[] = [
     id: 'recommended',
     labelZh: '观星推荐',
     labelEn: 'Recommended',
-    summaryZh: '流星雨、行星冲合、超级满月与空间站，自动按最佳窗口提醒',
-    summaryEn: 'Meteors, planets, supermoons & space stations at optimal windows',
-    flags: { meteor: true, planet: true, moon: true, solarTerm: false, satellite: true, highlightOnly: true },
+    summaryZh: '流星雨、亮彗星突发天象、火箭发射、行星冲合与空间站，按最佳窗口提醒',
+    summaryEn: 'Meteors, comets/aurora alerts, rocket launches, planets & space stations',
+    flags: { meteor: true, planet: true, moon: true, solarTerm: false, satellite: true, rocket: true, transient: true, highlightOnly: true },
     passLeadMinutes: 10,
     timingMode: 'smart',
     dndEnabled: true,
@@ -59,9 +61,9 @@ export const SUBSCRIPTION_PRESETS: SubscriptionPresetDefinition[] = [
     id: 'stations',
     labelZh: '追空间站',
     labelEn: 'Space Stations',
-    summaryZh: '专注国际空间站与天宫可见过境，提前 10 分钟提醒且避开深夜',
-    summaryEn: 'ISS & Tiangong visible passes, 10 min lead with quiet hours',
-    flags: { meteor: false, planet: false, moon: false, solarTerm: false, satellite: true, highlightOnly: false },
+    summaryZh: '专注国际空间站、天宫可见过境与重点火箭发射提醒，自动避开深夜',
+    summaryEn: 'ISS & Tiangong passes plus major rocket launches with quiet hours',
+    flags: { meteor: false, planet: false, moon: false, solarTerm: false, satellite: true, rocket: true, transient: false, highlightOnly: false },
     passLeadMinutes: 10,
     timingMode: 'smart',
     dndEnabled: true,
@@ -71,9 +73,9 @@ export const SUBSCRIPTION_PRESETS: SubscriptionPresetDefinition[] = [
     id: 'dark_sky',
     labelZh: '暗夜深空',
     labelEn: 'Dark Sky',
-    summaryZh: '新月暗夜、流星雨极大与行星冲日，前一日傍晚提前规划',
-    summaryEn: 'New moon dark nights, meteor peaks & oppositions planned a day ahead',
-    flags: { meteor: true, planet: true, moon: true, solarTerm: false, satellite: false, highlightOnly: false },
+    summaryZh: '新月暗夜、流星雨极大、亮彗星与极光预警，前一日傍晚提前规划',
+    summaryEn: 'New moon dark nights, meteor peaks, bright comets & aurora alerts',
+    flags: { meteor: true, planet: true, moon: true, solarTerm: false, satellite: false, rocket: false, transient: true, highlightOnly: false },
     passLeadMinutes: 10,
     timingMode: 'day_before',
     dndEnabled: true,
@@ -83,9 +85,9 @@ export const SUBSCRIPTION_PRESETS: SubscriptionPresetDefinition[] = [
     id: 'paused',
     labelZh: '全部暂停',
     labelEn: 'Pause All',
-    summaryZh: '关闭所有自动订阅，仅保留你手动预约的单场提醒',
-    summaryEn: 'Disable automatic subscriptions while keeping manual reminders',
-    flags: { meteor: false, planet: false, moon: false, solarTerm: false, satellite: false, highlightOnly: false },
+    summaryZh: '关闭所有自动订阅与云端推送，仅保留你手动预约的单场提醒',
+    summaryEn: 'Disable automatic & cloud subscriptions while keeping manual reminders',
+    flags: { meteor: false, planet: false, moon: false, solarTerm: false, satellite: false, rocket: false, transient: false, highlightOnly: false },
     passLeadMinutes: 10,
     timingMode: 'smart',
     dndEnabled: true,
@@ -191,20 +193,29 @@ export function hasAnyAstronomyTopic(flags: SubscriptionTopicFlags): boolean {
   return flags.meteor || flags.planet || flags.moon || flags.solarTerm
 }
 
+export function hasAnyCloudPushTopic(flags: SubscriptionTopicFlags): boolean {
+  return flags.rocket === true || flags.transient === true || flags.meteor
+}
+
 export function activePresetIdForFlags(
   flags: SubscriptionTopicFlags,
   timingMode: NotificationTimingMode
 ): SubscriptionPresetId | 'custom' {
-  if (!flags.meteor && !flags.planet && !flags.moon && !flags.solarTerm && !flags.satellite) {
+  if (!flags.meteor && !flags.planet && !flags.moon && !flags.solarTerm && !flags.satellite &&
+    flags.rocket !== true && flags.transient !== true) {
     return 'paused'
   }
   for (let i = 0; i < SUBSCRIPTION_PRESETS.length; i++) {
     const p = SUBSCRIPTION_PRESETS[i]
+    const rocketMatches = flags.rocket === undefined || (p.flags.rocket === true) === flags.rocket
+    const transientMatches = flags.transient === undefined || (p.flags.transient === true) === flags.transient
     if (p.flags.meteor === flags.meteor &&
       p.flags.planet === flags.planet &&
       p.flags.moon === flags.moon &&
       p.flags.solarTerm === flags.solarTerm &&
       p.flags.satellite === flags.satellite &&
+      rocketMatches &&
+      transientMatches &&
       p.flags.highlightOnly === flags.highlightOnly &&
       (p.id === 'stations' || p.timingMode === timingMode)) {
       return p.id
