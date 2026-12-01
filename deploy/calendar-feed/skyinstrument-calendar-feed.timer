@@ -1,10 +1,10 @@
 [Unit]
-Description=Refresh Skyinstrument astronomy calendar feed every 2 hours
+Description=Refresh Skyinstrument astronomy calendar feed every 30 minutes
 
 [Timer]
 OnBootSec=2min
-OnUnitActiveSec=2h
-RandomizedDelaySec=120
+OnUnitActiveSec=30min
+RandomizedDelaySec=60
 Persistent=true
 Unit=skyinstrument-calendar-feed.service
 

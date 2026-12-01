@@ -1,7 +1,9 @@
 // Push Kit V3 云端订阅同步服务（与 https://skyinstrument.cn/push/v1/subscription 同步）。
-// 仅在用户同意隐私协议、开启系统通知且启用云端推送主题（火箭发射 / 彗星与突发天象 / 流星雨极大）时，
-// 上传匿名 Push Token、所选主题开关、静默时段与可选粗粒度纬度（整数度，用于极光可见纬度过滤）；
-// 当用户全部关闭或撤回隐私同意时自动退订并删除云端记录。
+// 仅在用户同意隐私协议、开启系统通知且启用云端推送主题（火箭发射 / 彗星与突发天象 / 空间站过境云端续接 / 流星雨极大兜底）时，
+// 上传匿名 Push Token、所选主题开关与静默时段：
+// - 开启「空间站与亮卫星过境」时，附带模糊到约 5 km（0.05° 网格）的粗略坐标与本机代理提醒覆盖截止时间，用于超过 2 天未打开应用时的云端续接；
+// - 未开启空间站过境时，绝不上传经度，仅在开启极光/突发天象时上传 1° 整数纬度；
+// - 当用户全部关闭或撤回隐私同意时自动退订并删除云端记录。
 
 import { http } from '@kit.NetworkKit'
 import hilog from '@ohos.hilog'
@@ -19,17 +21,22 @@ export interface CloudPushSyncInput {
   topicRocket: boolean
   topicTransient: boolean
   topicMeteor: boolean
+  topicSatellite?: boolean
   topicPlanet: boolean
   topicMoon: boolean
   /** 仅当端侧本地代理提醒权限不可用时，才把年度流星雨极大交给云端兜底，避免与本地提醒双响。 */
   localReminderUnavailable?: boolean
+  /** 端侧本地代理提醒已覆盖的空间站过境截止时间戳（ms），云端自动跳过该时间之前的过境，实现零重复续接。 */
+  localSatelliteCoveredUntilMs?: number
   highlightOnly: boolean
   timingMode: string
+  passLeadMinutes?: number
   dndEnabled: boolean
   dndSatelliteOnly: boolean
   dndStartMinutes: number
   dndEndMinutes: number
   coarseLat?: number
+  coarseLon?: number
   language: string
 }
 
@@ -45,6 +52,7 @@ interface CloudPushTopicPayload {
   rocket: boolean
   transient: boolean
   meteor: boolean
+  satellite: boolean
   planet: boolean
   moon: boolean
 }
@@ -54,12 +62,15 @@ interface CloudPushRequestBody {
   topics: CloudPushTopicPayload
   highlightOnly: boolean
   timingMode: string
+  passLeadMinutes: number
   dndEnabled: boolean
   dndSatelliteOnly: boolean
   dndStartMinutes: number
   dndEndMinutes: number
   utcOffsetMinutes: number
   coarseLat: number | null
+  coarseLon: number | null
+  localSatelliteCoveredUntilMs: number
   language: string
 }
 
@@ -94,29 +105,67 @@ export class CloudPushSubscriptionService {
     return input.topicMeteor && input.localReminderUnavailable === true
   }
 
+  private cloudSatelliteEnabled(input: CloudPushSyncInput): boolean {
+    return input.topicSatellite === true
+  }
+
   private hasActiveCloudTopics(input: CloudPushSyncInput): boolean {
-    return input.notificationEnabled && (input.topicRocket || input.topicTransient || this.cloudMeteorEnabled(input))
+    return input.notificationEnabled && (
+      input.topicRocket ||
+      input.topicTransient ||
+      this.cloudSatelliteEnabled(input) ||
+      this.cloudMeteorEnabled(input)
+    )
+  }
+
+  private fuzz5km(value: number | undefined, minVal: number, maxVal: number): number | null {
+    if (value === undefined || !Number.isFinite(value)) return null
+    const clamped = Math.min(maxVal, Math.max(minVal, value))
+    return Math.round(clamped * 20) / 20
+  }
+
+  private resolveCoarseCoords(input: CloudPushSyncInput): [number | null, number | null] {
+    if (this.cloudSatelliteEnabled(input)) {
+      return [
+        this.fuzz5km(input.coarseLat, -90, 90),
+        this.fuzz5km(input.coarseLon, -180, 180)
+      ]
+    }
+    if (input.topicTransient && input.coarseLat !== undefined && Number.isFinite(input.coarseLat)) {
+      return [Math.min(90, Math.max(-90, Math.round(input.coarseLat))), null]
+    }
+    return [null, null]
   }
 
   private computeDigest(input: CloudPushSyncInput, token: string): string {
-    const coarseLat = input.coarseLat !== undefined && Number.isFinite(input.coarseLat)
-      ? Math.round(input.coarseLat)
-      : 'none'
+    const coords = this.resolveCoarseCoords(input)
+    const coarseLat = coords[0] !== null ? String(coords[0]) : 'none'
+    const coarseLon = coords[1] !== null ? String(coords[1]) : 'none'
+    const passLead = input.passLeadMinutes !== undefined && Number.isFinite(input.passLeadMinutes)
+      ? Math.min(60, Math.max(0, Math.round(input.passLeadMinutes)))
+      : 10
+    const horizonBucket = input.localSatelliteCoveredUntilMs !== undefined && input.localSatelliteCoveredUntilMs > 0
+      ? Math.floor(input.localSatelliteCoveredUntilMs / (6 * 3600000))
+      : 0
     const utcOffset = -new Date().getTimezoneOffset()
     return [
       token,
       input.notificationEnabled ? '1' : '0',
       input.topicRocket ? '1' : '0',
       input.topicTransient ? '1' : '0',
+      this.cloudSatelliteEnabled(input) ? '1' : '0',
       this.cloudMeteorEnabled(input) ? '1' : '0',
       input.highlightOnly ? '1' : '0',
       input.timingMode,
+      String(passLead),
       input.dndEnabled ? '1' : '0',
       input.dndSatelliteOnly ? '1' : '0',
       String(input.dndStartMinutes),
       String(input.dndEndMinutes),
       String(utcOffset),
-      String(coarseLat),
+      coarseLat,
+      coarseLon,
+      String(horizonBucket),
       input.language
     ].join('|')
   }
@@ -207,26 +256,38 @@ export class CloudPushSubscriptionService {
       }
     }
 
-    const coarseLat = input.coarseLat !== undefined && Number.isFinite(input.coarseLat)
-      ? Math.min(90, Math.max(-90, Math.round(input.coarseLat)))
-      : null
+    const coords = this.resolveCoarseCoords(input)
+    const satOn = this.cloudSatelliteEnabled(input)
+    const passLeadMinutes = input.passLeadMinutes !== undefined && Number.isFinite(input.passLeadMinutes)
+      ? Math.min(60, Math.max(0, Math.round(input.passLeadMinutes)))
+      : 10
+    const localSatelliteCoveredUntilMs = satOn &&
+      input.localSatelliteCoveredUntilMs !== undefined &&
+      Number.isFinite(input.localSatelliteCoveredUntilMs) &&
+      input.localSatelliteCoveredUntilMs > 0
+      ? Math.round(input.localSatelliteCoveredUntilMs)
+      : 0
     const body: CloudPushRequestBody = {
       token,
       topics: {
         rocket: input.topicRocket,
         transient: input.topicTransient,
         meteor: this.cloudMeteorEnabled(input),
+        satellite: satOn,
         planet: false,
         moon: false
       },
       highlightOnly: input.highlightOnly,
       timingMode: input.timingMode,
+      passLeadMinutes,
       dndEnabled: input.dndEnabled,
       dndSatelliteOnly: input.dndSatelliteOnly,
       dndStartMinutes: input.dndStartMinutes,
       dndEndMinutes: input.dndEndMinutes,
       utcOffsetMinutes: -new Date().getTimezoneOffset(),
-      coarseLat,
+      coarseLat: coords[0],
+      coarseLon: coords[1],
+      localSatelliteCoveredUntilMs,
       language: isZh ? 'zh' : 'en'
     }
 
@@ -262,6 +323,7 @@ export class CloudPushSubscriptionService {
 
   private formatActiveStatus(input: CloudPushSyncInput, isZh: boolean): string {
     const names: string[] = []
+    if (this.cloudSatelliteEnabled(input)) names.push(isZh ? '空间站过境(云端续接)' : 'Station Passes (cloud)')
     if (input.topicRocket) names.push(isZh ? '火箭发射' : 'Launches')
     if (input.topicTransient) names.push(isZh ? '彗星/极光突发' : 'Comets & Aurora')
     if (this.cloudMeteorEnabled(input)) names.push(isZh ? '流星雨极大(云端兜底)' : 'Meteors (cloud fallback)')

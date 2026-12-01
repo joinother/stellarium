@@ -187,7 +187,7 @@ export async function fetchUpcomingRocketEvents(nowMs = Date.now()) {
         bodyEn: `Subscribed rocket launch: ${rawTitle} scheduled at ${new Date(netMs).toISOString().slice(5, 16).replace('T', ' ')} UTC from ${item?.location || 'launch site'}.`,
         clickData: {
           panel: 'calendar',
-          eventId: `rocket:ll2:${item.id}`,
+          eventId: `remote:rocket:ll2:${item.id}`,
           kind: 'spaceflight',
           target: 'ISS (ZARYA)',
           eventAt: new Date(netMs).toISOString(),
@@ -222,6 +222,9 @@ export function loadCalendarFeedEvents(nowMs = Date.now(), feedPath = CALENDAR_F
       const isComet = kind === 'comet-alert' || kind === 'comet-event';
       const isMeteor = kind === 'meteor-peak' || kind === 'meteor-outburst';
       const isRocket = kind === 'rocket-launch' || kind === 'spaceflight';
+      // LL2 launches in calendar feed are already scheduled with T-30m precision by fetchUpcomingRocketEvents;
+      // skip here so we never double-notify or fire days in advance.
+      if (isRocket && String(entry.id).startsWith('remote:rocket:ll2:')) continue;
 
       const topic = isRocket
         ? 'rocket'
@@ -234,14 +237,19 @@ export function loadCalendarFeedEvents(nowMs = Date.now(), feedPath = CALENDAR_F
         : null;
 
       // Transient alerts (aurora / bright comet / sudden outburst) should fire as soon as active
-      // within [at - 3d, expiresAt] for comets, or [at - 12h, endAt] for aurora
-      const windowBeforeMs = isAurora ? 12 * HOUR_MS : 3 * DAY_MS;
+      // within [at - 3d, expiresAt] for comets, or [at - 12h, endAt] for aurora.
+      // Curated rocket launches fire in the standard T-45m .. T-5m liftoff window.
+      const windowBeforeMs = isRocket ? 45 * 60000 : isAurora ? 12 * HOUR_MS : 3 * DAY_MS;
       const endAt = Number(entry.endAt || atMs + 2 * DAY_MS);
-      const windowAfterMs = Math.max(HOUR_MS, endAt - atMs);
+      const windowAfterMs = isRocket ? 5 * 60000 : Math.max(HOUR_MS, endAt - atMs);
 
-      const titleZh = `订阅天象 · ${String(entry.title || '突发天象')}`.slice(0, 56);
+      const titleZh = isRocket
+        ? `火箭发射订阅 · ${String(entry.title || '航天发射')}`.slice(0, 56)
+        : `订阅天象 · ${String(entry.title || '突发天象')}`.slice(0, 56);
       const bodyZh = `您订阅的天象提醒：${String(entry.body || entry.title || '')}`.slice(0, 210);
-      const titleEn = `Subscribed Alert · ${String(entry.titleEn || entry.title || 'Sky Alert')}`.slice(0, 56);
+      const titleEn = isRocket
+        ? `Subscribed Launch · ${String(entry.titleEn || entry.title || 'Launch')}`.slice(0, 56)
+        : `Subscribed Alert · ${String(entry.titleEn || entry.title || 'Sky Alert')}`.slice(0, 56);
       const bodyEn = `Subscribed sky alert: ${String(entry.bodyEn || entry.body || '')}`.slice(0, 210);
 
       const target = String(entry.target || '').trim();
@@ -256,7 +264,7 @@ export function loadCalendarFeedEvents(nowMs = Date.now(), feedPath = CALENDAR_F
         minLat,
         windowBeforeMs,
         windowAfterMs,
-        immediateIfActive: true,
+        immediateIfActive: !isRocket,
         titleZh,
         bodyZh,
         titleEn,

@@ -370,8 +370,8 @@ export struct NotificationSection {
               .fontColor(this.c.sub)
             InfoTipButton({
               title: this.tr('本地提醒与云端推送分工', 'Local vs Cloud Alerts'),
-              tip: this.tr('常规天象与空间站过境由端侧离线历算并走本地代理提醒（精准且不上传位置）；火箭发射、亮彗星与极光等突发动态由华为 Push 云端独占推送，两个通道互不重复。',
-                'Predictable sky events & station passes use local offline reminders; rocket launches, bright comets & aurora use Huawei Push exclusively with zero duplicates.'),
+              tip: this.tr('常规天文事件由端侧离线历算并走本地代理提醒（不上传位置）；空间站过境采用「本地优先 + 云端续接」混合模式（近期打开由本地提醒，超过 2 天未开 App 时按约 5 km 模糊网格由华为 Push 自动续接）；火箭发射、亮彗星与极光等突发动态由华为 Push 云端独占推送，全程零重复。',
+                'Predictable sky events run fully offline; station passes use local reminders first and seamlessly hand off to Huawei Push (using a 5 km fuzzed grid) if the app is unopened for >2 days; launches, comets & aurora use Huawei Push exclusively with zero duplicates.'),
               iconSize: 13
             })
           }.layoutWeight(1).alignItems(VerticalAlign.Center)
@@ -425,9 +425,9 @@ export struct NotificationSection {
         })
         this.topicSwitchRow({
           title: this.tr('空间站与亮卫星过境', 'Station Passes'),
-          timingHint: this.tr(`过境前 ${this.passLeadMinutes} 分钟 · 本地提醒`, `${this.passLeadMinutes}m before · Local`),
-          detailTip: this.tr(`按当前观测点实时计算国际空间站（ISS）与中国空间站（天宫）可见过境，提前 ${this.passLeadMinutes} 分钟提醒并自动避开静默时段；打开应用时临近 30 分钟内还会自动弹出 3D 轨道过境卡片。`,
-            `Computes visible ISS & Tiangong passes locally for your site, alerts ${this.passLeadMinutes}m ahead respecting quiet hours, and shows an in-app 3D orbit card within 30m.`),
+          timingHint: this.tr(`峰值前 ${this.passLeadMinutes} 分钟 · 本地+云端续接`, `${this.passLeadMinutes}m before peak · Hybrid`),
+          detailTip: this.tr(`按当前观测点计算国际空间站（ISS）与中国空间站（天宫）可见过境，在最亮峰值前 ${this.passLeadMinutes} 分钟提醒并避开静默时段。近期使用时由本机离线提醒；超过 2 天未打开应用时，通过华为 Push 按约 5 km 模糊网格自动续接推送（仅绑定匿名推送令牌，不上传精确位置）。`,
+            `Tracks visible ISS & Tiangong passes ${this.passLeadMinutes}m before peak respecting quiet hours. Uses offline local reminders first and hands off to Huawei Push via a 5 km fuzzed grid if the app stays closed for >2 days.`),
           isOn: this.satelliteOn,
           onFlip: (v: boolean) => { this.satelliteOn = v; this.onToggleTopic('satellite', v) }
         })

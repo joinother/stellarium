@@ -145,8 +145,8 @@ export function calendarCategoriesForPlanet(observerPlanet: string): CalendarFil
 }
 
 export function calendarCategoryOfKind(kind: string): CalendarFilterCategory {
-  if (kind === 'rocket-launch') return 'rocket'
-  if (kind === 'aurora-alert' || kind === 'comet-event' || kind === 'spaceflight' ||
+  if (kind === 'rocket-launch' || kind === 'spaceflight') return 'rocket'
+  if (kind === 'aurora-alert' || kind === 'comet-event' || kind === 'comet-alert' ||
     kind === 'transient' || kind === 'editorial') return 'dynamic'
   if (kind === 'solar-eclipse' || kind === 'lunar-eclipse' || kind === 'companion-eclipse') return 'eclipse'
   if (kind === 'moon-phase') return 'moon'
@@ -160,8 +160,8 @@ export function calendarCategoryOfKind(kind: string): CalendarFilterCategory {
 
 export function isHighlightCalendarEvent(event: CalendarFilterableEvent): boolean {
   if (event.remoteHighlight === true) return true
-  if (event.kind === 'rocket-launch') return true
-  if (event.kind === 'aurora-alert' || event.kind === 'comet-event' || event.kind === 'spaceflight') return true
+  if (event.kind === 'rocket-launch' || event.kind === 'spaceflight') return true
+  if (event.kind === 'aurora-alert' || event.kind === 'comet-event' || event.kind === 'comet-alert') return true
   if (event.kind === 'solar-eclipse' || event.kind === 'lunar-eclipse' ||
     event.kind === 'meteor-peak' || event.kind === 'companion-eclipse') return true
   if (event.kind === 'moon-phase' || event.kind === 'companion-phase') return event.isSupermoon === true

@@ -12,16 +12,33 @@ import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/pro
 import { dirname, resolve } from 'node:path';
 
 const NOAA_KP_FORECAST_URL = 'https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json';
+const LAUNCH_LIBRARY_URL = 'https://ll.thespacedevs.com/2.2.0/launch/upcoming/?limit=25&mode=list';
 const VALID_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9:._-]{1,127}$/;
 const VALID_ACTIONS = new Set(['upsert', 'enrich', 'retract']);
 const MAX_ENTRIES = 200;
 const DAY_MS = 86400000;
+const HOUR_MS = 3600000;
+
+const CHINA_LSP_PATTERNS = [
+  /china/i, /casc/i, /casic/i, /expace/i, /landspace/i, /galactic energy/i,
+  /orienspace/i, /space pioneer/i, /cas space/i, /i-space/i, /deep blue/i,
+  /jiuquan/i, /wenchang/i, /xichang/i, /taiyuan/i, /haiyang/i, /long march/i,
+  /shenzhou/i, /tianzhou/i, /chang'e/i, /zhuque/i, /ceres/i, /kuaizhou/i, /lijian/i,
+];
+const LANDMARK_LAUNCH_PATTERNS = [
+  /starship/i, /super heavy/i, /falcon heavy/i, /crew dragon/i, /artemis/i,
+  /\bsls\b/i, /new glenn/i, /ariane 6/i, /vulcan/i, /soyuz ms/i, /progress ms/i,
+  /cygnus/i, /cargo dragon/i, /h3\b/i, /lvm3/i, /gaganyaan/i, /neutron/i,
+  /tianwen/i, /lunar/i, /mars/i, /jupiter/i, /comet/i, /telescope/i, /observatory/i,
+];
+const ROUTINE_NOISE_PATTERNS = [/starlink group/i, /oneweb/i, /kuiper/i];
 
 function parseArgs(argv) {
   const opts = {
     input: resolve(dirname(new URL(import.meta.url).pathname), 'curated-events.json'),
     out: '',
     withNoaa: false,
+    withLaunches: false,
     mpcComets: '',
     validateOnly: false,
     dryRun: false,
@@ -32,12 +49,158 @@ function parseArgs(argv) {
     if (arg === '--input' && argv[i + 1]) opts.input = resolve(argv[++i]);
     else if (arg === '--out' && argv[i + 1]) opts.out = resolve(argv[++i]);
     else if (arg === '--with-noaa') opts.withNoaa = true;
+    else if (arg === '--with-launches') opts.withLaunches = true;
     else if (arg === '--mpc-comets' && argv[i + 1]) opts.mpcComets = argv[++i];
     else if (arg === '--validate-only') opts.validateOnly = true;
     else if (arg === '--dry-run') opts.dryRun = true;
     else if (arg === '--now' && argv[i + 1]) opts.nowMs = Number(argv[++i]);
   }
   return opts;
+}
+
+function isNotableLaunch(launch) {
+  const statusId = Number(launch?.status?.id ?? 0);
+  if (statusId !== 1 && statusId !== 8) return false;
+  const text = `${launch?.name || ''} ${launch?.lsp_name || ''} ${launch?.mission || ''} ${launch?.location || ''}`;
+  if (CHINA_LSP_PATTERNS.some(re => re.test(text))) return true;
+  if (LANDMARK_LAUNCH_PATTERNS.some(re => re.test(text))) return true;
+  if (ROUTINE_NOISE_PATTERNS.some(re => re.test(text))) return false;
+  const mtype = String(launch?.mission_type || '').toLowerCase();
+  return ['human exploration', 'planetary science', 'astrophysics', 'resupply', 'heliophysics'].includes(mtype);
+}
+
+function isHighlightLaunch(launch) {
+  const text = `${launch?.name || ''} ${launch?.lsp_name || ''} ${launch?.mission || ''}`;
+  return /shenzhou|tianzhou|chang'e|tianwen|starship|falcon heavy|crew dragon|artemis|sls|new glenn|soyuz ms|long march 5|long march 7|long march 10/i.test(text);
+}
+
+function localizeLaunchLocation(location) {
+  const loc = String(location || '');
+  if (/wenchang/i.test(loc)) return '海南文昌航天发射场';
+  if (/jiuquan/i.test(loc)) return '酒泉卫星发射中心';
+  if (/xichang/i.test(loc)) return '西昌卫星发射中心';
+  if (/taiyuan/i.test(loc)) return '太原卫星发射中心';
+  if (/haiyang|yellow sea|east china sea/i.test(loc)) return '中国海上发射平台';
+  if (/kennedy space center/i.test(loc)) return '肯尼迪航天中心';
+  if (/cape canaveral/i.test(loc)) return '卡纳维拉尔角发射场';
+  if (/starbase|boca chica/i.test(loc)) return '得州星舰基地 (Starbase)';
+  if (/vandenberg/i.test(loc)) return '范登堡太空军基地';
+  if (/baikonur/i.test(loc)) return '拜科努尔发射场';
+  if (/kourou|guiana/i.test(loc)) return '库鲁航天中心';
+  if (/tanegashima/i.test(loc)) return '种子岛宇宙中心';
+  return loc || '航天发射场';
+}
+
+function localizeRocketName(rawName) {
+  return String(rawName || '')
+    .replace(/Long March[\s-]+(\d+[A-Z0-9/-]*)/gi, '长征$1运载火箭')
+    .replace(/Zhuque[\s-]+(\d+[A-Z0-9]*)/gi, '朱雀$1号火箭')
+    .replace(/Ceres[\s-]+(\d+[A-Z0-9]*)/gi, '谷神星$1号火箭')
+    .replace(/Kuaizhou[\s-]+(\d+[A-Z0-9]*)/gi, '快舟$1号火箭')
+    .replace(/(?:Lijian|Kinetica)[\s-]+(\d+[A-Z0-9]*)/gi, '力箭$1号火箭')
+    .replace(/Gravity[\s-]+(\d+[A-Z0-9]*)/gi, '引力$1号火箭')
+    .replace(/Tianlong[\s-]+(\d+[A-Z0-9]*)/gi, '天龙$1号火箭')
+    .replace(/Shenzhou[\s-]+(\d+)/gi, '神舟$1号')
+    .replace(/Tianzhou[\s-]+(\d+)/gi, '天舟$1号')
+    .replace(/Starship/gi, '星舰 Starship')
+    .replace(/Falcon Heavy/gi, '猎鹰重型')
+    .replace(/Falcon 9 Block 5/gi, '猎鹰9号')
+    .replace(/\|\s*Unknown Payload/gi, '· 轨道发射任务')
+    .replace(/\s*\|\s*/g, ' · ')
+    .trim();
+}
+
+function formatBeijingTime(ms) {
+  const shifted = new Date(ms + 8 * HOUR_MS);
+  const mm = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(shifted.getUTCDate()).padStart(2, '0');
+  const hh = String(shifted.getUTCHours()).padStart(2, '0');
+  const mi = String(shifted.getUTCMinutes()).padStart(2, '0');
+  return `${mm}-${dd} ${hh}:${mi}`;
+}
+
+function sanitizeExternalText(raw, maxLen) {
+  return String(raw || '')
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/<[^>]*>/g, '')
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+export function buildLaunchLibraryEntries(json, nowMs = Date.now()) {
+  const results = Array.isArray(json?.results) ? json.results : [];
+  const entries = [];
+  for (const item of results) {
+    if (!isNotableLaunch(item)) continue;
+    const rawId = String(item?.id ?? '').trim();
+    if (!rawId || !/^[a-zA-Z0-9._-]{1,80}$/.test(rawId)) continue;
+    const netMs = Date.parse(item?.net || '');
+    if (!Number.isFinite(netMs)) continue;
+    if (netMs < nowMs - 2 * HOUR_MS || netMs > nowMs + 21 * DAY_MS) continue;
+
+    const rawTitle = sanitizeExternalText(item?.name || 'Orbital Launch', 100);
+    const zhName = sanitizeExternalText(localizeRocketName(rawTitle), 100);
+    const locZh = sanitizeExternalText(localizeLaunchLocation(item?.location), 60);
+    const locEn = sanitizeExternalText(item?.location || 'launch site', 80);
+    const statusAbbrev = sanitizeExternalText(item?.status?.abbrev || 'Go', 20);
+    const timeZh = formatBeijingTime(netMs);
+    const timeUtc = new Date(netMs).toISOString().slice(5, 16).replace('T', ' ');
+    const highlight = isHighlightLaunch(item);
+
+    const entry = {
+      id: `remote:rocket:ll2:${rawId}`,
+      revision: Math.max(1, (Math.floor(netMs / 60000) % 1000000) + 1),
+      action: 'upsert',
+      kind: 'spaceflight',
+      title: `火箭发射 · ${zhName}`.slice(0, 120),
+      titleEn: `Rocket Launch · ${rawTitle}`.slice(0, 120),
+      body: `${zhName} 预计北京时间 ${timeZh} 于${locZh}发射（当前状态：${statusAbbrev}）。发射窗口可能因气象或技术原因动态调整，建议临近发射前再次确认。`,
+      bodyEn: `${rawTitle} is scheduled to launch at ${timeUtc} UTC from ${locEn} (status: ${statusAbbrev}). Launch times may shift due to weather or technical checks.`,
+      at: netMs,
+      endAt: netMs + 2 * HOUR_MS,
+      target: 'ISS (ZARYA)',
+      panel: 'calendar',
+      observerPlanet: 'Earth',
+      badge: highlight ? '重点发射' : '火箭发射',
+      badgeEn: highlight ? 'Major Launch' : 'Rocket Launch',
+      highlight,
+      expiresAt: netMs + 6 * HOUR_MS
+    };
+    try {
+      assertSafeCalendarFeed({ entries: [entry] });
+      entries.push(entry);
+    } catch {
+      // Skip any external launch entry that trips content safety gate rather than aborting the entire feed
+    }
+  }
+  return entries;
+}
+
+async function fetchLaunchLibraryJson() {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const resp = await fetch(LAUNCH_LIBRARY_URL, {
+        headers: {
+          'User-Agent': 'SkyInstrument-CalendarFeed/1.0 (https://skyinstrument.cn)',
+          Accept: 'application/json'
+        },
+        signal: AbortSignal.timeout(12000)
+      });
+      if (!resp.ok) {
+        lastErr = new Error(`HTTP ${resp.status}`);
+        if (resp.status === 429 || resp.status < 500) break;
+      } else {
+        return await resp.json();
+      }
+    } catch (err) {
+      lastErr = err;
+    }
+    if (attempt === 0) await new Promise(r => setTimeout(r, 1500));
+  }
+  throw lastErr || new Error('launch library fetch failed');
 }
 
 export function kpStormMetadata(kp) {
@@ -330,6 +493,30 @@ async function main() {
       }
     } catch (err) {
       console.error(`[calendar-feed] MPC comets skipped: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  if (opts.withLaunches) {
+    try {
+      const json = await fetchLaunchLibraryJson();
+      for (const entry of buildLaunchLibraryEntries(json, opts.nowMs)) {
+        if (!curatedIds.has(entry.id)) combined.push(entry);
+      }
+    } catch (err) {
+      console.error(`[calendar-feed] Launch Library fetch failed, preserving cached launches if any: ${err instanceof Error ? err.message : String(err)}`);
+      if (opts.out) {
+        try {
+          const prevFeed = JSON.parse(await readFile(resolve(opts.out, 'feed.json'), 'utf8'));
+          for (const prev of Array.isArray(prevFeed?.entries) ? prevFeed.entries : []) {
+            if (typeof prev?.id === 'string' && prev.id.startsWith('remote:rocket:ll2:') &&
+                Number(prev.expiresAt || 0) > opts.nowMs && !curatedIds.has(prev.id)) {
+              combined.push(prev);
+            }
+          }
+        } catch {
+          // No previous feed available
+        }
+      }
     }
   }
 

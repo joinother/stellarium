@@ -3365,6 +3365,7 @@ export struct WindowNativeNode {
         meteorShowers: (): MeteorShowerItem[] => this.meteorStore.msShowerList,
         loadMeteorShowers: (): void => { this.meteorStore.loadMeteorShowers() },
         observerLatitude: (): number => this.observerLatitude,
+        observerLongitude: (): number => this.observerLonLive,
         bortleScale: (): number => this.layerViewStore.bortleScale,
         language: (): string => I18n.getLanguage(),
         syncCloudPush: (payload: CloudPushSyncPayload): Promise<CloudPushSyncOutcome> => {
@@ -10849,9 +10850,16 @@ export struct WindowNativeNode {
     // 只有当原生确实返回了观测者经纬度时，才用原生值刷新头部位置字段，
     // 否则保留 setLocation 已应用到头部的值（避免被 planetName 等字段清成“未命名”或空值）。
     if (result.latitude !== undefined && result.longitude !== undefined) {
+      const prevLat = this.observerLatitude
+      const prevLon = this.observerLonLive
       this.observerLatitude = result.latitude
       this.observerLatLive = result.latitude
       this.observerLonLive = result.longitude
+      if (this.notificationStore.satellitePassEnabled &&
+        (Math.round(prevLat * 20) !== Math.round(result.latitude * 20) ||
+          Math.round(prevLon * 20) !== Math.round(result.longitude * 20))) {
+        this.notificationCtl().scheduleCloudPushSync(800)
+      }
       this.coordinateText = this.locationStore.formatDegrees(result.latitude, 'N', 'S') + ' / ' + this.locationStore.formatDegrees(result.longitude, 'E', 'W')
       if (result.locationName !== undefined && result.locationName.length > 0) {
         const planetName = result.planetName && result.planetName.length > 0 ? result.planetName : 'Earth'

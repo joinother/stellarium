@@ -72,6 +72,7 @@ const MAX_BADGE_LEN = 24
 export const REMOTE_DYNAMIC_KINDS: string[] = [
   'aurora-alert',
   'comet-event',
+  'comet-alert',
   'spaceflight',
   'transient',
   'editorial'
@@ -282,7 +283,7 @@ export function retractedRemoteEventIds(entries: RemoteCalendarEntry[], nowMs: n
 
 function defaultRemoteBadge(kind: string, isZh: boolean): string {
   if (kind === 'aurora-alert') return isZh ? '极光预警' : 'Aurora Alert'
-  if (kind === 'comet-event') return isZh ? '彗星动态' : 'Comet Watch'
+  if (kind === 'comet-event' || kind === 'comet-alert') return isZh ? '彗星动态' : 'Comet Watch'
   if (kind === 'spaceflight') return isZh ? '航天动态' : 'Spaceflight'
   if (kind === 'editorial') return isZh ? '观星攻略' : 'Sky Guide'
   return isZh ? '实时动态' : 'Live Alert'

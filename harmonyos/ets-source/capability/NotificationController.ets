@@ -37,16 +37,20 @@ export interface CloudPushSyncPayload {
   topicRocket: boolean
   topicTransient: boolean
   topicMeteor: boolean
+  topicSatellite?: boolean
   topicPlanet: boolean
   topicMoon: boolean
   localReminderUnavailable?: boolean
+  localSatelliteCoveredUntilMs?: number
   highlightOnly: boolean
   timingMode: string
+  passLeadMinutes?: number
   dndEnabled: boolean
   dndSatelliteOnly: boolean
   dndStartMinutes: number
   dndEndMinutes: number
   coarseLat?: number
+  coarseLon?: number
   language: string
 }
 
@@ -75,6 +79,7 @@ export interface NotificationHostHooks {
   meteorShowers(): MeteorShowerItem[]
   loadMeteorShowers(): void
   observerLatitude?(): number
+  observerLongitude?(): number
   bortleScale?(): number
 }
 
@@ -93,6 +98,7 @@ export class NotificationController {
   private widgetSyncTimer: number = -1
   private cloudPushSyncTimer: number = -1
   private localReminderPermissionDenied: boolean = false
+  private localSatelliteCoveredUntilMs: number = 0
 
   private canInteract(): boolean {
     try { return this.hooks.canInteract?.() ?? true } catch (error) { return false }
@@ -246,21 +252,33 @@ export class NotificationController {
       const syncFn = this.hooks.syncCloudPush
       if (syncFn === undefined) return
       const lat = this.hooks.observerLatitude ? this.hooks.observerLatitude() : undefined
+      const lon = this.hooks.observerLongitude ? this.hooks.observerLongitude() : undefined
+      const satOn = this.store.satellitePassEnabled
+      const coarseLat = lat !== undefined && Number.isFinite(lat)
+        ? (satOn ? Math.round(Math.min(90, Math.max(-90, lat)) * 20) / 20 : Math.round(lat))
+        : undefined
+      const coarseLon = satOn && lon !== undefined && Number.isFinite(lon)
+        ? Math.round(Math.min(180, Math.max(-180, lon)) * 20) / 20
+        : undefined
       const payload: CloudPushSyncPayload = {
         notificationEnabled: this.store.astronomyNotificationEnabled,
         topicRocket: this.store.topicRocket,
         topicTransient: this.store.topicTransient,
         topicMeteor: this.store.topicMeteor,
+        topicSatellite: satOn,
         topicPlanet: this.store.topicPlanet,
         topicMoon: this.store.topicMoon,
         localReminderUnavailable: this.localReminderPermissionDenied,
+        localSatelliteCoveredUntilMs: this.localReminderPermissionDenied ? 0 : this.localSatelliteCoveredUntilMs,
         highlightOnly: this.store.subscriptionHighlightOnly,
         timingMode: normalizeTimingMode(this.store.timingMode),
+        passLeadMinutes: this.store.passLeadMinutes,
         dndEnabled: this.store.dndEnabled,
         dndSatelliteOnly: this.store.dndSatelliteOnly,
         dndStartMinutes: this.store.dndStartMinutes,
         dndEndMinutes: this.store.dndEndMinutes,
-        coarseLat: lat !== undefined && Number.isFinite(lat) ? Math.round(lat) : undefined,
+        coarseLat,
+        coarseLon,
         language: this.hooks.language ? this.hooks.language() : 'zh'
       }
       syncFn(payload).then((outcome: CloudPushSyncOutcome) => {
@@ -651,14 +669,21 @@ export class NotificationController {
       } catch (error) {
         if (!current()) return
         if (category === 'satellite') {
-          this.store.satellitePassEnabled = false
-          lastError = '卫星订阅暂不可用，已关闭。'
+          this.localSatelliteCoveredUntilMs = 0
           for (const item of owned) {
             if (!current()) return
             const cancelled = await AstronomyReminderService.cancelOwned(item)
             if (!current()) return
-            if (!cancelled.ok) lastError = '卫星订阅已关闭，但已有提醒未能全部取消，请重试。'
+            if (!cancelled.ok) lastError = '已有本地过境提醒未能全部取消，请重试。'
           }
+          // 方案 B 混合架构：若云端推送通道可用（即使本地 TLE 尚未刷新或处于模拟时间），
+          // 保持开关开启并把 localSatelliteCoveredUntilMs 置 0，交由服务端最新 TLE + 5 km 模糊网格无缝接管。
+          if (this.hooks.syncCloudPush !== undefined) {
+            this.subscriptionStatus(category, '本地轨道数据待更新，已交由华为云端按 5 km 模糊网格推送过境。', true)
+            continue
+          }
+          this.store.satellitePassEnabled = false
+          lastError = '卫星订阅暂不可用，已关闭。'
           this.subscriptionStatus(category, lastError)
           continue
         }
@@ -723,12 +748,18 @@ export class NotificationController {
           if (result.code === 1700002 || result.reason === 'permission-denied' || result.reason === 'notification-disabled') {
             if (result.reason === 'permission-denied') {
               this.localReminderPermissionDenied = true
+              this.localSatelliteCoveredUntilMs = 0
             }
             const active = await AstronomyReminderService.list()
             if (!current()) return
             if (active.ok && active.items !== undefined) {
               if (!active.items.some((item) => item.subscription === 'astronomy')) this.store.astronomyEventsEnabled = false
-              if (!active.items.some((item) => item.subscription === 'satellite')) this.store.satellitePassEnabled = false
+              if (!active.items.some((item) => item.subscription === 'satellite')) {
+                // 仅当系统通知关闭或无云端通道时才回滚卫星过境开关；若只是本地代理提醒受限，交由云端 5 km 网格接管
+                if (result.reason === 'notification-disabled' || this.hooks.syncCloudPush === undefined) {
+                  this.store.satellitePassEnabled = false
+                }
+              }
             }
             this.persistPreferences(false)
             await this.refreshReminders()
@@ -738,7 +769,13 @@ export class NotificationController {
         }
         scheduled += 1
       }
-      if (!failure) this.subscriptionStatus(category, candidates.length > 0 ? '订阅已更新，提醒由系统管理。' : '订阅已开启，当前时段暂无符合偏好的事件。', true)
+      if (!failure) {
+        if (category === 'satellite') {
+          // 本机代理提醒已覆盖未来 48 小时；上报 46 小时安全覆盖线，超过 46 小时未开 App 时云端自动无缝续接
+          this.localSatelliteCoveredUntilMs = Date.now() + 46 * 3600000
+        }
+        this.subscriptionStatus(category, candidates.length > 0 ? '订阅已更新，提醒由系统管理。' : '订阅已开启，当前时段暂无符合偏好的事件。', true)
+      }
     }
     if (snapshot.astronomyEventsEnabled !== this.store.astronomyEventsEnabled || snapshot.satellitePassEnabled !== this.store.satellitePassEnabled) {
       this.persistPreferences(false)
