@@ -8528,12 +8528,14 @@ static void resolveOhosEarthLocation(StelLocation& location)
 
 }
 
+static std::atomic<bool> s_ohosPluginsInitialized{false};
+
 // Cheap readiness probe for ArkUI: no Qt round-trip, no command queue. ArkTS
-// must not queue bridge commands before StelApp::init() finishes, otherwise the
-// 200ms retry chains pile up and block the UI thread (appfreeze at startup).
+// must not queue bridge commands before StelApp::init() AND initPlugIns() finish,
+// otherwise the 200ms retry chains pile up or observe partially-loaded plugins (e.g. Satellites).
 extern "C" __attribute__((visibility("default"))) bool StellariumOhos_isInitialized()
 {
-	return StelApp::isInitialized();
+	return StelApp::isInitialized() && s_ohosPluginsInitialized.load(std::memory_order_acquire);
 }
 
 extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_command(const char* command, const char* payload)
@@ -25938,6 +25940,9 @@ void StelMainView::init()
 
 	// The script manager can only be fully initialized after the plugins have loaded.
 	stelApp->initScriptMgr();
+#if defined(__OHOS__)
+	s_ohosPluginsInitialized.store(true, std::memory_order_release);
+#endif
 
 #ifndef NO_GUI
 	// Set the global stylesheet, this is only useful for the tooltips.

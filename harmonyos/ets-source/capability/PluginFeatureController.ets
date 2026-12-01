@@ -29,14 +29,19 @@ export interface PluginFeatureHostHooks extends BehaviorHostHooks {
   openSubPanel(panel: string): void
 }
 
+interface PendingPluginCallback {
+  onSuccess: () => void
+  onFailure?: () => void
+}
+
 export class PluginFeatureController {
   private port: CommandPort
   private pluginStore: PluginStore
   private searchStore: SearchStore
   private astroStore: AstroStore
   private hooks: PluginFeatureHostHooks
-  // 瞬时动作串：正在加载的插件 id（不入 @Observed store）。
-  private pluginFeatureLoading: string[] = []
+  // 正在加载的插件 id → 并发等待回调队列（避免同一插件被多个入口并发请求时丢弃后发回调）。
+  private pluginFeatureCallbacks: Map<string, Array<PendingPluginCallback>> = new Map<string, Array<PendingPluginCallback>>()
 
   constructor(
     port: CommandPort,
@@ -52,16 +57,26 @@ export class PluginFeatureController {
     this.hooks = hooks
   }
 
-  // 确保插件已加载：已加载直接回调，否则先 loadPlugin；同一插件加载在途时去重。
+  // 确保插件已加载：已加载直接回调，否则先 loadPlugin；同一插件加载在途时排队复用同一次加载。
   ensurePluginLoaded(pluginName: string, callback: () => void, failureCallback?: () => void): void {
-    if (this.pluginFeatureLoading.indexOf(pluginName) >= 0) {
+    const existing = this.pluginFeatureCallbacks.get(pluginName)
+    if (existing !== undefined) {
+      existing.push({ onSuccess: callback, onFailure: failureCallback })
       return
     }
-    this.pluginFeatureLoading = this.pluginFeatureLoading.concat([pluginName])
-    const finish = (): void => {
-      this.pluginFeatureLoading = this.pluginFeatureLoading.filter((id: string) => id !== pluginName)
+    this.pluginFeatureCallbacks.set(pluginName, [{ onSuccess: callback, onFailure: failureCallback }])
+    const settle = (ok: boolean): void => {
+      const waiters = this.pluginFeatureCallbacks.get(pluginName) ?? []
+      this.pluginFeatureCallbacks.delete(pluginName)
+      for (let i = 0; i < waiters.length; i++) {
+        if (ok) {
+          waiters[i].onSuccess()
+        } else if (waiters[i].onFailure !== undefined) {
+          waiters[i].onFailure!()
+        }
+      }
     }
-    this.port.requestWhenReady('getPluginList', '', (r: StellariumBridgeResponse) => {
+    this.port.requestWhenReady('getPluginList', 'summary', (r: StellariumBridgeResponse) => {
       const items = r.items as Array<PluginItem> | undefined
       let loaded = false
       if (items) {
@@ -73,32 +88,28 @@ export class PluginFeatureController {
         }
       }
       if (loaded) {
-        finish()
-        callback()
+        settle(true)
       } else {
         this.port.requestWhenReady('loadPlugin', pluginName, (loadResult: StellariumBridgeResponse) => {
-          finish()
           if (loadResult.ok === true) {
             this.updatePluginLoadedItem(pluginName, true)
             // Loading a feature plugin must not rebuild unrelated panels. The
             // catalog chips only need refreshing while the search panel is
             // visible; doing it for every plugin caused a full-shell flash.
             this.hooks.refreshCatalogCategoriesIfSearchVisible()
-            callback()
+            settle(true)
           }
           else {
             this.hooks.flashHint(I18n.t('plugin_load_failed'))
-            if (failureCallback !== undefined) failureCallback()
+            settle(false)
           }
         }, () => {
-          finish()
           this.hooks.flashHint(I18n.t('plugin_load_failed'))
-          if (failureCallback !== undefined) failureCallback()
+          settle(false)
         }, 0, 150, 40)
       }
     }, () => {
-      finish()
-      if (failureCallback !== undefined) failureCallback()
+      settle(false)
     }, 0, 150, 30)
   }
 

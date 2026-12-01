@@ -783,7 +783,23 @@ void Satellites::init()
 			//qDebug() << "Satellites: created section in config file.";
 			restoreDefaultSettings();
 			restoreDefaultTleSources();
+			conf->setValue("Satellites/ohos_sat_default_sources_seeded", true);
 		}
+#if defined(Q_OS_OHOS) || defined(__OHOS__)
+		else if (!conf->contains("Satellites/tle_sources/size")
+		         && !conf->contains("Satellites/tle_url0")
+		         && !conf->value("Satellites/ohos_sat_default_sources_seeded", false).toBool())
+		{
+			// default_cfg.ini ships a stub [Satellites] section (updates_enabled = false), which
+			// previously caused the block above to skip restoreDefaultTleSources() on fresh installs.
+			// Seed the default TLE sources once and clear any stale failure backoff so the first
+			// automatic refresh succeeds instead of failing with "No update sources are defined!".
+			qInfo() << "[Satellites] seeding default TLE sources for initial [Satellites] section";
+			restoreDefaultTleSources();
+			conf->setValue("Satellites/ohos_sat_default_sources_seeded", true);
+			conf->remove("Satellites/next_automatic_update_attempt");
+		}
+#endif
 
 		// populate settings from main config file.
 		loadSettings();
@@ -900,6 +916,36 @@ void Satellites::init()
 
 	// create satellites according to content of satellites.json file
 	loadCatalog();
+	// If no online update has ever succeeded yet (fresh install or upgrading from a broken
+	// empty-source install where lastUpdate fell back to 2001/2015), seed lastUpdate from
+	// the catalog's offlineSnapshot timestamp so isValidRangeDates(core) is immediately true
+	// for the bundled 3,100+ satellites while still triggering the normal background refresh
+	// whenever the snapshot is older than updateFrequencyHours.
+	if (!lastUpdate.first.isValid() || lastUpdate.first.date().year() <= 2015)
+	{
+		QDateTime snapshotDt;
+		const QStringList candidates = { catalogPath, QStringLiteral(":/satellites/satellites.json") };
+		for (const QString& candidate : candidates)
+		{
+			QFile f(candidate);
+			if (!f.open(QIODevice::ReadOnly)) continue;
+			const QByteArray head = f.read(2048);
+			static const QRegularExpression snapRE(QStringLiteral("\"offlineSnapshot\"\\s*:\\s*\"([^\"]+)\""));
+			const QRegularExpressionMatch m = snapRE.match(QString::fromUtf8(head));
+			if (m.hasMatch())
+			{
+				snapshotDt = QDateTime::fromString(m.captured(1), Qt::ISODateWithMs);
+				if (!snapshotDt.isValid())
+					snapshotDt = QDateTime::fromString(m.captured(1), Qt::ISODate);
+				if (snapshotDt.isValid()) break;
+			}
+		}
+		if (snapshotDt.isValid())
+		{
+			qInfo().noquote() << "[Satellites] initializing lastUpdate from bundled catalog snapshot:" << snapshotDt.toUTC().toString(Qt::ISODate);
+			setLastUpdate(snapshotDt);
+		}
+	}
 	// create list of "supergroups" for satellites
 	createSuperGroupsList();
 
@@ -1588,23 +1634,59 @@ void Satellites::restoreDefaultCatalog()
 		backupCatalog(true);
 
 	QFile src(":/satellites/satellites.json");
-	if (!src.copy(catalogPath))
+	bool copied = false;
+	QByteArray payload;
+	if (src.open(QIODevice::ReadOnly))
+	{
+		payload = src.readAll();
+		src.close();
+	}
+	if (!payload.isEmpty())
+	{
+		// Avoid QFile::copy() from Qt resources on HarmonyOS API 24 where sandboxed
+		// resource-to-file copy can fail silently; write the bytes directly instead.
+		QDir().mkpath(QFileInfo(catalogPath).absolutePath());
+		QSaveFile dest(catalogPath);
+		if (dest.open(QIODevice::WriteOnly) && dest.write(payload) == payload.size() && dest.commit())
+		{
+			copied = true;
+		}
+		else
+		{
+			dest.cancelWriting();
+			QFile fallback(catalogPath);
+			if (fallback.open(QIODevice::WriteOnly | QIODevice::Truncate) && fallback.write(payload) == payload.size())
+			{
+				fallback.flush();
+				fallback.close();
+				copied = true;
+			}
+		}
+	}
+	if (!copied)
 	{
 		qWarning() << "[Satellites] cannot copy json resource to " + QDir::toNativeSeparators(catalogPath);
 	}
 	else
 	{
 		qDebug() << "[Satellites] copied default satellites.json to " << QDir::toNativeSeparators(catalogPath);
-		// The resource is read only, and the new file inherits this...  make sure the new file
-		// is writeable by the Stellarium process so that updates can be done.
 		QFile dest(catalogPath);
 		dest.setPermissions(dest.permissions() | QFile::WriteOwner);
 
-		// Make sure that in the case where an online update has previously been done, but
-		// the json file has been manually removed, that an update is scheduled in a timely
-		// manner
+		// Prefer the bundled catalog's offlineSnapshot timestamp so isValidRangeDates()
+		// stays valid immediately on fresh installs (rather than failing with 2015+5y=2020),
+		// while still allowing the normal online refresh timer to run when older than updateFrequencyHours.
 		StelApp::getInstance().getSettings()->remove("Satellites/last_update");
-		setLastUpdate(QDateTime::fromString("2015-05-01T12:00:00", Qt::ISODate));
+		QDateTime snapshotDt;
+		static const QRegularExpression snapRE(QStringLiteral("\"offlineSnapshot\"\\s*:\\s*\"([^\"]+)\""));
+		const QRegularExpressionMatch m = snapRE.match(QString::fromUtf8(payload.left(2048)));
+		if (m.hasMatch())
+		{
+			snapshotDt = QDateTime::fromString(m.captured(1), Qt::ISODateWithMs);
+			if (!snapshotDt.isValid())
+				snapshotDt = QDateTime::fromString(m.captured(1), Qt::ISODate);
+		}
+		setLastUpdate(snapshotDt.isValid() ? snapshotDt : QDateTime::fromString("2015-05-01T12:00:00", Qt::ISODate));
 	}
 }
 

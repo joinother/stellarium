@@ -5598,7 +5598,6 @@ export struct WindowNativeNode {
   }
 
   private consumeCardRoute(): void {
-    if (!WIDGETS_FEATURE_ENABLED) return
     const directRoute = peekPendingCardRoute()
     const rawRoute = directRoute.length > 0
       ? directRoute
@@ -5623,16 +5622,25 @@ export struct WindowNativeNode {
         this.lastConsumedCardRouteId = routeId
       }
       const panel = String(route['panel'] ?? '').trim()
-      hilog.info(0x0000, 'StellariumArkUI', '[push-route] consume panel=%{public}s kind=%{public}s source=%{public}s',
-        panel, String(route['kind'] ?? ''), String(route['landingSource'] ?? ''))
       const kind = typeof route['kind'] === 'string' ? String(route['kind']).trim() : ''
+      const landingSource = typeof route['landingSource'] === 'string' ? String(route['landingSource']).trim() : ''
+      // 小组件下线期间仅屏蔽桌面卡片路由，保留本地提醒 / 云端推送 / 天象日历内部跳转。
+      if (!WIDGETS_FEATURE_ENABLED) {
+        const isWidgetCardRoute = landingSource === 'card' ||
+          (landingSource.length === 0 && panel !== 'calendar' && panel !== 'notification-settings' && kind !== 'satellite-pass')
+        if (isWidgetCardRoute) {
+          this.clearConsumedCardRoute()
+          return
+        }
+      }
+      hilog.info(0x0000, 'StellariumArkUI', '[push-route] consume panel=%{public}s kind=%{public}s source=%{public}s',
+        panel, kind, landingSource)
       const rawTarget = typeof route['target'] === 'string' ? String(route['target']).trim() : ''
       const rawRoutePlanet = typeof route['observerPlanet'] === 'string' ? String(route['observerPlanet']).trim() : ''
       const isSunFocusRoute = rawRoutePlanet.toLowerCase() === 'sun'
       const target = rawTarget.length > 0 ? rawTarget : (isSunFocusRoute ? 'Sun' : '')
       const routePlanet = isSunFocusRoute ? 'Earth' : rawRoutePlanet
       const landingTitle = typeof route['landingTitle'] === 'string' ? String(route['landingTitle']).trim() : ''
-      const landingSource = typeof route['landingSource'] === 'string' ? String(route['landingSource']).trim() : ''
       if (routePlanet.length > 0) {
         // 卡片显式携带星球视角时始终切换并立即同步刷新该星球桌面卡片缓存
         this.callInteractive('setObserverPlanet', routePlanet, () => {
@@ -5743,8 +5751,24 @@ export struct WindowNativeNode {
             this.refreshState()
           }
         }
+        // 通知落地时间校验：
+        // - 若通知对应的天象/卫星过境时效已过（超过宽限窗口），保持实时星空，不再把时间倒回过去，也不弹出「时间已更改」胶囊；
+        // - 若事件几乎就是当前实时时刻（±2 分钟内），同样无需改动仿真时间或弹出胶囊；
+        // - 仅当需要跳往未来事件时刻（或非通知的显式时间跳转）时才调用 setJD 并展示「时间已更改」胶囊。
+        const isNotificationLanding = landingSource === 'reminder' || landingSource === 'push' ||
+          (landingSource.length === 0 && isSatelliteLanding)
+        const targetMs = Number.isFinite(eventAtMs)
+          ? eventAtMs
+          : (hasValidTargetJd ? (targetJd - 2440587.5) * 86400000 : NaN)
+        const nowMs = Date.now()
+        const deltaMs = Number.isFinite(targetMs) ? targetMs - nowMs : NaN
+        const expiredGraceMs = isSatelliteLanding ? 10 * 60 * 1000 : 15 * 60 * 1000
+        const nearLiveWindowMs = 2 * 60 * 1000
+        const notificationExpired = isNotificationLanding && Number.isFinite(deltaMs) && deltaMs < -expiredGraceMs
+        const nearLiveNow = Number.isFinite(deltaMs) && Math.abs(deltaMs) < nearLiveWindowMs
+        const shouldShiftTime = hasValidTargetJd && !notificationExpired && !nearLiveNow
         const runSkyLanding = (): void => {
-          if (hasValidTargetJd) {
+          if (shouldShiftTime) {
             // 直接跳转至事件时刻，不做缓慢的时间旋转动画，随后立即选中并平滑居中目标星体。
             this.callInteractive('setJD', targetJd.toString(), () => {
               if (this.refreshDockClock !== undefined) this.refreshDockClock()
@@ -5752,6 +5776,11 @@ export struct WindowNativeNode {
               focusTarget()
             })
           } else {
+            if (notificationExpired && this.flashHint !== undefined) {
+              this.flashHint(I18n.getLanguage().startsWith('zh')
+                ? '该提醒事件已过，当前显示实时星空'
+                : 'This reminder has passed; showing live sky')
+            }
             focusTarget()
           }
         }
@@ -5775,7 +5804,7 @@ export struct WindowNativeNode {
             fallbackTitle,
             landingSource.length > 0 ? landingSource : (isSatelliteLanding ? 'reminder' : 'card'),
             target,
-            hasValidTargetJd,
+            shouldShiftTime,
             eventId,
             eventAtIso
           )
