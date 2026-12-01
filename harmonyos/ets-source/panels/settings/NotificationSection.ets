@@ -7,6 +7,7 @@ import { uiFadeUpTransition } from '../../common/ui/UiMotion'
 import { InfoTipButton } from '../../common/ui/InfoTipButton'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
 import { AstronomyReminderItem } from '../../qability/AstronomyReminderService'
+import { ROCKET_LAUNCH_FEATURE_ENABLED, WIDGETS_FEATURE_ENABLED } from '../../common/config/OhosFeatureFlags'
 import {
   NotificationTimingMode,
   NotificationTopicId,
@@ -180,7 +181,7 @@ export struct NotificationSection {
       moon: this.moonOn,
       solarTerm: this.solarTermOn,
       satellite: this.satelliteOn,
-      rocket: this.rocketOn,
+      rocket: ROCKET_LAUNCH_FEATURE_ENABLED ? this.rocketOn : undefined,
       transient: this.transientOn,
       highlightOnly: this.highlightOnlyOn
     }
@@ -188,7 +189,7 @@ export struct NotificationSection {
 
   private hasAnyTopicEnabled(): boolean {
     return this.meteorOn || this.planetOn || this.moonOn || this.solarTermOn ||
-      this.satelliteOn || this.rocketOn || this.transientOn
+      this.satelliteOn || (ROCKET_LAUNCH_FEATURE_ENABLED && this.rocketOn) || this.transientOn
   }
 
   private matchedPresetId(): string {
@@ -370,8 +371,11 @@ export struct NotificationSection {
               .fontColor(this.c.sub)
             InfoTipButton({
               title: this.tr('本地提醒与云端推送分工', 'Local vs Cloud Alerts'),
-              tip: this.tr('常规天文事件由端侧离线历算并走本地代理提醒（不上传位置）；空间站过境采用「本地优先 + 云端续接」混合模式（近期打开由本地提醒，超过 2 天未开 App 时按约 5 km 模糊网格由华为 Push 自动续接）；火箭发射、亮彗星与极光等突发动态由华为 Push 云端独占推送，全程零重复。',
-                'Predictable sky events run fully offline; station passes use local reminders first and seamlessly hand off to Huawei Push (using a 5 km fuzzed grid) if the app is unopened for >2 days; launches, comets & aurora use Huawei Push exclusively with zero duplicates.'),
+              tip: ROCKET_LAUNCH_FEATURE_ENABLED
+                ? this.tr('常规天文事件由端侧离线历算并走本地代理提醒（不上传位置）；空间站过境采用「本地优先 + 云端续接」混合模式（近期打开由本地提醒，超过 2 天未开 App 时按约 5 km 模糊网格由华为 Push 自动续接）；火箭发射、亮彗星与极光等突发动态由华为 Push 云端独占推送，全程零重复。',
+                  'Predictable sky events run fully offline; station passes use local reminders first and seamlessly hand off to Huawei Push (using a 5 km fuzzed grid) if the app is unopened for >2 days; launches, comets & aurora use Huawei Push exclusively with zero duplicates.')
+                : this.tr('常规天文事件由端侧离线历算并走本地代理提醒（不上传位置）；空间站过境采用「本地优先 + 云端续接」混合模式（近期打开由本地提醒，超过 2 天未开 App 时按约 5 km 模糊网格由华为 Push 自动续接）；亮彗星与极光等突发动态由华为 Push 云端独占推送，全程零重复。',
+                  'Predictable sky events run fully offline; station passes use local reminders first and seamlessly hand off to Huawei Push (using a 5 km fuzzed grid) if the app is unopened for >2 days; comets & aurora use Huawei Push exclusively with zero duplicates.'),
               iconSize: 13
             })
           }.layoutWeight(1).alignItems(VerticalAlign.Center)
@@ -431,14 +435,16 @@ export struct NotificationSection {
           isOn: this.satelliteOn,
           onFlip: (v: boolean) => { this.satelliteOn = v; this.onToggleTopic('satellite', v) }
         })
-        this.topicSwitchRow({
-          title: this.tr('火箭发射与航天任务', 'Rocket Launches'),
-          timingHint: this.tr('发射前 30 分钟 · 云端推送', '30m before T-0 · Cloud'),
-          detailTip: this.tr('走华为 Push Kit 云端订阅通道：追踪长征、神舟、天舟、力箭、快舟、星舰、猎鹰重型等重点轨道发射（自动过滤日常星链噪音），在发射前 30 分钟推送提醒。',
-            'Delivered via Huawei Push Kit cloud subscription 30m before notable orbital launches (Long March, Shenzhou, Starship, etc.).'),
-          isOn: this.rocketOn,
-          onFlip: (v: boolean) => { this.rocketOn = v; this.onToggleTopic('rocket', v) }
-        })
+        if (ROCKET_LAUNCH_FEATURE_ENABLED) {
+          this.topicSwitchRow({
+            title: this.tr('火箭发射与航天任务', 'Rocket Launches'),
+            timingHint: this.tr('发射前 30 分钟 · 云端推送', '30m before T-0 · Cloud'),
+            detailTip: this.tr('走华为 Push Kit 云端订阅通道：追踪长征、神舟、天舟、力箭、快舟、星舰、猎鹰重型等重点轨道发射（自动过滤日常星链噪音），在发射前 30 分钟推送提醒。',
+              'Delivered via Huawei Push Kit cloud subscription 30m before notable orbital launches (Long March, Shenzhou, Starship, etc.).'),
+            isOn: this.rocketOn,
+            onFlip: (v: boolean) => { this.rocketOn = v; this.onToggleTopic('rocket', v) }
+          })
+        }
         this.topicSwitchRow({
           title: this.tr('彗星、极光与突发天象', 'Comets & Aurora'),
           timingHint: this.tr('突发即时触达 · 云端推送', 'Live alerts · Cloud'),
@@ -647,8 +653,11 @@ export struct NotificationSection {
               .fontSize(panelFontSize(13, this.readableUi)).fontColor(this.c.text)
             InfoTipButton({
               title: this.t('已注册提醒'),
-              tip: this.tr('聚合显示自动订阅、日历手动预约与桌面小组件预约的系统代理提醒；在任意位置取消都会同步更新。',
-                'Shows all system agent reminders from subscriptions, calendar bookings, and desktop widgets in sync.')
+              tip: WIDGETS_FEATURE_ENABLED
+                ? this.tr('聚合显示自动订阅、日历手动预约与桌面小组件预约的系统代理提醒；在任意位置取消都会同步更新。',
+                  'Shows all system agent reminders from subscriptions, calendar bookings, and desktop widgets in sync.')
+                : this.tr('聚合显示自动订阅与日历手动预约的系统代理提醒；在任意位置取消都会同步更新。',
+                  'Shows all system agent reminders from subscriptions and calendar bookings in sync.')
             })
           }.layoutWeight(1).alignItems(VerticalAlign.Center)
           this.action(this.t('刷新'), !this.notificationBusy, () => { this.onRefreshReminders() })
@@ -693,27 +702,29 @@ export struct NotificationSection {
         .border({ width: 1, color: this.c.dividerSoft })
         .borderRadius(UI_RADIUS_CARD)
 
-      // 6. 桌面小组件工作台快捷入口
-      Row({ space: 8 }) {
-        Column({ space: 2 }) {
-          Text(this.tr('桌面小组件工作台', 'Desktop Widget Studio'))
-            .fontSize(panelFontSize(13, this.readableUi))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.c.text)
-          Text(this.tr('逐张精细调整 8 款桌面卡片样式、地理区域与提醒同步', 'Fine-tune all 8 desktop widgets, regions & synced reminders'))
-            .fontSize(panelFontSize(10, this.readableUi))
-            .fontColor(this.c.sub)
+      // 6. 桌面小组件工作台快捷入口（受 WIDGETS_FEATURE_ENABLED 门控）
+      if (WIDGETS_FEATURE_ENABLED) {
+        Row({ space: 8 }) {
+          Column({ space: 2 }) {
+            Text(this.tr('桌面小组件工作台', 'Desktop Widget Studio'))
+              .fontSize(panelFontSize(13, this.readableUi))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.c.text)
+            Text(this.tr('逐张精细调整 8 款桌面卡片样式、地理区域与提醒同步', 'Fine-tune all 8 desktop widgets, regions & synced reminders'))
+              .fontSize(panelFontSize(10, this.readableUi))
+              .fontColor(this.c.sub)
+          }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+          this.action(this.tr('打开 ↗', 'Open ↗'), true, () => { this.onOpenWidgetStudio() })
         }
-          .alignItems(HorizontalAlign.Start)
-          .layoutWeight(1)
-        this.action(this.tr('打开 ↗', 'Open ↗'), true, () => { this.onOpenWidgetStudio() })
+          .width('100%')
+          .padding({ left: 12, right: 10, top: 9, bottom: 9 })
+          .backgroundColor(this.c.soft)
+          .border({ width: 1, color: this.c.border })
+          .borderRadius(UI_RADIUS_CARD)
+          .alignItems(VerticalAlign.Center)
       }
-        .width('100%')
-        .padding({ left: 12, right: 10, top: 9, bottom: 9 })
-        .backgroundColor(this.c.soft)
-        .border({ width: 1, color: this.c.border })
-        .borderRadius(UI_RADIUS_CARD)
-        .alignItems(VerticalAlign.Center)
 
       if (this.statusText.length > 0) { this.hint(this.t(this.statusText)) }
       if (this.preferencesError.length > 0) { this.hint(this.t(this.preferencesError)) }

@@ -19,6 +19,7 @@ import {
   mergeRemoteCalendarEvents
 } from '../state/RemoteCalendarFeed'
 import { RocketCatalogData, RocketLaunchPresetInfo } from '../state/RocketLaunchTypes'
+import { ROCKET_LAUNCH_FEATURE_ENABLED } from '../common/config/OhosFeatureFlags'
 
 export interface AstronomyCalendarReminderResult extends AstronomyReminderResult {
   message?: string
@@ -93,7 +94,7 @@ export class AstronomyCalendarController {
         working = working.concat(satEvents)
       }
     }
-    if (isEarthCalendarPlanet(this.store.observerPlanet) && this.rocketPresets.length > 0) {
+    if (ROCKET_LAUNCH_FEATURE_ENABLED && isEarthCalendarPlanet(this.store.observerPlanet) && this.rocketPresets.length > 0) {
       const isZh = this.language.toLowerCase().startsWith('zh')
       for (let i = 0; i < this.rocketPresets.length; i++) {
         const p = this.rocketPresets[i]
@@ -123,8 +124,11 @@ export class AstronomyCalendarController {
     }
     const remoteEntries = this.hooks.remoteEntries !== undefined ? this.hooks.remoteEntries() : []
     if (remoteEntries.length > 0) {
+      const filteredRemote = ROCKET_LAUNCH_FEATURE_ENABLED
+        ? remoteEntries
+        : remoteEntries.filter((e: RemoteCalendarEntry) => e.kind !== 'rocket-launch' && e.kind !== 'spaceflight')
       const ctx = this.effectiveObserverContext()
-      working = mergeRemoteCalendarEvents(working, remoteEntries, {
+      working = mergeRemoteCalendarEvents(working, filteredRemote, {
         rangeStart: startRange.start,
         rangeEnd: endRange.end,
         observerPlanet: this.store.observerPlanet,
@@ -135,6 +139,9 @@ export class AstronomyCalendarController {
       })
     } else {
       working.sort((left: AstronomyCalendarEvent, right: AstronomyCalendarEvent) => left.at - right.at || left.id.localeCompare(right.id))
+    }
+    if (!ROCKET_LAUNCH_FEATURE_ENABLED) {
+      working = working.filter((ev: AstronomyCalendarEvent) => ev.kind !== 'rocket-launch' && ev.kind !== 'spaceflight')
     }
     return working
   }
@@ -156,6 +163,7 @@ export class AstronomyCalendarController {
   }
 
   private fetchRocketPresetsIfApplicable(sequence: number, planet: string): void {
+    if (!ROCKET_LAUNCH_FEATURE_ENABLED) return
     if (!isEarthCalendarPlanet(planet) || this.rocketCatalogLoaded) return
     this.rocketCatalogLoaded = true
     try {

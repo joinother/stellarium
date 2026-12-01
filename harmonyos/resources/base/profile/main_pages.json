@@ -3,8 +3,6 @@
     "pages/ApplicationRoot",
     "pages/FloatWindowNativeNode",
     "pages/SubWindowNativeNode",
-    "pages/UiExtensionNativeNode",
-    "form/SkyFormEditPage",
-    "form/SkyLiveFormPage"
+    "pages/UiExtensionNativeNode"
   ]
 }

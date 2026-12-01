@@ -25,6 +25,7 @@ import { normalizeObserverRegionId } from '../state/ObserverRegionScope'
 import { CalendarSubscriptionMapping } from '../state/AstronomyCalendarFilter'
 import { MoonPhaseItem, SeasonEvent } from '../common/types/StellariumTypes'
 import { MeteorShowerItem } from '../common/types/MainWindowModels'
+import { ROCKET_LAUNCH_FEATURE_ENABLED } from '../common/config/OhosFeatureFlags'
 
 export interface SyncedWidgetReminderEntry {
   eventId: string
@@ -123,7 +124,7 @@ export class NotificationController {
       topicPlanet: this.store.topicPlanet,
       topicMoon: this.store.topicMoon,
       topicSolarTerm: this.store.topicSolarTerm,
-      topicRocket: this.store.topicRocket,
+      topicRocket: ROCKET_LAUNCH_FEATURE_ENABLED ? this.store.topicRocket : false,
       topicTransient: this.store.topicTransient,
       inAppSatellitePassAlertEnabled: this.store.inAppSatellitePassAlertEnabled,
       highlightOnly: this.store.subscriptionHighlightOnly,
@@ -140,7 +141,7 @@ export class NotificationController {
     this.store.topicPlanet = value.topicPlanet !== undefined ? value.topicPlanet : value.astronomyEventsEnabled
     this.store.topicMoon = value.topicMoon !== undefined ? value.topicMoon : value.astronomyEventsEnabled
     this.store.topicSolarTerm = value.topicSolarTerm !== undefined ? value.topicSolarTerm : value.astronomyEventsEnabled
-    this.store.topicRocket = value.topicRocket === true
+    this.store.topicRocket = ROCKET_LAUNCH_FEATURE_ENABLED && value.topicRocket === true
     this.store.topicTransient = value.topicTransient === true
     this.store.inAppSatellitePassAlertEnabled = value.inAppSatellitePassAlertEnabled !== false
     this.store.subscriptionHighlightOnly = value.highlightOnly === true
@@ -262,7 +263,7 @@ export class NotificationController {
         : undefined
       const payload: CloudPushSyncPayload = {
         notificationEnabled: this.store.astronomyNotificationEnabled,
-        topicRocket: this.store.topicRocket,
+        topicRocket: ROCKET_LAUNCH_FEATURE_ENABLED && this.store.topicRocket,
         topicTransient: this.store.topicTransient,
         topicMeteor: this.store.topicMeteor,
         topicSatellite: satOn,
@@ -387,7 +388,7 @@ export class NotificationController {
 
   private setTopicField(topic: NotificationTopicId, enabled: boolean): void {
     if (topic === 'satellite') this.store.satellitePassEnabled = enabled
-    else if (topic === 'rocket') this.store.topicRocket = enabled
+    else if (topic === 'rocket') this.store.topicRocket = ROCKET_LAUNCH_FEATURE_ENABLED && enabled
     else if (topic === 'transient') this.store.topicTransient = enabled
     else if (topic === 'meteor') this.store.topicMeteor = enabled
     else if (topic === 'planet') this.store.topicPlanet = enabled
@@ -396,6 +397,10 @@ export class NotificationController {
   }
 
   private applyTopicEnabled(topic: NotificationTopicId, enabled: boolean): void {
+    if (topic === 'rocket' && !ROCKET_LAUNCH_FEATURE_ENABLED) {
+      this.store.topicRocket = false
+      return
+    }
     if (topic === 'satellite') {
       this.setSatellitePassEnabled(enabled)
       return
@@ -463,7 +468,7 @@ export class NotificationController {
     this.store.topicMoon = preset.flags.moon
     this.store.topicSolarTerm = preset.flags.solarTerm
     this.store.satellitePassEnabled = preset.flags.satellite
-    this.store.topicRocket = preset.flags.rocket === true
+    this.store.topicRocket = ROCKET_LAUNCH_FEATURE_ENABLED && preset.flags.rocket === true
     this.store.topicTransient = preset.flags.transient === true
     this.store.subscriptionHighlightOnly = preset.flags.highlightOnly
     this.store.astronomyEventsEnabled = hasAnyAstronomyTopic(preset.flags)
@@ -479,7 +484,7 @@ export class NotificationController {
     const preset = SUBSCRIPTION_PRESETS.find((item) => item.id === presetId)
     if (preset === undefined) return
     const needsNotification = hasAnyAstronomyTopic(preset.flags) || preset.flags.satellite ||
-      preset.flags.rocket === true || preset.flags.transient === true
+      (ROCKET_LAUNCH_FEATURE_ENABLED && preset.flags.rocket === true) || preset.flags.transient === true
     if (needsNotification && !this.store.astronomyNotificationEnabled) {
       void this.ensureNotificationAuthorized().then((granted: boolean) => {
         if (granted) {

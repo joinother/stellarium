@@ -12,6 +12,7 @@ import {
 } from '../calendar/CalendarEventVisuals'
 import { RocketLaunchSimHost, RocketLaunchSimModal } from '../calendar/RocketLaunchSimModal'
 import { CalendarRocketDetailCard } from '../calendar/CalendarRocketDetailCard'
+import { ROCKET_LAUNCH_FEATURE_ENABLED } from '../../common/config/OhosFeatureFlags'
 import {
   CALENDAR_QUICK_PRESETS,
   CalendarFilterCategoryMeta,
@@ -315,7 +316,11 @@ export struct AstronomyCalendarPanel {
                   this.animateAction(0, () => { this.host.clearFilters?.() })
                 }
               })
-            ForEach(calendarCategoriesForPlanet(this.calendarStore.observerPlanet), (cat: CalendarFilterCategoryMeta) => {
+            ForEach(
+              calendarCategoriesForPlanet(this.calendarStore.observerPlanet).filter((cat: CalendarFilterCategoryMeta) =>
+                ROCKET_LAUNCH_FEATURE_ENABLED || cat.id !== 'rocket'
+              ),
+              (cat: CalendarFilterCategoryMeta) => {
               Row({ space: 5 }) {
                 Circle({ width: 6, height: 6 })
                   .fill(this.isCategorySelected(cat.id) ? this.c.onAccent : (this.c.isNight ? this.c.accent : cat.dotHex))
@@ -974,8 +979,11 @@ export struct AstronomyCalendarPanel {
                 .layoutWeight(1)
               InfoTipButton({
                 title: this.t('云端动态天象', 'Live Astronomy Feed'),
-                tip: this.t('打开应用时从自有境内镜像 skyinstrument.cn 只读静态检查地磁极光预警、新彗星、航天发射与观星攻略，经 SHA-256 校验后自动合并入日历。地区筛选在设备本地完成，不上传经纬度或设备标识。',
-                  'Checks skyinstrument.cn read-only static feed on launch for aurora alerts, comets, spaceflight & observing notes with SHA-256 verification. Region filtering runs locally with zero location upload.')
+                tip: ROCKET_LAUNCH_FEATURE_ENABLED
+                  ? this.t('打开应用时从自有境内镜像 skyinstrument.cn 只读静态检查地磁极光预警、新彗星、航天发射与观星攻略，经 SHA-256 校验后自动合并入日历。地区筛选在设备本地完成，不上传经纬度或设备标识。',
+                    'Checks skyinstrument.cn read-only static feed on launch for aurora alerts, comets, spaceflight & observing notes with SHA-256 verification. Region filtering runs locally with zero location upload.')
+                  : this.t('打开应用时从自有境内镜像 skyinstrument.cn 只读静态检查地磁极光预警、新彗星与观星攻略，经 SHA-256 校验后自动合并入日历。地区筛选在设备本地完成，不上传经纬度或设备标识。',
+                    'Checks skyinstrument.cn read-only static feed on launch for aurora alerts, comets & observing notes with SHA-256 verification. Region filtering runs locally with zero location upload.')
               })
               Button(this.remoteFeedSyncing ? this.t('同步中…', 'Syncing…') : this.t('同步', 'Sync'),
                 { type: ButtonType.Normal })
@@ -996,8 +1004,8 @@ export struct AstronomyCalendarPanel {
               .border({ width: 0.6, color: this.c.border })
               .borderRadius(UI_RADIUS_CONTROL)
 
-            // 自定义火箭弹道 / 粘贴 NOTAM 仿真快捷入口（具体发射任务已作为一等卡片直接融入下方日历流）
-            if (this.host.rocketSimHost !== undefined) {
+            // 自定义火箭弹道 / 粘贴 NOTAM 仿真快捷入口（受 ROCKET_LAUNCH_FEATURE_ENABLED 门控）
+            if (ROCKET_LAUNCH_FEATURE_ENABLED && this.host.rocketSimHost !== undefined) {
               Row({ space: 10 }) {
                 Column({ space: 2 }) {
                   Row({ space: 6 }) {
@@ -1225,7 +1233,7 @@ export struct AstronomyCalendarPanel {
                 language: this.language
               })
             }
-            if (event.kind === 'rocket-launch' && this.host.rocketSimHost !== undefined) {
+            if (ROCKET_LAUNCH_FEATURE_ENABLED && event.kind === 'rocket-launch' && this.host.rocketSimHost !== undefined) {
               CalendarRocketDetailCard({
                 event: event,
                 language: this.language,

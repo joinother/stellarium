@@ -119,7 +119,6 @@ export interface NativeSatellitePassRecord {
 
 export const EARTH_CALENDAR_CATEGORIES: CalendarFilterCategoryMeta[] = [
   { id: 'dynamic', labelZh: '动态天象', labelEn: 'Live Alerts', dotHex: '#CE93D8' },
-  { id: 'rocket', labelZh: '火箭发射', labelEn: 'Rocket Launches', dotHex: '#FF784E' },
   { id: 'eclipse', labelZh: '日月食', labelEn: 'Eclipses', dotHex: '#FF7043' },
   { id: 'moon', labelZh: '月相', labelEn: 'Moon', dotHex: '#E0E6F2' },
   { id: 'planet', labelZh: '行星', labelEn: 'Planets', dotHex: '#FFB74D' },

@@ -276,7 +276,7 @@ import { ArchaeoLinesPanel } from '../panels/panels/ArchaeoLinesPanel'
 import { MosaicCameraPanel } from '../panels/panels/MosaicCameraPanel'
 import { MorePanel } from '../panels/panels/MorePanel'
 import { DevToolsPanel } from '../panels/panels/DevToolsPanel'
-import { DEV_TOOLS_ENABLED } from '../common/config/OhosFeatureFlags'
+import { AR_FEATURE_ENABLED, DEV_TOOLS_ENABLED, WIDGETS_FEATURE_ENABLED } from '../common/config/OhosFeatureFlags'
 import { QuickPanel, QuickPanelStore } from '../panels/panels/QuickPanel'
 import { TimePanel } from '../panels/panels/TimePanel'
 import { HelpPanel } from '../panels/panels/HelpPanel'
@@ -4076,7 +4076,7 @@ export struct WindowNativeNode {
         },
         // 现实星等开启时星点亮度固定 1.0×，双指上下滑只保留 AR 天空抠像调节。
         starBrightnessGestureEnabled: (): boolean => !this.layerStore.realisticStarVisibility,
-        arCameraActive: (): boolean => this.arStore.arCameraActive,
+        arCameraActive: (): boolean => AR_FEATURE_ENABLED && this.arStore.arCameraActive,
         arSkyBlendValue: (): number => this.arStore.arSkyBlend,
         onArSkyBlendChange: (value: number, dragging: boolean): void => {
           this.arCtl().setSkyBlend(value)
@@ -5193,6 +5193,7 @@ export struct WindowNativeNode {
 
   // 防抖触发桌面卡片快照同步与按星球分键缓存（启动后、卡片点击入端、切换观测星球/位置时自动执行）。
   private scheduleCardSnapshotSync(delayMs: number = 400): void {
+    if (!WIDGETS_FEATURE_ENABLED) return
     if (!this.engineReady || !this.cachedPrivacyConsent) return
     if (this.cardSnapshotSyncTimer >= 0) {
       clearTimeout(this.cardSnapshotSyncTimer)
@@ -5205,6 +5206,7 @@ export struct WindowNativeNode {
 
   // 直接复用已拉取好的 TonightEvents 发布桌面卡片，省去一次阻塞渲染线程的 getTonightEvents。
   private publishAlmanacCardFromTonight(tonight: TonightEvents): void {
+    if (!WIDGETS_FEATURE_ENABLED) return
     if (!this.engineReady || !this.cachedPrivacyConsent) return
     if (this.cardSnapshotSyncTimer >= 0) {
       clearTimeout(this.cardSnapshotSyncTimer)
@@ -5595,6 +5597,7 @@ export struct WindowNativeNode {
   }
 
   private consumeCardRoute(): void {
+    if (!WIDGETS_FEATURE_ENABLED) return
     const directRoute = peekPendingCardRoute()
     const rawRoute = directRoute.length > 0
       ? directRoute
@@ -6156,6 +6159,9 @@ export struct WindowNativeNode {
   }
 
   private setPanel(panel: string, preserveHistory: boolean = false, forceVisible: boolean = false, routeDirection: number = 0): void {
+    if ((!AR_FEATURE_ENABLED && panel === 'ar') || (!WIDGETS_FEATURE_ENABLED && panel === 'widgets')) {
+      return
+    }
     if (!preserveHistory) {
       this.panelNavigationStack = []
       this.panelNavigationDepth = 0
@@ -6392,7 +6398,7 @@ export struct WindowNativeNode {
           this.satelliteCalendarDirty = false
           this.calendarCtl().refreshSatellitePasses()
         }
-      } else if (panel === 'widgets') {
+      } else if (WIDGETS_FEATURE_ENABLED && panel === 'widgets') {
         this.refreshState()
         void this.notificationCtl().refreshStatus()
       }
@@ -6402,7 +6408,7 @@ export struct WindowNativeNode {
       } else if (panel === 'layers') {
         this.refreshState()
         if (this.viewTab === 4) this.layerViewStore.loadLandscapeList()
-      } else if (panel === 'ar') {
+      } else if (AR_FEATURE_ENABLED && panel === 'ar') {
         this.arCtl().loadCapabilities()
       } else if (panel === 'settings') {
         this.refreshState()
@@ -7054,7 +7060,7 @@ export struct WindowNativeNode {
         return true
       }
     }
-    if (this.arStore.arCameraActive && !this.panelVisible) {
+    if (AR_FEATURE_ENABLED && this.arStore.arCameraActive && !this.panelVisible) {
       const arPillW = 412
       const arPillH = 44
       const arPillX = (this.skyWidth - arPillW) / 2
@@ -8346,8 +8352,8 @@ export struct WindowNativeNode {
       ? (10 + 1 + 12 + visibleCandidateRows * cell + (visibleCandidateRows - 1) * 6 + 4)
       : 18
     const editableExtra = this.quickPanelStore.editable ? (8 + 28) : 0
-    // 开启转动手机（陀螺仪）且非编辑态时，下方伸出 38vp 的「AR 实景相机」快捷标签（上距 10）。
-    const arTabExtra = (this.gyroStore.gyroscopeVisualEnabled() && !this.quickPanelStore.editable) ? (10 + 38) : 0
+    // 开启转动手机（陀螺仪）且非编辑态时，下方伸出 38vp 的「AR 实景相机」快捷标签（受 AR_FEATURE_ENABLED 门控）。
+    const arTabExtra = (AR_FEATURE_ENABLED && this.gyroStore.gyroscopeVisualEnabled() && !this.quickPanelStore.editable) ? (10 + 38) : 0
     const grid = slots + arTabExtra + candidates + editableExtra + this.getUIContext().px2vp(4)
     const header = this.timeStore.panelSubtitle(this.activePanel).length > 0 ? 56 : 44
     const damp = this.quickPanelStore.editable ? 0 : this.quickDampOffset
@@ -12028,7 +12034,7 @@ export struct WindowNativeNode {
         }
       }
 
-      if (this.arStore.arCameraActive && !this.panelVisible) {
+      if (AR_FEATURE_ENABLED && this.arStore.arCameraActive && !this.panelVisible) {
         Row({ space: 6 }) {
           Button(this.arStore.arPreviewMode === 'portal'
             ? '门户'
@@ -13344,7 +13350,7 @@ export struct WindowNativeNode {
           }
         }
       })
-    } else if (this.activePanel === 'widgets') {
+    } else if (WIDGETS_FEATURE_ENABLED && this.activePanel === 'widgets') {
       WidgetStudioPanel({
         language: this.i18nLang,
         followLocationName: this.locationPickerStore.locationPickerName,
@@ -13618,7 +13624,7 @@ export struct WindowNativeNode {
         onToggleEnabled: (enabled: boolean) => { this.layerCtl().setScenery3dEnabled(enabled) },
         onSelectScene: (id: string) => { this.layerCtl().setScenery3dScene(id) }
       })
-    } else if (this.activePanel === 'ar') {
+    } else if (AR_FEATURE_ENABLED && this.activePanel === 'ar') {
       ARPreviewPanel({
         arStore: this.arStore,
         gyroStore: this.gyroStore,

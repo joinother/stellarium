@@ -24,3 +24,16 @@ export const METERED_MAP_APIS_ENABLED: boolean = true
 //   Windows: powershell scripts/build-ohos-hap-windows.ps1 -DisableDevTools
 //   Bash:    OHOS_DEV_TOOLS=0 bash scripts/sync-ohos-build-sources.sh
 export const DEV_TOOLS_ENABLED: boolean = false  // official release default
+
+// AR_FEATURE_ENABLED gates the AR live-sky camera fusion feature, QuickPanel AR pill,
+// full-screen AR floating bar, AR panel, and camera permission UI.
+export const AR_FEATURE_ENABLED: boolean = false
+
+// WIDGETS_FEATURE_ENABLED gates Desktop Widgets (WidgetStudioPanel, More/DataHub/Settings
+// entries, background FormKit snapshot syncing, and card route consumption).
+export const WIDGETS_FEATURE_ENABLED: boolean = false
+
+// ROCKET_LAUNCH_FEATURE_ENABLED gates rocket launch & spaceflight entries in Astronomy Calendar
+// (category filter, built-in/remote launch cards, trajectory/NOTAM simulator) and Notifications
+// (rocket push topic switch & cloud push subscription).
+export const ROCKET_LAUNCH_FEATURE_ENABLED: boolean = false

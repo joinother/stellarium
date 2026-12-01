@@ -6,7 +6,7 @@
 import { I18n } from '../../pages/I18n'
 import { ShellAction, StellariumBridgeResponse } from '../../pages/StellariumTypes'
 import { CityPreset, SkyCultureMakerValidation, TelescopeControlResponse } from '../../pages/MainWindowModels'
-import { DEV_TOOLS_ENABLED } from '../config/OhosFeatureFlags'
+import { DEV_TOOLS_ENABLED, WIDGETS_FEATURE_ENABLED } from '../config/OhosFeatureFlags'
 
 // 所有设备共享同一动作模型。布局只决定面板如何呈现，不改变入口和语义。
 export function primaryDockActions(): ShellAction[] {
@@ -24,12 +24,16 @@ export function moreActions(): ShellAction[] {
     // 「位置」自从 Dock 中间让位给快捷操作面板后，入口落在工作区组第 2 行（正值天体数据组标题之前）。
     { label: I18n.t('dock_place'), icon: 'location', panel: 'place', section: I18n.t('more_section_workspace') },
     { label: I18n.t('more_sky_data'), icon: 'satellite', panel: 'dataHub', section: I18n.t('more_section_data') },
-    { label: I18n.t('more_automation'), icon: 'script', panel: 'automationHub', section: I18n.t('more_section_automation') },
-    { label: I18n.getLanguage().startsWith('zh') ? '桌面小组件' : 'Desktop widgets', icon: 'layers', panel: 'widgets', section: I18n.t('more_section_system') },
+    { label: I18n.t('more_automation'), icon: 'script', panel: 'automationHub', section: I18n.t('more_section_automation') }
+  ]
+  if (WIDGETS_FEATURE_ENABLED) {
+    actions.push({ label: I18n.getLanguage().startsWith('zh') ? '桌面小组件' : 'Desktop widgets', icon: 'layers', panel: 'widgets', section: I18n.t('more_section_system') })
+  }
+  actions.push(
     { label: I18n.t('dock_settings'), icon: 'settings', panel: 'settings', section: I18n.t('more_section_system') },
     { label: I18n.t('panel_tools_data'), icon: 'tools', panel: 'tools', section: I18n.t('more_section_system') },
     { icon: 'help', label: I18n.t('c_help'), panel: 'help', section: I18n.t('more_section_system') }
-  ]
+  )
   // Development panel entry is always last and disappears from release builds.
   if (DEV_TOOLS_ENABLED) {
     actions.push({
@@ -58,9 +62,13 @@ export function observingHubActions(): ShellAction[] {
 }
 
 export function skyDataHubActions(): ShellAction[] {
-  return [
-    { label: I18n.getLanguage().startsWith('zh') ? '天象日历' : 'Astronomy calendar', icon: 'clock', panel: 'calendar' },
-    { label: I18n.getLanguage().startsWith('zh') ? '桌面小组件' : 'Desktop widgets', icon: 'layers', panel: 'widgets' },
+  const actions: ShellAction[] = [
+    { label: I18n.getLanguage().startsWith('zh') ? '天象日历' : 'Astronomy calendar', icon: 'clock', panel: 'calendar' }
+  ]
+  if (WIDGETS_FEATURE_ENABLED) {
+    actions.push({ label: I18n.getLanguage().startsWith('zh') ? '桌面小组件' : 'Desktop widgets', icon: 'layers', panel: 'widgets' })
+  }
+  actions.push(
     { label: I18n.t('i0274'), icon: 'orbit', panel: 'astro' },
     { label: I18n.getLanguage().startsWith('zh') ? '世界多历法' : 'World calendars', icon: 'clock', panel: 'calendars' },
     { label: I18n.getLanguage().startsWith('zh') ? '小天体目录' : 'Minor bodies', icon: 'orbit', panel: 'minorBodies' },
@@ -69,11 +77,10 @@ export function skyDataHubActions(): ShellAction[] {
     { label: I18n.t('panel_meteorshowers'), icon: 'meteor', panel: 'meteorshowers' },
     { label: I18n.pluginName('Scenery3d'), icon: 'scenery3d', panel: 'scenery3d' },
     { label: I18n.t('nebula_texture_title'), icon: 'catalog_nebula', panel: 'nebulaTextures' },
-    // AR 实景相机入口已整合进「快捷开关」（开启转动手机/陀螺仪后自动伸出标签），不再单独占用大面板菜单项。
-    // { label: 'AR 实景观星', icon: 'gyro', panel: 'ar' },
     { label: I18n.t('panel_catalogs'), icon: 'catalogs', panel: 'catalogs' },
     { label: I18n.t('more_plugins_manage'), icon: 'settings', panel: 'pluginManager' }
-  ]
+  )
+  return actions
 }
 
 export function automationHubActions(): ShellAction[] {

@@ -12,6 +12,7 @@ import { NightModeStore } from '../../state/NightModeStore'
 import { BridgeClient } from '../../bridge/BridgeClient'
 import { QuickActionCell } from '../quick/QuickActionCell'
 import { QuickActionGrid } from '../quick/QuickActionGrid'
+import { AR_FEATURE_ENABLED } from '../../common/config/OhosFeatureFlags'
 
 // 「快捷操作」面板（`activePanel === 'quick'`，Dock 中间入口）的**编辑态状态与全部顺序编辑逻辑**。
 //
@@ -230,8 +231,8 @@ export struct QuickPanel {
         onDragBegin: (id: string) => { this.store.beginDrag(id) },
         onDropOnSlot: (slotId: string) => { this.store.dropOnSlot(slotId) }
       })
-      // 开启「转动手机（陀螺仪）」后，从快捷网格下方顺滑伸出一个极简「AR 实景相机」标签，无需专门大面板。
-      if (this.gyroActive && !this.store.editable) {
+      // 开启「转动手机（陀螺仪）」后，从快捷网格下方顺滑伸出一个极简「AR 实景相机」标签（受 AR_FEATURE_ENABLED 门控）。
+      if (AR_FEATURE_ENABLED && this.gyroActive && !this.store.editable) {
         Row({ space: 8 }) {
           SymbolGlyph($r('sys.symbol.camera'))
             .fontSize(17)

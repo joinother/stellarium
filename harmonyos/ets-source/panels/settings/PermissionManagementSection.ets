@@ -9,6 +9,7 @@ import { InfoTipButton } from '../../common/ui/InfoTipButton'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
 import { AstronomyNotificationService } from '../../qability/AstronomyNotificationService'
 import { hasCurrentPrivacyConsent } from '../../qability/PrivacyConsent'
+import { AR_FEATURE_ENABLED, ROCKET_LAUNCH_FEATURE_ENABLED } from '../../common/config/OhosFeatureFlags'
 
 interface PermissionRowParam {
   title: string
@@ -82,7 +83,7 @@ export struct PermissionManagementSection {
   private async refreshAllPermissions(): Promise<void> {
     this.preciseLocationGranted = this.checkRuntimePermission('ohos.permission.LOCATION')
     this.approxLocationGranted = this.checkRuntimePermission('ohos.permission.APPROXIMATELY_LOCATION')
-    this.cameraGranted = this.checkRuntimePermission('ohos.permission.CAMERA')
+    this.cameraGranted = AR_FEATURE_ENABLED ? this.checkRuntimePermission('ohos.permission.CAMERA') : false
     try {
       this.notificationGranted = await AstronomyNotificationService.isEnabled()
     } catch (_) {
@@ -271,21 +272,25 @@ export struct PermissionManagementSection {
         }
       })
 
-      this.permissionRow({
-        title: this.tr('相机', 'Camera'),
-        subtitle: this.tr('仅用于 AR 实景星空叠加对照', 'Used only for AR live-sky camera overlay'),
-        statusText: this.cameraGranted ? this.tr('已允许', 'Allowed') : this.tr('未开启', 'Off'),
-        granted: this.cameraGranted,
-        actionLabel: this.cameraGranted ? this.tr('管理', 'Manage') : this.tr('去授权', 'Allow'),
-        busy: this.actionBusy,
-        onAction: () => {
-          void this.manageRuntimePermissions(['ohos.permission.CAMERA'], this.cameraGranted)
-        }
-      })
+      if (AR_FEATURE_ENABLED) {
+        this.permissionRow({
+          title: this.tr('相机', 'Camera'),
+          subtitle: this.tr('仅用于 AR 实景星空叠加对照', 'Used only for AR live-sky camera overlay'),
+          statusText: this.cameraGranted ? this.tr('已允许', 'Allowed') : this.tr('未开启', 'Off'),
+          granted: this.cameraGranted,
+          actionLabel: this.cameraGranted ? this.tr('管理', 'Manage') : this.tr('去授权', 'Allow'),
+          busy: this.actionBusy,
+          onAction: () => {
+            void this.manageRuntimePermissions(['ohos.permission.CAMERA'], this.cameraGranted)
+          }
+        })
+      }
 
       this.permissionRow({
         title: this.tr('系统通知', 'Notifications'),
-        subtitle: this.tr('接收已订阅的天象、空间站与火箭推送', 'Receive subscribed sky, station & rocket alerts'),
+        subtitle: ROCKET_LAUNCH_FEATURE_ENABLED
+          ? this.tr('接收已订阅的天象、空间站与火箭推送', 'Receive subscribed sky, station & rocket alerts')
+          : this.tr('接收已订阅的天象与空间站推送', 'Receive subscribed sky & station alerts'),
         statusText: this.notificationGranted ? this.tr('已开启', 'On') : this.tr('未开启', 'Off'),
         granted: this.notificationGranted,
         actionLabel: this.notificationGranted ? this.tr('管理', 'Manage') : this.tr('去开启', 'Enable'),

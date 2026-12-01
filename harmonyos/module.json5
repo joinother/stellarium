@@ -122,33 +122,6 @@
         "continuable": false
       }
     ],
-    "extensionAbilities": [
-      {
-        "name": "SkyInstrumentFormAbility",
-        "srcEntry": "./ets/form/SkyInstrumentFormAbility.ets",
-        "label": "$string:QAbility_label",
-        "description": "$string:QAbility_desc",
-        "type": "form",
-        "metadata": [
-          {
-            "name": "ohos.extension.form",
-            "resource": "$profile:form_config"
-          }
-        ]
-      },
-      {
-        "name": "SkyInstrumentFormEditAbility",
-        "srcEntry": "./ets/form/SkyInstrumentFormEditAbility.ets",
-        "description": "$string:QAbility_desc",
-        "type": "formEdit"
-      },
-      {
-        "name": "SkyInstrumentLiveFormAbility",
-        "srcEntry": "./ets/form/SkyInstrumentLiveFormAbility.ets",
-        "description": "$string:QAbility_desc",
-        "type": "liveForm"
-      }
-    ],
     "requestPermissions": [
       {
         "name": "ohos.permission.VIBRATE"
@@ -180,21 +153,10 @@
         }
       },
       {
-        "name": "ohos.permission.CAMERA",
-        "reason": "$string:stellarium_permission_reason_camera",
-        "usedScene": {
-          "abilities": [
-            "QAbility"
-          ],
-          "when": "inuse"
-        }
-      },
-      {
         "name": "ohos.permission.PUBLISH_AGENT_REMINDER",
         "usedScene": {
           "abilities": [
-            "QAbility",
-            "SkyInstrumentFormAbility"
+            "QAbility"
           ],
           "when": "inuse"
         }
