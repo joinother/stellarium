@@ -518,7 +518,7 @@ export struct StartupSky {
         hilog.info(0, 'StellariumStartup', '[startup] title-released activeMs=%{public}d', this.elapsed)
         AppStorage.setOrCreate('stellariumStartupArtComplete', true)
       }
-    }, 16)
+    }, 33)
   }
 
   private updateDomeSweepTrigger(homingU: number): void {
@@ -1438,23 +1438,20 @@ export struct StartupSky {
         }
       }
 
-      // 4C. Flowing translucent-blue round dots sitting directly on THIS 3D mountain layer (ZERO flickering!)
+      // 4C. Flowing translucent-blue dots sitting directly on THIS 3D mountain layer (fillRect avoids DDGR PathCache VRAM spikes on 2.5K displays)
       if (waveAlpha > 0.006) {
         const dotBaseR = (1.15 + Math.pow(rNorm, 1.15) * 1.45) * (isCrest ? 1.16 : 0.96)
         const rowAlpha = (isCrest ? 0.32 : 0.21) * (0.65 + 0.35 * rNorm) * waveAlpha
         pen.fillStyle = dotColor
         pen.globalAlpha = rowAlpha
-        pen.beginPath()
         for (let c = 0; c < cols; c++) {
           const idx = rowOff + c
           const px = curX[idx]
           const py = curY[idx]
           if (px < -8 || px > w + 8 || py > h + 8) continue
           const rad = dotBaseR * (0.82 + 0.30 * waveCrest[idx])
-          pen.moveTo(px + rad, py)
-          pen.arc(px, py, rad, 0, Math.PI * 2)
+          pen.fillRect(px - rad, py - rad, rad * 2, rad * 2)
         }
-        pen.fill()
       }
     }
 
@@ -1514,50 +1511,41 @@ export struct StartupSky {
     }
     if (!anyVisible) return
 
-    // 1. Batched soft halos for bright drifting stars (only highest visibility tiers)
+    // 1. Soft halos for bright drifting stars (fillRect avoids full-screen compound PathCache masks in DDGR)
     pen.fillStyle = this.nightMode ? '#FF6644' : '#DDE8FF'
     pen.globalAlpha = hasHoming ? 0.045 : 0.065
-    pen.beginPath()
     for (let index = 0; index < 900; index++) {
       if (fadeTier[index] < 3) continue
       const r = this.backgroundAppearance[index].radius
       if (r <= 1.35) continue
-      const hr = r * 2.9
-      pen.moveTo(xs[index] + hr, ys[index])
-      pen.arc(xs[index], ys[index], hr, 0, Math.PI * 2)
+      const hr = r * 2.5
+      pen.fillRect(xs[index] - hr, ys[index] - hr, hr * 2, hr * 2)
     }
-    pen.fill()
 
     const pulse = 0.90 + 0.10 * Math.sin(this.elapsed * 0.0022)
     if (!hasHoming) {
-      // Loading drift phase: group by authentic star color palette (~5 fill calls!)
+      // Loading drift phase: group by authentic star color palette using GPU-lightweight fillRect dots
       const paletteLen = this.bgColorPalette.length
       for (let g = 0; g < paletteLen; g++) {
         pen.fillStyle = this.bgColorPalette[g]
         pen.globalAlpha = 0.72 * pulse
-        pen.beginPath()
         for (let index = 0; index < 900; index++) {
           if (fadeTier[index] === 0 || this.bgColorGroups[index] !== g) continue
           const r = this.backgroundAppearance[index].radius
-          pen.moveTo(xs[index] + r, ys[index])
-          pen.arc(xs[index], ys[index], r, 0, Math.PI * 2)
+          pen.fillRect(xs[index] - r, ys[index] - r, r * 2, r * 2)
         }
-        pen.fill()
       }
     } else {
-      // Homing twilight dissolve phase: 4 smooth opacity tiers so stars dissolve individually & organically (only 4 fill calls!)
+      // Homing twilight dissolve phase: 4 smooth opacity tiers
       const tierAlpha: number[] = [0, 0.14, 0.34, 0.56, 0.76]
       pen.fillStyle = this.nightMode ? '#FF6644' : '#DCE7FA'
       for (let tier = 1; tier <= 4; tier++) {
         pen.globalAlpha = tierAlpha[tier] * pulse
-        pen.beginPath()
         for (let index = 0; index < 900; index++) {
           if (fadeTier[index] !== tier) continue
           const r = this.backgroundAppearance[index].radius
-          pen.moveTo(xs[index] + r, ys[index])
-          pen.arc(xs[index], ys[index], r, 0, Math.PI * 2)
+          pen.fillRect(xs[index] - r, ys[index] - r, r * 2, r * 2)
         }
-        pen.fill()
       }
     }
   }

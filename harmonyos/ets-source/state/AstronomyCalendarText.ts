@@ -43,7 +43,7 @@ export function calendarPlanetName(language: string, englishName: string): strin
     Uranus: '天王星', Titania: '天卫三',
     Neptune: '海王星', Triton: '海卫一',
     Pluto: '冥王星', Charon: '冥卫一',
-    Regulus: '轩辕十四', Aldebaran: '毕宿五', Spica: '角宿一', Antares: '心宿二'
+    Regulus: '轩辕十四', Aldebaran: '毕宿五', Spica: '角宿一', Antares: '心宿二', Pollux: '北河三'
   }
   return language.toLowerCase().startsWith('zh') ? (map[englishName] ?? englishName) : englishName
 }
@@ -402,17 +402,17 @@ export function calendarEclipseBody(language: string, p: CalendarEclipseTextPara
       const spanZh = startClock.length > 0 && endClock.length > 0 ? `（${startClock}–${endClock}，食甚 ${clock}）` : `（食甚 ${clock}）`
       const spanEn = startClock.length > 0 && endClock.length > 0 ? ` (${startClock}–${endClock}, maximum at ${clock})` : ` (maximum at ${clock})`
       localLineZh = p.localFullVisible === true
-        ? `${labelZh}将于 ${dateZh} 精彩上演${spanZh}，您当前所在地点全程可见。`
-        : `${labelZh}将于 ${dateZh} 上演${spanZh}，您当前所在地点可见部分食程（月出或月落带食）。`
+        ? `本次${labelZh}将在 ${dateZh} 现身${spanZh}，当前位置可完整守候自初亏至复圆的全食程。`
+        : `本次${labelZh}发生在 ${dateZh}${spanZh}，当前位置可在月出或月落时段欣赏到带食月相。`
       localLineEn = p.localFullVisible === true
-        ? `This ${labelEn} unfolds on ${dateEn}${spanEn} and is visible in full from your location.`
-        : `This ${labelEn} unfolds on ${dateEn}${spanEn}, partially visible during moonrise or moonset from your location.`
+        ? `This ${labelEn} occurs on ${dateEn}${spanEn}, with the complete eclipse sequence visible from your location.`
+        : `This ${labelEn} occurs on ${dateEn}${spanEn}, visible in progress around local moonrise or moonset.`
     } else if (p.localDaytime === true) {
-      localLineZh = `${labelZh}将于 ${dateZh} ${clock} 达到食甚。真不巧，此次天文现象出现在当地白天，因此您当前所在地点无法观看。下方地图展示全球各地可观察到月食的具体位置。`
-      localLineEn = `This ${labelEn} peaks on ${dateEn} at ${clock}, occurring during local daytime so it is not visible from your location. See the global visibility map below.`
+      localLineZh = `本次${labelZh}食甚在 ${dateZh} ${clock}，恰逢当前经度白昼时段，月球位于地平线下方，本地暂无法直击；可参考下方食域图定位当夜处于地球夜半球的观测区。`
+      localLineEn = `This ${labelEn} reaches maximum on ${dateEn} at ${clock} during local daytime, keeping the Moon below your horizon. Refer to the visibility map below for night-side viewing zones.`
     } else {
-      localLineZh = `${labelZh}将于 ${dateZh} ${clock} 达到食甚。不过此次月食期间月球位于您当前地平线以下，无法本地观看。下方地图展示全球各地可观察到月食的具体位置。`
-      localLineEn = `This ${labelEn} peaks on ${dateEn} at ${clock}, while the Moon is below your horizon. Check the global visibility map below for viewing regions.`
+      localLineZh = `本次${labelZh}食甚在 ${dateZh} ${clock}，食程期间月球暂未升出当前地平线；下方食域图标出了本次可见的地球夜侧观测区。`
+      localLineEn = `This ${labelEn} reaches maximum on ${dateEn} at ${clock} while the Moon remains below your horizon. Refer to the visibility map below for viewing regions.`
     }
     return calendarText(language, localLineZh, localLineEn)
   }
@@ -427,11 +427,11 @@ export function calendarEclipseBody(language: string, p: CalendarEclipseTextPara
   if (p.localVisible === true) {
     const magPct = p.localMagnitude !== undefined && p.localMagnitude > 0 ? `（当地最大食分 ${p.localMagnitude.toFixed(2)}）` : ''
     const spanZh = startClock.length > 0 && endClock.length > 0 ? `，初亏 ${startClock}、食甚 ${clock}、复圆 ${endClock}` : `，食甚 ${clock}`
-    localLineZh = `${dateZh}，${labelZh}将在您所在地点可见${magPct}${spanZh}。查看下方地图了解全球食带与偏食覆盖区域。`
-    localLineEn = `On ${dateEn}, this ${labelEn} is visible from your location (local maximum at ${clock}). Explore the global path map below.`
+    localLineZh = `${dateZh} 迎来${labelZh}，当前位置处于月影覆盖区${magPct}${spanZh}。结合下方食带图可查看中心食带与偏食边界。`
+    localLineEn = `On ${dateEn}, this ${labelEn} passes over your location (maximum at ${clock}). Use the path chart below to inspect the central track and partial limits.`
   } else {
-    localLineZh = `${dateZh} ${clock}，${labelZh}现象即将拉开序幕。不过，您当前所在位置无法观察此次${labelZh}，需要前往食带内观赏。查看下方地图，了解此次日食的所有可观测地点。`
-    localLineEn = `On ${dateEn} at ${clock}, this ${labelEn} begins, though it is not visible from your current location. Check the global map below for all viewing regions.`
+    localLineZh = `${dateZh} ${clock}（食甚）发生${labelZh}，此次月影未扫过当前观测地，需前往食带沿线方能目睹日面食缺；下方食带图标注了本次中心食带与偏食覆盖范围。`
+    localLineEn = `Maximum eclipse occurs on ${dateEn} at ${clock}; the lunar shadow misses your current site. Inspect the chart below for the central track and partial visibility zone.`
   }
   return calendarText(language, localLineZh, localLineEn)
 }
@@ -439,22 +439,22 @@ export function calendarEclipseBody(language: string, p: CalendarEclipseTextPara
 export function calendarEclipseScienceNote(language: string, kind: 'solar-eclipse' | 'lunar-eclipse', subtype?: string): string {
   if (kind === 'lunar-eclipse') {
     return calendarText(language,
-      '红色最深的区域代表可看到整个月食过程的地方，浅红色区域代表月食过程中月亮升起或落下的区域。当太阳、地球、月球排成一条直线、月球步入地球阴影时，月食随之出现。本影是太阳光被地球完全挡住的阴影内部，而在半影区，太阳光仅被部分遮挡。',
-      'The deepest red region sees the entire lunar eclipse; lighter bands see it at moonrise or moonset. Lunar eclipses occur when Earth passes directly between the Sun and Moon, casting its dark umbra and softer penumbra across the lunar surface.')
+      '图例说明：深红区域可完整观测全食程，浅红过渡带为月出或月落时的带食可见区。当地球切入日、月连线之间，地影投射至月面便形成月食——月球进入地影本影区时仅余地球大气折射的红橙长波光，在半影区则呈现柔和暗化。',
+      'Legend: Deep crimson marks regions seeing the entire eclipse; lighter bands see it at moonrise or moonset. Earth’s shadow creates a lunar eclipse whenever Earth aligns between the Sun and Moon—reddened refracted light tints the umbra, while the penumbra dims the Moon subtly.')
   }
   if (subtype === 'annular') {
     return calendarText(language,
-      '若地球、月球、太阳成一条直线，但月球处于轨道较远段、视直径略小于太阳而无法完全遮挡日面，太阳边缘便会露出一圈明亮的“火环”，这就是日环食现象。深色细线为环食中心带，灰色覆盖区域可见日偏食。',
-      'When the Moon aligns directly with the Sun near apogee, its apparent disk is slightly smaller than the Sun, leaving a glowing ring of sunlight—an annular solar eclipse. The dark line traces annularity; gray zones experience a partial eclipse.')
+      '成因简析：月球沿椭圆轨道行至远地点附近时，视直径略小于太阳。日、月、地三者精准共线时，月轮无法完全遮蔽日面，四周溢出一圈耀眼金环。图中深色实线标示环食中心带，灰色覆盖带可见不同食分的日偏食。',
+      'Geometry: Near lunar apogee, the Moon’s apparent disk is slightly smaller than the Sun, leaving a bright ring of photosphere along the central track (dark line), flanked by partial eclipse zones (shaded).')
   }
   if (subtype === 'total') {
     return calendarText(language,
-      '当月球本影扫过地球表面、将耀眼日面完全遮挡时，白昼瞬间化作暮色，平常难以目睹的银白色日冕将清晰舒展在太阳四周。深色曲线为全食带，灰色覆盖区域可见日偏食。',
-      'Where the Moon’s dark umbra sweeps across Earth, the solar disk is completely covered and the pearly solar corona blooms into view. The dark curve marks totality; gray regions see a partial solar eclipse.')
+      '成因简析：当月球本影锥精准扫过地表，数分钟内日面被完全遮挡、天色骤暗，平日隐没在强光中的银白日冕与日珥将骤然绽放。图中深色曲线为中心全食带，两侧灰色区域为日偏食带。',
+      'Geometry: Where the Moon’s narrow umbra sweeps Earth (dark curve), the photosphere vanishes and the pearly solar corona emerges into twilight; surrounding shaded zones see a partial eclipse.')
   }
   return calendarText(language,
-    '当太阳、月球与地球近似成一直线时，月球半影扫过地球部分区域，使太阳呈现缺口般的日偏食奇观。灰色覆盖区域均可看到不同程度的偏食。',
-    'When Earth passes through the Moon’s penumbra, part of the solar disk is obscured in a partial solar eclipse across the shaded region.')
+    '成因简析：月球半影掠过地球表面而本影轴略偏地球之外时，食影区内的观测者会看到太阳一侧被月轮轻咬出弯弧缺口。图中灰色区域即本次日偏食可见范围。',
+    'Geometry: Only the Moon’s penumbra touches Earth, carving a partial bite from the solar disk across the shaded visibility zone.')
 }
 
 export function calendarSolarEclipseSafetyNote(language: string): string {
@@ -478,9 +478,24 @@ export function calendarPlanetaryBody(
   const sZh = secondary ? calendarPlanetName('zh', secondary) : ''
   const sEn = secondary ?? ''
   if (subtype === 'opposition') {
+    let tipZh = '冲日前后数周皆为理想观测季，不必局限于单一夜晚；日落时分即可在东方低空寻得其踪影。'
+    let tipEn = 'Prime viewing stretches for weeks on either side of opposition; look east as twilight deepens.'
+    if (primary === 'Jupiter') {
+      tipZh = '冲日前后数周至数月均为上佳窗口，日落东升、整夜高悬，60 mm 以上口径望远镜即可清晰辨识赤道云带与四颗伽利略卫星。'
+      tipEn = 'Prime viewing spans months around opposition; even a 60 mm telescope reveals equatorial cloud belts and the four Galilean moons.'
+    } else if (primary === 'Saturn') {
+      tipZh = '冲日前后数周皆宜整夜观测，视星等与光环反照亮度同步攀升，小型望远镜即可细赏光环倾角与土卫六。'
+      tipEn = 'Optimal viewing lasts for weeks; rings brighten noticeably via the opposition surge and reveal crisp tilt in small scopes.'
+    } else if (primary === 'Mars') {
+      tipZh = '冲日使地火距离缩至两年周期低谷，视直径与亮度显著跃升，适合在大气宁静度良好的深夜辨认极冠与暗色地貌。'
+      tipEn = 'Mars shrinks to its two-year closest approach, expanding in apparent size so polar caps and dark albedo regions stand out under steady seeing.'
+    } else if (primary === 'Uranus' || primary === 'Neptune') {
+      tipZh = '整夜高悬窗口与全年亮度峰值叠加，借助星图精准定位后，双筒或小型望远镜即可在恒星背景中分辨出其特有的冰蓝色圆点。'
+      tipEn = 'Reaching annual peak brightness high across the midnight sky, binoculars or a small scope reveal its distinct pale-blue pinpoint against background stars.'
+    }
     return calendarText(language,
-      `${pZh}迎来冲日，步入本年度最理想的整夜观测窗口！此时${pZh}与太阳分居地球两侧，日落时自东方升起、午夜高悬中天、整夜可见，且距地球最近、亮度与视直径均处于全年高位。`,
-      `${pEn} reaches opposition — its finest observing window of the year! Opposite the Sun in Earth’s sky, it rises at sunset, climbs highest around midnight, and shines at peak brightness and apparent size all night.`)
+      `${pZh}迎来冲日，步入本年度核心整夜观测窗口。此时地球行至太阳与${pZh}之间，三者近似共线：${pZh}于日落时自东方升起、午夜高悬中天，距地球最近且亮度与视直径均处于全年高位。${tipZh}`,
+      `${pEn} reaches opposition — its premier all-night observing window of the year. With Earth passing directly between the Sun and ${pEn}, the planet rises at sunset, culminates near midnight, and peaks in both brightness and apparent diameter. ${tipEn}`)
   }
   if (subtype === 'greatest-elongation' && (direction === 'east' || direction === 'west')) {
     const isEast = direction === 'east'
@@ -500,25 +515,25 @@ export function calendarPlanetaryBody(
       ? formatDurationZhEn('en', elongation.twilightOffsetMin) : ''
 
     if (isEast) {
-      const leadZh = `${pZh}在 ${dateZh}达到其最大东距角${sepStr.length > 0 ? `：${sepStr}` : ''}。在此夜前后一周的晚间，${magStr.length > 0 ? `${pZh}的星等达到 ${magStr}，` : ''}形成本轮最佳傍晚观测时机。`
+      const leadZh = `${pZh}于 ${dateZh} 抵达东大距${sepStr.length > 0 ? `（与太阳角距达 ${sepStr}）` : ''}，开启本轮会合周期中傍晚观测的最佳窗口${magStr.length > 0 ? `，期间视星等约 ${magStr}` : ''}。`
       const localZh = altStr.length > 0
-        ? `当天日落时，${pZh}将位于西方地平线以上约 ${altStr}，并自逐渐变暗的天空中慢慢显现${setRiseClock.length > 0 && offsetStrZh.length > 0 ? `，并于 ${setRiseClock}（日落后 ${offsetStrZh}）落下。` : '。'}`
+        ? `当日日落瞬间，${pZh}悬于西方地平线以上约 ${altStr}${setRiseClock.length > 0 && offsetStrZh.length > 0 ? `，至 ${setRiseClock}（日落后约 ${offsetStrZh}）方才西沉，留出从容的暮光观测时段。` : '，随暮色转深在西空渐次清晰。'}`
         : `日落后不久面向西方低空即可寻觅它的身影。`
-      const orbitZh = `${pZh}的轨道在地球轨道之内，大多数时候紧随太阳升起、落下，仅在达到最大东距角前后才会在天黑后依然留在西方地平线之上。`
-      const leadEn = `${pEn} reaches greatest eastern elongation${sepStr.length > 0 ? ` (${sepStr})` : ''} on ${dateEn}${magStr.length > 0 ? `, shining around mag ${magStr}` : ''} for its best evening apparition.`
+      const orbitZh = `因轨道环绕于地球内侧，${pZh}平日紧贴太阳难辨踪迹，唯有东大距前后得以摆脱日光眩光，化作西方昏星独立现身。`
+      const leadEn = `${pEn} arrives at greatest eastern elongation${sepStr.length > 0 ? ` (${sepStr} from the Sun)` : ''} on ${dateEn}${magStr.length > 0 ? `, glowing near mag ${magStr}` : ''} for this synodic cycle’s prime evening window.`
       const localEn = altStr.length > 0
-        ? ` At sunset it stands ~${altStr} above the western horizon${setRiseClock.length > 0 && offsetStrEn.length > 0 ? `, setting at ${setRiseClock} (${offsetStrEn} after sunset).` : '.'}`
+        ? ` At sunset it stands ~${altStr} above the western horizon${setRiseClock.length > 0 && offsetStrEn.length > 0 ? `, remaining visible until setting at ${setRiseClock} (${offsetStrEn} past sunset).` : '.'}`
         : ' Look low in the west shortly after sunset.'
       return calendarText(language, leadZh + localZh + orbitZh, leadEn + localEn)
     } else {
-      const leadZh = `${pZh}在 ${dateZh}达到其最大西距角${sepStr.length > 0 ? `：${sepStr}` : ''}。在此夜前后一周的清晨，${magStr.length > 0 ? `${pZh}的星等达到 ${magStr}，` : ''}形成本轮最佳黎明观测时机。`
+      const leadZh = `${pZh}于 ${dateZh} 抵达西大距${sepStr.length > 0 ? `（与太阳角距达 ${sepStr}）` : ''}，迎来本轮会合周期的清晨黄金观测期${magStr.length > 0 ? `，期间视星等约 ${magStr}` : ''}。`
       const localZh = altStr.length > 0
-        ? `当天日出时，${pZh}将升至东方地平线以上约 ${altStr}${setRiseClock.length > 0 && offsetStrZh.length > 0 ? `，早于日出 ${offsetStrZh}（${setRiseClock}）便已从东方升起。` : '。'}`
-        : `日出前的一小段时间内面向东方低空即可轻松寻找。`
-      const orbitZh = `${pZh}作为地内行星平时紧邻太阳，只有在最大西距角前后才会在黎明前的东方晨空中高悬可见。`
-      const leadEn = `${pEn} reaches greatest western elongation${sepStr.length > 0 ? ` (${sepStr})` : ''} on ${dateEn}${magStr.length > 0 ? `, shining around mag ${magStr}` : ''} for its finest morning apparition.`
+        ? `当日日出前，${pZh}可攀升至东方地平线以上约 ${altStr}${setRiseClock.length > 0 && offsetStrZh.length > 0 ? `（提前日出约 ${offsetStrZh}，于 ${setRiseClock} 升出东方），适合趁黎明曙光未盛时面向东空寻访。` : '，在晨曦东方低空尤为醒目。'}`
+        : `日出前面向东方低空即可在晨曦中轻松寻找。`
+      const orbitZh = `因运行于地球轨道内侧，${pZh}大多时候隐没于日光附近，仅在西大距前后抢先太阳升起，在东方晨空中清晰可辨。`
+      const leadEn = `${pEn} arrives at greatest western elongation${sepStr.length > 0 ? ` (${sepStr} from the Sun)` : ''} on ${dateEn}${magStr.length > 0 ? `, glowing near mag ${magStr}` : ''} for this cycle’s prime morning window.`
       const localEn = altStr.length > 0
-        ? ` At sunrise it climbs to ~${altStr} above the eastern horizon${setRiseClock.length > 0 && offsetStrEn.length > 0 ? `, rising at ${setRiseClock} (${offsetStrEn} before sunrise).` : '.'}`
+        ? ` Before sunrise it climbs to ~${altStr} above the eastern horizon${setRiseClock.length > 0 && offsetStrEn.length > 0 ? `, rising at ${setRiseClock} (${offsetStrEn} ahead of sunrise).` : '.'}`
         : ' Look low in the east before sunrise.'
       return calendarText(language, leadZh + localZh + orbitZh, leadEn + localEn)
     }

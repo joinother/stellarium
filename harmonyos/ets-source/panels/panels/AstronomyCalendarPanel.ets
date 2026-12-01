@@ -3,7 +3,13 @@ import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/Stellariu
 import { AstronomyCalendarStore } from '../../state/AstronomyCalendarStore'
 import { AstronomyCalendarEvent, CalendarDay, calendarEventTime, calendarDayEvents } from '../../state/AstronomyCalendarEvent'
 import { calendarText, calendarMonthTitle, calendarEclipseScienceNote, calendarSolarEclipseSafetyNote } from '../../state/AstronomyCalendarText'
-import { CalendarEclipseMapCard, CalendarElongationOrbitCard } from '../calendar/CalendarEventVisuals'
+import {
+  CalendarConjunctionCard,
+  CalendarEclipseMapCard,
+  CalendarElongationOrbitCard,
+  CalendarOppositionOrbitCard,
+  CalendarSupermoonCompareCard
+} from '../calendar/CalendarEventVisuals'
 import { RocketLaunchSimHost, RocketLaunchSimModal } from '../calendar/RocketLaunchSimModal'
 import { CalendarRocketDetailCard } from '../calendar/CalendarRocketDetailCard'
 import {
@@ -648,10 +654,22 @@ export struct AstronomyCalendarPanel {
 
   private art(event: AstronomyCalendarEvent, detail: boolean): Resource {
     if (event.kind === 'solar-eclipse') {
-      return detail ? $r('app.media.calendar_solar_eclipse_detail') : $r('app.media.calendar_solar_eclipse')
+      if (event.subtype === 'annular') {
+        return detail ? $r('app.media.calendar_solar_eclipse_annular_detail') : $r('app.media.calendar_solar_eclipse_annular')
+      }
+      if (event.subtype === 'partial') {
+        return detail ? $r('app.media.calendar_solar_eclipse_partial_detail') : $r('app.media.calendar_solar_eclipse_partial')
+      }
+      return detail ? $r('app.media.calendar_solar_eclipse_total_detail') : $r('app.media.calendar_solar_eclipse_total')
     }
     if (event.kind === 'lunar-eclipse') {
-      return detail ? $r('app.media.calendar_lunar_eclipse_detail') : $r('app.media.calendar_lunar_eclipse')
+      if (event.subtype === 'partial') {
+        return detail ? $r('app.media.calendar_lunar_eclipse_partial_detail') : $r('app.media.calendar_lunar_eclipse_partial')
+      }
+      if (event.subtype === 'penumbral') {
+        return detail ? $r('app.media.calendar_lunar_eclipse_penumbral_detail') : $r('app.media.calendar_lunar_eclipse_penumbral')
+      }
+      return detail ? $r('app.media.calendar_lunar_eclipse_total_detail') : $r('app.media.calendar_lunar_eclipse_total')
     }
     if (event.kind === 'moon-phase') {
       if (event.phaseIndex === 0) return detail ? $r('app.media.calendar_moon_0_detail') : $r('app.media.calendar_moon_0')
@@ -659,8 +677,24 @@ export struct AstronomyCalendarPanel {
       if (event.phaseIndex === 3) return detail ? $r('app.media.calendar_moon_3_detail') : $r('app.media.calendar_moon_3')
       return detail ? $r('app.media.calendar_moon_2_detail') : $r('app.media.calendar_moon_2')
     }
-    if (event.kind === 'meteor-peak' || event.kind === 'rocket-launch') return detail ? $r('app.media.calendar_meteor_detail') : $r('app.media.calendar_meteor')
-    if (event.kind === 'solar-term' || event.kind === 'planetary-season' || event.kind === 'companion-eclipse') {
+    if (event.kind === 'rocket-launch' || event.kind === 'spaceflight') {
+      return detail ? $r('app.media.calendar_remote_rocket_detail') : $r('app.media.calendar_remote_rocket')
+    }
+    if (event.kind === 'aurora-alert') {
+      return detail ? $r('app.media.calendar_remote_aurora_detail') : $r('app.media.calendar_remote_aurora')
+    }
+    if (event.kind === 'comet-event') {
+      return detail ? $r('app.media.calendar_remote_comet_detail') : $r('app.media.calendar_remote_comet')
+    }
+    if (event.kind === 'meteor-peak') return detail ? $r('app.media.calendar_meteor_detail') : $r('app.media.calendar_meteor')
+    if (event.kind === 'solar-term') {
+      if (event.phaseIndex === 5) return detail ? $r('app.media.calendar_equinox_mar_detail') : $r('app.media.calendar_equinox_mar')
+      if (event.phaseIndex === 11) return detail ? $r('app.media.calendar_solstice_jun_detail') : $r('app.media.calendar_solstice_jun')
+      if (event.phaseIndex === 17) return detail ? $r('app.media.calendar_equinox_sep_detail') : $r('app.media.calendar_equinox_sep')
+      if (event.phaseIndex === 23) return detail ? $r('app.media.calendar_solstice_dec_detail') : $r('app.media.calendar_solstice_dec')
+      return detail ? $r('app.media.calendar_solar_detail') : $r('app.media.calendar_solar')
+    }
+    if (event.kind === 'planetary-season' || event.kind === 'companion-eclipse') {
       return detail ? $r('app.media.calendar_solar_detail') : $r('app.media.calendar_solar')
     }
     if (event.target === 'Mercury') return detail ? $r('app.media.calendar_mercury_detail') : $r('app.media.calendar_mercury')
@@ -748,20 +782,17 @@ export struct AstronomyCalendarPanel {
       .clip(true)
   }
 
-  private remoteGradientColors(kind: string): Array<[ResourceColor, number]> {
-    if (this.c.isNight) {
-      return [['#260908', 0.0], ['#140404', 1.0]]
-    }
+  private remoteBannerResource(kind: string, detail: boolean): Resource {
     if (kind === 'aurora-alert') {
-      return [['#0F3530', 0.0], ['#1E1B42', 0.55], ['#0F1326', 1.0]]
+      return detail ? $r('app.media.calendar_remote_aurora_detail') : $r('app.media.calendar_remote_aurora')
     }
     if (kind === 'comet-event') {
-      return [['#122B4A', 0.0], ['#162040', 0.58], ['#0C1428', 1.0]]
+      return detail ? $r('app.media.calendar_remote_comet_detail') : $r('app.media.calendar_remote_comet')
     }
-    if (kind === 'spaceflight') {
-      return [['#1B2748', 0.0], ['#2B1F3A', 0.58], ['#121324', 1.0]]
+    if (kind === 'spaceflight' || kind === 'rocket-launch') {
+      return detail ? $r('app.media.calendar_remote_rocket_detail') : $r('app.media.calendar_remote_rocket')
     }
-    return [['#241C42', 0.0], ['#151C36', 0.6], ['#0E1426', 1.0]]
+    return detail ? $r('app.media.calendar_meteor_detail') : $r('app.media.calendar_meteor')
   }
 
   private remoteAccentHex(kind: string): ResourceColor {
@@ -775,13 +806,28 @@ export struct AstronomyCalendarPanel {
   @Builder
   remoteDynamicCard(event: AstronomyCalendarEvent, detail: boolean) {
     Stack({ alignContent: Alignment.BottomStart }) {
-      Column()
-        .width('100%')
-        .height(detail ? 172 : 108)
-        .linearGradient({
-          angle: 135,
-          colors: this.remoteGradientColors(event.kind)
-        })
+      if (detail) {
+        Image(this.remoteBannerResource(event.kind, true))
+          .width('100%')
+          .aspectRatio(1.65)
+          .objectFit(ImageFit.Cover)
+          .accessibilityLevel('no')
+      } else {
+        Image(this.remoteBannerResource(event.kind, false))
+          .width('100%')
+          .height(108)
+          .objectFit(ImageFit.Cover)
+          .accessibilityLevel('no')
+      }
+      if (this.c.isNight) {
+        if (detail) {
+          Row().width('100%').aspectRatio(1.65).backgroundColor(this.c.nightMask)
+            .hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
+        } else {
+          Row().width('100%').height(108).backgroundColor(this.c.nightMask)
+            .hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
+        }
+      }
       Column({ space: 6 }) {
         Row({ space: 6 }) {
           Text(event.remoteBadge && event.remoteBadge.length > 0
@@ -791,18 +837,18 @@ export struct AstronomyCalendarPanel {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.remoteAccentHex(event.kind))
             .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-            .backgroundColor(this.c.isNight ? this.c.softStrong : 'rgba(255,255,255,0.12)')
+            .backgroundColor(this.c.isNight ? this.c.softStrong : 'rgba(6, 13, 26, 0.56)')
             .borderRadius(UI_RADIUS_PILL)
           Text(this.t('云端实时', 'Live'))
             .fontSize(this.panelFontSize - 4)
-            .fontColor(this.c.isNight ? this.c.sub : '#D8C9F2')
+            .fontColor(this.c.isNight ? this.c.sub : '#BFE0FF')
             .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-            .backgroundColor(this.c.isNight ? this.c.bg : 'rgba(206,147,216,0.18)')
+            .backgroundColor(this.c.isNight ? this.c.bg : 'rgba(62, 132, 224, 0.32)')
             .borderRadius(UI_RADIUS_PILL)
         }
         Text(this.date(event))
           .fontSize(this.panelFontSize - 2)
-          .fontColor(this.c.isNight ? this.c.sub : '#C8D2E8')
+          .fontColor(this.c.isNight ? this.c.sub : '#C8D6EA')
         Text(event.title)
           .fontSize(this.panelFontSize + (detail ? 6 : 2))
           .fontWeight(FontWeight.Medium)
@@ -811,13 +857,21 @@ export struct AstronomyCalendarPanel {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
         .alignItems(HorizontalAlign.Start)
-        .width('100%')
+        .width(detail ? '82%' : '70%')
         .padding({ left: 16, right: 16, top: 12, bottom: 14 })
     }
       .width('100%')
       .borderRadius(UI_RADIUS_CARD)
-      .border({ width: 1, color: this.c.isNight ? this.c.border : 'rgba(206,147,216,0.32)' })
+      .border({ width: 1, color: this.c.isNight ? this.c.border : 'rgba(136, 188, 255, 0.28)' })
       .clip(true)
+  }
+
+  private isConjunctionCardEvent(event: AstronomyCalendarEvent): boolean {
+    return event.kind === 'planetary-event' &&
+      event.subtype === 'conjunction' &&
+      event.secondary !== undefined &&
+      event.secondary.length > 0 &&
+      event.secondary !== 'Sun'
   }
 
   @Builder
@@ -826,10 +880,24 @@ export struct AstronomyCalendarPanel {
       this.satellitePassCard(event, detail)
     } else if (event.isRemote === true) {
       this.remoteDynamicCard(event, detail)
+    } else if (this.isConjunctionCardEvent(event)) {
+      CalendarConjunctionCard({
+        primary: event.primary ?? event.target,
+        secondary: event.secondary ?? 'Jupiter',
+        jd: event.jd,
+        separationDegrees: event.separationDegrees ?? 1.5,
+        dateText: this.date(event),
+        title: event.title,
+        detail: detail,
+        remoteEnriched: event.remoteEnriched === true,
+        remoteBadge: event.remoteBadge ?? '',
+        panelFontSize: this.panelFontSize,
+        language: this.language
+      })
     } else {
       Stack({ alignContent: Alignment.BottomStart }) {
         if (detail) {
-          Image(this.art(event, true)).width('100%').aspectRatio(1.65).objectFit(ImageFit.Contain)
+          Image(this.art(event, true)).width('100%').aspectRatio(1.65).objectFit(ImageFit.Cover)
             .accessibilityLevel('no')
         } else {
           Image(this.art(event, false)).width('100%').height(108).objectFit(ImageFit.Cover)
@@ -1142,6 +1210,18 @@ export struct AstronomyCalendarPanel {
                 elongationDirection: event.direction ?? 'east',
                 separationDegrees: event.separationDegrees ?? 22,
                 orbitRatio: event.orbitRatio ?? (event.target === 'Venus' ? 0.723 : 0.387),
+                language: this.language
+              })
+            }
+            if (event.kind === 'planetary-event' && event.subtype === 'opposition') {
+              CalendarOppositionOrbitCard({
+                planetName: event.primary ?? event.target,
+                language: this.language
+              })
+            }
+            if (event.kind === 'moon-phase' && event.isSupermoon === true) {
+              CalendarSupermoonCompareCard({
+                distanceKm: event.distanceKm ?? 0,
                 language: this.language
               })
             }
