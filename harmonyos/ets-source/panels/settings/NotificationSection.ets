@@ -182,6 +182,11 @@ export struct NotificationSection {
     }
   }
 
+  private hasAnyTopicEnabled(): boolean {
+    return this.meteorOn || this.planetOn || this.moonOn || this.solarTermOn ||
+      this.satelliteOn || this.rocketOn || this.transientOn
+  }
+
   private matchedPresetId(): string {
     return activePresetIdForFlags(this.currentFlags(), normalizeTimingMode(this.timingMode))
   }
@@ -281,13 +286,14 @@ export struct NotificationSection {
 
   build() {
     Column({ space: 8 }) {
-      // 0. 通知授权提示条
-      if (!this.notificationEnabled) {
+      // 0. 仅当用户已打开至少一个订阅主题、却在系统设置中关闭了通知时显示恢复引导条；
+      // 平时不单独摆「开启通知」按钮，用户打开任意主题开关或方案时自动按需申请通知权限。
+      if (!this.notificationEnabled && this.hasAnyTopicEnabled()) {
         Row({ space: 8 }) {
-          Text(this.t('开启系统通知以接收订阅提醒。'))
+          Text(this.tr('系统通知已关闭，已订阅提醒暂不会弹出。', 'System notifications are off; subscribed alerts are paused.'))
             .fontSize(panelFontSize(12, this.readableUi))
             .fontColor(this.c.sub).layoutWeight(1)
-          this.action(this.t('开启通知'), !this.notificationBusy, () => { this.onRequestAccess() })
+          this.action(this.tr('去开启', 'Enable'), !this.notificationBusy, () => { this.onRequestAccess() })
         }
           .width('100%')
           .padding({ left: 12, right: 10, top: 8, bottom: 8 })

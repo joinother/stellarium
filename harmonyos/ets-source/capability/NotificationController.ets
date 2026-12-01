@@ -13,6 +13,7 @@ import {
   NotificationTimingMode,
   NotificationTopicId,
   SUBSCRIPTION_PRESETS,
+  SubscriptionPresetDefinition,
   SubscriptionPresetId,
   SubscriptionTopicFlags,
   hasAnyAstronomyTopic,
@@ -315,25 +316,71 @@ export class NotificationController {
     this.persistPreferences(true, ['satellite'], immediate ? 0 : 220)
   }
 
-  setTopicEnabled(topic: NotificationTopicId, enabled: boolean): void {
+  private authorizationRun: Promise<boolean> | undefined = undefined
+
+  private async ensureNotificationAuthorized(): Promise<boolean> {
+    if (this.store.astronomyNotificationEnabled) return true
+    if (!this.canInteract()) {
+      this.report(notificationText('请回到前台后开启通知。'))
+      return false
+    }
+    if (!hasCurrentPrivacyConsent()) {
+      this.report(notificationText('请先同意当前隐私协议。'))
+      return false
+    }
+    if (this.authorizationRun !== undefined) {
+      return await this.authorizationRun
+    }
+    const run = (async (): Promise<boolean> => {
+      try {
+        const alreadyEnabled = await AstronomyNotificationService.isEnabled()
+        if (alreadyEnabled) {
+          this.store.astronomyNotificationEnabled = true
+          this.store.astronomyNotificationStatus = notificationText('通知已开启')
+          return true
+        }
+        const enabled = await AstronomyNotificationService.requestAuthorization(this.hooks.hostContext())
+        this.store.astronomyNotificationEnabled = enabled
+        this.store.astronomyNotificationStatus = enabled
+          ? notificationText('通知已开启')
+          : notificationText('未开启系统通知权限，无法接收提醒')
+        if (!enabled) {
+          this.report(notificationText('未开启系统通知权限，无法接收提醒'))
+        }
+        return enabled
+      } catch (_) {
+        this.report(notificationText('通知授权未完成'))
+        return false
+      }
+    })().finally(() => {
+      this.authorizationRun = undefined
+    })
+    this.authorizationRun = run
+    return await run
+  }
+
+  private setTopicField(topic: NotificationTopicId, enabled: boolean): void {
+    if (topic === 'satellite') this.store.satellitePassEnabled = enabled
+    else if (topic === 'rocket') this.store.topicRocket = enabled
+    else if (topic === 'transient') this.store.topicTransient = enabled
+    else if (topic === 'meteor') this.store.topicMeteor = enabled
+    else if (topic === 'planet') this.store.topicPlanet = enabled
+    else if (topic === 'moon') this.store.topicMoon = enabled
+    else if (topic === 'solar_term') this.store.topicSolarTerm = enabled
+  }
+
+  private applyTopicEnabled(topic: NotificationTopicId, enabled: boolean): void {
     if (topic === 'satellite') {
       this.setSatellitePassEnabled(enabled)
       return
     }
     if (topic === 'rocket' || topic === 'transient') {
-      if (topic === 'rocket') this.store.topicRocket = enabled
-      else this.store.topicTransient = enabled
-      if (enabled && !this.store.astronomyNotificationEnabled) {
-        this.store.cloudPushStatus = notificationText('请先开启系统通知，云端推送才会生效。')
-      }
+      this.setTopicField(topic, enabled)
       // 云端专属主题不需要重跑本地代理提醒对账，直接落盘并异步同步至华为 Push 云端
       this.persistPreferences(false, undefined, 220)
       return
     }
-    if (topic === 'meteor') this.store.topicMeteor = enabled
-    else if (topic === 'planet') this.store.topicPlanet = enabled
-    else if (topic === 'moon') this.store.topicMoon = enabled
-    else if (topic === 'solar_term') this.store.topicSolarTerm = enabled
+    this.setTopicField(topic, enabled)
     const flags: SubscriptionTopicFlags = {
       meteor: this.store.topicMeteor,
       planet: this.store.topicPlanet,
@@ -346,6 +393,22 @@ export class NotificationController {
     }
     this.store.astronomyEventsEnabled = hasAnyAstronomyTopic(flags)
     this.persistPreferences(true, ['astronomy'], 220)
+  }
+
+  setTopicEnabled(topic: NotificationTopicId, enabled: boolean): void {
+    if (enabled && !this.store.astronomyNotificationEnabled) {
+      // 乐观切换后按需自动触发系统通知授权：用户同意即落盘生效，拒绝则自动弹回关闭状态
+      this.setTopicField(topic, true)
+      void this.ensureNotificationAuthorized().then((granted: boolean) => {
+        if (granted) {
+          this.applyTopicEnabled(topic, true)
+        } else {
+          this.setTopicField(topic, false)
+        }
+      })
+      return
+    }
+    this.applyTopicEnabled(topic, enabled)
   }
 
   setSubscriptionHighlightOnly(enabled: boolean): void {
@@ -368,9 +431,7 @@ export class NotificationController {
     this.persistPreferences(true, ['satellite'], 260)
   }
 
-  applySubscriptionPreset(presetId: SubscriptionPresetId): void {
-    const preset = SUBSCRIPTION_PRESETS.find((item) => item.id === presetId)
-    if (preset === undefined) return
+  private commitSubscriptionPreset(preset: SubscriptionPresetDefinition): void {
     this.store.topicMeteor = preset.flags.meteor
     this.store.topicPlanet = preset.flags.planet
     this.store.topicMoon = preset.flags.moon
@@ -388,19 +449,45 @@ export class NotificationController {
     this.report(notificationText('已应用订阅方案：') + preset.labelZh)
   }
 
-  subscribeFromCalendarFilter(mapping: CalendarSubscriptionMapping, regionId?: string): void {
-    this.store.topicMeteor = mapping.meteor
-    this.store.topicPlanet = mapping.planet
-    this.store.topicMoon = mapping.moon
-    this.store.topicSolarTerm = mapping.solarTerm
-    this.store.satellitePassEnabled = mapping.satellite
-    this.store.subscriptionHighlightOnly = mapping.highlightOnly
-    this.store.astronomyEventsEnabled = mapping.meteor || mapping.planet || mapping.moon || mapping.solarTerm
-    if (regionId !== undefined) {
-      this.store.regionId = 'follow'
+  applySubscriptionPreset(presetId: SubscriptionPresetId): void {
+    const preset = SUBSCRIPTION_PRESETS.find((item) => item.id === presetId)
+    if (preset === undefined) return
+    const needsNotification = hasAnyAstronomyTopic(preset.flags) || preset.flags.satellite ||
+      preset.flags.rocket === true || preset.flags.transient === true
+    if (needsNotification && !this.store.astronomyNotificationEnabled) {
+      void this.ensureNotificationAuthorized().then((granted: boolean) => {
+        if (granted) {
+          this.commitSubscriptionPreset(preset)
+        }
+      })
+      return
     }
-    this.persistPreferences()
-    this.report(notificationText('已按当前日历筛选同步通知订阅。'))
+    this.commitSubscriptionPreset(preset)
+  }
+
+  subscribeFromCalendarFilter(mapping: CalendarSubscriptionMapping, regionId?: string): void {
+    const commit = (): void => {
+      this.store.topicMeteor = mapping.meteor
+      this.store.topicPlanet = mapping.planet
+      this.store.topicMoon = mapping.moon
+      this.store.topicSolarTerm = mapping.solarTerm
+      this.store.satellitePassEnabled = mapping.satellite
+      this.store.subscriptionHighlightOnly = mapping.highlightOnly
+      this.store.astronomyEventsEnabled = mapping.meteor || mapping.planet || mapping.moon || mapping.solarTerm
+      if (regionId !== undefined) {
+        this.store.regionId = 'follow'
+      }
+      this.persistPreferences()
+      this.report(notificationText('已按当前日历筛选同步通知订阅。'))
+    }
+    const needsNotification = mapping.meteor || mapping.planet || mapping.moon || mapping.solarTerm || mapping.satellite
+    if (needsNotification && !this.store.astronomyNotificationEnabled) {
+      void this.ensureNotificationAuthorized().then((granted: boolean) => {
+        if (granted) commit()
+      })
+      return
+    }
+    commit()
   }
 
   public refreshSubscriptions(categories?: AstronomySubscriptionCategory[]): Promise<void> {
@@ -811,6 +898,15 @@ export class NotificationController {
       if (!hasCurrentPrivacyConsent()) return this.reportReminderResult({
         ok: false, reason: 'privacy-required', error: notificationText('请先同意当前隐私协议。')
       })
+      if (!this.store.astronomyNotificationEnabled) {
+        const enabled = await AstronomyNotificationService.requestAuthorization(this.hooks.hostContext())
+        this.store.astronomyNotificationEnabled = enabled
+        if (!enabled) {
+          return this.reportReminderResult({
+            ok: false, reason: 'notification-disabled', error: notificationText('未开启系统通知权限，无法添加提醒。')
+          })
+        }
+      }
       if (eventLead) payload.leadMinutes = this.store.passLeadMinutes
       const result = await AstronomyReminderService.schedule(payload, this.hooks.hostContext().abilityInfo.bundleName,
         this.reminderPreferences(), (): boolean => this.canInteract())

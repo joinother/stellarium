@@ -31,7 +31,22 @@ export class AstronomyNotificationService {
   public static async requestAuthorization(context: common.UIAbilityContext): Promise<boolean> {
     try {
       if (!hasCurrentPrivacyConsent()) return false
-      await notificationManager.requestEnableNotification(context)
+      if (await AstronomyNotificationService.isEnabled()) return true
+      try {
+        await notificationManager.requestEnableNotification(context)
+      } catch (error) {
+        const code = (error as Record<string, Object>)?.['code']
+        // 1600004: 用户此前拒绝过一次系统弹窗，按鸿蒙规范改弹应用内半模态通知管理页引导开启
+        if (code === 1600004 && typeof notificationManager.openNotificationSettings === 'function') {
+          try {
+            await notificationManager.openNotificationSettings(context)
+          } catch (_) {
+            return false
+          }
+        } else {
+          return false
+        }
+      }
       return await AstronomyNotificationService.isEnabled()
     } catch (error) {
       return false
