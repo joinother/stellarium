@@ -17,6 +17,8 @@ export class NotificationStore {
   topicSolarTerm: boolean = false
   topicRocket: boolean = false
   topicTransient: boolean = false
+  // 应用内卫星过境浮窗提醒（30 分钟内自动弹出 3D 轨道过境卡，不依赖系统通知权限）
+  inAppSatellitePassAlertEnabled: boolean = true
   subscriptionHighlightOnly: boolean = false
   // 通知时机策略：'smart'（按天象最佳观测窗口）| 'day_before'（提前一天傍晚预告）| 'just_in_time'（临场前 1 小时）
   timingMode: string = 'smart'

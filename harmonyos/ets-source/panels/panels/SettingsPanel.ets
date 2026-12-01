@@ -162,6 +162,7 @@ export struct SettingsPanel {
   toggleSatellitePass: (enabled: boolean) => void = () => {}
   toggleDigest: (enabled: boolean) => void = () => {}
   toggleNotificationTopic: (topic: NotificationTopicId, enabled: boolean) => void = () => {}
+  toggleInAppSatellitePassAlert: (enabled: boolean) => void = () => {}
   toggleNotificationHighlightOnly: (enabled: boolean) => void = () => {}
   applyNotificationPreset: (presetId: SubscriptionPresetId) => void = () => {}
   setNotificationTimingMode: (mode: string) => void = () => {}
@@ -324,6 +325,7 @@ export struct SettingsPanel {
               topicSolarTerm: this.notificationStore.topicSolarTerm,
               topicRocket: this.notificationStore.topicRocket,
               topicTransient: this.notificationStore.topicTransient,
+              inAppSatellitePassAlertEnabled: this.notificationStore.inAppSatellitePassAlertEnabled,
               subscriptionHighlightOnly: this.notificationStore.subscriptionHighlightOnly,
               timingMode: this.notificationStore.timingMode,
               regionId: this.notificationStore.regionId,
@@ -337,6 +339,7 @@ export struct SettingsPanel {
               onToggleSatellitePass: (v: boolean) => { this.toggleSatellitePass(v) },
               onToggleDigest: (v: boolean) => { this.toggleDigest(v) },
               onToggleTopic: (topic: NotificationTopicId, v: boolean) => { this.toggleNotificationTopic(topic, v) },
+              onToggleInAppSatellitePassAlert: (v: boolean) => { this.toggleInAppSatellitePassAlert(v) },
               onToggleHighlightOnly: (v: boolean) => { this.toggleNotificationHighlightOnly(v) },
               onApplyPreset: (presetId: SubscriptionPresetId) => { this.applyNotificationPreset(presetId) },
               onTimingModeChange: (mode: string) => { this.setNotificationTimingMode(mode) },

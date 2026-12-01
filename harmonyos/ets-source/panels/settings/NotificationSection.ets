@@ -82,6 +82,7 @@ export struct NotificationSection {
   @Prop @Watch('syncToggles') topicSolarTerm: boolean = false
   @Prop @Watch('syncToggles') topicRocket: boolean = false
   @Prop @Watch('syncToggles') topicTransient: boolean = false
+  @Prop @Watch('syncToggles') inAppSatellitePassAlertEnabled: boolean = true
   @Prop @Watch('syncToggles') subscriptionHighlightOnly: boolean = false
   @Prop timingMode: string = 'smart'
   @Prop regionId: string = 'follow'
@@ -96,6 +97,7 @@ export struct NotificationSection {
   @State private satelliteOn: boolean = false
   @State private rocketOn: boolean = false
   @State private transientOn: boolean = false
+  @State private inAppSatPassOn: boolean = true
   @State private highlightOnlyOn: boolean = false
   @State private dndOn: boolean = true
   @State private dndSatelliteOnlyOn: boolean = true
@@ -121,6 +123,7 @@ export struct NotificationSection {
   onToggleSatellitePass: (enabled: boolean) => void = () => {}
   onToggleDigest: (enabled: boolean) => void = () => {}
   onToggleTopic: (topic: NotificationTopicId, enabled: boolean) => void = () => {}
+  onToggleInAppSatellitePassAlert: (enabled: boolean) => void = () => {}
   onToggleHighlightOnly: (enabled: boolean) => void = () => {}
   onApplyPreset: (presetId: SubscriptionPresetId) => void = () => {}
   onTimingModeChange: (mode: string) => void = () => {}
@@ -159,6 +162,7 @@ export struct NotificationSection {
     this.satelliteOn = this.satellitePassEnabled
     this.rocketOn = this.topicRocket
     this.transientOn = this.topicTransient
+    this.inAppSatPassOn = this.inAppSatellitePassAlertEnabled
     this.highlightOnlyOn = this.subscriptionHighlightOnly
     this.dndOn = this.dndEnabled
     this.dndSatelliteOnlyOn = this.dndSatelliteOnly
@@ -471,6 +475,23 @@ export struct NotificationSection {
       }
         .width('100%')
         .padding(8)
+        .backgroundColor(this.c.bg)
+        .border({ width: 1, color: this.c.dividerSoft })
+        .borderRadius(UI_RADIUS_CARD)
+
+      // 2.5 应用内卫星过境浮窗开关（纯应用内提示，不消耗系统通知权限）
+      Column({ space: 4 }) {
+        this.topicSwitchRow({
+          title: this.tr('应用内卫星过境浮窗', 'In-App Pass Banner'),
+          timingHint: this.tr('过境前 30 分钟弹出 3D 卡片 · 应用内', '3D orbit card 30m ahead · In-app'),
+          detailTip: this.tr('打开星象仪时，若 30 分钟内有国际空间站或中国空间站（天宫）可见过境，自动在星图上方弹出 3D 轨道过境提醒卡；纯应用内提示，不依赖系统通知权限。',
+            'Shows an in-app 3D orbit pass card on the star map whenever ISS or Tiangong has a visible pass within 30 minutes. Works without system notification permission.'),
+          isOn: this.inAppSatPassOn,
+          onFlip: (v: boolean) => { this.inAppSatPassOn = v; this.onToggleInAppSatellitePassAlert(v) }
+        })
+      }
+        .width('100%')
+        .padding(4)
         .backgroundColor(this.c.bg)
         .border({ width: 1, color: this.c.dividerSoft })
         .borderRadius(UI_RADIUS_CARD)

@@ -119,6 +119,7 @@ export class NotificationController {
       topicSolarTerm: this.store.topicSolarTerm,
       topicRocket: this.store.topicRocket,
       topicTransient: this.store.topicTransient,
+      inAppSatellitePassAlertEnabled: this.store.inAppSatellitePassAlertEnabled,
       highlightOnly: this.store.subscriptionHighlightOnly,
       timingMode: normalizeTimingMode(this.store.timingMode),
       regionId: normalizeObserverRegionId(this.store.regionId)
@@ -135,6 +136,7 @@ export class NotificationController {
     this.store.topicSolarTerm = value.topicSolarTerm !== undefined ? value.topicSolarTerm : value.astronomyEventsEnabled
     this.store.topicRocket = value.topicRocket === true
     this.store.topicTransient = value.topicTransient === true
+    this.store.inAppSatellitePassAlertEnabled = value.inAppSatellitePassAlertEnabled !== false
     this.store.subscriptionHighlightOnly = value.highlightOnly === true
     this.store.timingMode = normalizeTimingMode(value.timingMode)
     // 通知暂时专注当前地球观测位置，统一跟随当前位置（避免旧自定义区域残留）
@@ -314,6 +316,12 @@ export class NotificationController {
   setSatellitePassEnabled(enabled: boolean, immediate: boolean = false): void {
     this.store.satellitePassEnabled = enabled
     this.persistPreferences(true, ['satellite'], immediate ? 0 : 220)
+  }
+
+  setInAppSatellitePassAlertEnabled(enabled: boolean): void {
+    this.store.inAppSatellitePassAlertEnabled = enabled
+    // 纯应用内浮窗偏好：无需触发系统通知授权、本地代理对账或云端推送同步
+    this.persistPreferences(false, undefined, 160)
   }
 
   private authorizationRun: Promise<boolean> | undefined = undefined

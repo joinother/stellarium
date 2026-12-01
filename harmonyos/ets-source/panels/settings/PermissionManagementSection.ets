@@ -258,7 +258,7 @@ export struct PermissionManagementSection {
 
       this.permissionRow({
         title: this.tr('位置信息', 'Location'),
-        subtitle: this.tr('自动定位观测地，计算准确星空与卫星过境', 'Auto-locate observer site for accurate sky & passes'),
+        subtitle: this.tr('定位观测地，计算当地星空与过境', 'Locate site for accurate sky & passes'),
         statusText: this.locationStatusText(),
         granted: this.locationGranted(),
         actionLabel: this.locationGranted() ? this.tr('管理', 'Manage') : this.tr('去授权', 'Allow'),

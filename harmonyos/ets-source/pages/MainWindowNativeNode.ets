@@ -3662,13 +3662,46 @@ export struct WindowNativeNode {
         feedChanged: (events: AstronomyCalendarEvent[]): void => {
           if (this.pendingCalendarEvent.length > 0 && this.calendarStore.loaded && !this.calendarStore.loading) {
             const pending = JSON.parse(this.pendingCalendarEvent) as Record<string, Object>
-            const found = events.find((event: AstronomyCalendarEvent) => event.id === pending['eventId'] &&
-              typeof pending['eventAt'] === 'number' && Math.abs(event.at - Number(pending['eventAt'])) <= 1000)
-            this.calendarStore.selectedDay = 0
-            this.calendarStore.selectedEventId = found?.id ?? ''
-            if (found === undefined) this.calendarStore.actionMessage = I18n.getLanguage().startsWith('zh')
-              ? '未找到通知对应的天象事件，请查看事件列表。' : 'The event from this notification was not found. Please check the event list.'
-            this.pendingCalendarEvent = ''
+            const pendingId = typeof pending['eventId'] === 'string' ? String(pending['eventId']).trim() : ''
+            const pendingAt = typeof pending['eventAt'] === 'number' ? Number(pending['eventAt']) : NaN
+            const pendingSource = typeof pending['landingSource'] === 'string' ? String(pending['landingSource']) : ''
+            const pendingKind = typeof pending['kind'] === 'string' ? String(pending['kind']).trim() : ''
+            const pendingTarget = typeof pending['target'] === 'string' ? String(pending['target']).trim().toLowerCase() : ''
+            let found = events.find((event: AstronomyCalendarEvent) => event.id === pendingId &&
+              Number.isFinite(pendingAt) && Math.abs(event.at - pendingAt) <= 1000)
+            // 云端推送（火箭发射窗口微调 / 流星雨极大近似整点 / 动态彗星）允许放宽时间戳并按类型+目标匹配
+            if (found === undefined && pendingSource === 'push') {
+              if (pendingId.length > 0) {
+                found = events.find((event: AstronomyCalendarEvent) => event.id === pendingId)
+              }
+              if (found === undefined && pendingKind === 'meteor-peak') {
+                found = events.find((event: AstronomyCalendarEvent) => event.kind === 'meteor-peak' && (
+                  (pendingTarget.length > 0 && (event.target.toLowerCase().includes(pendingTarget) || event.id.toLowerCase().includes(pendingTarget))) ||
+                  (Number.isFinite(pendingAt) && Math.abs(event.at - pendingAt) <= 7 * 86400000)
+                ))
+              }
+              if (found === undefined && (pendingKind === 'spaceflight' || pendingKind === 'rocket-launch') && Number.isFinite(pendingAt)) {
+                found = events.find((event: AstronomyCalendarEvent) => event.kind === 'rocket-launch' &&
+                  Math.abs(event.at - pendingAt) <= 24 * 3600000)
+              }
+            }
+            if (found !== undefined) {
+              this.calendarStore.selectedDay = 0
+              this.calendarStore.selectedEventId = found.id
+              this.pendingCalendarEvent = ''
+            } else if (pendingSource === 'push' && pending['waitingRemote'] === true) {
+              // 首次本地月历回包时云端 feed.json 可能还在异步拉取：留待远端同步回包再匹配一次，不急着报错
+              pending['waitingRemote'] = false
+              this.pendingCalendarEvent = JSON.stringify(pending)
+            } else {
+              this.calendarStore.selectedDay = 0
+              this.calendarStore.selectedEventId = ''
+              if (pendingSource !== 'push') {
+                this.calendarStore.actionMessage = I18n.getLanguage().startsWith('zh')
+                  ? '未找到通知对应的天象事件，请查看事件列表。' : 'The event from this notification was not found. Please check the event list.'
+              }
+              this.pendingCalendarEvent = ''
+            }
           }
           // 搜索页「日历 ›」横滑条至少展示 4 场未来天象：若月末余量不足，自动补载下月一次。
           if (this.panelVisible && this.activePanel === 'search' && this.calendarStore.loaded &&
@@ -5315,6 +5348,14 @@ export struct WindowNativeNode {
   }
 
   private refreshUpcomingSatellitePassPrompt(eventsOverride?: AstronomyCalendarEvent[]): void {
+    if (!this.notificationStore.inAppSatellitePassAlertEnabled) {
+      this.satPromptEvent = undefined
+      if (this.satPromptScanTimer !== 0) {
+        clearInterval(this.satPromptScanTimer)
+        this.satPromptScanTimer = 0
+      }
+      return
+    }
     const planet = (this.sessionToolStore?.observerPlanet ?? 'Earth').trim().toLowerCase()
     if (planet.length > 0 && planet !== 'earth') {
       this.satPromptEvent = undefined
@@ -5440,17 +5481,13 @@ export struct WindowNativeNode {
     })
   }
 
-  private handleSatelliteLandingLiveView(eventId: string, satId: string, eventAtMs: number, landingSource: string): void {
+  private handleSatelliteLandingLiveView(eventId: string, satId: string, eventAtMs: number, _landingSource: string): void {
+    if (!this.notificationStore.inAppSatellitePassAlertEnabled) return
     const matchedPass = this.calendarStore.events.find((ev: AstronomyCalendarEvent) =>
       ev.kind === 'satellite-pass' && (ev.id === eventId || (satId.length > 0 && ev.satCatalogId === satId && Math.abs(ev.at - (Number.isFinite(eventAtMs) ? eventAtMs : ev.at)) < 3600000)))
     if (matchedPass !== undefined && isEventEligibleForLiveView(matchedPass)) {
       this.satPromptDismissedId = ''
       this.satPromptEvent = matchedPass
-      // 点卫星过境通知拉起前台后，若距离升起 ≤ 30 分钟且尚未开启实况窗，自动静默启动实况窗追踪。
-      const startMs = matchedPass.satStartAt ?? matchedPass.at
-      if (landingSource === 'reminder' && startMs - Date.now() <= 30 * 60 * 1000 && this.liveViewActiveEventId !== matchedPass.id) {
-        this.startLiveViewForEvent(matchedPass, true)
-      }
     }
   }
 
@@ -5673,10 +5710,17 @@ export struct WindowNativeNode {
                     const at = Number.isFinite(eventAtMs) ? eventAtMs : Date.now()
                     const date = new Date(at)
                     if (eventId.length > 0) {
-                      this.pendingCalendarEvent = JSON.stringify({ eventId: eventId, eventAt: at })
+                      this.pendingCalendarEvent = JSON.stringify({
+                        eventId: eventId,
+                        eventAt: at,
+                        kind: kind,
+                        target: target,
+                        landingSource: 'push',
+                        waitingRemote: true
+                      })
                     }
                     calendar.loadMonth(date.getFullYear(), date.getMonth() + 1)
-                    this.syncRemoteCalendarFeed(false)
+                    this.syncRemoteCalendarFeed(true)
                     this.openPanelFromCli('calendar')
                   }
                   this.refreshState()
@@ -5745,7 +5789,14 @@ export struct WindowNativeNode {
         calendar.showMonthEvents()
         if (id.length > 0 && Number.isFinite(at)) {
           const date = new Date(at)
-          this.pendingCalendarEvent = JSON.stringify({ eventId: id, eventAt: at })
+          this.pendingCalendarEvent = JSON.stringify({
+            eventId: id,
+            eventAt: at,
+            kind: kind,
+            target: target,
+            landingSource: landingSource,
+            waitingRemote: landingSource === 'push'
+          })
           calendar.loadMonth(date.getFullYear(), date.getMonth() + 1)
         } else if (landingSource === 'push') {
           const now = new Date()
@@ -5765,8 +5816,13 @@ export struct WindowNativeNode {
             this.calendarStore.highlightOnly = false
             this.calendarStore.searchQuery = ''
             this.calendarStore.filterRevision += 1
+          } else if (kind === 'meteor-peak') {
+            this.calendarStore.selectedCategories = ['meteor']
+            this.calendarStore.highlightOnly = false
+            this.calendarStore.searchQuery = ''
+            this.calendarStore.filterRevision += 1
           }
-          this.syncRemoteCalendarFeed(false)
+          this.syncRemoteCalendarFeed(true)
           if (landingTitle.length > 0) {
             this.flashHint(landingTitle)
           }
@@ -13125,6 +13181,10 @@ export struct WindowNativeNode {
         toggleSatellitePass: (v: boolean) => { void this.changeSubscriptionFromUi('satellite', v) },
         toggleDigest: (v: boolean) => { this.notificationStore.digestEnabled = v },
         toggleNotificationTopic: (topic: NotificationTopicId, v: boolean) => { this.notificationCtl().setTopicEnabled(topic, v) },
+        toggleInAppSatellitePassAlert: (v: boolean) => {
+          this.notificationCtl().setInAppSatellitePassAlertEnabled(v)
+          this.refreshUpcomingSatellitePassPrompt()
+        },
         toggleNotificationHighlightOnly: (v: boolean) => { this.notificationCtl().setSubscriptionHighlightOnly(v) },
         applyNotificationPreset: (presetId: SubscriptionPresetId) => { this.notificationCtl().applySubscriptionPreset(presetId) },
         setNotificationTimingMode: (mode: string) => { this.notificationCtl().setTimingMode(mode) },
