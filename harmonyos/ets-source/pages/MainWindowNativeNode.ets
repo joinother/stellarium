@@ -13154,7 +13154,9 @@ export struct WindowNativeNode {
         triggerAction: (actionId: string) => { this.triggerAction(actionId) },
         moveToSelectedObject: () => { this.moveToSelectedObject() },
         onOpenLayersSky: () => { this.viewTab = 0; this.openSubPanel('layers') },
-        openExternalUrl: (url: string) => { this.openExternalUrl(url) }
+        openExternalUrl: (url: string) => { this.openExternalUrl(url) },
+        refreshNotificationStatus: () => { void this.notificationCtl().refreshStatus() },
+        flashPermissionHint: (text: string) => { this.flashHint(text) }
       })
     } else if (this.activePanel === 'calendar') {
       AstronomyCalendarPanel({

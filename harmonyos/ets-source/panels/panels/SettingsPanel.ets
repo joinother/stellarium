@@ -23,6 +23,7 @@ import { SettingsChoiceButton } from '../../common/ui/SettingsChoiceButton'
 import { LanguageRow, DeviceSection } from '../settings/DeviceAndLanguageRows'
 import { AboutSection } from '../settings/AboutSection'
 import { NotificationSection } from '../settings/NotificationSection'
+import { PermissionManagementSection } from '../settings/PermissionManagementSection'
 import { AstronomyReminderItem } from '../../qability/AstronomyReminderService'
 import { NotificationTopicId, SubscriptionPresetId } from '../../qability/AstronomyNotificationTiming'
 import { HapticSection } from '../settings/HapticSection'
@@ -195,6 +196,8 @@ export struct SettingsPanel {
   moveToSelectedObject: () => void = () => {}
   onOpenLayersSky: () => void = () => {}
   openExternalUrl: (url: string) => void = () => {}
+  refreshNotificationStatus: () => void = () => {}
+  flashPermissionHint: (text: string) => void = () => {}
 
   aboutToAppear(): void {
     this.maxFovDraft = this.navigationStore.navigationMaxFov
@@ -359,6 +362,11 @@ export struct SettingsPanel {
             Text(I18n.t('settings_section_privacy'))
               .fontSize(11).fontColor(this.c.sub).width('100%')
               .margin({ top: 2, bottom: 6 }).padding({ left: 2 })
+            PermissionManagementSection({
+              notificationEnabledProp: this.notificationStore.astronomyNotificationEnabled,
+              onNotificationChanged: () => { this.refreshNotificationStatus() },
+              onFeedbackHint: (text: string) => { this.flashPermissionHint(text) }
+            })
             Button(I18n.t('privacy_revoke'))
               .fontSize(13).fontColor(this.c.errorText).backgroundColor(this.c.errorBg)
               .border({ width: 1, color: this.c.errorBg })
