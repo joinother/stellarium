@@ -109,20 +109,53 @@ export function formatTimeInOffset(ms, utcOffsetMinutes = 480) {
   return `${mm}-${dd} ${hh}:${mi}`;
 }
 
+let lastGoodRocketEvents = [];
+let lastGoodRocketAt = 0;
+const ROCKET_STALE_FALLBACK_MS = 6 * HOUR_MS;
+
+function fallbackCachedRockets(nowMs, reason) {
+  if (lastGoodRocketEvents.length > 0 && nowMs - lastGoodRocketAt < ROCKET_STALE_FALLBACK_MS) {
+    const valid = lastGoodRocketEvents.filter((e) => Number(e.at) >= nowMs - 10 * 60000);
+    if (valid.length > 0) {
+      const ageMin = Math.round((nowMs - lastGoodRocketAt) / 60000);
+      console.warn(`[event-sources] LL2 ${reason}; using ${valid.length} cached rocket events (age=${ageMin}m)`);
+      return valid;
+    }
+  }
+  console.warn(`[event-sources] LL2 ${reason}; no fresh rocket cache available`);
+  return [];
+}
+
+async function fetchLaunchLibraryJson() {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const resp = await fetch(LAUNCH_LIBRARY_URL, {
+        headers: {
+          'User-Agent': 'SkyInstrument-Push/1.0 (https://skyinstrument.cn)',
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!resp.ok) {
+        lastErr = new Error(`HTTP ${resp.status}`);
+        if (resp.status === 429 || resp.status < 500) break;
+      } else {
+        return await resp.json();
+      }
+    } catch (err) {
+      lastErr = err;
+    }
+    if (attempt === 0) {
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+  throw lastErr || new Error('unknown fetch error');
+}
+
 export async function fetchUpcomingRocketEvents(nowMs = Date.now()) {
   try {
-    const resp = await fetch(LAUNCH_LIBRARY_URL, {
-      headers: {
-        'User-Agent': 'SkyInstrument-Push/1.0 (https://skyinstrument.cn)',
-        Accept: 'application/json',
-      },
-      signal: AbortSignal.timeout(12000),
-    });
-    if (!resp.ok) {
-      console.warn(`[event-sources] LL2 HTTP ${resp.status}`);
-      return [];
-    }
-    const json = await resp.json();
+    const json = await fetchLaunchLibraryJson();
     const results = Array.isArray(json?.results) ? json.results : [];
     const events = [];
     for (const item of results) {
@@ -164,10 +197,11 @@ export async function fetchUpcomingRocketEvents(nowMs = Date.now()) {
         source: 'launch-library-2',
       });
     }
+    lastGoodRocketEvents = events;
+    lastGoodRocketAt = nowMs;
     return events;
   } catch (err) {
-    console.warn('[event-sources] LL2 fetch failed:', err.message);
-    return [];
+    return fallbackCachedRockets(nowMs, `fetch failed: ${err.message}`);
   }
 }
 
