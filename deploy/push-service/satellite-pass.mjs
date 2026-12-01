@@ -785,6 +785,21 @@ export function getUpcomingPassesForGrid(
   return passes;
 }
 
+export function hasCachedGrid(latDeg, lonDeg, nowMs = Date.now(), opts = {}) {
+  const fLat = fuzzCoord5km(latDeg, -90, 90);
+  const fLon = fuzzCoord5km(lonDeg, -180, 180);
+  if (fLat === null || fLon === null) return false;
+  const stationsPath = opts.stationsPath || DEFAULT_STATIONS_TLE_PATH;
+  const visualPath = opts.visualPath || DEFAULT_VISUAL_TLE_PATH;
+  const tleState = loadTrackedStationSatrecs(stationsPath, visualPath);
+  const cached = gridPassCache.get(gridKeyFor5km(fLat, fLon));
+  return Boolean(
+    cached &&
+    cached.tleKey === tleState.mtimeKey &&
+    nowMs - cached.computedAt < GRID_CACHE_TTL_MS,
+  );
+}
+
 export function clearGridPassCache() {
   gridPassCache.clear();
 }

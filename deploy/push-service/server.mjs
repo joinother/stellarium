@@ -19,6 +19,7 @@ import {
   fuzzCoord5km,
   getUpcomingPassesForGrid,
   gridKeyFor5km,
+  hasCachedGrid,
 } from './satellite-pass.mjs';
 
 const HOST = process.env.HOST || '127.0.0.1';
@@ -34,6 +35,20 @@ const EVENT_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
 const DISPATCH_INTERVAL_MS = 60 * 1000; // 1-minute tick for pinpoint satellite pass lead-time accuracy
 const SENT_RETENTION_MS = 30 * 86400000;
 const SUBSCRIBER_STALE_MS = 180 * 86400000;
+
+// Anti-abuse & DoS protection limits (open-source safe: zero reliance on client-side secrets)
+const TOKEN_CHARSET_RE = /^[A-Za-z0-9._:+/=-]{64,384}$/;
+const MAX_SUBSCRIPTIONS = 20000;
+const MAX_TOKENS_PER_IP = 12;
+const MAX_WRITES_PER_IP_HOUR = 40;
+const INVALID_TOKEN_BLOCK_THRESHOLD = 3;
+const IP_BLOCK_DURATION_MS = 24 * 3600000;
+const MAX_NEW_GRIDS_PER_TICK = 40;
+const MAX_SATELLITE_GRIDS_PER_TICK = 500;
+const SAVE_DEBOUNCE_MS = 2000;
+const IP_TRACK_MAX_ENTRIES = 10000;
+// Ephemeral per-boot HMAC salt for in-memory IP quota keys (never written to disk)
+const IP_HASH_SALT = crypto.randomBytes(32);
 
 const RECEIPT_LOG_PATH = path.join(STATE_DIR, 'receipts.ndjson');
 const INVALID_TOKENS_PATH = path.join(STATE_DIR, 'invalid-tokens.ndjson');
@@ -86,13 +101,107 @@ function appendNdjson(filePath, record) {
   });
 }
 
-// Persistent state in memory (synced atomically on mutations)
+// Persistent state in memory (synced via debounced atomic writes + graceful shutdown flush)
 const subscriptions = readJsonSafe(SUBSCRIPTIONS_PATH, {});
 const sentLog = readJsonSafe(SENT_LOG_PATH, {});
 let cachedEvents = readJsonSafe(EVENTS_CACHE_PATH, []);
 let lastEventRefreshAt = 0;
 let lastDispatchAt = 0;
 let dispatchRunning = false;
+
+// Ephemeral in-memory anti-abuse state (never persisted to disk; zero raw IP stored)
+const tokenIpMap = new Map(); // tokenHash -> ipKey
+const ipWriteLog = new Map(); // ipKey -> number[] (timestamps in last hour)
+const ipBadTokenStats = new Map(); // ipKey -> { count, lastAt, blockedUntilMs }
+
+let subsSaveTimer = null;
+let subsDirty = false;
+let sentSaveTimer = null;
+let sentDirty = false;
+
+function clientIpKey(req) {
+  const xff = req.headers['x-forwarded-for'];
+  const rawXff = Array.isArray(xff) ? xff[0] : (typeof xff === 'string' ? xff : '');
+  const ip = (rawXff ? rawXff.split(',')[0].trim() : '') || req.socket?.remoteAddress || 'unknown';
+  return crypto.createHmac('sha256', IP_HASH_SALT).update(ip).digest('hex').slice(0, 16);
+}
+
+function isIpBlocked(ipKey, nowMs = Date.now()) {
+  const stat = ipBadTokenStats.get(ipKey);
+  if (!stat) return false;
+  if (stat.blockedUntilMs > nowMs) return true;
+  if (nowMs - stat.lastAt > IP_BLOCK_DURATION_MS) {
+    ipBadTokenStats.delete(ipKey);
+  }
+  return false;
+}
+
+function consumeIpWriteQuota(ipKey, nowMs = Date.now()) {
+  const cutoff = nowMs - 3600000;
+  let list = ipWriteLog.get(ipKey);
+  if (!list) {
+    if (ipWriteLog.size >= IP_TRACK_MAX_ENTRIES) {
+      const oldestKey = ipWriteLog.keys().next().value;
+      if (oldestKey !== undefined) ipWriteLog.delete(oldestKey);
+    }
+    list = [];
+    ipWriteLog.set(ipKey, list);
+  }
+  const fresh = list.filter((ts) => ts > cutoff);
+  if (fresh.length >= MAX_WRITES_PER_IP_HOUR) {
+    ipWriteLog.set(ipKey, fresh);
+    return false;
+  }
+  fresh.push(nowMs);
+  ipWriteLog.set(ipKey, fresh);
+  return true;
+}
+
+function countTokensForIp(ipKey) {
+  let count = 0;
+  for (const [tHash, ownerIp] of tokenIpMap.entries()) {
+    if (ownerIp === ipKey) {
+      if (subscriptions[tHash]) count += 1;
+      else tokenIpMap.delete(tHash);
+    }
+  }
+  return count;
+}
+
+function recordBadTokenForHash(tokenHash, nowMs = Date.now()) {
+  const ipKey = tokenIpMap.get(tokenHash);
+  tokenIpMap.delete(tokenHash);
+  if (!ipKey) return;
+  const prev = ipBadTokenStats.get(ipKey);
+  const count = prev && nowMs - prev.lastAt < IP_BLOCK_DURATION_MS ? prev.count + 1 : 1;
+  const blockedUntilMs =
+    count >= INVALID_TOKEN_BLOCK_THRESHOLD ? nowMs + IP_BLOCK_DURATION_MS : (prev?.blockedUntilMs ?? 0);
+  if (ipBadTokenStats.size >= IP_TRACK_MAX_ENTRIES && !prev) {
+    const oldestKey = ipBadTokenStats.keys().next().value;
+    if (oldestKey !== undefined) ipBadTokenStats.delete(oldestKey);
+  }
+  ipBadTokenStats.set(ipKey, { count, lastAt: nowMs, blockedUntilMs });
+  if (count === INVALID_TOKEN_BLOCK_THRESHOLD) {
+    console.warn(`[skyinstrument-push] circuit-breaker blocked ipKey=${ipKey} for 24h after ${count} invalid tokens`);
+  }
+}
+
+function pruneAntiAbuseMaps(nowMs = Date.now()) {
+  const hourAgo = nowMs - 3600000;
+  for (const [k, list] of ipWriteLog.entries()) {
+    const fresh = list.filter((ts) => ts > hourAgo);
+    if (fresh.length === 0) ipWriteLog.delete(k);
+    else ipWriteLog.set(k, fresh);
+  }
+  for (const [k, stat] of ipBadTokenStats.entries()) {
+    if (stat.blockedUntilMs <= nowMs && nowMs - stat.lastAt > IP_BLOCK_DURATION_MS) {
+      ipBadTokenStats.delete(k);
+    }
+  }
+  for (const tHash of tokenIpMap.keys()) {
+    if (!subscriptions[tHash]) tokenIpMap.delete(tHash);
+  }
+}
 
 if (!fs.existsSync(CURATED_EVENTS_PATH)) {
   writeJsonAtomic(CURATED_EVENTS_PATH, {
@@ -103,11 +212,39 @@ if (!fs.existsSync(CURATED_EVENTS_PATH)) {
   });
 }
 
-function saveSubscriptions() {
+function flushSubscriptionsNow() {
+  if (subsSaveTimer) {
+    clearTimeout(subsSaveTimer);
+    subsSaveTimer = null;
+  }
+  if (!subsDirty) return;
+  subsDirty = false;
   writeJsonAtomic(SUBSCRIPTIONS_PATH, subscriptions);
 }
 
-function saveSentLog() {
+function saveSubscriptions() {
+  subsDirty = true;
+  if (subsSaveTimer) return;
+  subsSaveTimer = setTimeout(() => {
+    subsSaveTimer = null;
+    if (!subsDirty) return;
+    subsDirty = false;
+    try {
+      writeJsonAtomic(SUBSCRIPTIONS_PATH, subscriptions);
+    } catch (err) {
+      console.error('[skyinstrument-push] saveSubscriptions failed:', err.message);
+      subsDirty = true;
+    }
+  }, SAVE_DEBOUNCE_MS);
+}
+
+function flushSentLogNow() {
+  if (sentSaveTimer) {
+    clearTimeout(sentSaveTimer);
+    sentSaveTimer = null;
+  }
+  if (!sentDirty) return;
+  sentDirty = false;
   const cutoff = Date.now() - SENT_RETENTION_MS;
   for (const key of Object.keys(sentLog)) {
     if ((sentLog[key]?.sentAt ?? 0) < cutoff) {
@@ -115,6 +252,20 @@ function saveSentLog() {
     }
   }
   writeJsonAtomic(SENT_LOG_PATH, sentLog);
+}
+
+function saveSentLog() {
+  sentDirty = true;
+  if (sentSaveTimer) return;
+  sentSaveTimer = setTimeout(() => {
+    sentSaveTimer = null;
+    try {
+      flushSentLogNow();
+    } catch (err) {
+      console.error('[skyinstrument-push] saveSentLog failed:', err.message);
+      sentDirty = true;
+    }
+  }, SAVE_DEBOUNCE_MS);
 }
 
 function sendJson(res, statusCode, payload) {
@@ -222,7 +373,7 @@ function stableNotifyId(eventId) {
 function normalizeSubscriptionBody(body) {
   if (!body || typeof body !== 'object') return { error: 'invalid_payload' };
   const token = typeof body.token === 'string' ? body.token.trim() : '';
-  if (token.length < 16 || token.length > 512 || /\s/.test(token)) {
+  if (!TOKEN_CHARSET_RE.test(token)) {
     return { error: 'invalid_token' };
   }
 
@@ -441,9 +592,10 @@ async function runDispatchPass(nowMs = Date.now()) {
             console.warn(
               `[skyinstrument-push] send failed event=${event.id} to=${maskToken(sub.token)} code=${result.code} msg=${result.msg}`,
             );
-            // 80300007: invalid token -> prune
+            // 80300007: invalid token -> prune and trip source-IP circuit breaker
             if (result.code === '80300007') {
               delete subscriptions[sub.tokenHash];
+              recordBadTokenForHash(sub.tokenHash, nowMs);
               subMutated = true;
             }
           }
@@ -471,7 +623,17 @@ async function runDispatchPass(nowMs = Date.now()) {
       group.subs.push(sub);
     }
 
-    for (const group of satGridGroups.values()) {
+    // Prioritize dense real-user cities over sparse/fabricated grids and bound SGP4 CPU per tick
+    const sortedGridGroups = Array.from(satGridGroups.values())
+      .sort((a, b) => b.subs.length - a.subs.length)
+      .slice(0, MAX_SATELLITE_GRIDS_PER_TICK);
+    let newGridsComputed = 0;
+
+    for (const group of sortedGridGroups) {
+      if (!hasCachedGrid(group.lat, group.lon, nowMs)) {
+        if (newGridsComputed >= MAX_NEW_GRIDS_PER_TICK) continue;
+        newGridsComputed += 1;
+      }
       const passes = getUpcomingPassesForGrid(group.lat, group.lon, nowMs);
       if (passes.length === 0) continue;
 
@@ -565,6 +727,7 @@ async function runDispatchPass(nowMs = Date.now()) {
               );
               if (result.code === '80300007') {
                 delete subscriptions[sub.tokenHash];
+                recordBadTokenForHash(sub.tokenHash, nowMs);
                 subMutated = true;
               }
             }
@@ -648,6 +811,7 @@ async function handleReceipt(req, res) {
         delete subscriptions[tHash];
         pruned += 1;
       }
+      recordBadTokenForHash(tHash);
     }
   }
 
@@ -663,9 +827,18 @@ async function handleReceipt(req, res) {
 }
 
 async function handleUpsertSubscription(req, res) {
+  const nowMs = Date.now();
+  const ipKey = clientIpKey(req);
+  if (isIpBlocked(ipKey, nowMs)) {
+    return sendJson(res, 403, { ok: false, error: 'ip_temporarily_blocked' });
+  }
+  if (!consumeIpWriteQuota(ipKey, nowMs)) {
+    return sendJson(res, 429, { ok: false, error: 'rate_limited' });
+  }
+
   let raw;
   try {
-    raw = await readBody(req, 16 * 1024);
+    raw = await readBody(req, 8 * 1024);
   } catch (err) {
     return sendJson(res, err.statusCode || 400, { ok: false, error: 'bad_body' });
   }
@@ -686,6 +859,7 @@ async function handleUpsertSubscription(req, res) {
     const existed = Boolean(subscriptions[rec.tokenHash]);
     if (existed) {
       delete subscriptions[rec.tokenHash];
+      tokenIpMap.delete(rec.tokenHash);
       saveSubscriptions();
     }
     console.log(`[skyinstrument-push] unsubscribed (empty topics) token=${maskToken(rec.token)}`);
@@ -697,7 +871,34 @@ async function handleUpsertSubscription(req, res) {
     });
   }
 
+  const isNewToken = !subscriptions[rec.tokenHash];
+  if (isNewToken) {
+    if (countTokensForIp(ipKey) >= MAX_TOKENS_PER_IP) {
+      return sendJson(res, 429, { ok: false, error: 'ip_quota_exceeded' });
+    }
+    const keys = Object.keys(subscriptions);
+    if (keys.length >= MAX_SUBSCRIPTIONS) {
+      // Evict single stalest subscription only if older than 1h; refuse flood if all are fresh
+      let oldestKey = '';
+      let oldestAt = Infinity;
+      for (const k of keys) {
+        const ts = subscriptions[k]?.updatedAt ?? 0;
+        if (ts < oldestAt) {
+          oldestAt = ts;
+          oldestKey = k;
+        }
+      }
+      if (oldestKey && oldestAt < nowMs - 3600000) {
+        delete subscriptions[oldestKey];
+        tokenIpMap.delete(oldestKey);
+      } else {
+        return sendJson(res, 503, { ok: false, error: 'capacity_reached' });
+      }
+    }
+  }
+
   subscriptions[rec.tokenHash] = rec;
+  tokenIpMap.set(rec.tokenHash, ipKey);
   saveSubscriptions();
   const activeTopics = Object.entries(rec.topics)
     .filter(([, v]) => v === true)
@@ -714,9 +915,15 @@ async function handleUpsertSubscription(req, res) {
 }
 
 async function handleDeleteSubscription(req, res) {
+  const nowMs = Date.now();
+  const ipKey = clientIpKey(req);
+  if (!consumeIpWriteQuota(ipKey, nowMs)) {
+    return sendJson(res, 429, { ok: false, error: 'rate_limited' });
+  }
+
   let raw = '';
   try {
-    raw = await readBody(req, 8 * 1024);
+    raw = await readBody(req, 4 * 1024);
   } catch (err) {
     return sendJson(res, err.statusCode || 400, { ok: false, error: 'bad_body' });
   }
@@ -729,13 +936,14 @@ async function handleDeleteSubscription(req, res) {
       return sendJson(res, 400, { ok: false, error: 'invalid_json' });
     }
   }
-  if (token.length < 16) {
+  if (!TOKEN_CHARSET_RE.test(token)) {
     return sendJson(res, 400, { ok: false, error: 'invalid_token' });
   }
   const key = hashToken(token);
   const removed = Boolean(subscriptions[key]);
   if (removed) {
     delete subscriptions[key];
+    tokenIpMap.delete(key);
     saveSubscriptions();
   }
   console.log(`[skyinstrument-push] deleted token=${maskToken(token)} removed=${removed}`);
@@ -850,11 +1058,28 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     const pathname = url.pathname;
 
+    // Minimal public health endpoint (zero internal counts exposed to external probes)
     if (req.method === 'GET' && (pathname === '/v1/health' || pathname === '/health')) {
+      return sendJson(res, 200, {
+        ok: true,
+        service: 'skyinstrument-push',
+      });
+    }
+
+    // Detailed loopback-only operational health endpoint
+    if (req.method === 'GET' && pathname === '/internal/health') {
+      if (!isAuthorizedLoopbackAdmin(req)) {
+        return sendJson(res, 403, { ok: false, error: 'forbidden' });
+      }
+      const nowMs = Date.now();
       const allSubs = Object.values(subscriptions);
       const satelliteSubscriberCount = allSubs.filter(
         (s) => s?.topics?.satellite === true && typeof s.coarseLat === 'number' && typeof s.coarseLon === 'number',
       ).length;
+      let blockedIpCount = 0;
+      for (const stat of ipBadTokenStats.values()) {
+        if (stat.blockedUntilMs > nowMs) blockedIpCount += 1;
+      }
       return sendJson(res, 200, {
         ok: true,
         service: 'skyinstrument-push',
@@ -862,6 +1087,7 @@ const server = http.createServer(async (req, res) => {
         pushCredentialsLoaded: Boolean(serviceAccount),
         subscriberCount: allSubs.length,
         satelliteSubscriberCount,
+        blockedIpCount,
         upcomingEventCount: cachedEvents.length,
         lastEventRefreshAt,
         lastDispatchAt,
@@ -971,8 +1197,23 @@ server.listen(PORT, HOST, () => {
   void refreshEvents().then(() => runDispatchPass());
   setInterval(() => {
     void refreshEvents();
+    pruneAntiAbuseMaps();
   }, EVENT_REFRESH_INTERVAL_MS);
   setInterval(() => {
     void runDispatchPass();
   }, DISPATCH_INTERVAL_MS);
 });
+
+function gracefulShutdown(signal) {
+  console.log(`[skyinstrument-push] received ${signal}, flushing state...`);
+  try {
+    flushSubscriptionsNow();
+    flushSentLogNow();
+  } catch (err) {
+    console.error('[skyinstrument-push] shutdown flush error:', err.message);
+  }
+  process.exit(0);
+}
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));

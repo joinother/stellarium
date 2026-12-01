@@ -17,10 +17,10 @@ HarmonyOS Push Kit V3 subscription, event dispatch, and delivery receipt backend
 
 ## Public & Internal Endpoints
 
-- `GET /push/v1/health` — Service health & aggregate subscriber/satellite-subscriber/event counts (no PII).
+- `GET /push/v1/health` — Minimal public liveness probe (`{"ok":true,"service":"skyinstrument-push"}`, zero internal metrics).
 - `GET /push/v1/events/upcoming` — Aggregated upcoming cloud push events.
-- `POST /push/v1/subscription` — Register or update a device Push Token & subscribed topics (retains 5 km fuzzed grid only when `topics.satellite === true`).
+- `POST /push/v1/subscription` — Register or update a device Push Token & subscribed topics (strict 64–384 char token validation, per-IP write/token quota via ephemeral salted HMAC, 20k global cap, 2s debounced atomic flush, 24h source-IP circuit breaker on repeated Huawei `80300007` invalid tokens).
 - `DELETE /push/v1/subscription` / `POST /push/v1/subscription/unsubscribe` — Unsubscribe a device token.
 - `POST /push/v1/receipt` — Huawei Push Kit V2 HMAC-SHA256 delivery receipt callback.
-- `GET /internal/satellite-passes?lat=...&lon=...` — Loopback-only diagnostic pass preview for a 5 km grid.
+- `GET /internal/health` & `GET /internal/satellite-passes?lat=...&lon=...` — Loopback-only diagnostics (blocked with 404 at Nginx `/push/internal/`, requires `127.0.0.1` + `X-Admin-Token`).
 - `POST /internal/{dispatch,test-push,revoke}` — Loopback-only (`127.0.0.1`, no `X-Forwarded-For`, requires `X-Admin-Token`).
