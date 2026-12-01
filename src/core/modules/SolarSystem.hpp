@@ -1393,6 +1393,9 @@ private:
 	//! Maximum number of markers which can be stored in the buffers
 	constexpr static unsigned int maxMarkers=2048;
 	void postDrawAsteroidMarkers(StelPainter *sPainter);
+	//! Render optical solar eclipse phenomena (inner K-corona rim, H-alpha chromosphere & prominences,
+	//! Diamond Ring starburst, Baily's beads, and annular rim shimmer) after Sun & Moon have been drawn.
+	void drawSolarEclipsePhenomena(StelCore* core, double eclipseFactor) const;
 	StelTextureSP markerCircleTex; // An optional marker to have "something" in the sky even if object not visible.
 	LinearFader markerFader;         // Useful for markers displayed for minor bodies regardless of magnitude
 

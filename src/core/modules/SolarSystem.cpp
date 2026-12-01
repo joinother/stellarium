@@ -2068,6 +2068,8 @@ void SolarSystem::draw(StelCore* core)
 		if ( (p != sun) || (/* (p == sun) && */ !(core->getSkyDrawer()->getFlagDrawSunAfterAtmosphere())))
 			p->draw(core, maxMagLabel, font, eclipseFactor);
 	}
+	if (eclipseFactor < 0.16 && !(core->getSkyDrawer()->getFlagDrawSunAfterAtmosphere()))
+		drawSolarEclipsePhenomena(core, eclipseFactor);
 	if (nbMarkers>0)
 	{
 		StelPainter sPainter(core->getProjection2d());
@@ -2076,6 +2078,397 @@ void SolarSystem::draw(StelCore* core)
 
 	if (sObjMgr->getFlagSelectedObjectPointer() && getFlagPointer())
 		drawPointer(core);
+}
+
+void SolarSystem::drawSolarEclipsePhenomena(StelCore* core, double eclipseFactor) const
+{
+	if (!sun || !moon || core->getCurrentLocation().planetName != L1S("Earth"))
+		return;
+	if (!core->getFlagClearSky())
+		return;
+
+	StelProjectorP prjJ2000 = core->getProjection(StelCore::FrameJ2000);
+	const Vec3d sunPos2000 = sun->getJ2000EquatorialPos(core);
+	const Vec3d moonPos2000 = moon->getJ2000EquatorialPos(core);
+	Vec3d sunWin, moonWin;
+	if (!prjJ2000->project(sunPos2000, sunWin) || !prjJ2000->project(moonPos2000, moonWin))
+		return;
+
+	const double rSunRad = sun->getAngularRadius(core) * M_PI_180;
+	const double rMoonRad = moon->getAngularRadius(core) * M_PI_180;
+	if (rSunRad <= 0.0 || rMoonRad <= 0.0)
+		return;
+
+	// Compute exact apparent pixel radii at the Sun's screen location regardless of projection or FOV
+	Vec3d sunDir = sunPos2000;
+	sunDir.normalize();
+	Vec3d refAxis = (std::fabs(sunDir[2]) < 0.9) ? Vec3d(0.0, 0.0, 1.0) : Vec3d(1.0, 0.0, 0.0);
+	Vec3d perp = sunDir ^ refAxis;
+	perp.normalize();
+	Vec3d sunEdgeWin;
+	if (!prjJ2000->project(sunDir * std::cos(rSunRad) + perp * std::sin(rSunRad), sunEdgeWin))
+		return;
+
+	const float rSunPx = static_cast<float>(std::hypot(sunEdgeWin[0] - sunWin[0], sunEdgeWin[1] - sunWin[1]));
+	const float rMoonPx = rSunPx * static_cast<float>(rMoonRad / rSunRad);
+	const int vpW = prjJ2000->getViewportWidth();
+	const int vpH = prjJ2000->getViewportHeight();
+	const float vpMax = static_cast<float>(qMax(vpW, vpH));
+	if (rSunPx < 2.2f || rSunPx > vpMax * 3.0f)
+		return;
+
+	// Check viewport visibility with generous corona/spike margin
+	const float marginPx = rSunPx * 4.0f + 80.f;
+	if (sunWin[0] < -marginPx || sunWin[0] > vpW + marginPx ||
+	    sunWin[1] < -marginPx || sunWin[1] > vpH + marginPx)
+		return;
+
+	const float sx = static_cast<float>(sunWin[0]);
+	const float sy = static_cast<float>(sunWin[1]);
+	const float mx = static_cast<float>(moonWin[0]);
+	const float my = static_cast<float>(moonWin[1]);
+
+	const float dx = sx - mx;
+	const float dy = sy - my;
+	const float dPx = std::hypot(dx, dy);
+	const float ux = (dPx > 1e-3f) ? (dx / dPx) : 1.0f;
+	const float uy = (dPx > 1e-3f) ? (dy / dPx) : 0.0f;
+	const float contactAngle = std::atan2(uy, ux);
+	const float contactX = sx + ux * rSunPx;
+	const float contactY = sy + uy * rSunPx;
+
+	// Atmospheric extinction tint (warm reddening if eclipse occurs low near the horizon)
+	const float vMag = sun->getVMagnitude(core, 1.0);
+	const float vMagExt = sun->getVMagnitudeWithVisualExtinction(core, vMag);
+	const float extMag = qMax(0.0f, vMagExt - vMag);
+	const float extG = std::pow(0.84f, extMag);
+	const float extB = std::pow(0.62f, extMag);
+
+	const bool isTotalGeom = (rMoonRad >= rSunRad * 0.996);
+	const bool isAnnularGeom = !isTotalGeom;
+
+	QVector<Vec2f> verts;
+	QVector<Vec4f> colors;
+	verts.reserve(2048);
+	colors.reserve(2048);
+
+	auto pushTri = [&](float x0, float y0, const Vec4f& c0,
+	                   float x1, float y1, const Vec4f& c1,
+	                   float x2, float y2, const Vec4f& c2) {
+		verts.append(Vec2f(x0, y0)); colors.append(c0);
+		verts.append(Vec2f(x1, y1)); colors.append(c1);
+		verts.append(Vec2f(x2, y2)); colors.append(c2);
+	};
+
+	auto pushRadialGlow = [&](float cx, float cy, float radius, const Vec4f& centerCol, int segs) {
+		if (radius <= 0.4f || (centerCol[0] + centerCol[1] + centerCol[2]) <= 1e-4f)
+			return;
+		const Vec4f zero(0.f, 0.f, 0.f, 0.f);
+		for (int i = 0; i < segs; ++i)
+		{
+			const float a0 = static_cast<float>(i) * (2.f * M_PIf / static_cast<float>(segs));
+			const float a1 = static_cast<float>(i + 1) * (2.f * M_PIf / static_cast<float>(segs));
+			pushTri(cx, cy, centerCol,
+			        cx + std::cos(a0) * radius, cy + std::sin(a0) * radius, zero,
+			        cx + std::cos(a1) * radius, cy + std::sin(a1) * radius, zero);
+		}
+	};
+
+	auto pushTaperedSpike = [&](float cx, float cy, float angle, float length, float halfWidth, const Vec4f& rootCol) {
+		if (length <= 1.0f || halfWidth <= 0.2f)
+			return;
+		const float ca = std::cos(angle);
+		const float sa = std::sin(angle);
+		const float px = -sa * halfWidth;
+		const float py =  ca * halfWidth;
+		const float tipX = cx + ca * length;
+		const float tipY = cy + sa * length;
+		const float midX = cx + ca * (length * 0.28f);
+		const float midY = cy + sa * (length * 0.28f);
+		const Vec4f midCol(rootCol[0] * 0.36f, rootCol[1] * 0.36f, rootCol[2] * 0.36f, 0.f);
+		const Vec4f zero(0.f, 0.f, 0.f, 0.f);
+		// Left & right feathered halves so the ray has a bright centerline and soft flanks
+		pushTri(cx, cy, rootCol, cx + px, cy + py, zero, midX, midY, midCol);
+		pushTri(cx, cy, rootCol, midX, midY, midCol, cx - px, cy - py, zero);
+		pushTri(midX, midY, midCol, cx + px * 0.55f, cy + py * 0.55f, zero, tipX, tipY, zero);
+		pushTri(midX, midY, midCol, tipX, tipY, zero, cx - px * 0.55f, cy - py * 0.55f, zero);
+	};
+
+	// -------------------------------------------------------------------------
+	// 1. Pearlescent Inner K-Corona Rim (Totality: seamless luminous bridge from lunar limb to corona.png)
+	// -------------------------------------------------------------------------
+	if (isTotalGeom && eclipseFactor < 0.014)
+	{
+		const float rawTot = static_cast<float>(qBound(0.0, (0.014 - eclipseFactor) / 0.014, 1.0));
+		const float totStrength = rawTot * rawTot;
+		const int segs = 72;
+		const float r0 = rMoonPx * 0.996f;
+		const float r1 = rMoonPx * 1.055f;
+		const float r2 = rMoonPx * 1.32f;
+		const float r3 = rMoonPx * 1.85f;
+		const Vec4f zero(0.f, 0.f, 0.f, 0.f);
+
+		for (int i = 0; i < segs; ++i)
+		{
+			const float a0 = static_cast<float>(i) * (2.f * M_PIf / static_cast<float>(segs));
+			const float a1 = static_cast<float>(i + 1) * (2.f * M_PIf / static_cast<float>(segs));
+			// Subtle pearlescent equatorial streamer anisotropy
+			const float s0 = 0.82f + 0.18f * std::cos(2.f * (a0 - 0.35f));
+			const float s1 = 0.82f + 0.18f * std::cos(2.f * (a1 - 0.35f));
+
+			const Vec4f cInner0(0.46f * totStrength * s0, 0.48f * extG * totStrength * s0, 0.54f * extB * totStrength * s0, 0.f);
+			const Vec4f cInner1(0.46f * totStrength * s1, 0.48f * extG * totStrength * s1, 0.54f * extB * totStrength * s1, 0.f);
+			const Vec4f cMid0(0.16f * totStrength * s0, 0.18f * extG * totStrength * s0, 0.23f * extB * totStrength * s0, 0.f);
+			const Vec4f cMid1(0.16f * totStrength * s1, 0.18f * extG * totStrength * s1, 0.23f * extB * totStrength * s1, 0.f);
+
+			const float ca0 = std::cos(a0), sa0 = std::sin(a0);
+			const float ca1 = std::cos(a1), sa1 = std::sin(a1);
+
+			// Tight bright K-corona lip right outside lunar silhouette
+			pushTri(mx + ca0 * r0, my + sa0 * r0, zero,
+			        mx + ca0 * r1, my + sa0 * r1, cInner0,
+			        mx + ca1 * r1, my + sa1 * r1, cInner1);
+			pushTri(mx + ca0 * r0, my + sa0 * r0, zero,
+			        mx + ca1 * r1, my + sa1 * r1, cInner1,
+			        mx + ca1 * r0, my + sa1 * r0, zero);
+
+			// Mid K-corona decay
+			pushTri(mx + ca0 * r1, my + sa0 * r1, cInner0,
+			        mx + ca0 * r2, my + sa0 * r2, cMid0,
+			        mx + ca1 * r2, my + sa1 * r2, cMid1);
+			pushTri(mx + ca0 * r1, my + sa0 * r1, cInner0,
+			        mx + ca1 * r2, my + sa1 * r2, cMid1,
+			        mx + ca1 * r1, my + sa1 * r1, cInner1);
+
+			// Outer pearlescent feather
+			pushTri(mx + ca0 * r2, my + sa0 * r2, cMid0,
+			        mx + ca0 * r3, my + sa0 * r3, zero,
+			        mx + ca1 * r3, my + sa1 * r3, zero);
+			pushTri(mx + ca0 * r2, my + sa0 * r2, cMid0,
+			        mx + ca1 * r3, my + sa1 * r3, zero,
+			        mx + ca1 * r2, my + sa1 * r2, cMid1);
+		}
+	}
+
+	// -------------------------------------------------------------------------
+	// 2. Hydrogen-Alpha Chromosphere Rim & Solar Prominences (Totality + C2/C3 edge)
+	// -------------------------------------------------------------------------
+	if (isTotalGeom && eclipseFactor < 0.008 && rSunPx >= 8.0f)
+	{
+		const float chromoGate = static_cast<float>(qBound(0.0, (0.008 - eclipseFactor) / 0.0072, 1.0));
+		const float gapPx = qMax(0.25f, rMoonPx - rSunPx);
+		// Proximity of lunar edge to solar limb: strongest right after C2 & right before C3
+		const float eccRatio = qBound(0.0f, dPx / gapPx, 1.25f);
+		const float limbBoost = 0.24f + 0.76f * std::pow(qBound(0.0f, eccRatio, 1.0f), 1.35f);
+		const float chromoAlpha = chromoGate * limbBoost;
+
+		const int segs = 96;
+		const float rIn = rMoonPx * 0.993f;
+		const float rPeak = rMoonPx * 1.012f;
+		const float rOut = rMoonPx * 1.050f;
+		const Vec4f zero(0.f, 0.f, 0.f, 0.f);
+
+		for (int i = 0; i < segs; ++i)
+		{
+			const float a0 = static_cast<float>(i) * (2.f * M_PIf / static_cast<float>(segs));
+			const float a1 = static_cast<float>(i + 1) * (2.f * M_PIf / static_cast<float>(segs));
+			auto arcWeight = [&](float a) -> float {
+				const float da = std::atan2(std::sin(a - contactAngle), std::cos(a - contactAngle));
+				// Concentrated along the contact limb when Moon is eccentric; softer 360 deg hint near mid-totality
+				const float directional = std::exp(-(da * da) / 0.68f);
+				const float ambient = 0.14f * (1.0f - qBound(0.0f, eccRatio, 1.0f) * 0.55f);
+				return qBound(0.0f, directional * 0.92f + ambient, 1.0f);
+			};
+			const float w0 = arcWeight(a0) * chromoAlpha;
+			const float w1 = arcWeight(a1) * chromoAlpha;
+			if (w0 < 0.015f && w1 < 0.015f)
+				continue;
+
+			// Authentic H-alpha 656.3 nm crimson-magenta chromosphere hue
+			const Vec4f c0(0.96f * w0, 0.18f * extG * w0, 0.44f * extB * w0, 0.f);
+			const Vec4f c1(0.96f * w1, 0.18f * extG * w1, 0.44f * extB * w1, 0.f);
+
+			const float ca0 = std::cos(a0), sa0 = std::sin(a0);
+			const float ca1 = std::cos(a1), sa1 = std::sin(a1);
+
+			pushTri(mx + ca0 * rIn, my + sa0 * rIn, zero,
+			        mx + ca0 * rPeak, my + sa0 * rPeak, c0,
+			        mx + ca1 * rPeak, my + sa1 * rPeak, c1);
+			pushTri(mx + ca0 * rIn, my + sa0 * rIn, zero,
+			        mx + ca1 * rPeak, my + sa1 * rPeak, c1,
+			        mx + ca1 * rIn, my + sa1 * rIn, zero);
+
+			pushTri(mx + ca0 * rPeak, my + sa0 * rPeak, c0,
+			        mx + ca0 * rOut, my + sa0 * rOut, zero,
+			        mx + ca1 * rOut, my + sa1 * rOut, zero);
+			pushTri(mx + ca0 * rPeak, my + sa0 * rPeak, c0,
+			        mx + ca1 * rOut, my + sa1 * rOut, zero,
+			        mx + ca1 * rPeak, my + sa1 * rPeak, c1);
+		}
+
+		// Four solar limb prominences anchored to the Sun's limb (dynamically uncovered/occluded by the Moon!)
+		struct PromSpec { float angle; float heightRatio; float widthRatio; };
+		static const PromSpec prominences[4] = {
+			{  0.42f, 0.085f, 0.048f },
+			{  2.18f, 0.068f, 0.040f },
+			{ -1.92f, 0.092f, 0.052f },
+			{ -0.68f, 0.060f, 0.036f }
+		};
+		for (const auto& pr : prominences)
+		{
+			const float px = sx + std::cos(pr.angle) * (rSunPx * (1.0f + pr.heightRatio * 0.42f));
+			const float py = sy + std::sin(pr.angle) * (rSunPx * (1.0f + pr.heightRatio * 0.42f));
+			// Only show prominences peeking beyond the lunar disc edge
+			const float distFromMoon = std::hypot(px - mx, py - my);
+			const float peekT = qBound(0.0f, (distFromMoon - rMoonPx * 0.96f) / qMax(1.0f, rSunPx * 0.065f), 1.0f);
+			if (peekT <= 0.05f)
+				continue;
+			const float pAlpha = chromoGate * peekT * 0.85f;
+			const float rad = qMax(2.2f, rSunPx * pr.widthRatio);
+			pushRadialGlow(px, py, rad * 1.45f, Vec4f(0.88f * pAlpha, 0.14f * extG * pAlpha, 0.36f * extB * pAlpha, 0.f), 16);
+			pushRadialGlow(px, py, rad * 0.65f, Vec4f(1.00f * pAlpha, 0.42f * extG * pAlpha, 0.62f * extB * pAlpha, 0.f), 12);
+		}
+	}
+
+	// -------------------------------------------------------------------------
+	// 3. Iconic Diamond Ring Effect & Baily's Beads (C2 & C3 critical transition)
+	// -------------------------------------------------------------------------
+	if (isTotalGeom && eclipseFactor >= 0.000015 && eclipseFactor <= 0.036)
+	{
+		// Bell-shaped prominence peaking around ~99.78% obscuration (eclipseFactor ≈ 0.0022)
+		const float logE = static_cast<float>(std::log10(qMax(1e-6, eclipseFactor)));
+		const float z = (logE - (-2.68f)) / 0.82f;
+		const float diamondStrength = std::exp(-0.5f * z * z)
+		                            * qBound(0.0f, (0.036f - static_cast<float>(eclipseFactor)) / 0.012f, 1.0f);
+
+		if (diamondStrength > 0.02f)
+		{
+			// 3A. Thin luminous "Ring" wrapping around the lunar silhouette so the burst reads as a Diamond Ring
+			const int ringSegs = 80;
+			const float rIn = rMoonPx * 0.994f;
+			const float rMid = rMoonPx * 1.010f;
+			const float rOut = rMoonPx * 1.046f;
+			const Vec4f zero(0.f, 0.f, 0.f, 0.f);
+			for (int i = 0; i < ringSegs; ++i)
+			{
+				const float a0 = static_cast<float>(i) * (2.f * M_PIf / static_cast<float>(ringSegs));
+				const float a1 = static_cast<float>(i + 1) * (2.f * M_PIf / static_cast<float>(ringSegs));
+				auto ringW = [&](float a) -> float {
+					const float da = std::atan2(std::sin(a - contactAngle), std::cos(a - contactAngle));
+					return (0.20f + 0.80f * std::exp(-(da * da) / 1.35f)) * diamondStrength;
+				};
+				const float w0 = ringW(a0);
+				const float w1 = ringW(a1);
+				const Vec4f c0(0.88f * w0, 0.86f * extG * w0, 0.78f * extB * w0, 0.f);
+				const Vec4f c1(0.88f * w1, 0.86f * extG * w1, 0.78f * extB * w1, 0.f);
+				const float ca0 = std::cos(a0), sa0 = std::sin(a0);
+				const float ca1 = std::cos(a1), sa1 = std::sin(a1);
+
+				pushTri(mx + ca0 * rIn, my + sa0 * rIn, zero,
+				        mx + ca0 * rMid, my + sa0 * rMid, c0,
+				        mx + ca1 * rMid, my + sa1 * rMid, c1);
+				pushTri(mx + ca0 * rIn, my + sa0 * rIn, zero,
+				        mx + ca1 * rMid, my + sa1 * rMid, c1,
+				        mx + ca1 * rIn, my + sa1 * rIn, zero);
+				pushTri(mx + ca0 * rMid, my + sa0 * rMid, c0,
+				        mx + ca0 * rOut, my + sa0 * rOut, zero,
+				        mx + ca1 * rOut, my + sa1 * rOut, zero);
+				pushTri(mx + ca0 * rMid, my + sa0 * rMid, c0,
+				        mx + ca1 * rOut, my + sa1 * rOut, zero,
+				        mx + ca1 * rMid, my + sa1 * rMid, c1);
+			}
+
+			// 3B. Multi-layer blinding Diamond photosphere core & atmospheric bloom at exact contact point
+			const float baseR = qMax(5.5f, rSunPx * 0.26f);
+			pushRadialGlow(contactX, contactY, baseR * 5.2f,
+			               Vec4f(0.32f * diamondStrength, 0.30f * extG * diamondStrength, 0.28f * extB * diamondStrength, 0.f), 32);
+			pushRadialGlow(contactX, contactY, baseR * 2.15f,
+			               Vec4f(0.74f * diamondStrength, 0.68f * extG * diamondStrength, 0.56f * extB * diamondStrength, 0.f), 28);
+			pushRadialGlow(contactX, contactY, baseR * 0.78f,
+			               Vec4f(1.00f * diamondStrength, 0.98f * extG * diamondStrength, 0.92f * extB * diamondStrength, 0.f), 24);
+
+			// 3C. 8-point optical starburst diffraction spikes radiating from the Diamond point
+			const float spikeBase = qMax(18.0f, rSunPx * 1.42f) * (0.55f + 0.45f * diamondStrength);
+			const float spikeW = qMax(1.6f, rSunPx * 0.048f);
+			for (int k = 0; k < 8; ++k)
+			{
+				const bool primary = (k % 2 == 0);
+				const float ang = contactAngle + static_cast<float>(k) * (M_PIf * 0.25f) + 0.14f;
+				const float len = primary ? spikeBase : (spikeBase * 0.54f);
+				const float hw = primary ? spikeW : (spikeW * 0.62f);
+				const float br = (primary ? 0.92f : 0.48f) * diamondStrength;
+				pushTaperedSpike(contactX, contactY, ang, len, hw,
+				                 Vec4f(br, br * 0.95f * extG, br * 0.86f * extB, 0.f));
+			}
+
+			// 3D. Baily's Beads — discrete lunar limb valley sunlight pearls right beside C2/C3 contact
+			if (eclipseFactor < 0.0085 && rSunPx >= 14.0f)
+			{
+				const float beadGate = static_cast<float>(qBound(0.0, (0.0085 - eclipseFactor) / 0.0055, 1.0)) * diamondStrength;
+				static const float beadOffsets[4] = { -0.145f, -0.068f, 0.074f, 0.162f };
+				static const float beadScales[4]  = {  0.55f,   0.85f,  0.78f,  0.48f };
+				for (int b = 0; b < 4; ++b)
+				{
+					const float ba = contactAngle + beadOffsets[b];
+					const float bx = sx + std::cos(ba) * rSunPx;
+					const float by = sy + std::sin(ba) * rSunPx;
+					const float bR = qMax(1.8f, rSunPx * 0.036f * beadScales[b]);
+					const float bBr = beadGate * beadScales[b];
+					pushRadialGlow(bx, by, bR * 2.6f, Vec4f(0.55f * bBr, 0.48f * extG * bBr, 0.36f * extB * bBr, 0.f), 12);
+					pushRadialGlow(bx, by, bR * 0.95f, Vec4f(1.00f * bBr, 0.96f * extG * bBr, 0.88f * extB * bBr, 0.f), 10);
+				}
+			}
+		}
+	}
+
+	// -------------------------------------------------------------------------
+	// 4. Annular Solar Eclipse ("Ring of Fire") Delicate Photospheric Rim Glow
+	// -------------------------------------------------------------------------
+	if (isAnnularGeom && eclipseFactor < 0.15)
+	{
+		const float ringGap = qMax(0.5f, rSunPx - rMoonPx);
+		const float annT = qBound(0.0f, 1.0f - (dPx / (ringGap * 1.45f)), 1.0f);
+		if (annT > 0.02f)
+		{
+			const int segs = 72;
+			const float rIn = rSunPx * 0.985f;
+			const float rMid = rSunPx * 1.015f;
+			const float rOut = rSunPx * 1.18f;
+			const Vec4f zero(0.f, 0.f, 0.f, 0.f);
+			const Vec4f cRing(0.52f * annT, 0.36f * extG * annT, 0.14f * extB * annT, 0.f);
+			for (int i = 0; i < segs; ++i)
+			{
+				const float a0 = static_cast<float>(i) * (2.f * M_PIf / static_cast<float>(segs));
+				const float a1 = static_cast<float>(i + 1) * (2.f * M_PIf / static_cast<float>(segs));
+				const float ca0 = std::cos(a0), sa0 = std::sin(a0);
+				const float ca1 = std::cos(a1), sa1 = std::sin(a1);
+				pushTri(sx + ca0 * rIn, sy + sa0 * rIn, zero,
+				        sx + ca0 * rMid, sy + sa0 * rMid, cRing,
+				        sx + ca1 * rMid, sy + sa1 * rMid, cRing);
+				pushTri(sx + ca0 * rIn, sy + sa0 * rIn, zero,
+				        sx + ca1 * rMid, sy + sa1 * rMid, cRing,
+				        sx + ca1 * rIn, sy + sa1 * rIn, zero);
+				pushTri(sx + ca0 * rMid, sy + sa0 * rMid, cRing,
+				        sx + ca0 * rOut, sy + sa0 * rOut, zero,
+				        sx + ca1 * rOut, sy + sa1 * rOut, zero);
+				pushTri(sx + ca0 * rMid, sy + sa0 * rMid, cRing,
+				        sx + ca1 * rOut, sy + sa1 * rOut, zero,
+				        sx + ca1 * rMid, sy + sa1 * rMid, cRing);
+			}
+		}
+	}
+
+	if (verts.isEmpty())
+		return;
+
+	StelPainter sPainter2d(core->getProjection2d());
+	sPainter2d.setBlending(true, GL_ONE, GL_ONE);
+	sPainter2d.enableClientStates(true, false, true);
+	sPainter2d.setVertexPointer(2, GL_FLOAT, verts.constData());
+	sPainter2d.setColorPointer(4, GL_FLOAT, colors.constData());
+	sPainter2d.drawFromArray(StelPainter::Triangles, verts.size(), 0, false);
+	sPainter2d.enableClientStates(false);
+	sPainter2d.setBlending(false);
 }
 
 // Finalize the drawing of asteroid markers (inspired from StelSkyDrawer)

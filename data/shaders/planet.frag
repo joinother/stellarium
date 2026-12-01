@@ -470,14 +470,45 @@ void main()
 #ifdef IS_MOON
     if(final_illumination < 0.9999)
     {
-        lowp vec4 shadowColor = texture2D(earthShadow, vec2(final_illumination, 0.5));
-        // FIXME: this should be calculated properly in linear space as
-        // extinction of sunlight, and with subsequent tone mapping.
-        // Current implementation is a legacy from older times.
-        lowp vec4 color = vec4(linearToSRGB(finalColor.rgb), finalColor.a);
-        lowp float alpha = clamp(shadowColor.a, 0.0, 0.7); // clamp alpha to allow some maria detail
-        finalColor = eclipsePush * (1.0-0.75*shadowColor.a) * mix(color, shadowColor, alpha);
-        finalColor.rgb = srgbToLinear(finalColor.rgb);
+        // Physical linear-space atmospheric refraction extinction for lunar eclipses:
+        // Preserves 4K lunar maria/crater contrast while modeling penumbral limb darkening,
+        // Earth's stratospheric ozone Chappuis-band turquoise/blue fringe along the umbra edge,
+        // and deep copper-crimson long-wavelength Rayleigh transmission inside the umbra core.
+        lowp vec4 shadowTex = texture2D(earthShadow, vec2(final_illumination, 0.5));
+        mediump float u = clamp(final_illumination, 0.0, 1.0);
+
+        // Penumbra transmittance (0.594 = exact umbra edge, 1.0 = full sunlight)
+        mediump float penT = smoothstep(0.594, 1.0, u);
+        mediump float penCurve = mix(0.24, 1.0, pow(penT, 0.72));
+        mediump vec3 penTint = mix(vec3(1.0, 0.80, 0.62), vec3(1.0, 1.0, 1.0), smoothstep(0.0, 0.75, penT));
+        mediump vec3 penTrans = penCurve * penTint;
+
+        // Umbra radial profile (0.0 = deepest shadow core, 1.0 = bright copper rim touching penumbra)
+        mediump float uNorm = clamp(u / 0.594, 0.0, 1.0);
+        mediump vec3 umbraCore = vec3(0.095, 0.012, 0.004);
+        mediump vec3 umbraMid  = vec3(0.320, 0.058, 0.014);
+        mediump vec3 umbraRim  = vec3(0.620, 0.215, 0.072);
+        mediump vec3 umbraTrans = mix(umbraCore, umbraMid, smoothstep(0.0, 0.62, uNorm));
+        umbraTrans = mix(umbraTrans, umbraRim, smoothstep(0.55, 1.0, uNorm));
+
+        // Eye-adaptation brightness lift during totality (eclipsePush ramps 1.0 -> 4.0)
+        mediump float adaptT = clamp((eclipsePush - 1.0) / 3.0, 0.0, 1.0);
+        mediump float umbraGain = mix(0.62, 2.65, adaptT);
+        mediump vec3 adaptedUmbra = umbraTrans * umbraGain;
+
+        // Smooth boundary blend across the umbra edge (0.594)
+        mediump float umbraToPen = smoothstep(0.545, 0.635, u);
+        mediump vec3 eclipseTrans = mix(adaptedUmbra, penTrans, umbraToPen);
+
+        // Stratospheric ozone Chappuis-band turquoise/slate fringe right at the umbra boundary
+        mediump float ozoneMask = exp(-pow((u - 0.596) / 0.042, 2.0));
+        mediump vec3 ozoneTint = mix(vec3(1.0), vec3(0.72, 0.94, 1.28), ozoneMask * 0.68);
+        eclipseTrans *= ozoneTint;
+
+        // Keep earthShadow sampler referenced gently to preserve legacy Danjon darkness coupling
+        eclipseTrans *= mix(1.0, 0.85 + 0.30 * (1.0 - shadowTex.a), 0.12);
+
+        finalColor.rgb *= eclipseTrans;
     }
 #endif
 

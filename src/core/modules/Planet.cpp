@@ -4596,19 +4596,35 @@ void Planet::draw3dModel(StelCore* core, StelProjector::ModelViewTranformP trans
 	// Draw the halo if it enabled in the ssystem.ini file (+ special case for backward compatible for the Sun)
 	if (isSun && drawSunHalo && core->getSkyDrawer()->getFlagEarlySunHalo() && core->getFlagClearSky())
 	{
-		// Prepare openGL lighting parameters according to luminance
-		float surfArcMin2 = static_cast<float>(getSpheroidAngularRadius(core))*60.f;
-		surfArcMin2 = surfArcMin2*surfArcMin2*M_PIf; // the total illuminated area in arcmin^2
+		const bool eclipsedSun = currentLocationIsEarth && eclipseFactor < 0.995f;
+		// Suppress the artificial circular sun-glare sprite during totality so the dark lunar disc,
+		// corona, chromosphere, and diamond ring retain crisp optical contrast.
+		if (!eclipsedSun || eclipseFactor >= 0.0008f)
+		{
+			// Prepare openGL lighting parameters according to luminance
+			float surfArcMin2 = static_cast<float>(getSpheroidAngularRadius(core))*60.f;
+			surfArcMin2 = surfArcMin2*surfArcMin2*M_PIf; // the total illuminated area in arcmin^2
 
-		StelPainter sPainter(core->getProjection(StelCore::FrameJ2000));
-		Vec3d tmp = getJ2000EquatorialPos(core);
+			StelPainter sPainter(core->getProjection(StelCore::FrameJ2000));
+			Vec3d tmp = getJ2000EquatorialPos(core);
 
-		// Find new extincted color for halo. The method is again rather ad-hoc, but does not look too bad.
-		// For the sun, we have again to use the stronger extinction to avoid color mismatch.
-		Vec3f haloColorToDraw(haloColor[0], powf(0.75f, extinctedMag) * haloColor[1], powf(0.42f, 0.9f*extinctedMag) * haloColor[2]);
+			// Find new extincted color for halo. The method is again rather ad-hoc, but does not look too bad.
+			// For the sun, we have again to use the stronger extinction to avoid color mismatch.
+			Vec3f haloColorToDraw(haloColor[0], powf(0.75f, extinctedMag) * haloColor[1], powf(0.42f, 0.9f*extinctedMag) * haloColor[2]);
 
-		float haloMag=qMin(-18.f, vMagnitudeWithExtinction); // for sun on horizon, mag can go quite low, shrinking the halo too much.
-		core->getSkyDrawer()->postDrawSky3dModel(&sPainter, tmp, surfArcMin2, haloMag, haloColorToDraw, isSun);
+			float haloMag = vMagnitudeWithExtinction;
+			if (eclipsedSun)
+			{
+				const float atten = powf(qBound(0.0f, eclipseFactor, 1.0f), 0.65f);
+				haloColorToDraw *= atten;
+				surfArcMin2 *= qBound(0.02f, eclipseFactor, 1.0f);
+			}
+			else
+			{
+				haloMag = qMin(-18.f, haloMag); // for sun on horizon, mag can go quite low, shrinking the halo too much.
+			}
+			core->getSkyDrawer()->postDrawSky3dModel(&sPainter, tmp, surfArcMin2, haloMag, haloColorToDraw, isSun);
+		}
 	}
 
 	// Draw the real 3D object.
@@ -4774,11 +4790,22 @@ void Planet::draw3dModel(StelCore* core, StelProjector::ModelViewTranformP trans
 
 		if (!isSun || drawSunHalo)
 		{
-			float haloMag=vMagnitudeWithExtinction;
-			// EXPERIMENTAL: for sun on horizon, mag can go quite low, shrinking the halo too much.
-			if (isSun)
-				haloMag=qMin(haloMag, -18.f);
-			core->getSkyDrawer()->postDrawSky3dModel(&sPainter, tmp, surfArcMin2, haloMag, haloColorToDraw, isSun);
+			const bool eclipsedSun = isSun && currentLocationIsEarth && eclipseFactor < 0.995f;
+			if (!eclipsedSun || eclipseFactor >= 0.0008f)
+			{
+				float haloMag=vMagnitudeWithExtinction;
+				if (eclipsedSun)
+				{
+					haloColorToDraw *= powf(qBound(0.0f, eclipseFactor, 1.0f), 0.65f);
+					surfArcMin2 *= qBound(0.02f, eclipseFactor, 1.0f);
+				}
+				else if (isSun)
+				{
+					// EXPERIMENTAL: for sun on horizon, mag can go quite low, shrinking the halo too much.
+					haloMag=qMin(haloMag, -18.f);
+				}
+				core->getSkyDrawer()->postDrawSky3dModel(&sPainter, tmp, surfArcMin2, haloMag, haloColorToDraw, isSun);
+			}
 		}
 	}
 }
