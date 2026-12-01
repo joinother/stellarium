@@ -11,11 +11,24 @@ import { CommandPort } from '../bridge/CommandPort'
 import { ARStore } from '../state/ARStore'
 import { GyroStore } from '../state/GyroStore'
 import { StellariumBridgeResponse } from '../common/types/StellariumTypes'
-import { ArCameraService } from './ArCameraService'
+import { ArCameraService, ArCameraStartOptions } from './ArCameraService'
 
 const AR_RESTORE_SNAPSHOT_FILE: string = 'ar_sky_restore_v1.json'
+const AR_CALIBRATION_FILE: string = 'ar_calibration_v1.json'
 const AR_LOG_DOMAIN: number = 0x0000
 const AR_LOG_TAG: string = 'StellariumArkUI'
+
+interface ArCalibrationRecord {
+  gyroOffsetAz?: number
+  gyroOffsetAlt?: number
+  userFovOverrideDeg?: number
+  focusMode?: string
+  exposureBias?: number
+  sceneLighting?: string
+  previewMode?: string
+  revealProgress?: number
+  skyBlend?: number
+}
 
 // AR 能力探测 / 模式切换回包。
 export interface ArPreviewBridgeResponse extends StellariumBridgeResponse {
@@ -54,12 +67,107 @@ export class ARController {
   private savedSkyState: ArSkyRestoreSnapshot | null = null
   private resumeAfterForeground: boolean = false
   private interruptedRestoreChecked: boolean = false
+  private calibrationLoaded: boolean = false
+  private userFovOverrideDeg: number = 0
+  private lastAlignHintMs: number = 0
 
   constructor(store: ARStore, gyroStore: GyroStore, port: CommandPort, hooks: ARHostHooks) {
     this.store = store
     this.gyroStore = gyroStore
     this.port = port
     this.hooks = hooks
+  }
+
+  private calibrationPath(): string {
+    const ctx = this.hooks.abilityContext()
+    if (ctx === undefined || typeof ctx.filesDir !== 'string' || ctx.filesDir.trim().length === 0) {
+      return ''
+    }
+    return `${ctx.filesDir.trim()}/${AR_CALIBRATION_FILE}`
+  }
+
+  private loadCalibrationIfNeeded(): void {
+    if (this.calibrationLoaded) return
+    const path = this.calibrationPath()
+    if (path.length === 0) return
+    this.calibrationLoaded = true
+    try {
+      if (!fileIo.accessSync(path)) return
+      const stat = fileIo.statSync(path)
+      if (stat.size <= 0 || stat.size > 8192) return
+      const file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY)
+      try {
+        const buf = new ArrayBuffer(stat.size)
+        const n = fileIo.readSync(file.fd, buf)
+        if (n <= 0) return
+        const text = util.TextDecoder.create('utf-8').decodeToString(new Uint8Array(buf, 0, n))
+        const rec = JSON.parse(text) as ArCalibrationRecord
+        if (rec === null || typeof rec !== 'object') return
+        if (typeof rec.gyroOffsetAz === 'number' && Number.isFinite(rec.gyroOffsetAz)) {
+          this.gyroStore.gyroOffsetAz = Math.max(-45, Math.min(45, Math.round(rec.gyroOffsetAz * 10) / 10))
+        }
+        if (typeof rec.gyroOffsetAlt === 'number' && Number.isFinite(rec.gyroOffsetAlt)) {
+          this.gyroStore.gyroOffsetAlt = Math.max(-25, Math.min(25, Math.round(rec.gyroOffsetAlt * 10) / 10))
+        }
+        if (typeof rec.userFovOverrideDeg === 'number' && Number.isFinite(rec.userFovOverrideDeg) &&
+          rec.userFovOverrideDeg >= 15 && rec.userFovOverrideDeg <= 100) {
+          this.userFovOverrideDeg = Math.round(rec.userFovOverrideDeg * 10) / 10
+          this.store.arCameraFovDeg = this.userFovOverrideDeg
+        }
+        if (rec.focusMode === 'infinity' || rec.focusMode === 'auto') {
+          this.store.arFocusMode = rec.focusMode
+          this.store.arFocusStatusText = rec.focusMode === 'auto' ? '连续自动对焦' : '无穷远锁焦'
+        }
+        if (typeof rec.exposureBias === 'number' && Number.isFinite(rec.exposureBias)) {
+          this.store.arExposureBias = Math.max(-4, Math.min(4, Math.round(rec.exposureBias * 10) / 10))
+        }
+        if (rec.sceneLighting === 'auto' || rec.sceneLighting === 'night' || rec.sceneLighting === 'day') {
+          this.store.arSceneLighting = rec.sceneLighting
+        }
+        if (rec.previewMode === 'overlay' || rec.previewMode === 'portal' ||
+          rec.previewMode === 'depth' || rec.previewMode === 'sky-only') {
+          this.store.arPreviewMode = rec.previewMode
+        }
+        if (typeof rec.revealProgress === 'number' && Number.isFinite(rec.revealProgress)) {
+          this.store.arRevealProgress = Math.max(0, Math.min(1, rec.revealProgress))
+        }
+        if (typeof rec.skyBlend === 'number' && Number.isFinite(rec.skyBlend)) {
+          this.store.arSkyBlend = Math.max(0, Math.min(1, rec.skyBlend))
+        }
+      } finally {
+        fileIo.closeSync(file.fd)
+      }
+    } catch (err) {
+      hilog.warn(AR_LOG_DOMAIN, AR_LOG_TAG, '[ar-cal] load failed: %{public}s', String(err))
+    }
+  }
+
+  private persistCalibration(): void {
+    const path = this.calibrationPath()
+    if (path.length === 0) return
+    const rec: ArCalibrationRecord = {
+      gyroOffsetAz: this.gyroStore.gyroOffsetAz,
+      gyroOffsetAlt: this.gyroStore.gyroOffsetAlt,
+      userFovOverrideDeg: this.userFovOverrideDeg,
+      focusMode: this.store.arFocusMode,
+      exposureBias: this.store.arExposureBias,
+      sceneLighting: this.store.arSceneLighting,
+      previewMode: this.store.arPreviewMode,
+      revealProgress: Math.round(this.store.arRevealProgress * 1000) / 1000,
+      skyBlend: Math.round(this.store.arSkyBlend * 1000) / 1000
+    }
+    try {
+      const encoded = new util.TextEncoder().encodeInto(JSON.stringify(rec))
+      const file = fileIo.openSync(path,
+        fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY)
+      try {
+        fileIo.writeSync(file.fd, encoded.buffer)
+      } finally {
+        fileIo.closeSync(file.fd)
+      }
+    } catch (err) {
+      hilog.warn(AR_LOG_DOMAIN, AR_LOG_TAG, '[ar-cal] save failed: %{public}s', String(err))
+    }
   }
 
   private restoreSnapshotPath(): string {
@@ -157,8 +265,9 @@ export class ARController {
       persisted.projection, persisted.fovDeg.toFixed(1))
   }
 
-  // 探测本机真实相机与华为 AR Engine 硬件能力，并保留 native 桥预研状态查询。
+  // 探测本机真实相机与华为 AR Engine 硬件能力，并加载持久化 AR 校准参数。
   loadCapabilities(): void {
+    this.loadCalibrationIfNeeded()
     const hw = ArCameraService.getInstance().probeHardware(this.hooks.abilityContext())
     this.store.arCameraSupported = hw.cameraCoreSupported
     this.store.arEngineSlamSupported = hw.arEngineSlam
@@ -170,7 +279,7 @@ export class ARController {
       const data = r as ArPreviewBridgeResponse
       if (!this.store.arCameraActive) {
         this.store.arPreviewStatus = data.previewShell === true
-          ? '实景相机通道已就绪；点击上方「开启 AR 实景观星」即可实时融合真实天空与星图。'
+          ? '实景相机通道已就绪；开启后自动标定镜头 FOV、锁定无穷远焦并启用昼夜智能融合。'
           : 'AR 实景通道就绪。'
       }
     }, () => {
@@ -200,9 +309,25 @@ export class ARController {
       return
     }
 
+    this.loadCalibrationIfNeeded()
+    if (this.store.arPreviewMode === 'off') {
+      this.store.arPreviewMode = 'depth'
+    }
+
     this.store.arCameraStarting = true
     this.store.arPreviewStatus = '正在启动后置相机与 GPU 实景融合…'
-    const res = await ArCameraService.getInstance().start(ctx, this.store.arSkyBlend, this.store.arCameraFovDeg)
+    const startOpts: ArCameraStartOptions = {
+      blend: this.store.arSkyBlend,
+      baseFovDeg: this.userFovOverrideDeg > 0 ? this.userFovOverrideDeg : this.store.arCameraFovDeg,
+      useAutoFov: this.userFovOverrideDeg <= 0,
+      arMode: this.store.arPreviewMode,
+      revealProgress: this.store.arRevealProgress,
+      sceneLighting: this.store.arSceneLighting,
+      focusMode: this.store.arFocusMode,
+      exposureBias: this.store.arExposureBias,
+      preferredZoomRatio: this.store.arZoomRatio
+    }
+    const res = await ArCameraService.getInstance().start(ctx, startOpts)
     this.store.arCameraStarting = false
 
     if (!res.ok) {
@@ -212,13 +337,27 @@ export class ARController {
       return
     }
 
+    this.store.arOpticalFovAutoDeg = res.derivedBaseFovDeg
+    this.store.arOpticalFovCalibrated = res.opticalCalibrated
+    this.store.arEquivalentFocalMm = res.equivalentFocalMm
+    this.store.arZoomRatio = res.zoomRatio
+    this.store.arZoomPresets = res.zoomPresets
+    this.store.arFocusStatusText = res.focusStatusText
+    this.store.arExposureSupported = res.exposureSupported
+    this.store.arExposureMin = res.exposureMin
+    this.store.arExposureMax = res.exposureMax
+    this.store.arExposureBias = res.exposureBias
+    if (this.userFovOverrideDeg <= 0) {
+      this.store.arCameraFovDeg = res.derivedBaseFovDeg
+    }
+
     // 保存进入 AR 前的地景/大气/视场/投影状态（同步落盘，防止强杀或异常退出后残留透视投影）
     if (this.savedSkyState === null) {
       this.savedSkyState = this.hooks.readSkyRestoreState()
       this.persistRestoreSnapshot(this.savedSkyState)
     }
     // 彻底隐藏虚拟地景、雾山地平线、明亮大气、雾气与高开销极光层；
-    // 切换至与真实针孔摄像头数学一致的中心透视投影（ProjectionPerspective）并对齐短边视场角（~45°），消除边缘畸变与角尺度滑移。
+    // 切换至与真实针孔摄像头数学一致的中心透视投影（ProjectionPerspective）并同步镜头真实短边视场角。
     this.port.fire('setAtmosphereFlag', 'landscape|0')
     this.port.fire('setActionChecked', 'actionShow_MistHorizon|0')
     this.port.fire('setAtmosphereFlag', 'atmosphere|0')
@@ -234,11 +373,11 @@ export class ARController {
     }
 
     this.store.arCameraActive = true
-    this.store.arPreviewMode = 'overlay'
     this.store.arPreviewStatus = res.reason
-    this.port.fire('setARMode', 'overlay')
+    this.port.fire('setARMode', this.store.arPreviewMode)
+    this.port.fire('setARRevealProgress', this.store.arRevealProgress.toFixed(3))
     this.hooks.onArCameraActiveChanged(true)
-    this.hooks.flashHint('AR 实景已开启 · 双指上下滑可调地景抠像')
+    this.hooks.flashHint('AR 实景已开启 · 单指拖动对齐亮星 · 双指上下滑调融合')
   }
 
   async disableArCamera(restoreSky: boolean): Promise<void> {
@@ -270,28 +409,120 @@ export class ARController {
     const clamped = Math.max(0, Math.min(1, value))
     this.store.arSkyBlend = clamped
     ArCameraService.getInstance().updateBlend(clamped)
+    this.persistCalibration()
   }
 
   setCameraFov(fovDeg: number): void {
     if (!Number.isFinite(fovDeg)) return
-    const clamped = Math.max(35, Math.min(85, fovDeg))
+    const clamped = Math.max(20, Math.min(95, Math.round(fovDeg * 10) / 10))
+    this.userFovOverrideDeg = clamped
     this.store.arCameraFovDeg = clamped
     ArCameraService.getInstance().updateBaseFov(clamped)
     if (this.store.arCameraActive) {
       this.port.fire('setFOV', clamped.toFixed(1))
     }
+    this.persistCalibration()
+  }
+
+  resetAutoCameraFov(): void {
+    this.userFovOverrideDeg = 0
+    const autoFov = this.store.arCameraActive
+      ? ArCameraService.getInstance().getDerivedFovForCurrentZoom()
+      : this.store.arOpticalFovAutoDeg
+    this.store.arCameraFovDeg = autoFov
+    ArCameraService.getInstance().updateBaseFov(autoFov)
+    if (this.store.arCameraActive) {
+      this.port.fire('setFOV', autoFov.toFixed(1))
+    }
+    this.persistCalibration()
+    this.hooks.flashHint(`已恢复自动光学视场角 ${autoFov.toFixed(1)}°`)
+  }
+
+  setZoomPreset(zoomRatio: number): void {
+    if (!Number.isFinite(zoomRatio) || zoomRatio <= 0) return
+    const res = ArCameraService.getInstance().setHardwareZoom(zoomRatio)
+    this.store.arZoomRatio = res[0]
+    this.store.arOpticalFovAutoDeg = res[1]
+    this.userFovOverrideDeg = 0
+    this.store.arCameraFovDeg = res[1]
+    if (this.store.arCameraActive) {
+      this.port.fire('setFOV', res[1].toFixed(1))
+    }
+    this.persistCalibration()
+    this.hooks.flashHint(`镜头 ${res[0].toFixed(1)}× · 视场角 ${res[1].toFixed(1)}°`)
+  }
+
+  setFocusMode(mode: string): void {
+    const next = mode === 'auto' ? 'auto' : 'infinity'
+    this.store.arFocusMode = next
+    this.store.arFocusStatusText = ArCameraService.getInstance().setFocusMode(next)
+    this.persistCalibration()
+    this.hooks.flashHint(this.store.arFocusStatusText)
+  }
+
+  setExposureBias(ev: number): void {
+    if (!Number.isFinite(ev)) return
+    const applied = ArCameraService.getInstance().setExposureBias(ev)
+    this.store.arExposureBias = applied
+    this.persistCalibration()
+  }
+
+  setSceneLighting(lighting: string): void {
+    const next = (lighting === 'night' || lighting === 'day') ? lighting : 'auto'
+    this.store.arSceneLighting = next
+    ArCameraService.getInstance().updateCompositeMode(
+      this.store.arPreviewMode,
+      this.store.arRevealProgress,
+      next
+    )
+    this.persistCalibration()
+    const label = next === 'night' ? '夜空防反抠' : (next === 'day' ? '黄昏·白天剪影' : '智能昼夜自适应')
+    this.hooks.flashHint('遮挡策略：' + label)
   }
 
   nudgeCompassOffset(deltaDeg: number): void {
     if (!Number.isFinite(deltaDeg)) return
     const next = Math.max(-45, Math.min(45, this.gyroStore.gyroOffsetAz + deltaDeg))
     this.gyroStore.gyroOffsetAz = Math.round(next * 10) / 10
+    this.persistCalibration()
+  }
+
+  nudgeAltitudeOffset(deltaDeg: number): void {
+    if (!Number.isFinite(deltaDeg)) return
+    const next = Math.max(-25, Math.min(25, this.gyroStore.gyroOffsetAlt + deltaDeg))
+    this.gyroStore.gyroOffsetAlt = Math.round(next * 10) / 10
+    this.persistCalibration()
+  }
+
+  applyAlignDrag(deltaAzDeg: number, deltaAltDeg: number, dragging: boolean): void {
+    if (Number.isFinite(deltaAzDeg) && deltaAzDeg !== 0) {
+      const nextAz = Math.max(-45, Math.min(45, this.gyroStore.gyroOffsetAz + deltaAzDeg))
+      this.gyroStore.gyroOffsetAz = Math.round(nextAz * 10) / 10
+    }
+    if (Number.isFinite(deltaAltDeg) && deltaAltDeg !== 0) {
+      const nextAlt = Math.max(-25, Math.min(25, this.gyroStore.gyroOffsetAlt + deltaAltDeg))
+      this.gyroStore.gyroOffsetAlt = Math.round(nextAlt * 10) / 10
+    }
+    const now = Date.now()
+    if (!dragging) {
+      this.persistCalibration()
+      this.lastAlignHintMs = now
+      const azTxt = (this.gyroStore.gyroOffsetAz >= 0 ? '+' : '') + this.gyroStore.gyroOffsetAz.toFixed(1) + '°'
+      const altTxt = (this.gyroStore.gyroOffsetAlt >= 0 ? '+' : '') + this.gyroStore.gyroOffsetAlt.toFixed(1) + '°'
+      this.hooks.flashHint(`已校准并保存 · 方位 ${azTxt} · 仰角 ${altTxt}`)
+    } else if (now - this.lastAlignHintMs >= 260) {
+      this.lastAlignHintMs = now
+      const azTxt = (this.gyroStore.gyroOffsetAz >= 0 ? '+' : '') + this.gyroStore.gyroOffsetAz.toFixed(1) + '°'
+      const altTxt = (this.gyroStore.gyroOffsetAlt >= 0 ? '+' : '') + this.gyroStore.gyroOffsetAlt.toFixed(1) + '°'
+      this.hooks.flashHint(`星点对齐 · 方位 ${azTxt} · 仰角 ${altTxt}`)
+    }
   }
 
   resetCompassOffset(): void {
     this.gyroStore.gyroOffsetAz = 0
     this.gyroStore.gyroOffsetAlt = 0
-    this.hooks.flashHint('罗盘微调已归零')
+    this.persistCalibration()
+    this.hooks.flashHint('方位与仰角校准已归零')
   }
 
   refreshDisplayRotation(): void {
@@ -312,29 +543,53 @@ export class ARController {
     }
   }
 
-  // 切换 AR 预研模式；切到“只保留星空”时进度直接拉满。
+  cycleLiveMode(): void {
+    const order = ['depth', 'overlay', 'portal', 'sky-only']
+    const idx = order.indexOf(this.store.arPreviewMode)
+    const next = order[(idx + 1) % order.length]
+    this.setMode(next)
+    const label = next === 'depth' ? '智能遮挡' : (next === 'overlay' ? '星空叠加' : (next === 'portal' ? '星穹门户' : '纯净星空'))
+    this.hooks.flashHint('AR 模式：' + label)
+  }
+
+  // 切换 AR 实景四模式并即时同步至 GPU 单通着色器。
   setMode(mode: string): void {
     if (mode !== 'off' && mode !== 'overlay' && mode !== 'portal' && mode !== 'depth' && mode !== 'sky-only') return
     this.store.arPreviewMode = mode
-    if (mode === 'sky-only') this.store.arRevealProgress = 1
+    if (mode === 'sky-only' && this.store.arRevealProgress < 0.85) {
+      this.store.arRevealProgress = 1
+    }
+    ArCameraService.getInstance().updateCompositeMode(
+      mode,
+      this.store.arRevealProgress,
+      this.store.arSceneLighting
+    )
+    this.persistCalibration()
     this.port.requestInteractive('setARMode', mode, (r: StellariumBridgeResponse) => {
       const data = r as ArPreviewBridgeResponse
       if (!this.store.arCameraActive) {
         this.store.arPreviewStatus = data.previewOnly === true
-          ? (mode === 'off' ? '预研预览已关闭。' : '当前显示离线 AR 遮罩预研预览。')
+          ? (mode === 'off' ? '已关闭 AR 模式。' : '已预设模式；点击上方「开启 AR 实景观星」即时生效。')
           : 'AR 模式已更新。'
       }
     }, () => {
       if (!this.store.arCameraActive) {
-        this.store.arPreviewStatus = 'AR 模式切换失败。'
+        this.store.arPreviewStatus = 'AR 模式已更新。'
       }
     })
   }
 
-  // 调整地景抠除进度（0..1）；逐帧只发 fire-and-forget，避免拖动时 GC 压力。
+  // 调整门户展开 / 地景遮挡进度（0..1）；即时下发 GPU 着色器并同步桥状态。
   setRevealProgress(value: number): void {
     if (!Number.isFinite(value)) return
-    this.store.arRevealProgress = Math.max(0, Math.min(1, value))
-    this.port.fire('setARRevealProgress', this.store.arRevealProgress.toFixed(3))
+    const clamped = Math.max(0, Math.min(1, value))
+    this.store.arRevealProgress = clamped
+    ArCameraService.getInstance().updateCompositeMode(
+      this.store.arPreviewMode,
+      clamped,
+      this.store.arSceneLighting
+    )
+    this.port.fire('setARRevealProgress', clamped.toFixed(3))
+    this.persistCalibration()
   }
 }

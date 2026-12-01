@@ -105,6 +105,7 @@ export interface SkyInputHostHooks {
   arCameraActive?: () => boolean
   arSkyBlendValue?: () => number
   onArSkyBlendChange?: (value: number, dragging: boolean) => void
+  onArAlignDrag?: (deltaAzDeg: number, deltaAltDeg: number, dragging: boolean) => void
   // 桌面端鼠标悬停星图微预览（只读 probeSelectAt，不改变选中态）。
   onSkyHoverMove?: (x: number, y: number) => void
   onSkyHoverClear?: () => void
@@ -190,6 +191,7 @@ export class SkyInputController {
   private twoFingerStartCenterY: number = 0
   private twoFingerBrightnessStart: number = 0.5
   private arBlendCached: number = 0.55
+  private arAlignDragging: boolean = false
   private starBrightnessCached: number = 0.5
   private brightnessLastNativePushMs: number = 0
   private brightnessNativePushPending: boolean = false
@@ -1092,14 +1094,41 @@ export class SkyInputController {
       if (totalMove > 16) {
         this.resetSkyTapSequence()
         this.hooks.cancelSelectedObjectUiChange()
-        // Manual panning and sensor tracking must never drive the native
-        // camera together. Leave gyro mode on the first real sky drag, while
-        // keeping taps and pinch zoom available without changing its state.
-        if (!this.touchMoved && this.hooks.gyroscopeEnabled()) {
-          this.hooks.stopGyroscope(true)
-          this.hooks.flashHint('已退出陀螺仪')
+        const inArCamera = this.hooks.arCameraActive !== undefined && this.hooks.arCameraActive()
+        if (inArCamera && this.hooks.onArAlignDrag !== undefined) {
+          // AR 实景模式下：单指拖动改为星点/日月零偏校准，不再误关陀螺仪和相机！
+          if (!this.touchMoved) {
+            this.arAlignDragging = true
+            this.touchLastX = x
+            this.touchLastY = y
+          }
+          this.touchMoved = true
+        } else {
+          // Manual panning and sensor tracking must never drive the native
+          // camera together. Leave gyro mode on the first real sky drag, while
+          // keeping taps and pinch zoom available without changing its state.
+          if (!this.touchMoved && this.hooks.gyroscopeEnabled()) {
+            this.hooks.stopGyroscope(true)
+            this.hooks.flashHint('已退出陀螺仪')
+          }
+          this.touchMoved = true
         }
-        this.touchMoved = true
+      }
+      if (this.arAlignDragging && !this.hooks.touchStartedOnUi() && this.hooks.onArAlignDrag !== undefined) {
+        const dx = x - this.touchLastX
+        const dy = y - this.touchLastY
+        this.touchLastX = x
+        this.touchLastY = y
+        const shortSide = Math.max(240, Math.min(this.hooks.skyWidth(), this.hooks.skyHeight()))
+        const curFov = clamp(this.hooks.fovSliderValue() > 0 ? this.hooks.fovSliderValue() : 45, 10, 120)
+        const degPerPx = curFov / shortSide
+        // 右拖 dx>0 -> 方位偏置 +deg -> 虚拟星点随手指向右移动；下拖 dy>0 -> 仰角偏置 +deg -> 虚拟星点随手指向下移动。
+        const deltaAz = clamp(dx * degPerPx * 0.85, -6, 6)
+        const deltaAlt = clamp(dy * degPerPx * 0.85, -4, 4)
+        if (Math.abs(deltaAz) > 0.005 || Math.abs(deltaAlt) > 0.005) {
+          this.hooks.onArAlignDrag(deltaAz, deltaAlt, true)
+        }
+        return
       }
       // Ownership is decided on Down: only a gesture that actually started on the
       // sky may pan it. Relying on skyTouchActive alone let a stale flag drag the
@@ -1154,7 +1183,13 @@ export class SkyInputController {
       if (wasTwoFinger || this.pinchActive) {
         this.lastMultiTouchEndMs = upNowMs
       }
-      if (wasTwoFingerBrightness) {
+      const wasArAlignDrag = this.arAlignDragging
+      this.arAlignDragging = false
+      if (wasArAlignDrag) {
+        if (this.hooks.onArAlignDrag !== undefined) {
+          this.hooks.onArAlignDrag(0, 0, false)
+        }
+      } else if (wasTwoFingerBrightness) {
         this.finishTwoFingerBrightness()
       } else if (this.nativeDragActive && event.type === TouchType.Up) {
         this.emitFluidDrag(x, y, upNowMs, false)

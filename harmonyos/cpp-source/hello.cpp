@@ -68,6 +68,9 @@ struct ArCameraState
     float skyBlend = 0.55f;
     float cameraAspect = 16.0f / 9.0f;
     float baseFovDeg = 45.0f;
+    int arMode = 2;              // 0=overlay, 1=portal, 2=depth(day/night adaptive), 3=sky-only
+    float revealProgress = 0.65f;
+    int sceneLighting = 0;       // 0=auto, 1=night, 2=day
     float transform[16] = {
         1.0f, 0.0f, 0.0f, 0.0f,
         0.0f, 1.0f, 0.0f, 0.0f,
@@ -301,11 +304,16 @@ uniform float u_blend;
 uniform float u_screenAspect;
 uniform float u_cameraAspect;
 uniform float u_cameraZoom;
+uniform int u_arMode;
+uniform float u_reveal;
+uniform int u_sceneLighting;
+uniform vec2 u_texelSize;
 in vec2 v_texCoord;
 out vec4 fragColor;
-void main()
+
+vec2 mapCameraUv(vec2 screenUv, out float boundsMask)
 {
-    vec2 cropUv = v_texCoord;
+    vec2 cropUv = screenUv;
     if (u_screenAspect > 0.01 && u_cameraAspect > 0.01) {
         if (u_screenAspect > u_cameraAspect) {
             float scaleY = u_cameraAspect / u_screenAspect;
@@ -318,38 +326,142 @@ void main()
     float zoom = max(0.25, u_cameraZoom);
     cropUv = (cropUv - 0.5) / zoom + 0.5;
     float edgeMargin = min(min(cropUv.x, 1.0 - cropUv.x), min(cropUv.y, 1.0 - cropUv.y));
-    float camBounds = smoothstep(-0.015, 0.015, edgeMargin);
-    vec2 camUv = clamp((u_camTransform * vec4(clamp(cropUv, vec2(0.0), vec2(1.0)), 0.0, 1.0)).xy, vec2(0.0), vec2(1.0));
+    boundsMask = smoothstep(-0.015, 0.015, edgeMargin);
+    return clamp((u_camTransform * vec4(clamp(cropUv, vec2(0.0), vec2(1.0)), 0.0, 1.0)).xy, vec2(0.0), vec2(1.0));
+}
+
+float lumaOf(vec3 rgb)
+{
+    return dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+}
+
+float evalSkyScore(vec3 rgb, float gradEnergy, float keyRange, float nightWeight)
+{
+    float luma = lumaOf(rgb);
+    float blueBias = max(0.0, rgb.b - max(rgb.r, rgb.g));
+    float warmLight = max(0.0, max(rgb.r, rgb.g) - rgb.b);
+
+    // Day / twilight sky: brighter and cooler than dark foreground silhouettes (trees, roofs).
+    float daySignal = clamp(luma + blueBias * 0.34, 0.0, 1.0);
+    float dayCut = mix(0.86, 0.10, keyRange);
+    float dayScore = smoothstep(dayCut - 0.085, dayCut + 0.085, daySignal);
+
+    // Night sky: dark and smooth; lit buildings, streetlights, warm windows & sharp indoor edges stay foreground.
+    float nightMaxLuma = mix(0.09, 0.56, keyRange);
+    float darkSky = 1.0 - smoothstep(nightMaxLuma - 0.08, nightMaxLuma + 0.10, luma);
+    float glarePenalty = smoothstep(0.14, 0.36, warmLight) * smoothstep(0.16, 0.40, luma);
+    float edgePenalty = smoothstep(0.035, 0.14, gradEnergy) * (1.0 - keyRange * 0.45);
+    float nightScore = clamp(darkSky * (1.0 - glarePenalty * 0.85) * (1.0 - edgePenalty * 0.55), 0.0, 1.0);
+
+    return mix(dayScore, nightScore, nightWeight);
+}
+
+vec3 fuseSkyIntoRegion(vec3 cam, vec3 sky, float keyRange, float nightWeight)
+{
+    float dimFactor = mix(mix(0.26, 0.08, keyRange), mix(0.76, 0.24, keyRange), nightWeight);
+    vec3 skyBackdrop = cam * dimFactor;
+    vec3 skyGlow = 1.0 - (1.0 - skyBackdrop) * (1.0 - clamp(sky * 1.18, 0.0, 1.0));
+    float skyPeak = max(sky.r, max(sky.g, sky.b));
+    return mix(skyGlow, max(skyGlow, sky), smoothstep(0.05, 0.30, skyPeak) * 0.68);
+}
+
+void main()
+{
+    float camBounds = 1.0;
+    vec2 camUv = mapCameraUv(v_texCoord, camBounds);
     vec3 cam = texture(u_camera, camUv).rgb;
     vec3 sky = texture(u_frame, v_texCoord).rgb;
 
     float b = clamp(u_blend, 0.0, 1.0);
-    // 1080p pixel-level Sky Luminance Keying (auto-cuts out dark trees, leaves, roofs, buildings):
-    // Sky pixels have higher luminance (and cool/blue chroma bias outdoors) than silhouetted foreground.
-    float camLuma = dot(cam, vec3(0.2126, 0.7152, 0.0722));
-    float blueBias = max(0.0, cam.b - max(cam.r, cam.g)) * 0.28;
-    float skySignal = clamp(camLuma + blueBias, 0.0, 1.0);
-
-    // b in [0.02..0.90] sweeps the sky-vs-foreground luminance cutoff from bright sky (0.88) down to dim twilight (0.06).
+    float rev = clamp(u_reveal, 0.0, 1.0);
     float keyRange = clamp(b / 0.90, 0.0, 1.0);
-    float cutPoint = mix(0.88, 0.06, keyRange);
-    float feather = 0.085;
-    float skyMask = smoothstep(cutPoint - feather, cutPoint + feather, skySignal) * smoothstep(0.0, 0.04, b);
-
-    // Inside keyed sky region: smoothly darken bright real sky and fuse deep crisp stars, constellations & labels.
-    vec3 skyBackdrop = cam * mix(0.22, 0.08, keyRange);
-    vec3 skyGlow = 1.0 - (1.0 - skyBackdrop) * (1.0 - clamp(sky * 1.18, 0.0, 1.0));
     float skyPeak = max(sky.r, max(sky.g, sky.b));
-    vec3 skyRegion = mix(skyGlow, max(skyGlow, sky), smoothstep(0.05, 0.30, skyPeak) * 0.65);
 
-    // Foreground (trees, leaves, buildings where skyMask -> 0) stays 100% real camera occluding the stars!
-    vec3 keyedResult = mix(cam, skyRegion, skyMask);
+    // Auto day/night detection via 4-point upper-sky probe (fast, no extra pass).
+    float nightWeight = 0.0;
+    if (u_sceneLighting == 1) {
+        nightWeight = 1.0;
+    } else if (u_sceneLighting == 2) {
+        nightWeight = 0.0;
+    } else {
+        float dummyB = 1.0;
+        vec3 p0 = texture(u_camera, mapCameraUv(vec2(0.26, 0.18), dummyB)).rgb;
+        vec3 p1 = texture(u_camera, mapCameraUv(vec2(0.74, 0.18), dummyB)).rgb;
+        vec3 p2 = texture(u_camera, mapCameraUv(vec2(0.36, 0.34), dummyB)).rgb;
+        vec3 p3 = texture(u_camera, mapCameraUv(vec2(0.64, 0.34), dummyB)).rgb;
+        float upperLuma = (lumaOf(p0) + lumaOf(p1) + lumaOf(p2) + lumaOf(p3)) * 0.25;
+        nightWeight = 1.0 - smoothstep(0.14, 0.34, upperLuma);
+    }
 
-    // Pitch-black rural night fallback (b > 0.90 -> 1.0): smoothly crossfade to full-screen night star overlay.
-    float nightOverlayMix = smoothstep(0.90, 1.0, b);
-    vec3 nightOverlay = 1.0 - (1.0 - cam * 0.35) * (1.0 - clamp(sky * 1.18, 0.0, 1.0));
-    nightOverlay = mix(nightOverlay, max(nightOverlay, sky), smoothstep(0.05, 0.30, skyPeak) * 0.65);
-    vec3 fusedRgb = mix(keyedResult, nightOverlay, nightOverlayMix);
+    // Translucent overlay blend used by mode 0 (overlay) and conservative night fallback.
+    vec3 overlayBackdrop = cam * mix(1.0, mix(0.22, 0.38, nightWeight), b);
+    vec3 overlayGlow = 1.0 - (1.0 - overlayBackdrop) * (1.0 - clamp(sky * (0.28 + 0.92 * b), 0.0, 1.0));
+    vec3 overlayRgb = mix(overlayGlow, max(overlayGlow, sky), smoothstep(0.06, 0.32, skyPeak) * 0.65 * b);
+
+    vec3 fusedRgb = overlayRgb;
+
+    if (u_arMode == 1) {
+        // Mode 1: Portal (星穹门户) — real-time radial Observatory portal opening the real scene into deep sky.
+        vec2 aspectDelta = (v_texCoord - 0.5) * vec2(max(u_screenAspect, 0.4), 1.0);
+        float maxRadius = length(vec2(max(u_screenAspect, 0.4) * 0.52, 0.52));
+        float portalR = mix(0.0, maxRadius * 1.12, rev);
+        float dist = length(aspectDelta);
+        float feather = 0.048;
+        float insideMask = 1.0 - smoothstep(portalR - feather, portalR + feather, dist);
+        vec3 portalSky = fuseSkyIntoRegion(cam, sky, max(0.55, keyRange), nightWeight);
+        vec3 portalOutside = mix(cam, overlayRgb, b * 0.22);
+        vec3 portalCore = mix(portalOutside, portalSky, insideMask);
+
+        // Subtle Observatory cyan-gold luminous refraction rim along the portal edge.
+        float rimD = (dist - portalR) / 0.020;
+        float rimProfile = exp(-(rimD * rimD));
+        float rimVisibility = smoothstep(0.02, 0.12, rev) * (1.0 - smoothstep(0.90, 0.995, rev));
+        vec3 rimColor = mix(vec3(0.32, 0.72, 1.0), vec3(0.96, 0.80, 0.46), 0.32);
+        fusedRgb = clamp(portalCore + rimColor * (rimProfile * rimVisibility * 0.55), 0.0, 1.0);
+    } else if (u_arMode == 2) {
+        // Mode 2: Adaptive Day/Night Foreground Occlusion with 5-tap Joint Bilateral edge smoothing.
+        vec2 stepUv = max(u_texelSize, vec2(0.0005)) * 2.4;
+        float dummyB = 1.0;
+        vec3 cN = texture(u_camera, mapCameraUv(v_texCoord + vec2(0.0, -stepUv.y), dummyB)).rgb;
+        vec3 cS = texture(u_camera, mapCameraUv(v_texCoord + vec2(0.0,  stepUv.y), dummyB)).rgb;
+        vec3 cE = texture(u_camera, mapCameraUv(v_texCoord + vec2( stepUv.x, 0.0), dummyB)).rgb;
+        vec3 cW = texture(u_camera, mapCameraUv(v_texCoord + vec2(-stepUv.x, 0.0), dummyB)).rgb;
+
+        float lC = lumaOf(cam);
+        float lN = lumaOf(cN);
+        float lS = lumaOf(cS);
+        float lE = lumaOf(cE);
+        float lW = lumaOf(cW);
+        float gradC = (abs(lN - lC) + abs(lS - lC) + abs(lE - lC) + abs(lW - lC)) * 0.25;
+
+        float sC = evalSkyScore(cam, gradC, keyRange, nightWeight);
+        float sN = evalSkyScore(cN, abs(lN - lC), keyRange, nightWeight);
+        float sS = evalSkyScore(cS, abs(lS - lC), keyRange, nightWeight);
+        float sE = evalSkyScore(cE, abs(lE - lC), keyRange, nightWeight);
+        float sW = evalSkyScore(cW, abs(lW - lC), keyRange, nightWeight);
+
+        // Joint Bilateral weights preserve crisp tree/roof silhouettes while suppressing edge shimmer.
+        float wC = 1.6;
+        float wN = exp(-abs(lN - lC) * 14.0);
+        float wS = exp(-abs(lS - lC) * 14.0);
+        float wE = exp(-abs(lE - lC) * 14.0);
+        float wW = exp(-abs(lW - lC) * 14.0);
+        float wSum = wC + wN + wS + wE + wW;
+        float bilateralMask = (sC * wC + sN * wN + sS * wS + sE * wE + sW * wW) / max(wSum, 0.001);
+
+        // Reveal progress modulates foreground suppression strength smoothly.
+        float skyMask = clamp(bilateralMask * smoothstep(0.0, 0.04, b) * (0.25 + 0.75 * rev), 0.0, 1.0);
+        vec3 skyRegion = fuseSkyIntoRegion(cam, sky, keyRange, nightWeight);
+        vec3 keyedResult = mix(cam, skyRegion, skyMask);
+
+        // Conservative fallback (b > 0.90 -> 1.0): smoothly crossfade to clean full-frame night overlay.
+        float fallbackMix = smoothstep(0.90, 1.0, b);
+        fusedRgb = mix(keyedResult, overlayRgb, fallbackMix);
+    } else if (u_arMode == 3) {
+        // Mode 3: Sky-only (纯净星空) — dissolves camera smoothly by u_reveal while preserving AR pinhole & gyro.
+        fusedRgb = mix(overlayRgb, sky, smoothstep(0.0, 1.0, rev));
+    }
+
     vec3 finalRgb = mix(sky, fusedRgb, camBounds);
     fragColor = vec4(finalRgb, 1.0);
 })";
@@ -478,6 +590,12 @@ void drawSkyWithOptionalArCameraLocked(GLuint skyTexture, int viewportWidth, int
                 }
             }
             glUniform1f(glGetUniformLocation(g_egl.arCompositeProgram, "u_cameraZoom"), effectiveZoom);
+            glUniform1i(glGetUniformLocation(g_egl.arCompositeProgram, "u_arMode"), g_ar.arMode);
+            glUniform1f(glGetUniformLocation(g_egl.arCompositeProgram, "u_reveal"), g_ar.revealProgress);
+            glUniform1i(glGetUniformLocation(g_egl.arCompositeProgram, "u_sceneLighting"), g_ar.sceneLighting);
+            const float invW = viewportWidth > 0 ? (1.0f / static_cast<float>(viewportWidth)) : 0.001f;
+            const float invH = viewportHeight > 0 ? (1.0f / static_cast<float>(viewportHeight)) : 0.001f;
+            glUniform2f(glGetUniformLocation(g_egl.arCompositeProgram, "u_texelSize"), invW, invH);
             glDrawArrays(GL_TRIANGLES, 0, 3);
             glActiveTexture(GL_TEXTURE0);
             return;
@@ -1130,33 +1248,49 @@ static napi_value IsPresentationReady(napi_env env, napi_callback_info info)
 static napi_value ProbeArHardware(napi_env env, napi_callback_info info)
 {
     using CheckSupportedFunc = int32_t (*)(int32_t);
-    bool arEngineLib = false;
-    bool slam = false;
-    bool depth = false;
-    bool mesh = false;
-    bool semantic = false;
+    static std::mutex s_probeMutex;
+    static bool s_probed = false;
+    static std::string s_cachedJson;
+    static void* s_arEngineHandle = nullptr;
 
-    void* handle = dlopen("libarengine_ndk.z.so", RTLD_LAZY);
-    if (handle != nullptr) {
-        arEngineLib = true;
-        auto checkFn = reinterpret_cast<CheckSupportedFunc>(dlsym(handle, "HMS_AREngine_CheckSupported"));
-        if (checkFn != nullptr) {
-            slam = (checkFn(0) == 0);      // ARENGINE_FEATURE_TYPE_SLAM
-            depth = (checkFn(1) == 0);     // ARENGINE_FEATURE_TYPE_DEPTH
-            mesh = (checkFn(2) == 0);      // ARENGINE_FEATURE_TYPE_MESH
-            semantic = (checkFn(5) == 0);  // ARENGINE_FEATURE_TYPE_SEMANTIC
+    std::string json;
+    {
+        std::lock_guard<std::mutex> lock(s_probeMutex);
+        if (!s_probed) {
+            bool arEngineLib = false;
+            bool slam = false;
+            bool depth = false;
+            bool mesh = false;
+            bool semantic = false;
+
+            // Keep libarengine_ndk.z.so resident (RTLD_NODELETE, never dlclose):
+            // HMS_AREngine_CheckSupported registers an OHOS Binder IPC DeathRecipient inside the DSO;
+            // unloading it causes a delayed SIGSEGV in IPCObjectProxy::SendObituary() when the idle
+            // AR Engine daemon disconnects ~15-20s later.
+            s_arEngineHandle = dlopen("libarengine_ndk.z.so", RTLD_LAZY | RTLD_NODELETE);
+            if (s_arEngineHandle != nullptr) {
+                arEngineLib = true;
+                auto checkFn = reinterpret_cast<CheckSupportedFunc>(dlsym(s_arEngineHandle, "HMS_AREngine_CheckSupported"));
+                if (checkFn != nullptr) {
+                    slam = (checkFn(0) == 0);      // ARENGINE_FEATURE_TYPE_SLAM
+                    depth = (checkFn(1) == 0);     // ARENGINE_FEATURE_TYPE_DEPTH
+                    mesh = (checkFn(2) == 0);      // ARENGINE_FEATURE_TYPE_MESH
+                    semantic = (checkFn(5) == 0);  // ARENGINE_FEATURE_TYPE_SEMANTIC
+                }
+            }
+
+            s_cachedJson = std::string("{\"nativeImage\":true,\"arEngineLib\":") +
+                (arEngineLib ? "true" : "false") +
+                ",\"slam\":" + (slam ? "true" : "false") +
+                ",\"depth\":" + (depth ? "true" : "false") +
+                ",\"mesh\":" + (mesh ? "true" : "false") +
+                ",\"semantic\":" + (semantic ? "true" : "false") + "}";
+            s_probed = true;
+            OH_LOG_Print(LOG_APP, LOG_INFO, STEL_ENTRY_LOG_DOMAIN, STEL_ENTRY_LOG_TAG,
+                         "[ar-probe] hardware=%{public}s", s_cachedJson.c_str());
         }
-        dlclose(handle);
+        json = s_cachedJson;
     }
-
-    const std::string json = std::string("{\"nativeImage\":true,\"arEngineLib\":") +
-        (arEngineLib ? "true" : "false") +
-        ",\"slam\":" + (slam ? "true" : "false") +
-        ",\"depth\":" + (depth ? "true" : "false") +
-        ",\"mesh\":" + (mesh ? "true" : "false") +
-        ",\"semantic\":" + (semantic ? "true" : "false") + "}";
-    OH_LOG_Print(LOG_APP, LOG_INFO, STEL_ENTRY_LOG_DOMAIN, STEL_ENTRY_LOG_TAG,
-                 "[ar-probe] hardware=%{public}s", json.c_str());
 
     napi_value result;
     napi_create_string_utf8(env, json.c_str(), json.size(), &result);
@@ -1230,8 +1364,8 @@ static napi_value DestroyArCameraSurface(napi_env env, napi_callback_info info)
 
 static napi_value SetArCameraComposite(napi_env env, napi_callback_info info)
 {
-    size_t argc = 4;
-    napi_value args[4] = { nullptr, nullptr, nullptr, nullptr };
+    size_t argc = 7;
+    napi_value args[7] = { nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr };
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
 
     bool enabled = false;
@@ -1239,6 +1373,13 @@ static napi_value SetArCameraComposite(napi_env env, napi_callback_info info)
     double cameraAspect = 16.0 / 9.0;
     double baseFovDeg = 45.0;
     bool hasBaseFov = false;
+    int32_t arMode = 2;
+    bool hasArMode = false;
+    double revealProgress = 0.65;
+    bool hasReveal = false;
+    int32_t sceneLighting = 0;
+    bool hasSceneLighting = false;
+
     if (argc >= 1) napi_get_value_bool(env, args[0], &enabled);
     if (argc >= 2) napi_get_value_double(env, args[1], &blend);
     if (argc >= 3) napi_get_value_double(env, args[2], &cameraAspect);
@@ -1247,6 +1388,27 @@ static napi_value SetArCameraComposite(napi_env env, napi_callback_info info)
         if (napi_typeof(env, args[3], &t) == napi_ok && t == napi_number) {
             napi_get_value_double(env, args[3], &baseFovDeg);
             hasBaseFov = true;
+        }
+    }
+    if (argc >= 5) {
+        napi_valuetype t = napi_undefined;
+        if (napi_typeof(env, args[4], &t) == napi_ok && t == napi_number) {
+            napi_get_value_int32(env, args[4], &arMode);
+            hasArMode = true;
+        }
+    }
+    if (argc >= 6) {
+        napi_valuetype t = napi_undefined;
+        if (napi_typeof(env, args[5], &t) == napi_ok && t == napi_number) {
+            napi_get_value_double(env, args[5], &revealProgress);
+            hasReveal = true;
+        }
+    }
+    if (argc >= 7) {
+        napi_valuetype t = napi_undefined;
+        if (napi_typeof(env, args[6], &t) == napi_ok && t == napi_number) {
+            napi_get_value_int32(env, args[6], &sceneLighting);
+            hasSceneLighting = true;
         }
     }
 
@@ -1261,6 +1423,15 @@ static napi_value SetArCameraComposite(napi_env env, napi_callback_info info)
         }
         if (hasBaseFov && std::isfinite(baseFovDeg) && baseFovDeg >= 15.0 && baseFovDeg <= 100.0) {
             g_ar.baseFovDeg = static_cast<float>(baseFovDeg);
+        }
+        if (hasArMode) {
+            g_ar.arMode = std::max(0, std::min(3, arMode));
+        }
+        if (hasReveal && std::isfinite(revealProgress)) {
+            g_ar.revealProgress = static_cast<float>(std::max(0.0, std::min(1.0, revealProgress)));
+        }
+        if (hasSceneLighting) {
+            g_ar.sceneLighting = std::max(0, std::min(2, sceneLighting));
         }
     }
     napi_value undef;

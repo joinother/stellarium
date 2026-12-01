@@ -6,7 +6,15 @@ export const isEngineReady: () => boolean;
 export const probeArHardware: () => string;
 export const createArCameraSurface: () => string;
 export const destroyArCameraSurface: () => void;
-export const setArCameraComposite: (enabled: boolean, blend: number, cameraAspect: number, baseFovDeg?: number) => void;
+export const setArCameraComposite: (
+  enabled: boolean,
+  blend: number,
+  cameraAspect: number,
+  baseFovDeg?: number,
+  arMode?: number,
+  revealProgress?: number,
+  sceneLighting?: number,
+) => void;
 export const renderDetailModelSphere: (
   texture: ArrayBuffer,
   textureWidth: number,

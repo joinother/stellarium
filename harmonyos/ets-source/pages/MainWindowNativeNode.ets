@@ -4082,8 +4082,11 @@ export struct WindowNativeNode {
           this.arCtl().setSkyBlend(value)
           if (!dragging) {
             const pct = Math.round(value * 100)
-            this.flashHint(pct >= 92 ? ('暗夜透叠 ' + String(pct) + '%') : ('天空抠像 ' + String(pct) + '%'))
+            this.flashHint(pct >= 90 ? ('夜空透叠 ' + String(pct) + '%') : ('天空融合 ' + String(pct) + '%'))
           }
+        },
+        onArAlignDrag: (deltaAzDeg: number, deltaAltDeg: number, dragging: boolean): void => {
+          this.arCtl().applyAlignDrag(deltaAzDeg, deltaAltDeg, dragging)
         }
       }
       this.skyInputControllerImpl = new SkyInputController(this.commandPort(), this.nightModeStore, hooks)
@@ -7052,11 +7055,11 @@ export struct WindowNativeNode {
       }
     }
     if (this.arStore.arCameraActive && !this.panelVisible) {
-      const arPillW = 368
+      const arPillW = 412
       const arPillH = 44
       const arPillX = (this.skyWidth - arPillW) / 2
       const arPillY = this.landingTimePillY()
-      if (x >= arPillX - 12 && x <= arPillX + arPillW + 12 && y >= arPillY - 8 && y <= arPillY + arPillH + 8) {
+      if (x >= arPillX - 14 && x <= arPillX + arPillW + 14 && y >= arPillY - 8 && y <= arPillY + arPillH + 8) {
         return true
       }
     }
@@ -12026,36 +12029,53 @@ export struct WindowNativeNode {
       }
 
       if (this.arStore.arCameraActive && !this.panelVisible) {
-        Row({ space: 8 }) {
-          SymbolGlyph($r('sys.symbol.camera'))
-            .fontSize(15)
-            .fontColor([this.hostSlots().accent])
-          Text(this.arStore.arSkyBlend >= 0.92 ? '暗夜' : '抠像')
+        Row({ space: 6 }) {
+          Button(this.arStore.arPreviewMode === 'portal'
+            ? '门户'
+            : (this.arStore.arPreviewMode === 'overlay'
+              ? '叠加'
+              : (this.arStore.arPreviewMode === 'sky-only' ? '纯星' : '遮挡')))
             .fontSize(11)
             .fontWeight(FontWeight.Medium)
-            .fontColor(this.hostSlots().sub)
-          Slider({ value: this.arStore.arSkyBlend, min: 0, max: 1, step: 0.02, style: SliderStyle.OutSet })
-            .width(116)
-            .blockColor(this.hostSlots().accent)
-            .trackColor(this.hostSlots().bgStrong)
-            .selectedColor(this.hostSlots().accent)
-            .onChange((v: number) => { this.arCtl().setSkyBlend(v) })
-          Button('-1°')
+            .fontColor(this.hostSlots().accent)
+            .backgroundColor(this.hostSlots().accentSoft)
+            .borderRadius(UI_RADIUS_PILL)
+            .height(26)
+            .padding({ left: 9, right: 9 })
+            .onClick(() => { this.arCtl().cycleLiveMode() })
+          if (this.arStore.arPreviewMode === 'portal' || this.arStore.arPreviewMode === 'sky-only') {
+            Slider({ value: this.arStore.arRevealProgress, min: 0, max: 1, step: 0.02, style: SliderStyle.OutSet })
+              .width(120)
+              .blockColor(this.hostSlots().accent)
+              .trackColor(this.hostSlots().bgStrong)
+              .selectedColor(this.hostSlots().accent)
+              .onChange((v: number) => { this.arCtl().setRevealProgress(v) })
+          } else {
+            Slider({ value: this.arStore.arSkyBlend, min: 0, max: 1, step: 0.02, style: SliderStyle.OutSet })
+              .width(120)
+              .blockColor(this.hostSlots().accent)
+              .trackColor(this.hostSlots().bgStrong)
+              .selectedColor(this.hostSlots().accent)
+              .onChange((v: number) => { this.arCtl().setSkyBlend(v) })
+          }
+          Button(this.arStore.arFocusMode === 'infinity' ? '∞焦' : 'AF')
+            .fontSize(11)
+            .fontColor(this.arStore.arFocusMode === 'infinity' ? this.hostSlots().accent : this.hostSlots().text)
+            .backgroundColor(this.hostSlots().soft)
+            .borderRadius(UI_RADIUS_PILL)
+            .height(26)
+            .padding({ left: 8, right: 8 })
+            .onClick(() => {
+              this.arCtl().setFocusMode(this.arStore.arFocusMode === 'infinity' ? 'auto' : 'infinity')
+            })
+          Button('校准')
             .fontSize(11)
             .fontColor(this.hostSlots().text)
             .backgroundColor(this.hostSlots().soft)
             .borderRadius(UI_RADIUS_PILL)
             .height(26)
-            .padding({ left: 7, right: 7 })
-            .onClick(() => { this.arCtl().nudgeCompassOffset(-1) })
-          Button('+1°')
-            .fontSize(11)
-            .fontColor(this.hostSlots().text)
-            .backgroundColor(this.hostSlots().soft)
-            .borderRadius(UI_RADIUS_PILL)
-            .height(26)
-            .padding({ left: 7, right: 7 })
-            .onClick(() => { this.arCtl().nudgeCompassOffset(1) })
+            .padding({ left: 8, right: 8 })
+            .onClick(() => { this.setPanel('ar') })
           Button('×')
             .fontSize(13)
             .fontColor(this.hostSlots().text)
@@ -12066,7 +12086,7 @@ export struct WindowNativeNode {
             .padding({ left: 0, right: 0 })
             .onClick(() => { void this.arCtl().disableArCamera(true) })
         }
-          .padding({ left: 12, right: 8, top: 6, bottom: 6 })
+          .padding({ left: 10, right: 8, top: 6, bottom: 6 })
           .backgroundColor(this.hostSlots().overlayPanel)
           .border({ width: 0.5, color: this.hostSlots().border })
           .borderRadius(UI_RADIUS_PILL)
@@ -13605,7 +13625,13 @@ export struct WindowNativeNode {
         onToggleCamera: () => { void this.arCtl().toggleArCamera() },
         onSetSkyBlend: (value: number) => { this.arCtl().setSkyBlend(value) },
         onSetCameraFov: (fovDeg: number) => { this.arCtl().setCameraFov(fovDeg) },
+        onResetAutoFov: () => { this.arCtl().resetAutoCameraFov() },
+        onSetZoomPreset: (zoomRatio: number) => { this.arCtl().setZoomPreset(zoomRatio) },
+        onSetFocusMode: (mode: string) => { this.arCtl().setFocusMode(mode) },
+        onSetExposureBias: (ev: number) => { this.arCtl().setExposureBias(ev) },
+        onSetSceneLighting: (lighting: string) => { this.arCtl().setSceneLighting(lighting) },
         onNudgeCompass: (deltaDeg: number) => { this.arCtl().nudgeCompassOffset(deltaDeg) },
+        onNudgeAltitude: (deltaDeg: number) => { this.arCtl().nudgeAltitudeOffset(deltaDeg) },
         onResetCompass: () => { this.arCtl().resetCompassOffset() },
         onClosePanelForFullAr: () => { this.closePanel() },
         onSetMode: (mode: string) => { this.arCtl().setMode(mode) },
