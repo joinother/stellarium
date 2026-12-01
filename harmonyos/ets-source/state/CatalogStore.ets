@@ -193,16 +193,18 @@ export class CatalogStore {
     })
   }
 
-  // 手动导入本地星表：宿主把所选 / 被打开的文件落到沙箱后传来其路径；桥按 **MD5 识别**
-  // 目标级（不看文件名）并热加载。重活由宿主 fileIo 异步完成，这里只轮询回包。
-  importLocalCatalog(sourcePath: string): void {
+  // 手动导入本地星表：宿主把所选 / 被打开的文件落到独立暂存目录后传来其路径；桥按 **MD5 识别**
+  // 目标级（不看文件名）并热加载；结束或失败后统一通过 onFinally 兜底清理暂存文件。
+  importLocalCatalog(sourcePath: string, onFinally?: () => void): void {
     const port = this.ensurePort()
     if (port === null) {
       hilog.warn(0xD002, 'Stellarium', '[star-catalog] import skipped: bridge port not ready')
+      if (onFinally !== undefined) onFinally()
       return
     }
     if (this.catalogImporting) {
       hilog.warn(0xD002, 'Stellarium', '[star-catalog] import skipped: previous import still running')
+      if (onFinally !== undefined) onFinally()
       return
     }
     const hooks = this.hooks
@@ -212,6 +214,7 @@ export class CatalogStore {
     port.requestLongRunning('importStarCatalog', sourcePath, (r: StellariumBridgeResponse) => {
       this.catalogImporting = false
       this.catalogMsg = ''
+      if (onFinally !== undefined) onFinally()
       const importedId = r.id ?? ''
       hilog.info(0xD002, 'Stellarium', '[star-catalog] import ok id=%{public}s', importedId)
       if (r.ok === true && importedId.length > 0) {
@@ -226,6 +229,7 @@ export class CatalogStore {
       // importResultHint 才能显示精确原因；原先一律显示「版本不符或文件损坏」是误导。
       this.catalogImporting = false
       this.catalogMsg = ''
+      if (onFinally !== undefined) onFinally()
       hilog.warn(0xD002, 'Stellarium',
         '[star-catalog] import failed reason=%{public}s error=%{public}s',
         r.reason ?? '', r.error ?? '')
@@ -266,7 +270,43 @@ export class CatalogStore {
     this.notifyChanged()
   }
 
-  // 星表下载启动：忙时提示，否则下发下载命令并轮询状态。
+  // 判断目标级之前是否存在未加载的前置星表（stars0…stars8 必须逐级连续加载）。
+  hasMissingPrerequisite(id: string): boolean {
+    for (const item of this.catalogList) {
+      if (item.id === id) {
+        return false
+      }
+      if (!item.checked) {
+        return true
+      }
+    }
+    return false
+  }
+
+  private downloadFailureHint(reason: string, fallbackError: string): string {
+    if (reason === 'prerequisite') {
+      return I18n.t('catalog_prereq_missing')
+    }
+    if (reason === 'disk_space') {
+      return I18n.getLanguage().toLowerCase().startsWith('zh')
+        ? '设备剩余存储空间不足，请清理空间后再下载该星表。'
+        : 'Not enough storage space to download this star catalog.'
+    }
+    if (reason === 'already_loaded') {
+      return I18n.t('catalog_loaded')
+    }
+    if (reason === 'checksum_mismatch') {
+      return I18n.getLanguage().toLowerCase().startsWith('zh')
+        ? '下载文件校验未通过，已自动清理，请重试或改用手动导入。'
+        : 'Downloaded catalog checksum mismatch; cleaned up. Please retry or import manually.'
+    }
+    if (fallbackError.length > 0) {
+      return (I18n.getLanguage().toLowerCase().startsWith('zh') ? '下载失败：' : 'Download failed: ') + fallbackError
+    }
+    return I18n.t('msg_download_failed')
+  }
+
+  // 星表下载启动：先校验前置级与忙状态，再下发下载命令并轮询状态。
   startCatalogDownload(id: string): void {
     const hooks = this.hooks
     const port = this.ensurePort()
@@ -277,6 +317,12 @@ export class CatalogStore {
       hooks.flashHint(I18n.t('msg_catalog_downloading'))
       return
     }
+    if (this.hasMissingPrerequisite(id)) {
+      const hint = I18n.t('catalog_prereq_missing')
+      this.catalogMsg = hint
+      hooks.flashHint(hint)
+      return
+    }
     this.catalogBusy = true
     this.catalogDownloadingId = id
     this.catalogMsg = '开始下载 ' + id + ' …'
@@ -285,8 +331,9 @@ export class CatalogStore {
     if (!r || !r.ok) {
       this.catalogBusy = false
       this.catalogDownloadingId = ''
-      this.catalogMsg = '下载启动失败'
-      hooks.flashHint(I18n.t('msg_download_failed'))
+      const hint = this.downloadFailureHint(r?.reason ?? '', r?.error ?? '')
+      this.catalogMsg = hint
+      hooks.flashHint(hint)
       return
     }
     this.pollCatalogStatus(id)
@@ -319,9 +366,9 @@ export class CatalogStore {
         this.loadStarCatalogs()
       } else if (state === 'error') {
         clearInterval(timer)
-        const err = r.error ?? '未知错误'
-        this.catalogMsg = '下载失败：' + err
-        hooks.flashHint('下载失败：' + err)
+        const hint = this.downloadFailureHint(r.reason ?? '', r.error ?? '')
+        this.catalogMsg = hint
+        hooks.flashHint(hint)
         this.catalogBusy = false
         this.catalogDownloadingId = ''
       } else {

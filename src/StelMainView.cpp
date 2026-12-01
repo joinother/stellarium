@@ -5373,102 +5373,351 @@ namespace {
 #ifndef STELLARIUM_OHOS_OFFLINE
 struct StarCatalogDownloader
 {
+	static constexpr int MAX_REDIRECTS = 8;
+
 	QPointer<QNetworkReply> reply;
 	QFile* file = nullptr;
 	QVariantMap target;
 	QString id;
+	QString partPath;
+	QString finalPath;
 	qint64 bytes = 0;
+	int redirectCount = 0;
 	bool done = false;
 	bool error = false;
 	QString errorStr;
+	QString reason;
 	bool md5ok = false;
+
+	static bool computeFileMd5(const QString& path, QByteArray& outHex)
+	{
+		QFile f(path);
+		if (!f.open(QIODevice::ReadOnly))
+			return false;
+		QCryptographicHash md5(QCryptographicHash::Md5);
+		constexpr qint64 CHUNK_SIZE = 4 * 1024 * 1024;
+		QByteArray buf;
+		buf.resize(static_cast<int>(CHUNK_SIZE));
+		while (!f.atEnd())
+		{
+			const qint64 n = f.read(buf.data(), CHUNK_SIZE);
+			if (n < 0)
+			{
+				f.close();
+				return false;
+			}
+			if (n > 0)
+				md5.addData(QByteArrayView(buf.constData(), static_cast<qsizetype>(n)));
+		}
+		f.close();
+		outHex = md5.result().toHex().toLower();
+		return true;
+	}
+
+	void closeAndRemovePart()
+	{
+		if (file)
+		{
+			file->close();
+			file->deleteLater();
+			file = nullptr;
+		}
+		if (!partPath.isEmpty() && QFile::exists(partPath))
+			QFile::remove(partPath);
+	}
+
+	void fail(const QString& failReason, const QString& message)
+	{
+		error = true;
+		reason = failReason;
+		errorStr = message;
+		md5ok = false;
+		done = true;
+		qWarning() << "[StellariumOhos] star catalog download error:" << id << failReason << message;
+		closeAndRemovePart();
+		if (reply)
+		{
+			QNetworkReply* old = reply;
+			reply = nullptr;
+			old->disconnect();
+			old->abort();
+			old->deleteLater();
+		}
+	}
+
+	void sendRequest(const QUrl& url)
+	{
+		QNetworkRequest req(url);
+		req.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
+		req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+		req.setRawHeader("User-Agent", StelUtils::getUserAgentString().toLatin1());
+		QNetworkReply* r = StelApp::getInstance().getNetworkAccessManager()->get(req);
+		r->setReadBufferSize(1024 * 1024 * 2);
+		reply = r;
+		connectReply(r);
+	}
 
 	void connectReply(QNetworkReply* r)
 	{
 		QObject::connect(r, &QNetworkReply::readyRead, [this, r]() {
-			if (!file) return;
-			qint64 sz = r->bytesAvailable();
-			bytes += sz;
-			file->write(r->read(sz));
+			if (r != reply || !file || done) return;
+			const int httpStatus = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+			// 3xx 重定向页与 4xx/5xx 错误页的响应体绝不能写入 .part，避免污染 .cat 导致 MD5 必败。
+			if (httpStatus >= 300)
+			{
+				(void)r->readAll();
+				return;
+			}
+			const QByteArray chunk = r->readAll();
+			if (chunk.isEmpty()) return;
+			const qint64 written = file->write(chunk);
+			if (written != chunk.size())
+			{
+				fail(QStringLiteral("io"), QStringLiteral("disk write failed (storage full?)"));
+				return;
+			}
+			bytes += written;
 		});
-		QObject::connect(r, &QNetworkReply::finished, [this]() { onFinished(); });
+		QObject::connect(r, &QNetworkReply::finished, [this, r]() { onFinished(r); });
 		QObject::connect(r, QOverload<QNetworkReply::NetworkError>::of(&QNetworkReply::errorOccurred),
-		                 [this](QNetworkReply::NetworkError) { onError(); });
+		                 [this, r](QNetworkReply::NetworkError) { onError(r); });
 	}
 
-	void start(const QString& catalogId)
+	bool start(const QString& catalogId)
 	{
 		reset();
+		id = catalogId;
 		StarMgr* sm = GETSTELMODULE(StarMgr);
-		if (!sm) { error = true; errorStr = "no StarMgr"; done = true; return; }
+		if (!sm) { fail(QStringLiteral("io"), QStringLiteral("no StarMgr")); return false; }
 		QVariantMap found;
+		bool prereqOk = true;
 		for (const QVariant& v : sm->getCatalogsDescription())
 		{
-			QVariantMap m = v.toMap();
-			if (m.value("id").toString() == catalogId) { found = m; break; }
+			const QVariantMap m = v.toMap();
+			if (m.value("id").toString() == catalogId)
+			{
+				found = m;
+				break;
+			}
+			if (!m.value("checked").toBool())
+				prereqOk = false;
 		}
-		if (found.isEmpty()) { error = true; errorStr = "catalog not found: " + catalogId; done = true; return; }
-		target = found; id = catalogId;
-		QString fileName = found.value("fileName").toString();
-		QString path = StelFileMgr::getUserDir() + "/stars/hip_gaia3/" + fileName;
-		file = new QFile(path);
-		if (!file->open(QIODevice::WriteOnly)) {
-			qWarning() << "[StellariumOhos] cannot open star catalog file:" << QDir::toNativeSeparators(path);
-			error = true; errorStr = "cannot open file: " + path; done = true;
-			delete file; file = nullptr; return;
+		if (found.isEmpty()) { fail(QStringLiteral("not_found"), QStringLiteral("catalog not found: ") + catalogId); return false; }
+		if (found.value("checked").toBool()) { fail(QStringLiteral("already_loaded"), QStringLiteral("catalog already loaded: ") + catalogId); return false; }
+		if (!prereqOk) { fail(QStringLiteral("prerequisite"), QStringLiteral("prerequisite catalog not loaded")); return false; }
+
+		const QUrl initialUrl(found.value("url").toString().trimmed());
+		if (!initialUrl.isValid() || (initialUrl.scheme() != QStringLiteral("https") && initialUrl.scheme() != QStringLiteral("http")))
+		{
+			fail(QStringLiteral("invalid_url"), QStringLiteral("invalid catalog url"));
+			return false;
 		}
-		QNetworkRequest req(found.value("url").toString());
-		req.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
-		req.setAttribute(QNetworkRequest::RedirectionTargetAttribute, false);
-		req.setRawHeader("User-Agent", StelUtils::getUserAgentString().toLatin1());
-		reply = StelApp::getInstance().getNetworkAccessManager()->get(req);
-		reply->setReadBufferSize(1024*1024*2);
-		connectReply(reply);
-		qInfo() << "[StellariumOhos] star catalog download start:" << catalogId << found.value("url").toString();
+
+		target = found;
+		const QString fileName = found.value("fileName").toString().trimmed();
+		if (fileName.isEmpty() || fileName.contains('/') || fileName.contains('\\') || fileName.contains(".."))
+		{
+			fail(QStringLiteral("io"), QStringLiteral("invalid catalog fileName"));
+			return false;
+		}
+		const QString destDir = StelFileMgr::getUserDir() + QStringLiteral("/stars/hip_gaia3");
+		StelFileMgr::makeSureDirExistsAndIsWritable(destDir);
+
+		// 磁盘可用空间预检（留 10% + 64 MB 缓冲，避免下到一半写爆沙箱）
+		const double sizeMb = found.value("sizeMb").toDouble();
+		if (sizeMb > 0.0)
+		{
+			const qint64 expectedBytes = static_cast<qint64>(sizeMb * 1024.0 * 1024.0);
+			const qint64 requiredBytes = expectedBytes + qMax<qint64>(64LL * 1024 * 1024, expectedBytes / 10);
+			const QStorageInfo storage(destDir);
+			if (storage.isValid() && storage.bytesAvailable() > 0 && storage.bytesAvailable() < requiredBytes)
+			{
+				fail(QStringLiteral("disk_space"), QStringLiteral("insufficient storage space"));
+				return false;
+			}
+		}
+
+		finalPath = destDir + QStringLiteral("/") + fileName;
+		partPath = finalPath + QStringLiteral(".part");
+		if (QFile::exists(partPath))
+			QFile::remove(partPath);
+
+		file = new QFile(partPath);
+		if (!file->open(QIODevice::WriteOnly | QIODevice::Truncate))
+		{
+			qWarning() << "[StellariumOhos] cannot open star catalog part file:" << QDir::toNativeSeparators(partPath);
+			fail(QStringLiteral("io"), QStringLiteral("cannot open file: ") + partPath);
+			return false;
+		}
+		sendRequest(initialUrl);
+		qInfo() << "[StellariumOhos] star catalog download start:" << catalogId << initialUrl.toString();
+		return true;
 	}
 
-	void onFinished()
+	void onFinished(QNetworkReply* r)
 	{
-		if (!reply) return;
-		if (reply->error() != QNetworkReply::NoError) { onError(); return; }
-		QVariant redirect = reply->attribute(QNetworkRequest::RedirectionTargetAttribute);
-		if (!redirect.isNull())
+		if (r != reply)
 		{
-			// SourceForge 的 /download URL 会 302 跳转到 CDN，跟随重定向。
-			QNetworkRequest req(redirect.toUrl());
-			req.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
-			req.setAttribute(QNetworkRequest::RedirectionTargetAttribute, false);
-			req.setRawHeader("User-Agent", StelUtils::getUserAgentString().toLatin1());
-			QNetworkReply* old = reply;
-			reply = StelApp::getInstance().getNetworkAccessManager()->get(req);
-			reply->setReadBufferSize(1024*1024*2);
-			connectReply(reply);
-			old->deleteLater();
+			r->deleteLater();
 			return;
 		}
-		if (file) { file->close(); file->deleteLater(); file = nullptr; }
+		if (done)
+		{
+			reply = nullptr;
+			r->deleteLater();
+			return;
+		}
+		if (r->error() != QNetworkReply::NoError) { onError(r); return; }
+
+		const int httpStatus = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		const QVariant redirect = r->attribute(QNetworkRequest::RedirectionTargetAttribute);
+		if (!redirect.isNull())
+		{
+			// SourceForge 的 /download URL 会 302 跳转到 CDN；解析相对地址、限制深度，并确保 .part 与计数归零。
+			if (redirectCount >= MAX_REDIRECTS)
+			{
+				fail(QStringLiteral("redirect_loop"), QStringLiteral("too many redirects"));
+				return;
+			}
+			const QUrl nextUrl = r->url().resolved(redirect.toUrl());
+			if (!nextUrl.isValid() || (nextUrl.scheme() != QStringLiteral("https") && nextUrl.scheme() != QStringLiteral("http")))
+			{
+				fail(QStringLiteral("invalid_url"), QStringLiteral("invalid redirect url"));
+				return;
+			}
+			redirectCount += 1;
+			bytes = 0;
+			if (file && file->size() > 0)
+			{
+				file->resize(0);
+				file->seek(0);
+			}
+			QNetworkReply* old = reply;
+			reply = nullptr;
+			old->disconnect();
+			old->deleteLater();
+			sendRequest(nextUrl);
+			return;
+		}
+
+		if (httpStatus != 0 && (httpStatus < 200 || httpStatus >= 300))
+		{
+			fail(QStringLiteral("http_error"), QStringLiteral("HTTP %1").arg(httpStatus));
+			return;
+		}
+
+		// 排空最后一块缓冲数据并校验落盘完整性
+		if (file)
+		{
+			const QByteArray tail = r->readAll();
+			if (!tail.isEmpty())
+			{
+				const qint64 written = file->write(tail);
+				if (written != tail.size())
+				{
+					fail(QStringLiteral("io"), QStringLiteral("disk write failed"));
+					return;
+				}
+				bytes += written;
+			}
+			if (!file->flush())
+			{
+				fail(QStringLiteral("io"), QStringLiteral("disk flush failed"));
+				return;
+			}
+			file->close();
+			file->deleteLater();
+			file = nullptr;
+		}
+		reply = nullptr;
+		r->deleteLater();
+
+		// 先在 .part 上做流式 MD5 校验，通过后再原子转正，避免损坏文件进入正式星表目录。
+		const QByteArray expectedMd5 = target.value("checksum").toByteArray().trimmed().toLower();
+		if (!expectedMd5.isEmpty())
+		{
+			QByteArray actualMd5;
+			if (!computeFileMd5(partPath, actualMd5) || actualMd5 != expectedMd5)
+			{
+				qWarning() << "[StellariumOhos] star catalog MD5 mismatch:" << id << "actual=" << actualMd5 << "expected=" << expectedMd5;
+				closeAndRemovePart();
+				error = true;
+				reason = QStringLiteral("checksum_mismatch");
+				errorStr = QStringLiteral("MD5 checksum mismatch");
+				md5ok = false;
+				done = true;
+				return;
+			}
+		}
+
+		if (QFile::exists(finalPath))
+			QFile::remove(finalPath);
+		if (!QFile::rename(partPath, finalPath))
+		{
+			fail(QStringLiteral("io"), QStringLiteral("failed to finalize catalog file"));
+			return;
+		}
+		QFile::setPermissions(finalPath, QFile::permissions(finalPath) | QFileDevice::ReadOwner);
+
 		StarMgr* sm = GETSTELMODULE(StarMgr);
-		if (sm) md5ok = sm->checkAndLoadCatalog(target, true);
+		bool loaded = false;
+		if (sm)
+		{
+			QVariantMap loadDesc = target;
+			loadDesc[QStringLiteral("checked")] = true;
+			loaded = sm->checkAndLoadCatalog(loadDesc, true);
+			if (loaded)
+				sm->setCheckFlag(id, true);
+		}
+		if (!loaded)
+		{
+			QFile::remove(finalPath);
+			error = true;
+			reason = QStringLiteral("format");
+			errorStr = QStringLiteral("catalog load failed");
+			md5ok = false;
+			done = true;
+			qWarning() << "[StellariumOhos] star catalog load failed after MD5 verify:" << id;
+			return;
+		}
+		md5ok = true;
 		done = true;
-		qInfo() << "[StellariumOhos] star catalog download finished:" << id << "md5ok=" << md5ok;
-		if (reply) { reply->deleteLater(); reply = nullptr; }
+		qInfo() << "[StellariumOhos] star catalog download finished:" << id << "bytes=" << bytes << "md5ok=true";
 	}
 
-	void onError()
+	void onError(QNetworkReply* r)
 	{
-		error = true;
-		errorStr = reply ? reply->errorString() : QString("unknown");
-		done = true;
-		qWarning() << "[StellariumOhos] star catalog download error:" << id << errorStr;
-		if (file) { file->close(); file->deleteLater(); file = nullptr; }
-		if (reply) { reply->deleteLater(); reply = nullptr; }
+		if (r != reply || done)
+		{
+			if (r && r != reply) r->deleteLater();
+			return;
+		}
+		const QString errMsg = r ? r->errorString() : QStringLiteral("unknown");
+		fail(QStringLiteral("network"), errMsg);
 	}
 
 	void reset()
 	{
-		if (file) { file->close(); delete file; file = nullptr; }
-		if (reply) { reply->deleteLater(); reply = nullptr; }
-		bytes = 0; done = false; error = false; errorStr.clear(); md5ok = false; target.clear(); id.clear();
+		if (reply)
+		{
+			QNetworkReply* old = reply;
+			reply = nullptr;
+			old->disconnect();
+			old->abort();
+			old->deleteLater();
+		}
+		closeAndRemovePart();
+		bytes = 0;
+		redirectCount = 0;
+		done = false;
+		error = false;
+		errorStr.clear();
+		reason.clear();
+		md5ok = false;
+		target.clear();
+		id.clear();
+		partPath.clear();
+		finalPath.clear();
 	}
 };
 static StarCatalogDownloader g_starDownloader;
@@ -8729,11 +8978,17 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 	#ifdef STELLARIUM_OHOS_OFFLINE
 		result["ok"] = false;
 		result["error"] = "offline build: catalog downloads are disabled";
+		result["reason"] = "offline";
 	#else
-		g_starDownloader.start(arg);
-		result["ok"] = true;
-		result["started"] = true;
+		const bool started = g_starDownloader.start(arg);
+		result["ok"] = started;
+		result["started"] = started;
 		result["id"] = arg;
+		if (!started)
+		{
+			result["error"] = g_starDownloader.errorStr;
+			result["reason"] = g_starDownloader.reason;
+		}
 	#endif
 		return result;
 	}
@@ -8744,12 +8999,14 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 		result["ok"] = true;
 		result["state"] = "disabled";
 		result["error"] = "offline build: catalog downloads are disabled";
+		result["reason"] = "offline";
 	#else
 		result["ok"] = true;
 		result["id"] = g_starDownloader.id;
 		result["state"] = g_starDownloader.done ? (g_starDownloader.error ? QString("error") : QString("done")) : QString("downloading");
 		result["bytes"] = (qint64)g_starDownloader.bytes;
 		result["error"] = g_starDownloader.errorStr;
+		result["reason"] = g_starDownloader.reason;
 		result["md5ok"] = g_starDownloader.md5ok;
 	#endif
 		return result;
@@ -8758,20 +9015,26 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 	if (commandName == "importStarCatalog")
 	{
 		// 本地手动导入（纯本地操作，不受 STELLARIUM_OHOS_OFFLINE 守卫限制）：
-		// payload 为已落到沙箱的源文件绝对路径；按 **MD5** 识别目标星表（不看文件名），
-		// 再按上游做法校验前置级并热加载。识别/校验/格式失败即拒绝。
+		// payload 为已落到沙箱暂存目录的源文件绝对路径；按 **MD5** 识别目标星表（不看文件名），
+		// 再按上游做法校验前置级并热加载。识别/校验/格式失败即拒绝并清理暂存文件。
+		const QString sourcePath = arg.trimmed();
+		auto cleanupStagedFile = [&sourcePath]() {
+			if (sourcePath.contains(QStringLiteral("/catalog-import/")) && QFile::exists(sourcePath))
+				QFile::remove(sourcePath);
+		};
 		StarMgr* sm = GETSTELMODULE(StarMgr);
 		if (!sm)
 		{
+			cleanupStagedFile();
 			result["ok"] = false;
 			result["error"] = "no StarMgr";
 			result["reason"] = "io";
 			return result;
 		}
-		const QString sourcePath = arg.trimmed();
 		const QFileInfo sourceInfo(sourcePath);
 		if (!sourceInfo.isFile() || sourceInfo.size() == 0)
 		{
+			cleanupStagedFile();
 			result["ok"] = false;
 			result["error"] = "source file not found or empty";
 			result["reason"] = "io";
@@ -8797,6 +9060,7 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 		QFile sourceFile(sourcePath);
 		if (!sourceFile.open(QIODevice::ReadOnly))
 		{
+			cleanupStagedFile();
 			result["ok"] = false;
 			result["error"] = "cannot open source file";
 			result["reason"] = "io";
@@ -8807,21 +9071,23 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 		sourceFile.close();
 		if (!hashed)
 		{
+			cleanupStagedFile();
 			result["ok"] = false;
 			result["error"] = "failed to hash source file";
 			result["reason"] = "io";
 			return result;
 		}
-		const QByteArray actualMd5 = md5Hash.result().toHex();
+		const QByteArray actualMd5 = md5Hash.result().toHex().toLower();
 		// 2) 按 MD5 匹配配置里的星表（不按文件名）
 		QVariantMap catDesc;
 		for (const QVariant& v : sm->getCatalogsDescription())
 		{
 			const QVariantMap m = v.toMap();
-			if (m.value("checksum").toByteArray() == actualMd5) { catDesc = m; break; }
+			if (m.value("checksum").toByteArray().trimmed().toLower() == actualMd5) { catDesc = m; break; }
 		}
 		if (catDesc.isEmpty())
 		{
+			cleanupStagedFile();
 			result["ok"] = false;
 			result["error"] = "no star catalog matches this file's checksum";
 			result["reason"] = "checksum_mismatch";
@@ -8839,23 +9105,27 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 		}
 		if (!prereqOk)
 		{
+			cleanupStagedFile();
 			result["ok"] = false;
 			result["error"] = "prerequisite catalog not loaded";
 			result["reason"] = "prerequisite";
 			return result;
 		}
-		// 4) 归位到用户目录配置里的 fileName（同盘 rename，否则 copy + 删源）
+		// 4) 归位到用户目录配置里的 fileName（同盘 rename，否则先 copy 到 .part 再原子替换 + 删源）
 		const QString fileName = catDesc.value("fileName").toString();
 		const QString destDir = StelFileMgr::getUserDir() + "/stars/hip_gaia3";
 		StelFileMgr::makeSureDirExistsAndIsWritable(destDir);
 		const QString destPath = destDir + "/" + fileName;
 		if (sourceInfo.absoluteFilePath() != QFileInfo(destPath).absoluteFilePath())
 		{
-			if (QFile::exists(destPath)) QFile::remove(destPath);
-			if (!QFile::rename(sourcePath, destPath))
+			const QString tempDest = destPath + QStringLiteral(".part");
+			if (QFile::exists(tempDest)) QFile::remove(tempDest);
+			if (!QFile::rename(sourcePath, tempDest))
 			{
-				if (!QFile::copy(sourcePath, destPath))
+				if (!QFile::copy(sourcePath, tempDest))
 				{
+					if (QFile::exists(tempDest)) QFile::remove(tempDest);
+					cleanupStagedFile();
 					result["ok"] = false;
 					result["error"] = "copy failed";
 					result["reason"] = "io";
@@ -8863,12 +9133,22 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				}
 				QFile::remove(sourcePath);
 			}
+			if (QFile::exists(destPath)) QFile::remove(destPath);
+			if (!QFile::rename(tempDest, destPath))
+			{
+				if (QFile::exists(tempDest)) QFile::remove(tempDest);
+				result["ok"] = false;
+				result["error"] = "finalize failed";
+				result["reason"] = "io";
+				return result;
+			}
 		}
 		QFile::setPermissions(destPath, QFile::permissions(destPath) | QFileDevice::ReadOwner);
 		// 5) 源文件 MD5 已在上文校验并匹配，直接加载（避免重复计算），并显式置 checked 标志。
 		catDesc["checked"] = true;
 		const bool loaded = sm->checkAndLoadCatalog(catDesc, true);
 		if (loaded) sm->setCheckFlag(catalogId, true);
+		else if (QFile::exists(destPath)) QFile::remove(destPath);
 		s_lastCatalogImportPath = sourcePath;
 		s_lastCatalogImportSize = sourceInfo.size();
 		s_lastCatalogImportMtime = sourceMtime;

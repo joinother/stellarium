@@ -58,14 +58,15 @@ export struct CatalogsPanel {
                   .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL).margin({ left: 8 })
               } else {
                 // 联网版两个入口都给：在线下载 + 本地导入。导入不能因为开了网络就消失
-                // （国内直连下载经常失败，本地导入是兜底路径）。
+                // （国内直连下载经常失败，本地导入是兜底路径）；跳级项禁用在线下载以免触发前置缺失。
                 Row({ space: 6 }) {
                   if (!OFFLINE_APPGALLERY_BUILD) {
                     Button(this.catalogStore.catalogBusy && this.catalogStore.catalogDownloadingId === c.id ? I18n.t('catalog_downloading') : I18n.t('catalog_download'))
                       .fontSize(11).fontColor(this.c.text)
                       .backgroundColor(this.c.softStrong)
                       .borderRadius(UI_RADIUS_CONTROL).height(32).padding({ left: 12, right: 12 })
-                      .enabled(!this.catalogStore.catalogBusy)
+                      .enabled(!this.catalogStore.catalogBusy && !this.catalogStore.hasMissingPrerequisite(c.id))
+                      .opacity(this.catalogStore.hasMissingPrerequisite(c.id) ? 0.45 : 1)
                       .onClick(() => { this.onDownload(c.id) })
                   }
                   Button(this.catalogStore.catalogImporting ? I18n.t('catalog_importing') : I18n.t('catalog_import'))

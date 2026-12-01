@@ -11031,7 +11031,8 @@ export struct WindowNativeNode {
     })
   }
 
-  // 把沙箱外的 .cat（picker / 打开方式给的 URI）落到用户目录后交桥按 MD5 导入。
+  // 把沙箱外的 .cat（picker / 打开方式给的 URI）先落到独立暂存目录（cache/catalog-import/），
+  // 绝不直接写入或覆盖 stars/hip_gaia3/ 里的已加载星表；校验通过后由 C++ 侧原子转正，任何失败路径都清理暂存文件。
   private stageAndImportCatalog(uri: string, context: common.UIAbilityContext): void {
     const run = async (): Promise<void> => {
       let baseName = uri.substring(uri.lastIndexOf('/') + 1)
@@ -11041,36 +11042,39 @@ export struct WindowNativeNode {
         baseName = decodeURIComponent(baseName)
       } catch (_error) {
       }
-      baseName = baseName.trim()
+      baseName = baseName.trim().replace(/[\/\\]+/g, '_')
       if (!baseName.toLowerCase().endsWith('.cat')) {
-        baseName = 'catalog-import-' + Date.now().toString() + '.cat'
+        baseName = 'catalog-import.cat'
       }
-      const destDir = context.filesDir + '/stellarium_userdir/stars/hip_gaia3'
-      const destPath = destDir + '/' + baseName
+      const stageDir = context.cacheDir + '/catalog-import'
+      const stagedPath = stageDir + '/import-' + Date.now().toString() + '-' + baseName
+      const cleanupStaged = (): void => {
+        try {
+          if (fileIo.accessSync(stagedPath)) fileIo.unlinkSync(stagedPath)
+        } catch (_e) {}
+      }
       // 先 access 再按需 mkdir：真机上 mkdirSync(recursion) 会抛 13900015（文件存在）。
-      // 整段（含 unlink）必须包在 try 里 —— 原先裸奔时任一抛出都会变成未处理的 promise rejection，
-      // 既不弹提示也不写日志，「手动导入」因此表现为「点了没反应、列表不变」。
       try {
-        if (!fileIo.accessSync(destDir)) fileIo.mkdirSync(destDir, true)
-        if (fileIo.accessSync(destPath)) fileIo.unlinkSync(destPath)
+        if (!fileIo.accessSync(stageDir)) fileIo.mkdirSync(stageDir, true)
+        cleanupStaged()
       } catch (error) {
-        hilog.error(0xD002, 'Stellarium', '[star-catalog] prepare failed dir=%{public}s err=%{public}s',
-          destDir, JSON.stringify(error))
+        hilog.error(0xD002, 'Stellarium', '[star-catalog] prepare stage dir failed dir=%{public}s err=%{public}s',
+          stageDir, JSON.stringify(error))
         this.flashHint(I18n.t('catalog_import_failed'))
         return
       }
       hilog.info(0xD002, 'Stellarium', '[star-catalog] staging uri=%{public}s -> %{public}s',
-        uri, destPath)
+        uri, stagedPath)
       try {
-        await fileIo.copy(uri, fileUri.getUriFromPath(destPath))
+        await fileIo.copy(uri, fileUri.getUriFromPath(stagedPath))
       } catch (error) {
-        // 这条路径原先只弹通用提示、不写日志，导致「导入失败」查不到原因。
+        cleanupStaged()
         hilog.error(0xD002, 'Stellarium', '[star-catalog] copy failed err=%{public}s',
           JSON.stringify(error))
         this.flashHint(I18n.t('catalog_import_failed'))
         return
       }
-      this.catalogStore.importLocalCatalog(destPath)
+      this.catalogStore.importLocalCatalog(stagedPath, cleanupStaged)
     }
     run().catch((error: Error) => {
       hilog.error(0xD002, 'Stellarium', '[star-catalog] stage flow failed: %{public}s',
