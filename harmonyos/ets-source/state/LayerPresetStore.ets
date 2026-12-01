@@ -35,10 +35,15 @@ interface PersistedLayerPreset {
 
 interface PersistedLayerPresetDocument {
   version: number
+  defaultVividMigration?: number
   selectedId: string
   selectedDirty: boolean
   presets: Array<PersistedLayerPreset>
 }
+
+// 升级一次性默认切换版本号：所有新安装与从旧版本升级的用户首次进入均自动切换到「绚丽星空」（含星座自动连线），
+// 之后用户的任何手动切预设/微调均永久保留、不再覆盖。
+const CURRENT_VIVID_DEFAULT_MIGRATION: number = 1
 
 const ALL_ACTION_IDS: string[] = MARKING_LAYER_ACTION_IDS.concat(CONTENT_LAYER_ACTION_IDS)
 
@@ -88,7 +93,8 @@ const MAX_STAR_MAG_LIMIT: number = 21
 function buildSnapshot(onActions: string[], vividAtmosphere: boolean, milkyWayBright: number,
   realisticStarVisibility: boolean, nightMode: boolean,
   equatorialMount: boolean, telrad: boolean, ccd: boolean, dsoLabels: boolean,
-  constellationArt3d: boolean, starMagLimit?: number): LayerPresetSnapshot {
+  constellationArt3d: boolean, starMagLimit?: number,
+  constellationLineCenterAnim: boolean = false): LayerPresetSnapshot {
   const actions = emptyActions()
   for (const id of onActions) actions[id] = true
   return {
@@ -102,6 +108,7 @@ function buildSnapshot(onActions: string[], vividAtmosphere: boolean, milkyWayBr
     ccd: ccd,
     dsoLabels: dsoLabels,
     constellationArt3d: constellationArt3d,
+    constellationLineCenterAnim: constellationLineCenterAnim,
     starMagLimit: starMagLimit
   }
 }
@@ -120,23 +127,24 @@ function cloneSnapshot(source: LayerPresetSnapshot): LayerPresetSnapshot {
     ccd: source.ccd,
     dsoLabels: source.dsoLabels,
     constellationArt3d: source.constellationArt3d,
+    constellationLineCenterAnim: source.constellationLineCenterAnim,
     starMagLimit: source.starMagLimit
   }
 }
 
 function neutralSnapshot(): LayerPresetSnapshot {
-  return buildSnapshot([], false, 3, true, false, false, false, false, true, false)
+  return buildSnapshot([], false, 3, true, false, false, false, false, true, false, undefined, false)
 }
 
 function factoryDefinitions(): Array<LayerPresetDefinition> {
   // 内置模式的默认极限星等统一为滑块上限：切换预设时不应继承上一场景
   // 遗留的星等限制（曾有 clean 留下 2.0，导致切回纯净星空后只剩最亮星）；
   // 用户仍可在应用后自由调整，并由“保存当前”写回该预设。
-  const clean = buildSnapshot(CLEAN_ACTIONS, false, 6, true, false, false, false, false, true, false, MAX_STAR_MAG_LIMIT)
-  const observe = buildSnapshot(OBSERVE_ACTIONS, false, 3, true, true, true, true, false, true, false, MAX_STAR_MAG_LIMIT)
-  const photo = buildSnapshot(PHOTO_ACTIONS, false, 3, true, false, false, false, true, false, false, MAX_STAR_MAG_LIMIT)
-  const study = buildSnapshot(STUDY_ACTIONS, false, 4, true, false, false, false, false, true, false, MAX_STAR_MAG_LIMIT)
-  const vivid = buildSnapshot(VIVID_ACTIONS, true, 6, false, false, false, false, false, true, true, MAX_STAR_MAG_LIMIT)
+  const clean = buildSnapshot(CLEAN_ACTIONS, false, 6, true, false, false, false, false, true, false, MAX_STAR_MAG_LIMIT, false)
+  const observe = buildSnapshot(OBSERVE_ACTIONS, false, 3, true, true, true, true, false, true, false, MAX_STAR_MAG_LIMIT, false)
+  const photo = buildSnapshot(PHOTO_ACTIONS, false, 3, true, false, false, false, true, false, false, MAX_STAR_MAG_LIMIT, false)
+  const study = buildSnapshot(STUDY_ACTIONS, false, 4, true, false, false, false, false, true, false, MAX_STAR_MAG_LIMIT, false)
+  const vivid = buildSnapshot(VIVID_ACTIONS, true, 6, false, false, false, false, false, true, true, MAX_STAR_MAG_LIMIT, true)
   return [
     { id: 'clean', kind: 'builtin', nameKey: 'preset_clean', customName: '', enabled: true, snapshot: clean, factory: cloneSnapshot(clean) },
     { id: 'observe', kind: 'builtin', nameKey: 'preset_observe', customName: '', enabled: true, snapshot: observe, factory: cloneSnapshot(observe) },
@@ -176,6 +184,12 @@ function readOptionalNumber(source: Record<string, Object>, key: string): number
   return undefined
 }
 
+function readOptionalBool(source: Record<string, Object>, key: string): boolean | undefined {
+  const value = source[key]
+  if (typeof value === 'boolean') return value
+  return undefined
+}
+
 function normalizeSnapshot(raw: Object | undefined): LayerPresetSnapshot | undefined {
   if (raw === undefined) return undefined
   const source = raw as Record<string, Object>
@@ -195,6 +209,7 @@ function normalizeSnapshot(raw: Object | undefined): LayerPresetSnapshot | undef
     ccd: readBool(source, 'ccd', false),
     dsoLabels: readBool(source, 'dsoLabels', true),
     constellationArt3d: readBool(source, 'constellationArt3d', false),
+    constellationLineCenterAnim: readOptionalBool(source, 'constellationLineCenterAnim'),
     starMagLimit: readOptionalNumber(source, 'starMagLimit')
   }
 }
@@ -398,6 +413,7 @@ function crossLabel(key: string): string {
     labels.set('ccd', 'CCD 取景框')
     labels.set('dsoLabels', '深空标签')
     labels.set('constellationArt3d', '3D 星座')
+    labels.set('constellationLineCenterAnim', '星座自动连线')
     labels.set('starMagLimit', '星等限制')
   } else {
     labels.set('vividAtmosphere', 'Vivid atmosphere')
@@ -409,6 +425,7 @@ function crossLabel(key: string): string {
     labels.set('ccd', 'CCD frame')
     labels.set('dsoLabels', 'DSO labels')
     labels.set('constellationArt3d', '3D constellations')
+    labels.set('constellationLineCenterAnim', 'Auto constellation lines')
     labels.set('starMagLimit', 'Star magnitude limit')
   }
   return labels.get(key) ?? key
@@ -450,6 +467,11 @@ function diffSnapshots(before: LayerPresetSnapshot, after: LayerPresetSnapshot):
   if (before.constellationArt3d !== after.constellationArt3d) {
     items.push({ label: crossLabel('constellationArt3d'), before: boolText(before.constellationArt3d), after: boolText(after.constellationArt3d) })
   }
+  const beforeAutoLine = before.constellationLineCenterAnim === true
+  const afterAutoLine = after.constellationLineCenterAnim === true
+  if (beforeAutoLine !== afterAutoLine) {
+    items.push({ label: crossLabel('constellationLineCenterAnim'), before: boolText(beforeAutoLine), after: boolText(afterAutoLine) })
+  }
   // undefined 表示“应用时不改变”，只有预设明确带值时才算差异。
   if (after.starMagLimit !== undefined &&
     (before.starMagLimit === undefined || before.starMagLimit !== after.starMagLimit)) {
@@ -481,6 +503,9 @@ export class LayerPresetStore {
   private applying: boolean = false
   private hooks: LayerPresetHostHooks | null = null
   private detailsRequestSerial: number = 0
+  private defaultVividMigration: number = 0
+  private pendingDefaultApplyId: string = ''
+  private storageReady: boolean = false
 
   attachHooks(hooks: LayerPresetHostHooks): void {
     this.hooks = hooks
@@ -490,8 +515,24 @@ export class LayerPresetStore {
   load(): void {
     const hooks = this.hooks
     if (hooks === null || this.loaded) return
-    hooks.loadPresetJson((json: string) => { this.applyPersisted(json) })
+    hooks.loadPresetJson((json: string) => {
+      this.applyPersisted(json)
+      this.storageReady = true
+    })
     this.loaded = true
+  }
+
+  hasPendingDefault(): boolean {
+    return this.storageReady && this.pendingDefaultApplyId.length > 0
+  }
+
+  // 当引擎已就绪且存在一次性升级默认预设（如更新后默认切入「绚丽星空」）时静默落地并持久化迁移标记。
+  applyPendingDefaultIfReady(engineReady: boolean): void {
+    if (!engineReady || !this.storageReady || this.pendingDefaultApplyId.length === 0) return
+    if (this.busy || this.hooks === null) return
+    const targetId = this.pendingDefaultApplyId
+    this.pendingDefaultApplyId = ''
+    this.applyPreset(targetId, true)
   }
 
   enabledPresets(): Array<LayerPresetDefinition> {
@@ -525,17 +566,21 @@ export class LayerPresetStore {
     if (preset === undefined || !preset.enabled) return
     this.selectedId = id
     this.selectedDirty = false
+    this.pendingDefaultApplyId = ''
+    this.defaultVividMigration = CURRENT_VIVID_DEFAULT_MIGRATION
     this.detailsId = ''
     this.setDetails([])
     this.persist()
   }
 
-  applyPreset(id: string): void {
+  applyPreset(id: string, silent: boolean = false): void {
     const preset = this.presets.find((item: LayerPresetDefinition) => item.id === id)
     const hooks = this.hooks
     if (preset === undefined || !preset.enabled || hooks === null || this.busy) return
     this.selectedId = id
     this.selectedDirty = false
+    this.pendingDefaultApplyId = ''
+    this.defaultVividMigration = CURRENT_VIVID_DEFAULT_MIGRATION
     this.busy = true
     this.applying = true
     hooks.applySnapshot(cloneSnapshot(preset.snapshot), (): void => {
@@ -545,7 +590,7 @@ export class LayerPresetStore {
       this.persist()
       if (this.detailsId === id) this.refreshDetails()
       hooks.refreshState()
-      hooks.flashHint(I18n.t('preset_applied'))
+      if (!silent) hooks.flashHint(I18n.t('preset_applied'))
     })
   }
 
@@ -793,6 +838,7 @@ export class LayerPresetStore {
       })
     const document: PersistedLayerPresetDocument = {
       version: 1,
+      defaultVividMigration: this.defaultVividMigration,
       selectedId: this.selectedId,
       selectedDirty: this.selectedDirty,
       presets: savedPresets
@@ -800,9 +846,20 @@ export class LayerPresetStore {
     hooks.persistPresetJson(JSON.stringify(document))
   }
 
+  private activateDefaultVividUpgrade(): void {
+    const vivid = this.presets.find((preset: LayerPresetDefinition) => preset.id === 'vivid')
+    if (vivid === undefined) return
+    vivid.enabled = true
+    this.selectedId = 'vivid'
+    this.selectedDirty = false
+    this.pendingDefaultApplyId = 'vivid'
+  }
+
   private applyPersisted(json: string): void {
     if (json.length === 0) {
       this.presets = factoryDefinitions()
+      this.defaultVividMigration = 0
+      this.activateDefaultVividUpgrade()
       return
     }
     try {
@@ -810,6 +867,8 @@ export class LayerPresetStore {
       const rawPresets = parsed['presets'] as Object[] | undefined
       if (rawPresets === undefined) {
         this.presets = factoryDefinitions()
+        this.defaultVividMigration = 0
+        this.activateDefaultVividUpgrade()
         return
       }
       const builtins = factoryDefinitions()
@@ -827,15 +886,24 @@ export class LayerPresetStore {
         const builtin = byId.get(id)
         if (builtin !== undefined) {
           builtin.enabled = enabled
-          // 旧版持久化快照可能没有星等限制字段：补入当前出厂默认值（21）。
+          // 旧版持久化快照可能没有星等限制或星座自动连线字段：补入当前出厂默认值。
           // 已有显式值的快照（用户“保存当前”写过的）保持不变。
           if (snapshot.starMagLimit === undefined) {
             snapshot.starMagLimit = builtin.snapshot.starMagLimit
+          }
+          if (snapshot.constellationLineCenterAnim === undefined) {
+            snapshot.constellationLineCenterAnim = builtin.snapshot.constellationLineCenterAnim
           }
           builtin.snapshot = snapshot
           order.push(id)
         } else if (id.startsWith('custom-')) {
           const customFactory = normalizeSnapshot(item['factory'])
+          if (snapshot.constellationLineCenterAnim === undefined) {
+            snapshot.constellationLineCenterAnim = false
+          }
+          if (customFactory !== undefined && customFactory.constellationLineCenterAnim === undefined) {
+            customFactory.constellationLineCenterAnim = false
+          }
           customs.push({
             id: id,
             kind: 'custom',
@@ -866,14 +934,22 @@ export class LayerPresetStore {
         }
       }
       this.presets = merged
-      const selectedId = readString(parsed, 'selectedId', '')
-      const selected = this.presets.find((preset: LayerPresetDefinition) => preset.id === selectedId && preset.enabled)
-      this.selectedId = selected !== undefined ? selected.id : ''
-      this.selectedDirty = selected !== undefined && readBool(parsed, 'selectedDirty', false)
+      this.defaultVividMigration = readNumber(parsed, 'defaultVividMigration', 0)
+      if (this.defaultVividMigration < CURRENT_VIVID_DEFAULT_MIGRATION) {
+        this.activateDefaultVividUpgrade()
+      } else {
+        const selectedId = readString(parsed, 'selectedId', '')
+        const selected = this.presets.find((preset: LayerPresetDefinition) => preset.id === selectedId && preset.enabled)
+        this.selectedId = selected !== undefined ? selected.id : ''
+        this.selectedDirty = selected !== undefined && readBool(parsed, 'selectedDirty', false)
+        this.pendingDefaultApplyId = ''
+      }
       this.detailsId = ''
       this.setDetails([])
     } catch (error) {
       this.presets = factoryDefinitions()
+      this.defaultVividMigration = 0
+      this.activateDefaultVividUpgrade()
     }
   }
 }

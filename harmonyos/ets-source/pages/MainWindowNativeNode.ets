@@ -1547,6 +1547,7 @@ export struct WindowNativeNode {
   // 预设快照的 getState 序号：与其他 getState 请求区分缓存键，避免详情/保存并发时
   // 读到上一条 consume-on-read 缓存（会把保存前的旧夜间模式等状态写进预设）。
   private presetCaptureSerial: number = 0
+  private pendingDefaultPresetTimer: number = 0
   /** 主界面 Dock 右上的常驻时钟文本（HH:mm），面板未打开时显示。 */
   @State private dockClockText: string = ''
   /** Dock 时钟的独立轻量刷新定时器（1s），不并入时间面板 125ms 高频刷新。 */
@@ -3215,7 +3216,7 @@ export struct WindowNativeNode {
           setScriptMetadata: (raw: Object | undefined): void => { this.scriptPlaybackCtl().setScriptMetadata(raw) },
           reloadConfigurationSettings: (): void => { this.settingsCtl().loadConfigurationSettings() },
           // 引擎启动确认后由 StartupBridge 调用；立即读引擎状态，不排队、不延时。
-          refreshRuntimeState: (): void => { this.engineReady = true; this.arCtl().restoreInterruptedArSkyStateIfNeeded(); this.refreshStateNow(); this.callInteractive('setTouchPickRadius', this.viewSettingsStore.touchPickRadiusVp.toString(), () => {}); this.syncStarBrightnessFromEngine(); this.consumeCardRoute(); this.consumeSharedLocation(); void this.notificationCtl().refreshSubscriptions(); this.scheduleCardSnapshotSync(4500); setTimeout(() => { this.ensureCalendarPreviewLoaded(); this.syncRemoteCalendarFeed(false) }, 4200) },
+          refreshRuntimeState: (): void => { this.engineReady = true; this.arCtl().restoreInterruptedArSkyStateIfNeeded(); this.schedulePendingDefaultLayerPreset(); this.refreshStateNow(); this.callInteractive('setTouchPickRadius', this.viewSettingsStore.touchPickRadiusVp.toString(), () => {}); this.syncStarBrightnessFromEngine(); this.consumeCardRoute(); this.consumeSharedLocation(); void this.notificationCtl().refreshSubscriptions(); this.scheduleCardSnapshotSync(4500); setTimeout(() => { this.ensureCalendarPreviewLoaded(); this.syncRemoteCalendarFeed(false) }, 4200) },
           // Startbridge 的「引擎就绪」以 StelApp::isInitialized() 为准：
           // 出帧就绪可能早于 init 完成，提前投放查询会在 init 期间堆积重试链。
           enginePresentationReady: (): boolean => isEngineReady()
@@ -8544,7 +8545,10 @@ export struct WindowNativeNode {
   }
 
   private loadLayerPresetJson(done: (json: string) => void, attempt: number = 0): void {
-    this.readLayerPresetStorage().then((json: string) => done(json)).catch(() => {
+    this.readLayerPresetStorage().then((json: string) => {
+      done(json)
+      this.schedulePendingDefaultLayerPreset()
+    }).catch(() => {
       // 启动早期 getHostContext 可能尚未可用；最多重试约 2 秒，避免误判为空数据。
       if (attempt < 12) {
         setTimeout(() => { this.loadLayerPresetJson(done, attempt + 1) }, 150)
@@ -8552,7 +8556,19 @@ export struct WindowNativeNode {
       }
       hilog.warn(0x0000, 'StellariumArkUI', 'read layer presets failed')
       done('')
+      this.schedulePendingDefaultLayerPreset()
     })
+  }
+
+  private schedulePendingDefaultLayerPreset(): void {
+    if (!this.engineReady || !this.layerPresetStore.hasPendingDefault() || this.pendingDefaultPresetTimer !== 0) return
+    // 错峰到 runStartupBridgeTasks（含 actionShow_Zenith_Nadir 等约 530ms 批次任务）落地之后，
+    // 再静默切入更新后的默认「绚丽星空」预设（含星座自动连线），避免被启动任务回写覆盖。
+    this.pendingDefaultPresetTimer = setTimeout(() => {
+      this.pendingDefaultPresetTimer = 0
+      hilog.info(0x0000, 'StellariumArkUI', '[layer-preset] applying pending default preset')
+      this.layerPresetStore.applyPendingDefaultIfReady(this.engineReady)
+    }, 900) as number
   }
 
   private persistLayerPresetJson(json: string): void {
@@ -8601,7 +8617,7 @@ export struct WindowNativeNode {
       const actionIds = MARKING_LAYER_ACTION_IDS.concat(CONTENT_LAYER_ACTION_IDS)
       for (const id of actionIds) actions[id] = raw[id] === true
       const intensity = typeof raw['milkyWayIntensity'] === 'number' ? raw['milkyWayIntensity'] as number : 1
-      const finish = (constellationArt3d: boolean): void => {
+      const finish = (constellationArt3d: boolean, constellationLineCenterAnim: boolean): void => {
         done({
           actions: actions,
           vividAtmosphere: response.vividAtmosphere === true,
@@ -8613,14 +8629,20 @@ export struct WindowNativeNode {
           ccd: this.telescopeStore.ccdOn,
           dsoLabels: response.dsoLabels === true,
           constellationArt3d: constellationArt3d,
+          constellationLineCenterAnim: constellationLineCenterAnim,
           starMagLimit: this.layerViewStore.starMagLimit
         })
       }
       this.commandPort().requestInteractive('getSkyCultureVisualSettings', 'capture|' + captureSerial,
         (visual: StellariumBridgeResponse): void => {
           const visualRaw = visual as Record<string, Object>
-          finish(visualRaw['constellationArt3d'] === true)
-        }, (): void => { finish(this.skyCultureSettingsStore.skyCultureConstellationArt3d) })
+          finish(visualRaw['constellationArt3d'] === true, visualRaw['constellationLineCenterAnim'] === true)
+        }, (): void => {
+          finish(
+            this.skyCultureSettingsStore.skyCultureConstellationArt3d,
+            this.skyCultureSettingsStore.skyCultureConstellationLineCenterAnim
+          )
+        })
     })
   }
 
@@ -8641,6 +8663,7 @@ export struct WindowNativeNode {
       this.commandPort().requestInteractive('setDsoLabels', snapshot.dsoLabels ? '1' : '0', (): void => {})
       this.layerStore.dsoLabels = snapshot.dsoLabels
       this.skyCultureCtl().setSkyCultureVisualSetting('constellationArt3d', snapshot.constellationArt3d ? 1 : 0)
+      this.skyCultureCtl().setSkyCultureVisualSetting('constellationLineCenterAnim', snapshot.constellationLineCenterAnim === true ? 1 : 0)
       this.nightModeStore.applyNightMode(snapshot.nightMode, true)
       this.telescopeStore.equatorialMount = snapshot.equatorialMount
       this.commandPort().requestInteractive('setActionChecked',
@@ -12965,7 +12988,12 @@ export struct WindowNativeNode {
         onSetStyleOption: (target: string, optionIndex: number, enabled: boolean) => { this.skyCultureCtl().setSkyCultureStyleOption(target, optionIndex, enabled) },
         getColorOptions: () => this.skyCultureColorOptions(),
         onSetVisualColor: (setting: string, color: string) => { this.skyCultureCtl().setSkyCultureVisualColor(setting, color) },
-        onSetVisualSetting: (setting: string, value: number) => { this.skyCultureCtl().setSkyCultureVisualSetting(setting, value) },
+        onSetVisualSetting: (setting: string, value: number) => {
+          if (setting === 'constellationArt3d' || setting === 'constellationLineCenterAnim') {
+            this.layerPresetStore.noteManualChange()
+          }
+          this.skyCultureCtl().setSkyCultureVisualSetting(setting, value)
+        },
         onSetDefault: () => { this.skyCultureCtl().setCurrentSkyCultureAsDefault() },
         onSyncTimeFollowTimer: () => { this.skyCultureCtl().syncSkyCultureTimeFollowTimer() },
         onRefreshSimulationYear: () => { this.skyCultureCtl().refreshSkyCultureSimulationYear(true) },

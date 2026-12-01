@@ -142,6 +142,12 @@ export class StartupBridge {
       // 再放行其余启动任务。这是事件驱动的时序，不依赖定时器。
       this.hooks.refreshRuntimeState()
       this.runStartupBridgeTasks()
+    }, () => {
+      // 冷启动首帧（着色器编译/巡天初始化）可能晚于 isEngineReady() 超过 12s，
+      // 导致单轮 requestWhenReady(60×200ms) 超时；此处继续重试，避免 refreshRuntimeState 失联。
+      if (attempt < 10) {
+        setTimeout(() => this.requestSkyCultures(attempt + 1), 500)
+      }
     })
   }
 

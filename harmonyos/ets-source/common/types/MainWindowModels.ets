@@ -264,6 +264,8 @@ export interface LayerPresetSnapshot {
   ccd: boolean
   dsoLabels: boolean
   constellationArt3d: boolean
+  // 星座居中自动连线绘制动画（绚丽星空预设默认开启）。
+  constellationLineCenterAnim?: boolean
   // 星等限制：undefined = 应用预设时不改变当前值；有值时写入滑块并下发 setLimitMagnitude。
   // 观测辅助/摄影构图出厂为最高值 21，等价于解除人工星等上限。
   starMagLimit?: number

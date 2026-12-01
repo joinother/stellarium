@@ -126,8 +126,49 @@ test('five built-in presets keep vivid last and carry the requested scene settin
   assert.equal(vivid.vividAtmosphere, true)
   assert.equal(vivid.realisticStarVisibility, false)
   assert.equal(vivid.constellationArt3d, true)
+  assert.equal(vivid.constellationLineCenterAnim, true, 'vivid preset enables auto constellation lines by default')
   assert.equal(vivid.starMagLimit, 21)
   assert.equal(vivid.milkyWayBright, 6)
+  assert.equal(clean.constellationLineCenterAnim, false)
+  assert.equal(observe.constellationLineCenterAnim, false)
+})
+
+test('fresh installs and upgrades default once to vivid preset with auto constellation lines, then preserve user choices', () => {
+  // 1. Fresh install (empty persisted JSON) defaults to vivid and applies silently on engine ready
+  const fresh = fixture('')
+  assert.equal(fresh.store.selectedId, 'vivid')
+  assert.equal(fresh.store.hasPendingDefault(), true)
+  fresh.store.applyPendingDefaultIfReady(true)
+  assert.equal(fresh.applied().vividAtmosphere, true)
+  assert.equal(fresh.applied().constellationLineCenterAnim, true)
+  assert.equal(fresh.hints.length, 0, 'silent startup migration should not spam a toast')
+  const savedFresh = JSON.parse(fresh.persisted())
+  assert.equal(savedFresh.selectedId, 'vivid')
+  assert.equal(savedFresh.defaultVividMigration, 1)
+
+  // 2. Existing user upgrading from legacy persisted JSON (no defaultVividMigration, previously on clean)
+  const legacyPersisted = JSON.stringify({
+    version: 1,
+    selectedId: 'clean',
+    selectedDirty: false,
+    presets: [
+      { id: 'clean', kind: 'builtin', nameKey: 'preset_clean', customName: '', enabled: true, snapshot: makeSnapshot() },
+      { id: 'vivid', kind: 'builtin', nameKey: 'preset_vivid', customName: '', enabled: false, snapshot: makeSnapshot({ vividAtmosphere: true, constellationArt3d: true }) }
+    ]
+  })
+  const upgraded = fixture(legacyPersisted)
+  assert.equal(upgraded.store.selectedId, 'vivid')
+  assert.equal(upgraded.store.hasPendingDefault(), true)
+  upgraded.store.applyPendingDefaultIfReady(true)
+  assert.equal(upgraded.applied().constellationLineCenterAnim, true)
+
+  // 3. Subsequent launch after user switches to clean preserves clean (never overwritten again)
+  upgraded.store.applyPreset('clean')
+  const nextLaunch = fixture(upgraded.persisted())
+  assert.equal(nextLaunch.store.selectedId, 'clean')
+  assert.equal(nextLaunch.store.hasPendingDefault(), false)
+  nextLaunch.store.applyPendingDefaultIfReady(true)
+  assert.equal(nextLaunch.applied(), undefined)
 })
 
 test('old persisted snapshots without a limit inherit the 21 default, explicit values stay', () => {
