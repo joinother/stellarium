@@ -390,6 +390,8 @@ export interface StarCatalogItem {
   checksum: string
   source: string
   sourcePage: string
+  removable: boolean
+  partialBytes: number
 }
 export interface StarCatalogRaw {
   id?: string
@@ -404,6 +406,8 @@ export interface StarCatalogRaw {
   count?: number
   sizeMb?: number
   checksum?: string
+  removable?: boolean
+  partialBytes?: number
 }
 export interface StarCatalogsResponse extends StellariumBridgeResponse {
   catalogs?: StarCatalogRaw[]
@@ -412,6 +416,10 @@ export interface StarCatalogStatusResponse extends StellariumBridgeResponse {
   id?: string
   state?: string
   bytes?: number
+  totalBytes?: number
+  speedBps?: number
+  resumed?: boolean
+  cancelled?: boolean
   error?: string
   md5ok?: boolean
 }

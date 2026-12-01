@@ -580,6 +580,78 @@ void StarMgr::setCheckFlag(const QString& catId, bool b)
 	}
 }
 
+bool StarMgr::unloadTopCatalog(const QString& catId, QString* errorOut)
+{
+	int targetIdx = -1;
+	int highestLoadedIdx = -1;
+	QString fileName;
+	for (int i = 0; i < catalogsDescription.size(); ++i)
+	{
+		const QVariantMap m = catalogsDescription.at(i).toMap();
+		if (m.value("checked").toBool())
+			highestLoadedIdx = i;
+		if (m.value("id").toString() == catId)
+		{
+			targetIdx = i;
+			fileName = m.value("fileName").toString().trimmed();
+		}
+	}
+	if (targetIdx < 0)
+	{
+		if (errorOut) *errorOut = QStringLiteral("catalog not found");
+		return false;
+	}
+	// 内置 0~4 级星表不允许卸载；仅允许卸载用户扩展星表（stars5..stars8）
+	if (targetIdx < 5)
+	{
+		if (errorOut) *errorOut = QStringLiteral("built-in star catalog cannot be removed");
+		return false;
+	}
+	if (targetIdx != highestLoadedIdx)
+	{
+		if (errorOut) *errorOut = QStringLiteral("only the highest loaded extra catalog can be removed first");
+		return false;
+	}
+	if (gridLevels.size() <= targetIdx || gridLevels.size() <= 5)
+	{
+		if (errorOut) *errorOut = QStringLiteral("catalog level is not loaded in memory");
+		return false;
+	}
+
+	// 卸载前先取消选中星体，防止 StelObjectMgr 持有指向被释放 ZoneArray 的悬空指针
+	if (objectMgr)
+		objectMgr->unSelect();
+
+	ZoneArray* top = gridLevels.takeLast();
+	--maxGeodesicGridLevel;
+
+	// 重建 Hipparcos 索引，确保无悬空引用
+	for (int i = 0; i <= NR_OF_HIP; ++i)
+	{
+		hipIndex[i].a = Q_NULLPTR;
+		hipIndex[i].z = Q_NULLPTR;
+		hipIndex[i].s = Q_NULLPTR;
+	}
+	for (auto* z : std::as_const(gridLevels))
+		z->updateHipIndex(hipIndex);
+
+	// 释放 ZoneArray（解除 mmap 映射），随后安全删除磁盘上的 .cat 与 .part 文件
+	delete top;
+	setCheckFlag(catId, false);
+
+	if (!fileName.isEmpty() && !fileName.contains('/') && !fileName.contains('\\') && !fileName.contains(".."))
+	{
+		const QString userCatPath = StelFileMgr::getUserDir() + QStringLiteral("/stars/hip_gaia3/") + fileName;
+		if (QFile::exists(userCatPath))
+			QFile::remove(userCatPath);
+		const QString partPath = userCatPath + QStringLiteral(".part");
+		if (QFile::exists(partPath))
+			QFile::remove(partPath);
+	}
+	qInfo() << "[StarMgr] unloaded and removed extra star catalog:" << catId << fileName;
+	return true;
+}
+
 void StarMgr::loadData(const QVariantMap &starsConfig)
 {
 	// Please do not init twice:

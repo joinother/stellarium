@@ -38,6 +38,7 @@ import { fileIo, fileUri, picker } from '@kit.CoreFileKit'
 import { util } from '@kit.ArkTS'
 import { image } from '@kit.ImageKit'
 import { map, mapCommon, petalMaps, site } from '@kit.MapKit'
+import { connection } from '@kit.NetworkKit'
 import hilog from '@ohos.hilog'
 import display from '@ohos.display'
 import preferences from '@ohos.data.preferences'
@@ -313,7 +314,7 @@ import {
   ScreenshotResponse, SpokenTextResponse, RecordCmd,
   RecordingEntry, RecordingsResponse, RecordingDetailResponse, ScriptCaption,
   CommandCatalogEntry, ExportConfigResponse,
-  MeteorShowerItem
+  MeteorShowerItem, StarCatalogItem
 } from './MainWindowModels'
 
 // Sky-texture status banner. Its visibility is driven purely by the live
@@ -1827,6 +1828,7 @@ export struct WindowNativeNode {
       this.polarScopeCtl().syncPolarScopeTimer()
       this.astroCalcCtl().syncAstroCalcContextTimer()
       this.telescopeCtl().syncTelescopeLivePosition()
+      this.catalogStore.resumePollingIfNeeded()
       return
     }
 
@@ -1835,6 +1837,7 @@ export struct WindowNativeNode {
     if (this.locationControllerImpl !== null) {
       this.locationControllerImpl.onApplicationForegroundChanged(false)
     }
+    this.catalogStore.stopPolling()
     this.foregroundRefreshPaused = this.timeCtl().hasPanelTimer() || this.detailRefreshCtl().hasDetailTimer()
     this.timeCtl().stopPanelTimers()
     this.viewCoordinateCtl().stopViewCoordinateTimer()
@@ -3012,6 +3015,7 @@ export struct WindowNativeNode {
     this.astroCalcCtl().stopAstroCalcContextTimer()
     this.telescopeCtl().stopTelescopeLivePosition(false)
     this.scriptPlaybackCtl().stopScriptStatusPolling()
+    this.catalogStore.stopPolling()
     this.recordingCtl().stop()
     this.unregisterFoldListeners()
     this.unsubscribeApplicationLifecycle()
@@ -10996,6 +11000,71 @@ export struct WindowNativeNode {
     })
   }
 
+  // 在线下载大星表前检测移动数据网络（>= 50 MB 且走蜂窝流量时弹出二次确认，避免误耗大额流量）。
+  private requestStarCatalogDownload(item: StarCatalogItem): void {
+    const start = (): void => {
+      this.catalogStore.startCatalogDownload(item.id)
+    }
+    if (this.catalogStore.catalogBusy || this.catalogStore.hasMissingPrerequisite(item.id)) {
+      start()
+      return
+    }
+    if (item.sizeMb < 50) {
+      start()
+      return
+    }
+    const zh = I18n.getLanguage().toLowerCase().startsWith('zh')
+    connection.getDefaultNet().then((netHandle: connection.NetHandle) => {
+      return connection.getNetCapabilities(netHandle)
+    }).then((caps: connection.NetCapabilities) => {
+      const bearers = caps?.bearerTypes ?? []
+      const isCellular = bearers.includes(connection.NetBearType.BEARER_CELLULAR) &&
+        !bearers.includes(connection.NetBearType.BEARER_WIFI) &&
+        !bearers.includes(connection.NetBearType.BEARER_ETHERNET)
+      if (!isCellular) {
+        start()
+        return
+      }
+      const sizeText = item.size.length > 0 ? item.size : (item.sizeMb.toString() + ' MB')
+      this.getUIContext().showAlertDialog({
+        title: zh ? '移动网络下载提醒' : 'Cellular Data Download',
+        message: zh
+          ? `当前正在使用移动数据，星表 ${item.id} 约 ${sizeText}，建议连接 Wi-Fi 后下载。是否继续？`
+          : `You are on cellular data. Catalog ${item.id} is about ${sizeText}. Continue downloading?`,
+        primaryButton: {
+          value: I18n.t('cancel'),
+          action: () => {}
+        },
+        secondaryButton: {
+          value: zh ? '继续下载' : 'Continue',
+          action: () => { start() }
+        }
+      })
+    }).catch(() => {
+      start()
+    })
+  }
+
+  // 卸载已下载的用户扩展星表（stars5..stars8）前弹出二次确认。
+  private confirmRemoveStarCatalog(item: StarCatalogItem): void {
+    const zh = I18n.getLanguage().toLowerCase().startsWith('zh')
+    const sizeText = item.size.length > 0 ? item.size : (item.sizeMb.toString() + ' MB')
+    this.getUIContext().showAlertDialog({
+      title: zh ? '卸载扩展星表' : 'Remove Extra Star Catalog',
+      message: zh
+        ? `确定卸载 ${item.id}（约 ${sizeText}）并释放存储空间？卸载后可随时重新下载或手动导入。`
+        : `Remove ${item.id} (~${sizeText}) to free storage? You can download or import it again anytime.`,
+      primaryButton: {
+        value: I18n.t('cancel'),
+        action: () => {}
+      },
+      secondaryButton: {
+        value: zh ? '确认卸载' : 'Remove',
+        action: () => { this.catalogStore.removeStarCatalog(item.id) }
+      }
+    })
+  }
+
   // 手动导入星表：选本地 .cat（不看文件名，桥按 MD5 识别目标级），异步拷到用户目录再交桥导入。
   private importCatalogFile(): void {
     if (this.catalogStore.catalogImporting) {
@@ -13317,7 +13386,9 @@ export struct WindowNativeNode {
 	    } else if (this.activePanel === 'catalogs') {
       CatalogsPanel({
         catalogStore: this.catalogStore,
-        onDownload: (id: string) => { this.catalogStore.startCatalogDownload(id) },
+        onDownload: (item: StarCatalogItem) => { this.requestStarCatalogDownload(item) },
+        onCancelDownload: () => { this.catalogStore.cancelCatalogDownload() },
+        onRemoveCatalog: (item: StarCatalogItem) => { this.confirmRemoveStarCatalog(item) },
         onOpenCatalogSource: (url: string) => { this.openExternalUrl(url) },
         onImportCatalog: () => { this.importCatalogFile() }
       })

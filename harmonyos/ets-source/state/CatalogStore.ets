@@ -65,6 +65,8 @@ function catalogSourcePage(url: string): string {
 
 function mapCatalogRaw(raw: StarCatalogRaw): StarCatalogItem {
   const url = raw.url ?? ''
+  const partialBytes = typeof raw.partialBytes === 'number' && Number.isFinite(raw.partialBytes) && raw.partialBytes > 0
+    ? raw.partialBytes : 0
   return {
     id: raw.id ?? '',
     name: raw.name ?? (raw.id ?? I18n.t('catalog_fallback')),
@@ -79,7 +81,9 @@ function mapCatalogRaw(raw: StarCatalogRaw): StarCatalogItem {
     sizeMb: raw.sizeMb ?? 0,
     checksum: raw.checksum ?? '',
     source: catalogSourceLabel(url),
-    sourcePage: catalogSourcePage(url)
+    sourcePage: catalogSourcePage(url),
+    removable: raw.removable === true,
+    partialBytes: partialBytes
   }
 }
 
@@ -129,6 +133,12 @@ export class CatalogStore {
   catalogLoading: boolean = false
   catalogBusy: boolean = false
   catalogDownloadingId: string = ''
+  catalogErrorId: string = ''
+  catalogRemovingId: string = ''
+  catalogProgressBytes: number = 0
+  catalogTotalBytes: number = 0
+  catalogSpeedBps: number = 0
+  catalogProgressPercent: number = 0
   catalogMsg: string = ''
   // 手动导入进行中（按 MD5 识别，与下载态分开）。
   catalogImporting: boolean = false
@@ -141,6 +151,8 @@ export class CatalogStore {
   private seq: number = 0
   // 列表刷新序号：防止「打开面板时的旧回包」与「导入后重拉」竞争、把新状态覆盖成旧状态。
   private catalogLoadSequence: number = 0
+  private pollTimer: number = -1
+  private pollInFlight: boolean = false
   private onChanged: (() => void) | null = null
   // 宿主助手 / 跨 store setter。
   private hooks: CatalogHostHooks | null = null
@@ -264,7 +276,8 @@ export class CatalogStore {
       return {
         id: item.id, name: item.name, size: item.size, key: item.key, fileName: item.fileName,
         url: item.url, html: item.html, checked: true, magRange: item.magRange, count: item.count,
-        sizeMb: item.sizeMb, checksum: item.checksum, source: item.source, sourcePage: item.sourcePage
+        sizeMb: item.sizeMb, checksum: item.checksum, source: item.source, sourcePage: item.sourcePage,
+        removable: item.removable, partialBytes: 0
       }
     })
     this.notifyChanged()
@@ -283,12 +296,28 @@ export class CatalogStore {
     return false
   }
 
+  private isZh(): boolean {
+    return I18n.getLanguage().toLowerCase().startsWith('zh')
+  }
+
+  private formatBytesMb(bytes: number): string {
+    const mb = Math.max(0, bytes) / (1024 * 1024)
+    return mb >= 1024 ? (mb / 1024).toFixed(2) + ' GB' : mb.toFixed(1) + ' MB'
+  }
+
+  private formatSpeed(bps: number): string {
+    if (!Number.isFinite(bps) || bps <= 0) return ''
+    if (bps >= 1024 * 1024) return (bps / (1024 * 1024)).toFixed(1) + ' MB/s'
+    return Math.max(1, Math.round(bps / 1024)).toString() + ' KB/s'
+  }
+
   private downloadFailureHint(reason: string, fallbackError: string): string {
+    const zh = this.isZh()
     if (reason === 'prerequisite') {
       return I18n.t('catalog_prereq_missing')
     }
     if (reason === 'disk_space') {
-      return I18n.getLanguage().toLowerCase().startsWith('zh')
+      return zh
         ? '设备剩余存储空间不足，请清理空间后再下载该星表。'
         : 'Not enough storage space to download this star catalog.'
     }
@@ -296,17 +325,38 @@ export class CatalogStore {
       return I18n.t('catalog_loaded')
     }
     if (reason === 'checksum_mismatch') {
-      return I18n.getLanguage().toLowerCase().startsWith('zh')
+      return zh
         ? '下载文件校验未通过，已自动清理，请重试或改用手动导入。'
         : 'Downloaded catalog checksum mismatch; cleaned up. Please retry or import manually.'
     }
+    if (reason === 'cancelled') {
+      return zh
+        ? '已取消下载，已下载部分已保留，可随时继续下载。'
+        : 'Download cancelled; partial data kept for resume.'
+    }
     if (fallbackError.length > 0) {
-      return (I18n.getLanguage().toLowerCase().startsWith('zh') ? '下载失败：' : 'Download failed: ') + fallbackError
+      return (zh ? '下载失败：' : 'Download failed: ') + fallbackError
     }
     return I18n.t('msg_download_failed')
   }
 
-  // 星表下载启动：先校验前置级与忙状态，再下发下载命令并轮询状态。
+  // 停止状态轮询（后台挂起 / 销毁 / 完成时统一收口）。
+  stopPolling(): void {
+    if (this.pollTimer >= 0) {
+      clearInterval(this.pollTimer)
+      this.pollTimer = -1
+    }
+    this.pollInFlight = false
+  }
+
+  // 回前台时若仍有进行中的星表下载，恢复轮询。
+  resumePollingIfNeeded(): void {
+    if (this.catalogBusy && this.catalogDownloadingId.length > 0 && this.pollTimer < 0) {
+      this.pollCatalogStatus(this.catalogDownloadingId)
+    }
+  }
+
+  // 星表下载启动：先校验前置级与忙状态，再下发下载命令（自动支持 .part 断点续传）并异步轮询状态。
   startCatalogDownload(id: string): void {
     const hooks = this.hooks
     const port = this.ensurePort()
@@ -319,62 +369,179 @@ export class CatalogStore {
     }
     if (this.hasMissingPrerequisite(id)) {
       const hint = I18n.t('catalog_prereq_missing')
+      this.catalogErrorId = id
       this.catalogMsg = hint
       hooks.flashHint(hint)
       return
     }
+    const zh = this.isZh()
+    const item = this.catalogList.find((c: StarCatalogItem) => c.id === id)
+    const resuming = item !== undefined && item.partialBytes > 0
     this.catalogBusy = true
     this.catalogDownloadingId = id
-    this.catalogMsg = '开始下载 ' + id + ' …'
-    hooks.flashHint('开始下载 ' + id)
-    const r = port.request('downloadStarCatalog', id)
+    this.catalogErrorId = ''
+    this.catalogProgressBytes = item !== undefined ? item.partialBytes : 0
+    this.catalogTotalBytes = item !== undefined && item.sizeMb > 0 ? Math.round(item.sizeMb * 1024 * 1024) : 0
+    this.catalogSpeedBps = 0
+    this.catalogProgressPercent = this.catalogTotalBytes > 0
+      ? Math.min(99, Math.round((this.catalogProgressBytes * 100) / this.catalogTotalBytes))
+      : 0
+    const startText = resuming
+      ? (zh ? '继续下载 ' + id + ' …' : 'Resuming ' + id + ' …')
+      : (zh ? '开始下载 ' + id + ' …' : 'Starting download ' + id + ' …')
+    this.catalogMsg = startText
+    hooks.flashHint(startText)
+
+    const r = port.request('downloadStarCatalog', id) as StarCatalogStatusResponse
     if (!r || !r.ok) {
       this.catalogBusy = false
       this.catalogDownloadingId = ''
       const hint = this.downloadFailureHint(r?.reason ?? '', r?.error ?? '')
+      this.catalogErrorId = id
       this.catalogMsg = hint
       hooks.flashHint(hint)
       return
     }
+    if (typeof r.totalBytes === 'number' && r.totalBytes > 0) this.catalogTotalBytes = r.totalBytes
+    if (typeof r.bytes === 'number' && r.bytes >= 0) this.catalogProgressBytes = r.bytes
     this.pollCatalogStatus(id)
   }
 
-  // 星表下载状态轮询：600ms setInterval 自我收口（done/error/回包失败即 clearInterval），非持续定时器。
+  // 取消当前下载并保留 .part 断点缓存。
+  cancelCatalogDownload(): void {
+    const hooks = this.hooks
+    const port = this.ensurePort()
+    const activeId = this.catalogDownloadingId
+    this.stopPolling()
+    this.catalogBusy = false
+    this.catalogDownloadingId = ''
+    this.catalogSpeedBps = 0
+    if (port === null) {
+      return
+    }
+    port.requestWhenReady('cancelStarCatalogDownload', '', () => {
+      const hint = this.downloadFailureHint('cancelled', '')
+      this.catalogErrorId = activeId
+      this.catalogMsg = hint
+      if (hooks !== null) hooks.flashHint(hint)
+      this.loadStarCatalogs()
+    }, () => {
+      this.loadStarCatalogs()
+    })
+  }
+
+  // 卸载最高已加载的用户扩展星表（stars5..stars8）以释放设备存储空间。
+  removeStarCatalog(id: string): void {
+    const hooks = this.hooks
+    const port = this.ensurePort()
+    if (port === null || this.catalogRemovingId.length > 0 || this.catalogBusy || this.catalogImporting) {
+      return
+    }
+    const zh = this.isZh()
+    this.catalogRemovingId = id
+    port.requestWhenReady('removeStarCatalog', id, (r: StellariumBridgeResponse) => {
+      this.catalogRemovingId = ''
+      if (r.ok === true) {
+        this.catalogErrorId = ''
+        this.catalogMsg = ''
+        if (hooks !== null) {
+          hooks.flashHint(zh ? ('已卸载 ' + id + ' 并释放存储空间') : ('Removed ' + id + ' and freed storage'))
+        }
+        this.loadStarCatalogs()
+      } else {
+        const errText = zh
+          ? ('卸载失败：' + (r.error ?? '请先卸载更高级星表'))
+          : ('Failed to remove: ' + (r.error ?? 'remove higher catalog first'))
+        if (hooks !== null) hooks.flashHint(errText)
+      }
+    }, () => {
+      this.catalogRemovingId = ''
+      if (hooks !== null) hooks.flashHint(zh ? '卸载失败，请重试' : 'Failed to remove catalog')
+    })
+  }
+
+  // 星表下载状态异步轮询：600ms interval + 非阻塞 requestWhenReady，避免阻塞主线程。
   private pollCatalogStatus(id: string): void {
     const hooks = this.hooks
     const port = this.ensurePort()
     if (hooks === null || port === null) {
       return
     }
-    const timer = setInterval(() => {
-      const r = port.request('getStarCatalogStatus', '') as StarCatalogStatusResponse
-      if (!r || !r.ok) {
-        clearInterval(timer)
-        this.catalogBusy = false
-        this.catalogDownloadingId = ''
-        return
-      }
-      const state = r.state ?? 'downloading'
-      const bytes = r.bytes ?? 0
-      if (state === 'done') {
-        clearInterval(timer)
-        const md5ok = r.md5ok === true
-        this.catalogMsg = md5ok ? ('「' + id + '」下载完成并已加载') : ('「' + id + '」下载完成，校验未通过')
-        hooks.flashHint(this.catalogMsg)
-        this.catalogBusy = false
-        this.catalogDownloadingId = ''
-        this.loadStarCatalogs()
-      } else if (state === 'error') {
-        clearInterval(timer)
-        const hint = this.downloadFailureHint(r.reason ?? '', r.error ?? '')
-        this.catalogMsg = hint
-        hooks.flashHint(hint)
-        this.catalogBusy = false
-        this.catalogDownloadingId = ''
-      } else {
-        const mb = (bytes / (1024 * 1024)).toFixed(1)
-        this.catalogMsg = '下载中 ' + id + '：' + mb + ' MB'
-      }
+    this.stopPolling()
+    this.pollTimer = setInterval(() => {
+      if (this.pollInFlight) return
+      this.pollInFlight = true
+      port.requestWhenReady('getStarCatalogStatus', '', (raw: StellariumBridgeResponse) => {
+        this.pollInFlight = false
+        if (!this.catalogBusy || this.catalogDownloadingId !== id) {
+          this.stopPolling()
+          return
+        }
+        const r = raw as StarCatalogStatusResponse
+        if (!r || !r.ok) {
+          this.stopPolling()
+          this.catalogBusy = false
+          this.catalogDownloadingId = ''
+          return
+        }
+        const zh = this.isZh()
+        const state = r.state ?? 'downloading'
+        const bytes = r.bytes ?? 0
+        const total = (typeof r.totalBytes === 'number' && r.totalBytes > 0) ? r.totalBytes : this.catalogTotalBytes
+        const speed = typeof r.speedBps === 'number' && r.speedBps > 0 ? r.speedBps : 0
+        this.catalogProgressBytes = bytes
+        if (total > 0) this.catalogTotalBytes = total
+        this.catalogSpeedBps = speed
+        this.catalogProgressPercent = total > 0
+          ? Math.min(100, Math.round((bytes * 100) / total))
+          : 0
+
+        if (state === 'done') {
+          this.stopPolling()
+          const md5ok = r.md5ok === true
+          this.catalogProgressPercent = md5ok ? 100 : 0
+          this.catalogSpeedBps = 0
+          this.catalogBusy = false
+          this.catalogDownloadingId = ''
+          if (md5ok) {
+            this.catalogErrorId = ''
+            this.catalogMsg = zh ? ('「' + id + '」下载完成并已加载') : (id + ' downloaded and loaded')
+          } else {
+            this.catalogErrorId = id
+            this.catalogMsg = this.downloadFailureHint('checksum_mismatch', '')
+          }
+          hooks.flashHint(this.catalogMsg)
+          this.loadStarCatalogs()
+        } else if (state === 'cancelled') {
+          this.stopPolling()
+          this.catalogBusy = false
+          this.catalogDownloadingId = ''
+          this.catalogSpeedBps = 0
+          this.catalogErrorId = id
+          this.catalogMsg = this.downloadFailureHint('cancelled', '')
+          hooks.flashHint(this.catalogMsg)
+          this.loadStarCatalogs()
+        } else if (state === 'error') {
+          this.stopPolling()
+          const hint = this.downloadFailureHint(r.reason ?? '', r.error ?? '')
+          this.catalogErrorId = id
+          this.catalogMsg = hint
+          hooks.flashHint(hint)
+          this.catalogBusy = false
+          this.catalogDownloadingId = ''
+          this.catalogSpeedBps = 0
+          this.loadStarCatalogs()
+        } else {
+          const downloadedStr = this.formatBytesMb(bytes)
+          const totalStr = total > 0 ? (' / ' + this.formatBytesMb(total)) : ''
+          const pctStr = total > 0 ? (' (' + this.catalogProgressPercent.toString() + '%)') : ''
+          const speedStr = this.formatSpeed(speed)
+          const speedSuffix = speedStr.length > 0 ? (' · ' + speedStr) : ''
+          this.catalogMsg = downloadedStr + totalStr + pctStr + speedSuffix
+        }
+      }, () => {
+        this.pollInFlight = false
+      })
     }, 600)
   }
 

@@ -15,7 +15,7 @@ inline QStringList names()
 		"setAstroTab,setAstroGroup,setAstroFilter,setAstroScroll,getAstroPanelState,getUiPanelState,getFormSnapshot,refreshFormSnapshot,"
 		"addBookmark,addDay,addHour,addMinute,addMonth,addYear,advanceTime,angleMeasurePoint,applyCollaborationSession,applySessionState,"
 		"beginGyroViewTransition,beginSkyGesture,cancelGyroViewTransition,clearSelection,cycleCCD,cycleLens,cycleOcular,cycleTelescope,getViewAnchorState,setViewAnchorProbe,"
-		"deleteBookmark,deleteRecording,downloadStarCatalog,dragView,endPinch,exportConfig,getAboutInfo,"
+		"deleteBookmark,deleteRecording,downloadStarCatalog,cancelStarCatalogDownload,removeStarCatalog,dragView,endPinch,exportConfig,getAboutInfo,"
 		"getAbsoluteStarScale,getActionState,getAlmanac,getAltAzCurve,getAngleMeasure,getAnnualElevation,getAppState,"
 		"getARCapabilities,getARState,"
 		"getAppVersion,getAstroCalcContext,getAtmosphereBrightness,getAtmosphereFlags,getAtmosphereIntensity,getAtmosphereParams,"
@@ -79,7 +79,7 @@ inline bool isRestricted(const QString& name)
 	if (name == "remindCalendarEvent" || name == "setHapticEnabled" || name == "playHapticFeedback" ||
 		name == "setNotificationSubscription" || name == "setNotificationQuietHours") return true;
 	return name == "setConfigString" || name == "importConfig" || name == "importScript" || name == "importStarCatalog" || name == "exportConfig" || name == "applyCollaborationSession" || name == "importCollaborationSession" ||
-		name == "downloadStarCatalog" || name == "loadPlugin" || name == "unloadPlugin" || name == "setPluginLoadAtStartup" ||
+		name == "downloadStarCatalog" || name == "removeStarCatalog" || name == "loadPlugin" || name == "unloadPlugin" || name == "setPluginLoadAtStartup" ||
 		name.startsWith("telescope") || name == "setTelescopeLivePosition" || name == "startVideoRecording" || name == "stopVideoRecording" ||
 		name == "requestNotificationAuthorization" || name == "publishAstronomyNotification" || name == "cancelAstronomyNotification" ||
 		name == "scheduleAstronomyReminder" || name == "scheduleNextSolarTermReminder" || name == "cancelAstronomyReminder" || name == "clearAstronomyReminders" ||
@@ -311,6 +311,13 @@ inline QJsonObject item(const QString& name)
 	{
 		value["description"] = QStringLiteral("手动导入本地星表 .cat 并热加载；按 MD5 识别目标级（不看文件名），并校验前置级，识别或加载失败即拒绝（payload 为沙箱内源文件路径）");
 		value["examplePayload"] = "/data/storage/el2/base/files/imports/stars_6_1v0_4.cat";
+	}
+	else if (name == "cancelStarCatalogDownload")
+		value["description"] = QStringLiteral("取消当前进行中的星表下载并保留 .part 断点缓存以便后续续传");
+	else if (name == "removeStarCatalog")
+	{
+		value["description"] = QStringLiteral("卸载并删除最高已加载的扩展星表（stars5..stars8）以释放设备存储空间");
+		value["examplePayload"] = "stars5";
 	}
 	else if (name == "getSkyCultureMakerDraft")
 		value["description"] = QStringLiteral("读取离线星空文化制作器草稿、撤销状态和草稿路径");

@@ -505,6 +505,9 @@ public:
 	//! Set the checked flag of a catalog by id (e.g. after a successful manual import).
 	void setCheckFlag(const QString& catalogId, bool b);
 
+	//! Unload and remove the highest loaded extra star catalog (stars5..stars8) to reclaim disk space.
+	bool unloadTopCatalog(const QString& catalogId, QString* errorOut = nullptr);
+
 	//! Get the list of all Hipparcos stars.
 	const QList<StelObjectP>& getHipparcosStars() const { return hipparcosStars; }	
 	const QList<QPair<StelObjectP, float>>& getHipparcosHighPMStars() const { return hipStarsHighPM; }
