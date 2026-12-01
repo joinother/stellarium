@@ -585,12 +585,12 @@ export class StationCrewService {
 
   private async trySyncLocalizedFeed(client: MirrorManifestClient, force: boolean): Promise<boolean> {
     try {
-      const mResp = await client.httpGetBuffer(CREW_MANIFEST_URL, 64 * 1024, 12000)
-      if (mResp.code !== 200 || mResp.bytes.byteLength <= 0) {
+      const verifiedBytes = await client.fetchVerifiedManifestBuffer(CREW_MANIFEST_URL, 64 * 1024, 12000)
+      if (verifiedBytes === undefined || verifiedBytes.byteLength <= 0) {
         return false
       }
       const decoder = util.TextDecoder.create('utf-8')
-      const manifest = JSON.parse(decoder.decodeToString(mResp.bytes)) as SpaceflightCrewManifest
+      const manifest = JSON.parse(decoder.decodeToString(verifiedBytes)) as SpaceflightCrewManifest
       if (manifest === null || typeof manifest !== 'object' ||
         typeof manifest.feedPath !== 'string' || typeof manifest.sha256 !== 'string') {
         return false

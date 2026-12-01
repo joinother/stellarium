@@ -180,11 +180,11 @@ export class RemoteCalendarFeedService {
   private async resolveRemoteManifest(force: boolean): Promise<RemoteCalendarManifest | undefined> {
     const client = MirrorManifestClient.getInstance()
     const decoder = util.TextDecoder.create('utf-8')
-    // 1. 优先读取独立动态日历清单 /v1/calendar/manifest.json
-    const direct = await client.httpGetBuffer(CALENDAR_MANIFEST_URL, MAX_MANIFEST_BYTES)
-    if (direct.code === 200 && direct.bytes.byteLength > 0) {
+    // 1. 优先读取独立动态日历清单 /v1/calendar/manifest.json（强制 Ed25519 验签）
+    const directBytes = await client.fetchVerifiedManifestBuffer(CALENDAR_MANIFEST_URL, MAX_MANIFEST_BYTES)
+    if (directBytes !== undefined && directBytes.byteLength > 0) {
       try {
-        const parsed = JSON.parse(decoder.decodeToString(direct.bytes)) as Object
+        const parsed = JSON.parse(decoder.decodeToString(directBytes)) as Object
         const valid = validateRemoteCalendarManifest(parsed)
         if (valid !== undefined) return valid
       } catch (_) {}

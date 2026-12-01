@@ -7,8 +7,9 @@
 //   node deploy/calendar-feed/build-calendar-feed.mjs --with-noaa --mpc-comets /srv/tle-mirror/v1/catalogs/mpc/comets.txt --out /srv/tle-mirror/v1/calendar
 //   node deploy/calendar-feed/build-calendar-feed.mjs --validate-only --input deploy/calendar-feed/curated-events.json
 
-import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { createHash, createPrivateKey, sign as cryptoSign } from 'node:crypto';
+import { access, mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { constants as fsConstants } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 const NOAA_KP_FORECAST_URL = 'https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json';
@@ -534,15 +535,35 @@ async function main() {
     return;
   }
 
+async function signManifestIfKeyAvailable(manifestPath) {
+  const keyPath = process.env.MANIFEST_SIGN_KEY || '/etc/skyinstrument-manifest-signing/manifest-signing-k1.pem';
+  const keyId = process.env.MANIFEST_SIGN_KEY_ID || 'k1';
+  try {
+    await access(keyPath, fsConstants.R_OK);
+  } catch {
+    return false;
+  }
+  const [manifestBytes, pem] = await Promise.all([readFile(manifestPath), readFile(keyPath, 'utf8')]);
+  const privateKey = createPrivateKey(pem);
+  const sig = cryptoSign(null, manifestBytes, privateKey).toString('base64');
+  const envelope = `${JSON.stringify({ alg: 'Ed25519', keyId, sig }, null, 2)}\n`;
+  await atomicWrite(`${manifestPath}.sig`, envelope);
+  return true;
+}
+
   await mkdir(opts.out, { recursive: true });
+  const manifestPath = resolve(opts.out, 'manifest.json');
   // Idempotent no-churn guard: if existing feed.json already holds identical entries and manifest.json
   // is valid, keep existing generation untouched so timers never trigger unnecessary client downloads
   // or accumulate redundant feed-<gen>.json files.
   try {
     const prevFeed = JSON.parse(await readFile(resolve(opts.out, 'feed.json'), 'utf8'));
-    const prevManifest = JSON.parse(await readFile(resolve(opts.out, 'manifest.json'), 'utf8'));
+    const prevManifest = JSON.parse(await readFile(manifestPath, 'utf8'));
     if (prevManifest && Number.isSafeInteger(prevManifest.generation) &&
         JSON.stringify(prevFeed?.entries ?? null) === JSON.stringify(artifacts.feedDoc.entries)) {
+      let sigExists = true;
+      try { await access(`${manifestPath}.sig`, fsConstants.R_OK); } catch { sigExists = false; }
+      if (!sigExists) await signManifestIfKeyAvailable(manifestPath);
       console.log(`Calendar feed unchanged gen=${prevManifest.generation} entries=${artifacts.feedDoc.entries.length}`);
       return;
     }
@@ -552,7 +573,8 @@ async function main() {
 
   await atomicWrite(resolve(opts.out, artifacts.feedFileName), artifacts.feedJson);
   await atomicWrite(resolve(opts.out, 'feed.json'), artifacts.feedJson);
-  await atomicWrite(resolve(opts.out, 'manifest.json'), artifacts.manifestJson);
+  await atomicWrite(manifestPath, artifacts.manifestJson);
+  await signManifestIfKeyAvailable(manifestPath);
 
   // Retain only the latest 3 immutable feed-<generation>.json generations.
   try {

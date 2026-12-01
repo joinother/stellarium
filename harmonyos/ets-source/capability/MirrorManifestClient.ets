@@ -6,11 +6,26 @@
 import { http } from '@kit.NetworkKit'
 import { cryptoFramework } from '@kit.CryptoArchitectureKit'
 import { util } from '@kit.ArkTS'
+import hilog from '@ohos.hilog'
 
 export const MIRROR_ORIGIN: string = 'https://skyinstrument.cn'
 export const MIRROR_ROOT_MANIFEST_URL: string = MIRROR_ORIGIN + '/v1/manifest.json'
 const ROOT_MANIFEST_CACHE_TTL_MS: number = 5 * 60 * 1000
 const MAX_ROOT_MANIFEST_BYTES: number = 2 * 1024 * 1024
+const MAX_MANIFEST_SIG_BYTES: number = 4 * 1024
+
+// Ed25519 独立签名公钥（SPKI DER Base64，私钥仅保存在 skyinstrument.cn 离线构建目录中）。
+// 客户端硬编码公钥开源安全；用于验签 /v1/manifest.json、/v1/calendar/manifest.json、/v1/spaceflight/manifest.json，
+// 配合清单内 SHA-256 形成端到端防篡改链，即使遭遇伪造根证书 MITM 也无法伪造天象日历或卫星轨道数据。
+const PINNED_ED25519_PUBKEYS: Record<string, string> = {
+  'k1': 'MCowBQYDK2VwAyEAr1K/0ZfkpDNJ+A/fYAbKN63naN//3gtPgdIthAbLshM='
+}
+
+interface ManifestSigEnvelope {
+  alg?: string
+  keyId?: string
+  sig?: string
+}
 
 export interface MirrorHttpBufferResult {
   code: number
@@ -82,12 +97,87 @@ export class MirrorManifestClient {
   private cachedManifest: RootMirrorManifest | undefined = undefined
   private cachedManifestAt: number = 0
   private inflightManifest: Promise<RootMirrorManifest | undefined> | undefined = undefined
+  private pubKeyCache: Map<string, cryptoFramework.PubKey> = new Map()
 
   static getInstance(): MirrorManifestClient {
     if (MirrorManifestClient.instance === null) {
       MirrorManifestClient.instance = new MirrorManifestClient()
     }
     return MirrorManifestClient.instance
+  }
+
+  private async getPinnedPubKey(keyId: string): Promise<cryptoFramework.PubKey | undefined> {
+    const cached = this.pubKeyCache.get(keyId)
+    if (cached !== undefined) return cached
+    const spkiB64 = PINNED_ED25519_PUBKEYS[keyId]
+    if (typeof spkiB64 !== 'string' || spkiB64.length === 0) return undefined
+    try {
+      const b64 = new util.Base64Helper()
+      const spkiBytes = b64.decodeSync(spkiB64)
+      const gen = cryptoFramework.createAsyKeyGenerator('Ed25519')
+      const keyPair = await gen.convertKey({ data: spkiBytes }, null)
+      this.pubKeyCache.set(keyId, keyPair.pubKey)
+      return keyPair.pubKey
+    } catch (err) {
+      hilog.warn(0x0000, 'StellariumArkUI', '[mirror-sig] pubkey load failed keyId=%{public}s err=%{public}s', keyId, String(err))
+      return undefined
+    }
+  }
+
+  async verifyManifestSignatureBytes(manifestBytes: Uint8Array, sigEnvelopeBytes: Uint8Array): Promise<boolean> {
+    if (manifestBytes.byteLength <= 0 || sigEnvelopeBytes.byteLength <= 0) return false
+    try {
+      const decoder = util.TextDecoder.create('utf-8')
+      const env = JSON.parse(decoder.decodeToString(sigEnvelopeBytes)) as ManifestSigEnvelope
+      if (env === null || typeof env !== 'object' || env.alg !== 'Ed25519' ||
+        typeof env.keyId !== 'string' || typeof env.sig !== 'string' || env.sig.length === 0) {
+        return false
+      }
+      const pubKey = await this.getPinnedPubKey(env.keyId)
+      if (pubKey === undefined) return false
+      const b64 = new util.Base64Helper()
+      const sigBytes = b64.decodeSync(env.sig)
+      if (sigBytes.byteLength !== 64) return false
+      const verifier = cryptoFramework.createVerify('Ed25519')
+      await verifier.init(pubKey)
+      return await verifier.verify({ data: manifestBytes }, { data: sigBytes })
+    } catch (err) {
+      hilog.warn(0x0000, 'StellariumArkUI', '[mirror-sig] verify error: %{public}s', String(err))
+      return false
+    }
+  }
+
+  async fetchVerifiedManifestBuffer(
+    manifestUrl: string,
+    maxLimitBytes: number,
+    readTimeoutMs: number = 15000
+  ): Promise<Uint8Array | undefined> {
+    try {
+      const results = await Promise.all([
+        this.httpGetBuffer(manifestUrl, maxLimitBytes, readTimeoutMs),
+        this.httpGetBuffer(manifestUrl + '.sig', MAX_MANIFEST_SIG_BYTES, Math.min(readTimeoutMs, 10000))
+      ])
+      const manifestRes = results[0]
+      const sigRes = results[1]
+      if (manifestRes.code !== 200 || manifestRes.bytes.byteLength <= 0) {
+        return undefined
+      }
+      if (sigRes.code !== 200 || sigRes.bytes.byteLength <= 0) {
+        hilog.warn(0x0000, 'StellariumArkUI', '[mirror-sig] missing signature url=%{public}s sigCode=%{public}d',
+          manifestUrl, sigRes.code)
+        return undefined
+      }
+      const verified = await this.verifyManifestSignatureBytes(manifestRes.bytes, sigRes.bytes)
+      if (!verified) {
+        hilog.warn(0x0000, 'StellariumArkUI', '[mirror-sig] Ed25519 REJECTED url=%{public}s', manifestUrl)
+        return undefined
+      }
+      hilog.info(0x0000, 'StellariumArkUI', '[mirror-sig] Ed25519 verified url=%{public}s', manifestUrl)
+      return manifestRes.bytes
+    } catch (err) {
+      hilog.warn(0x0000, 'StellariumArkUI', '[mirror-sig] fetch failed url=%{public}s err=%{public}s', manifestUrl, String(err))
+      return undefined
+    }
   }
 
   async httpGetBuffer(url: string, maxLimitBytes: number, readTimeoutMs: number = 15000): Promise<MirrorHttpBufferResult> {
@@ -122,12 +212,12 @@ export class MirrorManifestClient {
     }
     this.inflightManifest = (async (): Promise<RootMirrorManifest | undefined> => {
       try {
-        const res = await this.httpGetBuffer(MIRROR_ROOT_MANIFEST_URL, MAX_ROOT_MANIFEST_BYTES)
-        if (res.code !== 200 || res.bytes.byteLength <= 0) {
+        const verifiedBytes = await this.fetchVerifiedManifestBuffer(MIRROR_ROOT_MANIFEST_URL, MAX_ROOT_MANIFEST_BYTES)
+        if (verifiedBytes === undefined || verifiedBytes.byteLength <= 0) {
           return this.cachedManifest
         }
         const decoder = util.TextDecoder.create('utf-8')
-        const parsed = JSON.parse(decoder.decodeToString(res.bytes)) as RootMirrorManifest
+        const parsed = JSON.parse(decoder.decodeToString(verifiedBytes)) as RootMirrorManifest
         if (parsed !== null && typeof parsed === 'object' && Array.isArray(parsed.sources)) {
           this.cachedManifest = parsed
           this.cachedManifestAt = Date.now()

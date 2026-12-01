@@ -4,8 +4,9 @@
 // 中文名优先取永久缓存，未命中时调用服务器 DeepSeek AI 一次性翻译并写入 /var/lib/skyinstrument/crew-zh-cache.json；
 // 发布前强制执行中国主权与规范地名校验（中国香港特别行政区/中国澳门特别行政区/中国台湾地区/西藏/新疆等）及内容安全门禁。
 
-import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, open, readFile, rename, rm } from 'node:fs/promises'
+import { createHash, createPrivateKey, randomUUID, sign as cryptoSign } from 'node:crypto'
+import { access, mkdir, open, readFile, rename, rm } from 'node:fs/promises'
+import { constants as fsConstants } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -495,7 +496,25 @@ async function main() {
     previousManifest = JSON.parse(await readFile(manifestPath, 'utf8'))
   } catch {}
 
+  async function signManifestIfKeyAvailable(targetManifestPath) {
+    const keyPath = process.env.MANIFEST_SIGN_KEY || '/etc/skyinstrument-manifest-signing/manifest-signing-k1.pem'
+    const keyId = process.env.MANIFEST_SIGN_KEY_ID || 'k1'
+    try {
+      await access(keyPath, fsConstants.R_OK)
+    } catch {
+      return false
+    }
+    const [manifestBytes, pem] = await Promise.all([readFile(targetManifestPath), readFile(keyPath, 'utf8')])
+    const privateKey = createPrivateKey(pem)
+    const sig = cryptoSign(null, manifestBytes, privateKey).toString('base64')
+    await atomicWrite(`${targetManifestPath}.sig`, `${JSON.stringify({ alg: 'Ed25519', keyId, sig }, null, 2)}\n`, 0o644)
+    return true
+  }
+
   if (previousManifest?.sha256 === payloadSha && previousManifest?.bytes === payloadBuf.length) {
+    let sigExists = true
+    try { await access(`${manifestPath}.sig`, fsConstants.R_OK) } catch { sigExists = false }
+    if (!sigExists) await signManifestIfKeyAvailable(manifestPath)
     console.log(`crew-feed unchanged (${outputDoc.people.length} astronauts, sha256=${payloadSha.slice(0, 12)})`)
     return
   }
@@ -510,6 +529,7 @@ async function main() {
     count: outputDoc.people.length,
   }
   await atomicWrite(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 0o644)
+  await signManifestIfKeyAvailable(manifestPath)
   console.log(`crew-feed published (${outputDoc.people.length} astronauts, sha256=${payloadSha.slice(0, 12)})`)
 }
 

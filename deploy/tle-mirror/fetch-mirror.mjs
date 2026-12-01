@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
-import { createHash, randomUUID } from 'node:crypto'
-import { chmod, lstat, mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises'
+import { createHash, createPrivateKey, randomUUID, sign as cryptoSign } from 'node:crypto'
+import { access, chmod, lstat, mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises'
+import { constants as fsConstants } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -444,7 +445,21 @@ export async function runMirror({ root, sources, only = '', dryRun = false, fetc
       manifest.sources.push(entry)
       logger.log(`${entry.ok ? 'ok' : 'FAIL'} ${entry.id}: ${entry.status}${entry.error ? ` (${entry.error})` : ''}`)
     }
-    if (!dryRun) await publish(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, { stagingDirectory: root })
+    if (!dryRun) {
+      const manifestText = `${JSON.stringify(manifest, null, 2)}\n`
+      await publish(manifestPath, manifestText, { stagingDirectory: root })
+      const signKeyPath = process.env.MANIFEST_SIGN_KEY || '/etc/skyinstrument-manifest-signing/manifest-signing-k1.pem'
+      const signKeyId = process.env.MANIFEST_SIGN_KEY_ID || 'k1'
+      try {
+        await access(signKeyPath, fsConstants.R_OK)
+        const privateKey = createPrivateKey(await readFile(signKeyPath, 'utf8'))
+        const sig = cryptoSign(null, Buffer.from(manifestText, 'utf8'), privateKey).toString('base64')
+        const sigEnvelope = `${JSON.stringify({ alg: 'Ed25519', keyId: signKeyId, sig }, null, 2)}\n`
+        await publish(`${manifestPath}.sig`, sigEnvelope, { stagingDirectory: root })
+      } catch {
+        // Signing key not present in local/test environment
+      }
+    }
     logger.log(validateOnly ? `${manifest.sources.filter(entry => entry.available).length}/${mirrors.length} retained sources validated` : `${attempted - failed}/${attempted} sources refreshed`)
     return { manifest, exitCode: failed > 0 ? 1 : 0 }
   } finally {
