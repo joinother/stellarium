@@ -101,6 +101,93 @@ function parseCsv(text) {
   return rows
 }
 
+function parseTleAssumedDecimal(field) {
+  const trimmed = field.trim()
+  const match = /^([+-]?)(\d{5})([+-]\d)$/.exec(trimmed)
+  requireValid(match !== null)
+  const sign = match[1] === '-' ? '-' : ''
+  const mantissa = match[2].replace(/0+$/, '')
+  const exp = Number(match[3])
+  if (!mantissa) return '0'
+  return exp === 0 ? `${sign}.${mantissa}` : `${sign}.${mantissa}E${exp}`
+}
+
+function formatTleEpochIso(shortYearStr, epochDayStr) {
+  const shortYear = Number(shortYearStr)
+  const year = shortYear >= 57 ? 1900 + shortYear : 2000 + shortYear
+  const epochDay = Number(epochDayStr)
+  const wholeDays = Math.floor(epochDay) - 1
+  const fracDay = epochDay - Math.floor(epochDay)
+  let totalMicros = Math.round(fracDay * 86400 * 1e6)
+  let carryDays = 0
+  if (totalMicros >= 86400 * 1e6) {
+    totalMicros -= 86400 * 1e6
+    carryDays = 1
+  }
+  const baseDate = new Date(Date.UTC(year, 0, 1 + wholeDays + carryDays))
+  const totalSec = Math.floor(totalMicros / 1e6)
+  const micros = totalMicros % 1e6
+  const hh = String(Math.floor(totalSec / 3600)).padStart(2, '0')
+  const mm = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0')
+  const ss = String(totalSec % 60).padStart(2, '0')
+  const datePart = baseDate.toISOString().slice(0, 10)
+  return `${datePart}T${hh}:${mm}:${ss}.${String(micros).padStart(6, '0')}`
+}
+
+function formatTleObjectId(intlDesigField) {
+  const raw = intlDesigField.trim()
+  if (!raw) return ''
+  const match = /^(\d{2})(\d{3})([A-Za-z0-9]+)$/.exec(raw)
+  if (!match) return raw
+  const yy = Number(match[1])
+  const fullYear = yy >= 57 ? 1900 + yy : 2000 + yy
+  return `${fullYear}-${match[2]}${match[3]}`
+}
+
+function csvEscape(value) {
+  const str = String(value)
+  return /[",\r\n]/.test(str) ? `"${str.replaceAll('"', '""')}"` : str
+}
+
+export function convert3leToGpCsv(body) {
+  const text = body.replace(/^\uFEFF/, '').replaceAll('\r\n', '\n').trim()
+  requireValid(text.length > 0)
+  const lines = text.split('\n')
+  requireValid(lines.length >= 3 && lines.length % 3 === 0)
+  const rows = [CSV_FIELDS.join(',')]
+  for (let offset = 0; offset < lines.length; offset += 3) {
+    const name = lines[offset].trim()
+    const l1 = lines[offset + 1]
+    const l2 = lines[offset + 2]
+    requireValid(name.length > 0)
+    validTlePair(l1, l2)
+    const noradId = decodeAlpha5NoradId(l1.slice(2, 7))
+    requireValid(Number.isInteger(noradId) && noradId > 0)
+    const objectId = formatTleObjectId(l1.slice(9, 17))
+    const epoch = formatTleEpochIso(l1.slice(18, 20), l1.slice(20, 32))
+    const meanMotion = l2.slice(52, 63).trim()
+    const eccentricity = `.${l2.slice(26, 33).trim()}`
+    const inclination = l2.slice(8, 16).trim()
+    const raan = l2.slice(17, 25).trim()
+    const argPericenter = l2.slice(34, 42).trim()
+    const meanAnomaly = l2.slice(43, 51).trim()
+    const ephemerisType = l1.slice(62, 63).trim() || '0'
+    const classificationType = l1.slice(7, 8)
+    const elementSetNo = String(Number(l1.slice(64, 68).trim() || '0'))
+    const revAtEpoch = String(Number(l2.slice(63, 68).trim() || '0'))
+    const bstar = parseTleAssumedDecimal(l1.slice(53, 61))
+    const meanMotionDot = l1.slice(33, 43).trim().replace(/^\+/, '')
+    const meanMotionDdot = parseTleAssumedDecimal(l1.slice(44, 52))
+    rows.push([
+      csvEscape(name), objectId, epoch, meanMotion, eccentricity,
+      inclination, raan, argPericenter, meanAnomaly, ephemerisType,
+      classificationType, String(noradId), elementSetNo, revAtEpoch,
+      bstar, meanMotionDot, meanMotionDdot,
+    ].join(','))
+  }
+  return `${rows.join('\r\n')}\r\n`
+}
+
 function hasUnsafeText(value) {
   return typeof value === 'string' && /https?:\/\/|<\s*\/?\s*(?:script|iframe|a\b|img\b)|[\x00-\x08\x0b\x0c\x0e-\x1f]/i.test(value)
 }
@@ -361,6 +448,7 @@ export async function runMirror({ root, sources, only = '', dryRun = false, fetc
   const mirrors = sources.filter((source) => !SKIP_PREFIX.some((prefix) => source.id.startsWith(prefix)))
   const ids = new Set()
   const paths = new Set()
+  const sourcesById = new Map()
   for (const source of mirrors) {
     requireValid(/^[A-Za-z0-9.-]+$/.test(source.id) && !ids.has(source.id), 'invalid_registry')
     requireValid(/^\/v1\/catalogs\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(source.mirrorPath) &&
@@ -369,6 +457,13 @@ export async function runMirror({ root, sources, only = '', dryRun = false, fetc
     requireValid(upstream.protocol === 'https:' && !upstream.username && !upstream.password, 'invalid_registry')
     ids.add(source.id)
     paths.add(source.mirrorPath)
+    sourcesById.set(source.id, source)
+  }
+  for (const source of mirrors) {
+    if (source.deriveFrom3le !== undefined) {
+      const parent = sourcesById.get(source.deriveFrom3le)
+      requireValid(source.format === 'csv' && parent && parent.format === 'tle-3le', 'invalid_registry')
+    }
   }
   requireValid(mirrors.some((source) => source.id.startsWith(only)), 'no_sources_selected')
   const manifestPath = join(root, 'v1', 'manifest.json')
@@ -383,6 +478,7 @@ export async function runMirror({ root, sources, only = '', dryRun = false, fetc
     const previousEntries = new Map((Array.isArray(previous?.sources) ? previous.sources : [])
       .filter((entry) => object(entry)).map((entry) => [entry.id, entry]))
     const manifest = { generatedAt: now(), sources: [] }
+    const fetchedPayloads = new Map()
     let attempted = 0
     let failed = 0
     for (const source of mirrors) {
@@ -414,22 +510,38 @@ export async function runMirror({ root, sources, only = '', dryRun = false, fetc
         const attemptedAt = now()
         try {
           requireValid(performance.now() - startedAt < batchBudgetMs, 'batch_timeout')
-          if (attempted > 1 && interRequestDelayMs > 0) {
-            await new Promise((resolveDelay) => setTimeout(resolveDelay, interRequestDelayMs))
-          }
           let payload
-          try {
-            payload = await fetchOne(source, { fetchImpl })
-          } catch (firstError) {
-            if (interRequestDelayMs > 0 && firstError instanceof MirrorError &&
-              (firstError.message === 'http_403' || firstError.message === 'http_429') &&
-              performance.now() - startedAt + 2000 < batchBudgetMs) {
-              await new Promise((resolveDelay) => setTimeout(resolveDelay, 2000))
+          if (source.deriveFrom3le) {
+            const parent = sourcesById.get(source.deriveFrom3le)
+            let parentBuf = fetchedPayloads.get(parent.id)
+            if (!parentBuf) {
+              try { parentBuf = await readFile(join(root, parent.mirrorPath.slice(1))) }
+              catch { throw new MirrorError('derive_source_unavailable') }
+            }
+            let parentText
+            try { parentText = new TextDecoder('utf-8', { fatal: true }).decode(parentBuf) }
+            catch { throw new MirrorError('invalid_encoding') }
+            const csvText = convert3leToGpCsv(parentText)
+            validatePayload(csvText, source)
+            payload = Buffer.from(csvText, 'utf8')
+          } else {
+            if (attempted > 1 && interRequestDelayMs > 0) {
+              await new Promise((resolveDelay) => setTimeout(resolveDelay, interRequestDelayMs))
+            }
+            try {
               payload = await fetchOne(source, { fetchImpl })
-            } else {
-              throw firstError
+            } catch (firstError) {
+              if (interRequestDelayMs > 0 && firstError instanceof MirrorError &&
+                (firstError.message === 'http_403' || firstError.message === 'http_429') &&
+                performance.now() - startedAt + 2000 < batchBudgetMs) {
+                await new Promise((resolveDelay) => setTimeout(resolveDelay, 2000))
+                payload = await fetchOne(source, { fetchImpl })
+              } else {
+                throw firstError
+              }
             }
           }
+          fetchedPayloads.set(source.id, payload)
           if (!dryRun) {
             try { await publish(join(root, source.mirrorPath.slice(1)), payload, { stagingDirectory: root }) }
             catch { throw new MirrorError('publish_failed') }

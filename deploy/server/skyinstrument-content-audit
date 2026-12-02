@@ -76,14 +76,16 @@ BASELINE = os.path.join(RECORDS, '.content-baseline.json')
 
 # 外部域名白名单：只允许出现这些
 ALLOWED_DOMAINS = {
-    'skyinstrument.cn',        # 本站
-    'beian.miit.gov.cn',       # 工信部备案
-    'beian.mps.gov.cn',        # 公安备案
-    'appgallery.huawei.com',   # 华为应用市场
-    'github.com',              # 项目仓库
-    'stellarium.org',          # 上游项目（credits 页致谢）
-    'qt.io',                   # 应用框架（隐私页说明）
-    'www.w3.org',              # 标准组织
+    'skyinstrument.cn',                     # 本站
+    'beian.miit.gov.cn',                    # 工信部备案
+    'beian.mps.gov.cn',                     # 公安备案
+    'appgallery.huawei.com',                # 华为应用市场
+    'developer.huawei.com',                 # 华为官方隐私与开发文档（app-privacy.html）
+    'agreement-drcn.hispace.dbankcloud.cn', # 华为 AGC 托管隐私政策
+    'github.com',                           # 项目仓库
+    'stellarium.org',                       # 上游项目（credits 页致谢）
+    'qt.io',                                # 应用框架（隐私页说明）
+    'www.w3.org',                           # 标准组织
 }
 
 # 违禁词（分类）
@@ -129,8 +131,8 @@ AD_WORDS = ['最好的', '最佳', '最高级', '国家级', '世界级', '第�
             '永久免费', '终身免费', '100%', '绝对准确', '绝对精准', '独家代理', '唯一指定',
             '领先全球', '顶级品质', '史无前例', '万能']
 
-# 文本类扩展名（按内容扫描）
-TEXT_EXT = {'.html', '.htm', '.txt', '.json', '.csv', '.xml', '.js', '.css', '.md', '.3le', '.tle'}
+# 文本类扩展名（按内容扫描；.sig 为 Ed25519 分离签名 JSON）
+TEXT_EXT = {'.html', '.htm', '.txt', '.json', '.csv', '.xml', '.js', '.css', '.md', '.3le', '.tle', '.sig'}
 # 图片类扩展名（校验魔数与内嵌脚本）
 IMAGE_EXT = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.ico'}
 # 构建产物与字体：不做文本规则扫描（JS/CSS 里必然含 javascript:、100% 等字样），
@@ -430,6 +432,8 @@ def validate_json(path, rel):
 
     suspects = []
 
+    max_str_len = 500 if rel.startswith('tle-mirror/v1/calendar/feed') else 200
+
     def walk(node, depth=0):
         if depth > 8 or len(suspects) > 5:
             return
@@ -443,7 +447,7 @@ def validate_json(path, rel):
             low = node.lower()
             if '<script' in low or '<a href' in low or 'http://' in low or 'https://' in low:
                 suspects.append(('含标签或外链', node[:60]))
-            elif len(node) > 200:
+            elif len(node) > max_str_len:
                 suspects.append(('超长文本', node[:60]))
 
     walk(data)

@@ -177,6 +177,7 @@
       "upstreamUrl": "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=CSV",
       "mirrorPath": "/v1/catalogs/satellites/active.csv",
       "format": "csv",
+      "deriveFrom3le": "satellites.tle.active",
       "autoAdd": false
     },
     {

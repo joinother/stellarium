@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { atomicWrite, fetchOne, MAX_BYTES, runMirror, validatePayload } from '../fetch-mirror.mjs'
+import { atomicWrite, convert3leToGpCsv, fetchOne, MAX_BYTES, runMirror, validatePayload } from '../fetch-mirror.mjs'
 import { csv, csvHeader, csvRow, csvSource, json, jsonSource, satnogs, tle, tle1, tle2 } from './fixtures.mjs'
 
 const logger = { log() {} }
@@ -408,4 +408,38 @@ test('spaceflight-crew-json validates onboard astronaut payloads, strips externa
   const parsed = JSON.parse(published)
   assert.equal(parsed.people.length, 2)
   assert.equal(parsed.people[0].name, 'Zhu Yangzhu')
+})
+
+test('deriveFrom3le converts fetched 3LE to GP CSV locally without duplicate upstream requests', async (context) => {
+  const active3le = {
+    id: 'satellites.tle.active',
+    upstreamUrl: 'https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=3LE',
+    mirrorPath: '/v1/catalogs/satellites/active.3le',
+    format: 'tle-3le',
+  }
+  const activeCsv = {
+    id: 'satellites.csv.active',
+    upstreamUrl: 'https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=CSV',
+    mirrorPath: '/v1/catalogs/satellites/active.csv',
+    format: 'csv',
+    deriveFrom3le: 'satellites.tle.active',
+  }
+  const derivedText = convert3leToGpCsv(tle)
+  assert.equal(validatePayload(derivedText, activeCsv), 1)
+  const fetchedUrls = []
+  const root = await workspace(context)
+  const result = await run(root, {
+    sources: [active3le, activeCsv],
+    fetchImpl: async (url) => {
+      fetchedUrls.push(String(url))
+      return new Response(tle)
+    },
+  })
+  assert.equal(result.exitCode, 0)
+  assert.equal(fetchedUrls.length, 1)
+  assert.equal(fetchedUrls[0], active3le.upstreamUrl)
+  assert.equal(result.manifest.sources[1].id, 'satellites.csv.active')
+  assert.equal(result.manifest.sources[1].status, 'fresh')
+  const publishedCsv = await readFile(join(root, activeCsv.mirrorPath), 'utf8')
+  assert.equal(validatePayload(publishedCsv, activeCsv), 1)
 })
