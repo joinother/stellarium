@@ -1,0 +1,461 @@
+#!/usr/bin/env python3
+"""Read-only, privacy-redacted operational snapshot for skyinstrument.cn.
+
+Outputs a single JSON object covering:
+  - host health (CPU load, memory, disk, key services/nginx pids)
+  - mirror health (/srv/tle-mirror/v1/status.json + non-fresh sources)
+  - online calendar feed (/srv/tle-mirror/v1/calendar/feed.json)
+  - latest content audit summary (high/medium issue counts)
+  - push subscription aggregate counts (zero tokens, coarse grids only)
+  - nginx APP API & website traffic + 429/5xx anomaly breakdown (zero raw IPs)
+"""
+
+import argparse
+import datetime
+import glob
+import gzip
+import json
+import os
+import re
+import shutil
+import subprocess
+import urllib.request
+from collections import Counter, defaultdict
+
+CST = datetime.timezone(datetime.timedelta(hours=8))
+LOG_GLOB = "/var/log/skyinstrument-website/access.log*"
+LOG_RE = re.compile(
+    r'^(\S+) \[(\d{4}-\d{2}-\d{2})T[^\]]+\] (\S+) (\S+) (\d{3}) (\d+) "[^"]*" "([^"]*)"'
+)
+
+
+def read_json(path, default=None):
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return default
+
+
+def pid_alive(pid_file):
+    try:
+        pid = int(open(pid_file, "r", encoding="utf-8").read().strip())
+        os.kill(pid, 0)
+        return True
+    except Exception:
+        return False
+
+
+def systemd_active(unit):
+    try:
+        r = subprocess.run(
+            ["/usr/bin/systemctl", "is-active", unit],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            timeout=5,
+        )
+        return r.stdout.strip() or "unknown"
+    except Exception:
+        return "unknown"
+
+
+def collect_host():
+    mem = {}
+    try:
+        info = {}
+        with open("/proc/meminfo", "r", encoding="utf-8") as fh:
+            for line in fh:
+                parts = line.split()
+                if len(parts) >= 2:
+                    info[parts[0].rstrip(":")] = int(parts[1])
+        total_mb = round(info.get("MemTotal", 0) / 1024)
+        avail_mb = round(info.get("MemAvailable", 0) / 1024)
+        mem = {
+            "totalMB": total_mb,
+            "usedMB": max(0, total_mb - avail_mb),
+            "availableMB": avail_mb,
+            "usedPct": round(((total_mb - avail_mb) / total_mb) * 100, 1) if total_mb else 0.0,
+        }
+    except Exception:
+        pass
+
+    du = shutil.disk_usage("/")
+    disk = {
+        "totalGB": round(du.total / (1024**3), 1),
+        "usedGB": round(du.used / (1024**3), 1),
+        "freeGB": round(du.free / (1024**3), 1),
+        "usedPct": round((du.used / du.total) * 100, 1) if du.total else 0.0,
+    }
+
+    load1, load5, load15 = os.getloadavg()
+    uptime_sec = 0
+    try:
+        uptime_sec = int(float(open("/proc/uptime", "r", encoding="utf-8").read().split()[0]))
+    except Exception:
+        pass
+
+    return {
+        "loadAvg": [round(load1, 2), round(load5, 2), round(load15, 2)],
+        "uptimeHours": round(uptime_sec / 3600.0, 1),
+        "memory": mem,
+        "diskRoot": disk,
+        "services": {
+            "websiteNginxAlive": pid_alive("/run/skyinstrument-website/nginx.pid"),
+            "apiNginxAlive": pid_alive("/run/skyinstrument/nginx.pid"),
+            "pushService": systemd_active("skyinstrument-push.service"),
+            "tleMirrorTimer": systemd_active("tle-mirror.timer"),
+            "calendarFeedTimer": systemd_active("skyinstrument-calendar-feed.timer"),
+            "contentAuditTimer": systemd_active("skyinstrument-content-audit.timer"),
+        },
+    }
+
+
+def collect_mirror():
+    status = read_json("/srv/tle-mirror/v1/status.json", {}) or {}
+    manifest = read_json("/srv/tle-mirror/v1/manifest.json", {}) or {}
+    non_fresh = []
+    for src in manifest.get("sources", []):
+        if src.get("status") != "fresh":
+            non_fresh.append({
+                "id": src.get("id"),
+                "status": src.get("status"),
+                "error": src.get("error", ""),
+                "lastSuccessAt": src.get("lastSuccessAt"),
+            })
+    return {
+        "status": status.get("status", "unknown"),
+        "manifestGeneratedAt": status.get("manifestGeneratedAt") or manifest.get("generatedAt"),
+        "manifestAgeSeconds": status.get("manifestAgeSeconds"),
+        "manifestExpired": status.get("manifestExpired"),
+        "sourceCount": status.get("sourceCount", len(manifest.get("sources", []))),
+        "sources": status.get("sources", {}),
+        "nonFreshSources": non_fresh,
+    }
+
+
+def collect_calendar():
+    manifest = read_json("/srv/tle-mirror/v1/calendar/manifest.json", {}) or {}
+    feed = read_json("/srv/tle-mirror/v1/calendar/feed.json", {}) or {}
+    entries = []
+    for ev in feed.get("entries", []):
+        entries.append({
+            "id": ev.get("id"),
+            "kind": ev.get("kind"),
+            "title": ev.get("title"),
+            "at": ev.get("at"),
+        })
+    return {
+        "generation": manifest.get("generation"),
+        "updatedAtMs": manifest.get("updatedAt"),
+        "entryCount": len(entries),
+        "entries": entries,
+    }
+
+
+def collect_content_audit():
+    files = sorted(glob.glob("/srv/skyinstrument/security-records/content-audit-*.txt"))
+    if not files:
+        return {"available": False}
+    latest = files[-1]
+    checked_at = ""
+    total_files = 0
+    total_issues = 0
+    levels = Counter()
+    important = []
+    in_issues = False
+    try:
+        with open(latest, "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                s = line.strip()
+                if s.startswith("- 检查时间："):
+                    checked_at = s.split("：", 1)[1].strip()
+                elif s.startswith("- 文件总数："):
+                    m = re.search(r"文件总数：(\d+).*问题数：(\d+)", s)
+                    if m:
+                        total_files = int(m.group(1))
+                        total_issues = int(m.group(2))
+                elif s == "## 发现问题":
+                    in_issues = True
+                elif s.startswith("## ") and in_issues:
+                    in_issues = False
+                elif in_issues and s.startswith("| ") and not s.startswith("| 级别") and not s.startswith("| ---"):
+                    cols = [c.strip() for c in s.strip("|").split("|")]
+                    if len(cols) >= 4:
+                        lvl, cat, loc, desc = cols[0], cols[1], cols[2], cols[3]
+                        levels[lvl] += 1
+                        if lvl in ("高", "中"):
+                            important.append({
+                                "level": lvl,
+                                "category": cat,
+                                "path": loc,
+                                "detail": desc[:100],
+                            })
+    except Exception:
+        pass
+    return {
+        "available": True,
+        "reportFile": os.path.basename(latest),
+        "checkedAt": checked_at,
+        "totalFiles": total_files,
+        "totalIssues": total_issues,
+        "byLevel": dict(levels),
+        "highOrMedium": important,
+    }
+
+
+def collect_push():
+    subs_doc = read_json("/var/lib/skyinstrument-push/subscriptions.json", {}) or {}
+    raw_subs = subs_doc.get("subscriptions", subs_doc)
+    items = list(raw_subs.values()) if isinstance(raw_subs, dict) else (raw_subs if isinstance(raw_subs, list) else [])
+
+    now_ms = int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000)
+    topics_enabled = Counter()
+    updated_24h = 0
+    updated_7d = 0
+    coarse_grids = []
+    for s in items:
+        if not isinstance(s, dict):
+            continue
+        t = s.get("topics", {})
+        if isinstance(t, dict):
+            for k, v in t.items():
+                if v is True:
+                    topics_enabled[k] += 1
+        elif isinstance(t, list):
+            for k in t:
+                topics_enabled[str(k)] += 1
+        upd = s.get("updatedAt") or 0
+        if isinstance(upd, (int, float)):
+            age_ms = now_ms - upd
+            if age_ms <= 86400 * 1000:
+                updated_24h += 1
+            if age_ms <= 7 * 86400 * 1000:
+                updated_7d += 1
+        grid_entry = {
+            "lat": round(float(s["coarseLat"]), 1) if "coarseLat" in s else None,
+            "lon": round(float(s["coarseLon"]), 1) if "coarseLon" in s else None,
+            "topics": [k for k, v in t.items() if v is True] if isinstance(t, dict) else [],
+            "updatedAtMs": upd,
+        }
+        coarse_grids.append(grid_entry)
+
+    events_doc = read_json("/var/lib/skyinstrument-push/events-cache.json", [])
+    if isinstance(events_doc, list):
+        events_list = events_doc
+    elif isinstance(events_doc, dict):
+        events_list = events_doc.get("events", [])
+    else:
+        events_list = []
+    sent_doc = read_json("/var/lib/skyinstrument-push/sent-log.json", {}) or {}
+    sent_entries = sent_doc.get("sent", sent_doc) if isinstance(sent_doc, dict) else {}
+    receipt_lines = 0
+    try:
+        with open("/var/lib/skyinstrument-push/receipts.ndjson", "r", encoding="utf-8", errors="replace") as fh:
+            receipt_lines = sum(1 for line in fh if line.strip())
+    except Exception:
+        pass
+
+    return {
+        "subscriberCount": len(items),
+        "updatedLast24h": updated_24h,
+        "updatedLast7d": updated_7d,
+        "enabledTopics": dict(topics_enabled),
+        "cachedEventsCount": len(events_list) if isinstance(events_list, list) else 0,
+        "sentLogCount": len(sent_entries) if isinstance(sent_entries, (dict, list)) else 0,
+        "receiptsCount": receipt_lines,
+        "coarseSubscribers": coarse_grids,
+    }
+
+
+def resolve_coarse_regions(ip_counts):
+    if not ip_counts:
+        return []
+    top_ips = [ip for ip, _ in ip_counts.most_common(100)]
+    payload = json.dumps([
+        {"query": ip, "lang": "zh-CN", "fields": "status,country,regionName,city,query"}
+        for ip in top_ips
+    ]).encode("utf-8")
+    geo = {}
+    try:
+        req = urllib.request.Request(
+            "http://ip-api.com/batch",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=6) as r:
+            for item in json.loads(r.read().decode("utf-8")):
+                if item.get("status") == "success":
+                    region = item.get("regionName", "").replace("省", "").replace("市", "")
+                    city = item.get("city", "").replace("市", "").replace("中国", "")
+                    label = f"{region}-{city}" if region and city and region != city else (region or city or item.get("country", "未知"))
+                    geo[item["query"]] = label
+    except Exception:
+        return []
+
+    by_region = defaultdict(lambda: {"uniqueIps": 0, "requests": 0})
+    for ip, cnt in ip_counts.items():
+        if ip not in geo:
+            continue
+        rec = by_region[geo[ip]]
+        rec["uniqueIps"] += 1
+        rec["requests"] += cnt
+    return [
+        {"region": k, "uniqueIps": v["uniqueIps"], "requests": v["requests"]}
+        for k, v in sorted(by_region.items(), key=lambda kv: (-kv[1]["uniqueIps"], -kv[1]["requests"]))
+    ]
+
+
+def collect_traffic(days, with_geo):
+    today = datetime.datetime.now(CST).date()
+    target_days = {
+        (today - datetime.timedelta(days=i)).isoformat()
+        for i in range(days)
+    }
+    # Select access.log + recent rotated files covering the window (plus 1-day buffer for logrotate timing)
+    cutoff_ymd = (today - datetime.timedelta(days=days + 1)).strftime("%Y%m%d")
+    candidates = []
+    for p in sorted(glob.glob(LOG_GLOB)):
+        base = os.path.basename(p)
+        if base == "access.log":
+            candidates.append(p)
+        else:
+            m = re.search(r"access\.log-(\d{8})", base)
+            if m and m.group(1) >= cutoff_ymd:
+                candidates.append(p)
+
+    by_day = {
+        day: {
+            "total": 0,
+            "ips": set(),
+            "appReqs": 0,
+            "appIps": set(),
+            "sat": 0,
+            "cal": 0,
+            "crew": 0,
+            "sig": 0,
+            "stars": 0,
+            "push": 0,
+            "site200": 0,
+            "siteIps": set(),
+            "app429": 0,
+            "other429": 0,
+            "app5xx": 0,
+            "other5xx": 0,
+        }
+        for day in sorted(target_days)
+    }
+    app_ip_counts = Counter()
+
+    for path in candidates:
+        opener = gzip.open if path.endswith(".gz") else open
+        try:
+            fh = opener(path, "rt", encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        with fh:
+            for line in fh:
+                m = LOG_RE.match(line)
+                if not m:
+                    continue
+                ip, day, method, req, code, size, ua = m.groups()
+                if ip == "127.0.0.1" or day not in by_day:
+                    continue
+                d = by_day[day]
+                d["total"] += 1
+                d["ips"].add(ip)
+                req_clean = req.split("?", 1)[0]
+                is_app_api = req_clean.startswith("/v1/") or req_clean.startswith("/push/v1/")
+                if is_app_api:
+                    d["appReqs"] += 1
+                    d["appIps"].add(ip)
+                    if (ua.startswith("Mozilla/5.0") and len(ua) < 20) or ua.startswith("libcurl") or req_clean.startswith("/push/v1/"):
+                        app_ip_counts[ip] += 1
+                    if "/satellites/" in req_clean:
+                        d["sat"] += 1
+                    if "/calendar/" in req_clean:
+                        d["cal"] += 1
+                    if "/spaceflight/" in req_clean:
+                        d["crew"] += 1
+                    if req_clean.endswith(".sig"):
+                        d["sig"] += 1
+                    if "/stars/" in req_clean:
+                        d["stars"] += 1
+                    if req_clean.startswith("/push/v1/"):
+                        d["push"] += 1
+                elif code == "200":
+                    d["site200"] += 1
+                    d["siteIps"].add(ip)
+
+                if code == "429":
+                    if is_app_api:
+                        d["app429"] += 1
+                    else:
+                        d["other429"] += 1
+                elif code.startswith("5"):
+                    if is_app_api:
+                        d["app5xx"] += 1
+                    else:
+                        d["other5xx"] += 1
+
+    daily = []
+    for day in sorted(by_day.keys(), reverse=True):
+        d = by_day[day]
+        daily.append({
+            "date": day,
+            "totalRequests": d["total"],
+            "totalUniqueIps": len(d["ips"]),
+            "appApi": {
+                "requests": d["appReqs"],
+                "uniqueIps": len(d["appIps"]),
+                "satellites": d["sat"],
+                "calendar": d["cal"],
+                "spaceflight": d["crew"],
+                "sig": d["sig"],
+                "stars": d["stars"],
+                "push": d["push"],
+            },
+            "website200": {
+                "requests": d["site200"],
+                "uniqueIps": len(d["siteIps"]),
+            },
+            "anomalies": {
+                "app429": d["app429"],
+                "other429": d["other429"],
+                "app5xx": d["app5xx"],
+                "other5xx": d["other5xx"],
+            },
+        })
+
+    result = {
+        "windowDays": days,
+        "daily": daily,
+        "windowUniqueAppIps": len(app_ip_counts),
+    }
+    if with_geo:
+        result["appRegions"] = resolve_coarse_regions(app_ip_counts)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description="SkyInstrument ECS operational snapshot")
+    parser.add_argument("--days", type=int, default=7, help="Number of days for traffic summary (1-30)")
+    parser.add_argument("--with-geo", action="store_true", help="Include coarse province/city breakdown for APP API IPs")
+    args = parser.parse_args()
+    days = max(1, min(30, args.days))
+
+    snapshot = {
+        "schemaVersion": 1,
+        "generatedAt": datetime.datetime.now(CST).isoformat(timespec="seconds"),
+        "host": collect_host(),
+        "mirror": collect_mirror(),
+        "calendarFeed": collect_calendar(),
+        "contentAudit": collect_content_audit(),
+        "push": collect_push(),
+        "traffic": collect_traffic(days, args.with_geo),
+    }
+    print(json.dumps(snapshot, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
