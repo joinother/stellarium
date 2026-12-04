@@ -13,8 +13,8 @@ import { constants as fsConstants } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 const NOAA_KP_FORECAST_URL = 'https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json';
-const LAUNCH_LIBRARY_UPCOMING_URL = 'https://ll.thespacedevs.com/2.2.0/launch/upcoming/?limit=50&mode=list';
-const LAUNCH_LIBRARY_PREVIOUS_URL = 'https://ll.thespacedevs.com/2.2.0/launch/previous/?limit=15&mode=list';
+const LAUNCH_LIBRARY_UPCOMING_URL = 'https://ll.thespacedevs.com/2.2.0/launch/upcoming/?limit=40&mode=list';
+const LAUNCH_LIBRARY_PREVIOUS_URL = 'https://ll.thespacedevs.com/2.2.0/launch/previous/?limit=12&mode=list';
 const VALID_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9:._-]{1,127}$/;
 const VALID_ACTIONS = new Set(['upsert', 'enrich', 'retract']);
 const MAX_ENTRIES = 200;
@@ -267,7 +267,7 @@ async function fetchJsonWithRetry(url) {
           'User-Agent': 'SkyInstrument-CalendarFeed/1.0 (https://skyinstrument.cn)',
           Accept: 'application/json'
         },
-        signal: AbortSignal.timeout(12000)
+        signal: AbortSignal.timeout(15000)
       });
       if (!resp.ok) {
         lastErr = new Error(`HTTP ${resp.status}`);
