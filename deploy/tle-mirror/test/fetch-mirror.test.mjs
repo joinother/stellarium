@@ -443,3 +443,69 @@ test('deriveFrom3le converts fetched 3LE to GP CSV locally without duplicate ups
   const publishedCsv = await readFile(join(root, activeCsv.mirrorPath), 'utf8')
   assert.equal(validatePayload(publishedCsv, activeCsv), 1)
 })
+
+test('fallbackUrls recovers cleanly when primary upstream fails and rejects non-https fallbacks', async (context) => {
+  const withFallback = {
+    ...csvSource,
+    fallbackUrls: ['https://cdn.example.test/mirror/stations.csv'],
+  }
+  const tried = []
+  const root = await workspace(context)
+  const result = await run(root, {
+    sources: [withFallback],
+    fetchImpl: async (url) => {
+      tried.push(String(url))
+      if (String(url) === withFallback.upstreamUrl) throw new Error('ECONNRESET')
+      return new Response(csv)
+    },
+  })
+  assert.equal(result.exitCode, 0)
+  assert.deepEqual(tried, [withFallback.upstreamUrl, withFallback.fallbackUrls[0]])
+  assert.equal(result.manifest.sources[0].status, 'fresh')
+
+  await assert.rejects(run(await workspace(context), {
+    sources: [{ ...csvSource, fallbackUrls: ['http://insecure.example.test/x.csv'] }],
+    fetchImpl: mockFetch,
+  }), /invalid_registry/)
+})
+
+test('bounded concurrency preserves manifest order and executes deriveFrom3le after primary sources', async (context) => {
+  const s1 = { id: 'satellites.tle.stations', upstreamUrl: 'https://a.example.test/1', mirrorPath: '/v1/catalogs/satellites/stations.3le', format: 'tle-3le' }
+  const s2 = { id: 'satellites.csv.stations', upstreamUrl: 'https://a.example.test/2', mirrorPath: '/v1/catalogs/satellites/stations.csv', format: 'csv', deriveFrom3le: 'satellites.tle.stations' }
+  const s3 = { id: 'satellites.csv.weather', upstreamUrl: 'https://b.example.test/3', mirrorPath: '/v1/catalogs/satellites/weather.csv', format: 'csv' }
+  const s4 = { id: 'satellites.csv.geo', upstreamUrl: 'https://c.example.test/4', mirrorPath: '/v1/catalogs/satellites/geo.csv', format: 'csv' }
+  let inflight = 0
+  let peakInflight = 0
+  const root = await workspace(context)
+  const result = await run(root, {
+    sources: [s1, s2, s3, s4],
+    concurrency: 3,
+    fetchImpl: async (url) => {
+      inflight++
+      peakInflight = Math.max(peakInflight, inflight)
+      await new Promise((r) => setTimeout(r, 15))
+      inflight--
+      return new Response(String(url).endsWith('/1') ? tle : csv)
+    },
+  })
+  assert.equal(result.exitCode, 0)
+  assert.ok(peakInflight >= 2, `expected concurrent fetches, got peak=${peakInflight}`)
+  assert.deepEqual(result.manifest.sources.map((e) => e.id), [s1.id, s2.id, s3.id, s4.id])
+  assert.ok(result.manifest.sources.every((e) => e.status === 'fresh'))
+})
+
+test('transient failure retries once when retryOnTransient is enabled', async (context) => {
+  let calls = 0
+  const root = await workspace(context)
+  const result = await run(root, {
+    sources: [{ ...csvSource, retryOnTransient: true }],
+    fetchImpl: async () => {
+      calls++
+      if (calls === 1) throw new Error('temporary_socket_hangup')
+      return new Response(csv)
+    },
+  })
+  assert.equal(result.exitCode, 0)
+  assert.equal(calls, 2)
+  assert.equal(result.manifest.sources[0].status, 'fresh')
+})

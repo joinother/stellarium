@@ -350,18 +350,20 @@ export function validatePayload(body, source) {
   throw new MirrorError('unsupported_format')
 }
 
-export async function fetchOne(source, { fetchImpl = fetch, maxBytes = MAX_BYTES, timeoutMs = 60000 } = {}) {
+export async function fetchOne(source, { fetchImpl = fetch, maxBytes = MAX_BYTES, timeoutMs, urlOverride } = {}) {
   requireValid(['csv', 'tle-3le', 'satnogs-json', 'json', 'mpc-comet-lines', 'mpc-minor-planet-lines', 'spaceflight-crew-json'].includes(source.format) &&
     (source.format !== 'json' || Object.hasOwn(CATALOGS, source.id)), 'unsupported_format')
+  const effectiveTimeoutMs = timeoutMs ?? source.timeoutMs ?? 25000
   const controller = new AbortController()
   let reader
   let timer
   const deadline = new Promise((_, reject) => {
-    timer = setTimeout(() => { reject(new MirrorError('download_timeout')); controller.abort() }, timeoutMs)
+    timer = setTimeout(() => { reject(new MirrorError('download_timeout')); controller.abort() }, effectiveTimeoutMs)
   })
   try {
     const download = async () => {
-      const targetUrl = source.upstreamUrl.replace(
+      const rawUrl = urlOverride || source.upstreamUrl
+      const targetUrl = rawUrl.replace(
         /\/iau\/Ephemerides\/Bright\/\d{4}\/Soft00Bright\.txt$/,
         `/iau/Ephemerides/Bright/${new Date().getUTCFullYear()}/Soft00Bright.txt`
       )
@@ -442,7 +444,8 @@ async function retainedEntry(root, source, previous, previousGeneratedAt) {
 }
 
 export async function runMirror({ root, sources, only = '', dryRun = false, fetchImpl = fetch,
-  validateOnly = false, batchBudgetMs = 600000, interRequestDelayMs = (fetchImpl === fetch ? 350 : 0),
+  validateOnly = false, batchBudgetMs = 720000, interRequestDelayMs = (fetchImpl === fetch ? 350 : 0),
+  concurrency = (fetchImpl === fetch ? 3 : 1),
   now = () => new Date().toISOString(), publish = atomicWrite, logger = console }) {
   const startedAt = performance.now()
   const mirrors = sources.filter((source) => !SKIP_PREFIX.some((prefix) => source.id.startsWith(prefix)))
@@ -455,6 +458,17 @@ export async function runMirror({ root, sources, only = '', dryRun = false, fetc
       !paths.has(source.mirrorPath), 'invalid_registry')
     const upstream = new URL(source.upstreamUrl)
     requireValid(upstream.protocol === 'https:' && !upstream.username && !upstream.password, 'invalid_registry')
+    if (source.fallbackUrls !== undefined) {
+      requireValid(Array.isArray(source.fallbackUrls), 'invalid_registry')
+      for (const fallback of source.fallbackUrls) {
+        const fbUrl = new URL(fallback)
+        requireValid(fbUrl.protocol === 'https:' && !fbUrl.username && !fbUrl.password, 'invalid_registry')
+      }
+    }
+    if (source.timeoutMs !== undefined) {
+      requireValid(typeof source.timeoutMs === 'number' && Number.isFinite(source.timeoutMs) &&
+        source.timeoutMs > 0 && source.timeoutMs <= 120000, 'invalid_registry')
+    }
     ids.add(source.id)
     paths.add(source.mirrorPath)
     sourcesById.set(source.id, source)
@@ -477,11 +491,64 @@ export async function runMirror({ root, sources, only = '', dryRun = false, fetc
     try { previous = JSON.parse(await readFile(manifestPath, 'utf8')) } catch {}
     const previousEntries = new Map((Array.isArray(previous?.sources) ? previous.sources : [])
       .filter((entry) => object(entry)).map((entry) => [entry.id, entry]))
-    const manifest = { generatedAt: now(), sources: [] }
+    const manifest = { generatedAt: now(), sources: new Array(mirrors.length) }
     const fetchedPayloads = new Map()
+    const hostTail = new Map()
     let attempted = 0
     let failed = 0
-    for (const source of mirrors) {
+
+    // Serialize requests per hostname (1 in-flight per host + interRequestDelayMs gap after completion)
+    // so strict upstream WAFs like CelesTrak never see parallel bursts from one IP, while different
+    // hosts (MPC, Stellarium, SatNOGS, GitHub/jsDelivr) still download concurrently.
+    const withHostLock = async (rawUrl, fn) => {
+      if (interRequestDelayMs <= 0) return fn()
+      const host = new URL(rawUrl).hostname
+      const prev = hostTail.get(host) ?? Promise.resolve()
+      let release
+      const next = new Promise((resolve) => { release = resolve })
+      hostTail.set(host, prev.then(() => next))
+      await prev
+      try {
+        return await fn()
+      } finally {
+        setTimeout(release, interRequestDelayMs)
+      }
+    }
+
+    const isRetryableError = (err) => {
+      if (!(err instanceof MirrorError)) return false
+      return err.message === 'download_timeout' || err.message === 'download_failed' ||
+        err.message === 'http_403' || err.message === 'http_429' || /^http_5\d\d$/.test(err.message)
+    }
+
+    const fetchWithFallbackAndRetry = async (source) => {
+      const candidateUrls = [source.upstreamUrl, ...(source.fallbackUrls ?? [])]
+      let lastError
+      for (let idx = 0; idx < candidateUrls.length; idx++) {
+        const url = candidateUrls[idx]
+        requireValid(performance.now() - startedAt < batchBudgetMs, 'batch_timeout')
+        try {
+          return await withHostLock(url, () => fetchOne(source, { fetchImpl, urlOverride: url }))
+        } catch (err) {
+          lastError = err
+          const hasNextFallback = idx + 1 < candidateUrls.length
+          if (!hasNextFallback && isRetryableError(err) &&
+              performance.now() - startedAt + 2500 < batchBudgetMs &&
+              (interRequestDelayMs > 0 || source.retryOnTransient === true)) {
+            await new Promise((resolveDelay) => setTimeout(resolveDelay, interRequestDelayMs > 0 ? 2000 : 10))
+            try {
+              return await withHostLock(url, () => fetchOne(source, { fetchImpl, urlOverride: url }))
+            } catch (retryErr) {
+              lastError = retryErr
+            }
+          }
+        }
+      }
+      throw lastError ?? new MirrorError('download_failed')
+    }
+
+    const processSource = async (index) => {
+      const source = mirrors[index]
       const old = previousEntries.get(source.id)
       let entry = await retainedEntry(root, source, old, previous?.generatedAt)
       if (!dryRun && !entry.available) {
@@ -509,7 +576,6 @@ export async function runMirror({ root, sources, only = '', dryRun = false, fetc
         attempted++
         const attemptedAt = now()
         try {
-          requireValid(performance.now() - startedAt < batchBudgetMs, 'batch_timeout')
           let payload
           if (source.deriveFrom3le) {
             const parent = sourcesById.get(source.deriveFrom3le)
@@ -525,21 +591,8 @@ export async function runMirror({ root, sources, only = '', dryRun = false, fetc
             validatePayload(csvText, source)
             payload = Buffer.from(csvText, 'utf8')
           } else {
-            if (attempted > 1 && interRequestDelayMs > 0) {
-              await new Promise((resolveDelay) => setTimeout(resolveDelay, interRequestDelayMs))
-            }
-            try {
-              payload = await fetchOne(source, { fetchImpl })
-            } catch (firstError) {
-              if (interRequestDelayMs > 0 && firstError instanceof MirrorError &&
-                (firstError.message === 'http_403' || firstError.message === 'http_429') &&
-                performance.now() - startedAt + 2000 < batchBudgetMs) {
-                await new Promise((resolveDelay) => setTimeout(resolveDelay, 2000))
-                payload = await fetchOne(source, { fetchImpl })
-              } else {
-                throw firstError
-              }
-            }
+            requireValid(performance.now() - startedAt < batchBudgetMs, 'batch_timeout')
+            payload = await fetchWithFallbackAndRetry(source)
           }
           fetchedPayloads.set(source.id, payload)
           if (!dryRun) {
@@ -554,8 +607,28 @@ export async function runMirror({ root, sources, only = '', dryRun = false, fetc
             error: error instanceof MirrorError ? error.message : 'refresh_failed' }
         }
       }
-      manifest.sources.push(entry)
+      manifest.sources[index] = entry
       logger.log(`${entry.ok ? 'ok' : 'FAIL'} ${entry.id}: ${entry.status}${entry.error ? ` (${entry.error})` : ''}`)
+    }
+
+    // Phase 1: primary network/validated sources with bounded host-paced concurrency
+    const primaryIndices = []
+    const derivedIndices = []
+    for (let i = 0; i < mirrors.length; i++) {
+      if (mirrors[i].deriveFrom3le) derivedIndices.push(i)
+      else primaryIndices.push(i)
+    }
+    const workerCount = Math.max(1, Math.min(concurrency, primaryIndices.length || 1))
+    let cursor = 0
+    await Promise.all(Array.from({ length: workerCount }, async () => {
+      while (cursor < primaryIndices.length) {
+        const idx = primaryIndices[cursor++]
+        await processSource(idx)
+      }
+    }))
+    // Phase 2: local derived sources (e.g. active.csv/stations.csv/visual.csv from 3LE)
+    for (const idx of derivedIndices) {
+      await processSource(idx)
     }
     if (!dryRun) {
       const manifestText = `${JSON.stringify(manifest, null, 2)}\n`

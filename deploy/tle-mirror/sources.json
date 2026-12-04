@@ -17,19 +17,22 @@
       "id": "satellites.tle.active",
       "upstreamUrl": "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=3LE",
       "mirrorPath": "/v1/catalogs/satellites/active.3le",
-      "format": "tle-3le"
+      "format": "tle-3le",
+      "timeoutMs": 45000
     },
     {
       "id": "satellites.tle.satnogs",
       "upstreamUrl": "https://db.satnogs.org/api/tle/?format=json",
       "mirrorPath": "/v1/catalogs/satellites/satnogs.json",
-      "format": "satnogs-json"
+      "format": "satnogs-json",
+      "timeoutMs": 35000
     },
     {
       "id": "catalog.exoplanets",
       "upstreamUrl": "https://www.stellarium.org/json/exoplanets.json",
       "mirrorPath": "/v1/catalogs/exoplanets.json",
-      "format": "json"
+      "format": "json",
+      "timeoutMs": 45000
     },
     {
       "id": "catalog.meteor-showers",
@@ -143,7 +146,8 @@
       "id": "catalog.mpc.distant",
       "upstreamUrl": "https://minorplanetcenter.net/iau/Ephemerides/Distant/Soft00Distant.txt",
       "mirrorPath": "/v1/catalogs/mpc/distant.txt",
-      "format": "mpc-minor-planet-lines"
+      "format": "mpc-minor-planet-lines",
+      "timeoutMs": 45000
     },
     {
       "id": "realtime.planes",
@@ -163,6 +167,7 @@
       "upstreamUrl": "https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=CSV",
       "mirrorPath": "/v1/catalogs/satellites/stations.csv",
       "format": "csv",
+      "deriveFrom3le": "satellites.tle.stations",
       "autoAdd": true
     },
     {
@@ -170,6 +175,7 @@
       "upstreamUrl": "https://celestrak.org/NORAD/elements/gp.php?GROUP=visual&FORMAT=CSV",
       "mirrorPath": "/v1/catalogs/satellites/visual.csv",
       "format": "csv",
+      "deriveFrom3le": "satellites.tle.visual",
       "autoAdd": true
     },
     {
@@ -470,6 +476,9 @@
     {
       "id": "catalog.spaceflight.crew",
       "upstreamUrl": "https://corquaid.github.io/international-space-station-APIs/JSON/people-in-space.json",
+      "fallbackUrls": [
+        "https://cdn.jsdelivr.net/gh/corquaid/international-space-station-APIs@main/JSON/people-in-space.json"
+      ],
       "mirrorPath": "/v1/catalogs/spaceflight/people-in-space.json",
       "format": "spaceflight-crew-json",
       "autoAdd": false
