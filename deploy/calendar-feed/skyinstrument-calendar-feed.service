@@ -13,4 +13,4 @@ PrivateTmp=true
 ProtectSystem=strict
 ReadWritePaths=/srv/tle-mirror/v1/calendar
 ProtectHome=true
-TimeoutStartSec=45
+TimeoutStartSec=90

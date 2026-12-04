@@ -15,6 +15,7 @@ import { dirname, resolve } from 'node:path';
 const NOAA_KP_FORECAST_URL = 'https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json';
 const LAUNCH_LIBRARY_UPCOMING_URL = 'https://ll.thespacedevs.com/2.2.0/launch/upcoming/?limit=40&mode=list';
 const LAUNCH_LIBRARY_PREVIOUS_URL = 'https://ll.thespacedevs.com/2.2.0/launch/previous/?limit=12&mode=list';
+const LAUNCH_LIBRARY_EVENTS_URL = 'https://ll.thespacedevs.com/2.2.0/event/upcoming/?limit=20&mode=list';
 const VALID_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9:._-]{1,127}$/;
 const VALID_ACTIONS = new Set(['upsert', 'enrich', 'retract']);
 const MAX_ENTRIES = 200;
@@ -296,6 +297,123 @@ async function fetchLaunchLibraryJson() {
     console.error(`[calendar-feed] Launch Library previous fetch skipped: ${err instanceof Error ? err.message : String(err)}`);
   }
   return { results: merged };
+}
+
+// Curated Launch Library 2 spaceflight milestone event types:
+// returns/landings/splashdowns, station docking/undocking, EVA spacewalks, and deep-space flybys/orbit insertions.
+// PR events (press conferences, webcasts, static fires, rollouts) are intentionally excluded.
+const SPACEFLIGHT_EVENT_TYPE_META = {
+  2: { zh: '空间站对接', en: 'Station Docking', badgeZh: '空间站对接', badgeEn: 'Docking', major: false },
+  3: { zh: '空间站撤离', en: 'Station Undocking', badgeZh: '空间站撤离', badgeEn: 'Undocking', major: false },
+  6: { zh: '出舱太空行走 (EVA)', en: 'Spacewalk (EVA)', badgeZh: '太空行走', badgeEn: 'Spacewalk', major: true },
+  8: { zh: '返回舱着陆', en: 'Landing', badgeZh: '返回着陆', badgeEn: 'Landing', major: true },
+  9: { zh: '飞船海上溅落', en: 'Splashdown', badgeZh: '飞船溅落', badgeEn: 'Splashdown', major: true },
+  11: { zh: '月球着陆', en: 'Lunar Landing', badgeZh: '月球着陆', badgeEn: 'Lunar Landing', major: true },
+  13: { zh: '火星着陆', en: 'Mars Landing', badgeZh: '火星着陆', badgeEn: 'Mars Landing', major: true },
+  14: { zh: '深空行星飞掠', en: 'Planetary Flyby', badgeZh: '深空飞掠', badgeEn: 'Flyby', major: true },
+  15: { zh: '深空入轨', en: 'Orbit Insertion', badgeZh: '深空入轨', badgeEn: 'Orbit Insertion', major: true },
+  20: { zh: '返回再入', en: 'Re-entry', badgeZh: '返回再入', badgeEn: 'Re-entry', major: true }
+};
+
+function resolveSpaceflightEventTarget(text) {
+  if (/tiangong|shenzhou|tianzhou|tianhe|wentian|mengtian|dongfeng|\bcss\b/i.test(text)) return 'CSS (TIANHE)';
+  if (/lunar|\bmoon\b|chang'e|artemis|selene/i.test(text)) return 'Moon';
+  if (/\bmars\b|tianwen|perseverance|curiosity|escapade/i.test(text)) return 'Mars';
+  if (/jupiter|europa|juice|juno/i.test(text)) return 'Jupiter';
+  return 'ISS (ZARYA)';
+}
+
+function localizeSpaceflightEventName(rawName) {
+  return String(rawName || '')
+    .replace(/Shenzhou[\s-]+(\d+)/gi, '神舟$1号')
+    .replace(/Tianzhou[\s-]+(\d+)/gi, '天舟$1号')
+    .replace(/Tiangong/gi, '天宫空间站')
+    .replace(/Crew[\s-]+(\d+)/gi, '载人龙飞船 Crew-$1')
+    .replace(/Soyuz[\s-]+MS[\s-]*(\d+)/gi, '联盟MS-$1号')
+    .replace(/Progress[\s-]+MS[\s-]*(\d+)/gi, '进步MS-$1号')
+    .replace(/Starship/gi, '星舰 Starship')
+    .replace(/Splashdown/gi, '海上溅落')
+    .replace(/Landing/gi, '返回着陆')
+    .replace(/Undocking/gi, '撤离空间站')
+    .replace(/Docking/gi, '交会对接')
+    .replace(/Spacewalk/gi, '出舱太空行走')
+    .replace(/Re-?entry/gi, '大气层再入')
+    .replace(/Flyby/gi, '近距离飞掠')
+    .replace(/Orbit Insertion/gi, '进入目标轨道')
+    .trim();
+}
+
+function localizeEventLocation(location) {
+  const loc = String(location || '');
+  if (/dongfeng/i.test(loc)) return '东风着陆场';
+  if (/tiangong|chinese space station/i.test(loc)) return '中国空间站（天宫）';
+  if (/international space station|\biss\b/i.test(loc)) return '国际空间站';
+  if (/kazakhstan|zhezkazgan|dzhezkazgan/i.test(loc)) return '哈萨克斯坦着陆区';
+  if (/pacific ocean/i.test(loc)) return '太平洋溅落区';
+  if (/atlantic ocean/i.test(loc)) return '大西洋溅落区';
+  if (/gulf of mexico|florida/i.test(loc)) return '墨西哥湾 / 佛罗里达海域';
+  if (/moon|lunar/i.test(loc)) return '月球表面';
+  if (/mars/i.test(loc)) return '火星';
+  return localizeLaunchLocation(loc);
+}
+
+export function buildLaunchLibraryEventEntries(json, nowMs = Date.now()) {
+  const results = Array.isArray(json?.results) ? json.results : [];
+  const seenIds = new Set();
+  const entries = [];
+  for (const item of results) {
+    const typeId = Number(item?.type?.id ?? 0);
+    const meta = SPACEFLIGHT_EVENT_TYPE_META[typeId];
+    if (!meta) continue;
+    const rawId = String(item?.id ?? '').trim();
+    if (!rawId || !/^[a-zA-Z0-9._-]{1,80}$/.test(rawId) || seenIds.has(rawId)) continue;
+    seenIds.add(rawId);
+
+    const eventMs = Date.parse(item?.date || '');
+    if (!Number.isFinite(eventMs)) continue;
+    if (eventMs < nowMs - 6 * HOUR_MS || eventMs > nowMs + 30 * DAY_MS) continue;
+
+    const rawName = sanitizeExternalText(item?.name || meta.en, 100);
+    const zhName = sanitizeExternalText(localizeSpaceflightEventName(rawName), 100);
+    const locZh = sanitizeExternalText(localizeEventLocation(item?.location), 60);
+    const locEn = sanitizeExternalText(item?.location || 'Space', 80);
+    const timeZh = formatBeijingTime(eventMs);
+    const timeUtc = new Date(eventMs).toISOString().slice(5, 16).replace('T', ' ');
+    const combinedText = `${rawName} ${item?.location || ''} ${item?.description || ''}`;
+    const target = resolveSpaceflightEventTarget(combinedText);
+    const highlight = meta.major || CHINA_LSP_PATTERNS.some(re => re.test(combinedText));
+
+    const entry = {
+      id: `remote:event:ll2:${rawId}`,
+      revision: Math.max(1, ((Math.floor(eventMs / 60000) % 100000) * 100) + typeId),
+      action: 'upsert',
+      kind: 'spaceflight',
+      title: `${meta.badgeZh} · ${zhName}`.slice(0, 120),
+      titleEn: `${meta.badgeEn} · ${rawName}`.slice(0, 120),
+      body: `${zhName}（${meta.zh}）预计北京时间 ${timeZh} 在${locZh}进行。任务时间可能随轨道与气象条件微调，可在星图中实时追踪目标位置。`,
+      bodyEn: `${rawName} (${meta.en}) is scheduled at ${timeUtc} UTC (${locEn}). Timings may shift with orbital or weather conditions.`,
+      at: eventMs,
+      endAt: eventMs + 2 * HOUR_MS,
+      target,
+      panel: 'calendar',
+      observerPlanet: 'Earth',
+      badge: meta.badgeZh,
+      badgeEn: meta.badgeEn,
+      highlight,
+      expiresAt: eventMs + 12 * HOUR_MS
+    };
+    try {
+      assertSafeCalendarFeed({ entries: [entry] });
+      entries.push(entry);
+    } catch {
+      // Skip any external event entry that trips content safety gate
+    }
+  }
+  return entries;
+}
+
+async function fetchLaunchLibraryEventsJson() {
+  return fetchJsonWithRetry(LAUNCH_LIBRARY_EVENTS_URL);
 }
 
 export function kpStormMetadata(kp) {
@@ -604,6 +722,28 @@ async function main() {
           const prevFeed = JSON.parse(await readFile(resolve(opts.out, 'feed.json'), 'utf8'));
           for (const prev of Array.isArray(prevFeed?.entries) ? prevFeed.entries : []) {
             if (typeof prev?.id === 'string' && prev.id.startsWith('remote:rocket:ll2:') &&
+                Number(prev.expiresAt || 0) > opts.nowMs && !curatedIds.has(prev.id)) {
+              combined.push(prev);
+            }
+          }
+        } catch {
+          // No previous feed available
+        }
+      }
+    }
+    try {
+      await new Promise(r => setTimeout(r, 600));
+      const eventsJson = await fetchLaunchLibraryEventsJson();
+      for (const entry of buildLaunchLibraryEventEntries(eventsJson, opts.nowMs)) {
+        if (!curatedIds.has(entry.id)) combined.push(entry);
+      }
+    } catch (err) {
+      console.error(`[calendar-feed] Launch Library events fetch failed, preserving cached events if any: ${err instanceof Error ? err.message : String(err)}`);
+      if (opts.out) {
+        try {
+          const prevFeed = JSON.parse(await readFile(resolve(opts.out, 'feed.json'), 'utf8'));
+          for (const prev of Array.isArray(prevFeed?.entries) ? prevFeed.entries : []) {
+            if (typeof prev?.id === 'string' && prev.id.startsWith('remote:event:ll2:') &&
                 Number(prev.expiresAt || 0) > opts.nowMs && !curatedIds.has(prev.id)) {
               combined.push(prev);
             }
