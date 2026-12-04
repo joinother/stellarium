@@ -13,7 +13,8 @@ import { constants as fsConstants } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 const NOAA_KP_FORECAST_URL = 'https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json';
-const LAUNCH_LIBRARY_URL = 'https://ll.thespacedevs.com/2.2.0/launch/upcoming/?limit=25&mode=list';
+const LAUNCH_LIBRARY_UPCOMING_URL = 'https://ll.thespacedevs.com/2.2.0/launch/upcoming/?limit=50&mode=list';
+const LAUNCH_LIBRARY_PREVIOUS_URL = 'https://ll.thespacedevs.com/2.2.0/launch/previous/?limit=15&mode=list';
 const VALID_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9:._-]{1,127}$/;
 const VALID_ACTIONS = new Set(['upsert', 'enrich', 'retract']);
 const MAX_ENTRIES = 200;
@@ -59,15 +60,29 @@ function parseArgs(argv) {
   return opts;
 }
 
+const LAUNCH_STATUS_META = {
+  1: { zh: '确认发射', en: 'Go', badgeZh: '火箭发射', badgeEn: 'Rocket Launch', phase: 'upcoming' },
+  8: { zh: '待最终确认', en: 'TBC', badgeZh: '火箭发射', badgeEn: 'Rocket Launch', phase: 'upcoming' },
+  2: { zh: '时间待定', en: 'TBD', badgeZh: '待定发射', badgeEn: 'Launch TBD', phase: 'tbd' },
+  5: { zh: '发射暂缓', en: 'Hold', badgeZh: '发射暂缓', badgeEn: 'Launch Hold', phase: 'hold' },
+  6: { zh: '正在飞行中', en: 'In Flight', badgeZh: '正在飞行', badgeEn: 'In Flight', phase: 'inflight' },
+  3: { zh: '发射成功', en: 'Success', badgeZh: '发射成功', badgeEn: 'Launch Success', phase: 'completed' },
+  7: { zh: '部分成功', en: 'Partial Failure', badgeZh: '部分成功', badgeEn: 'Partial Success', phase: 'completed' },
+  4: { zh: '发射失利', en: 'Failure', badgeZh: '发射失利', badgeEn: 'Launch Failure', phase: 'completed' }
+};
+
 function isNotableLaunch(launch) {
   const statusId = Number(launch?.status?.id ?? 0);
-  if (statusId !== 1 && statusId !== 8) return false;
+  if (!Object.hasOwn(LAUNCH_STATUS_META, statusId)) return false;
   const text = `${launch?.name || ''} ${launch?.lsp_name || ''} ${launch?.mission || ''} ${launch?.location || ''}`;
-  if (CHINA_LSP_PATTERNS.some(re => re.test(text))) return true;
-  if (LANDMARK_LAUNCH_PATTERNS.some(re => re.test(text))) return true;
+  // Routine high-cadence megaconstellation batches (Starlink / OneWeb / Kuiper) are filtered
+  // to avoid crowding the calendar; all other global & Chinese orbital launches are included.
   if (ROUTINE_NOISE_PATTERNS.some(re => re.test(text))) return false;
-  const mtype = String(launch?.mission_type || '').toLowerCase();
-  return ['human exploration', 'planetary science', 'astrophysics', 'resupply', 'heliophysics'].includes(mtype);
+  // For TBD (status 2, no confirmed date yet), keep only China or landmark missions so far-future placeholders don't clutter.
+  if (statusId === 2) {
+    return CHINA_LSP_PATTERNS.some(re => re.test(text)) || LANDMARK_LAUNCH_PATTERNS.some(re => re.test(text)) || isHighlightLaunch(launch);
+  }
+  return true;
 }
 
 function isHighlightLaunch(launch) {
@@ -86,9 +101,16 @@ function localizeLaunchLocation(location) {
   if (/cape canaveral/i.test(loc)) return '卡纳维拉尔角发射场';
   if (/starbase|boca chica/i.test(loc)) return '得州星舰基地 (Starbase)';
   if (/vandenberg/i.test(loc)) return '范登堡太空军基地';
+  if (/wallops|mid-atlantic regional/i.test(loc)) return '瓦勒普斯飞行设施';
+  if (/mahia|onemana/i.test(loc)) return '新西兰马希亚发射场';
   if (/baikonur/i.test(loc)) return '拜科努尔发射场';
+  if (/plesetsk/i.test(loc)) return '普列谢茨克航天发射场';
+  if (/vostochny/i.test(loc)) return '东方航天发射场';
   if (/kourou|guiana/i.test(loc)) return '库鲁航天中心';
   if (/tanegashima/i.test(loc)) return '种子岛宇宙中心';
+  if (/uchinoura/i.test(loc)) return '内之浦宇宙空间观测所';
+  if (/satish dhawan|sriharikota/i.test(loc)) return '印度萨迪什·达万航天中心';
+  if (/andøya|andoya/i.test(loc)) return '挪威安岛航天中心';
   return loc || '航天发射场';
 }
 
@@ -106,6 +128,14 @@ function localizeRocketName(rawName) {
     .replace(/Starship/gi, '星舰 Starship')
     .replace(/Falcon Heavy/gi, '猎鹰重型')
     .replace(/Falcon 9 Block 5/gi, '猎鹰9号')
+    .replace(/New Glenn/gi, '新格伦号')
+    .replace(/Vulcan Centaur/gi, '火神半人马座')
+    .replace(/Ariane 6(\d*)/gi, '阿丽亚娜6$1号')
+    .replace(/Vega-C/gi, '织女星-C')
+    .replace(/Electron/gi, '电子号')
+    .replace(/Neutron/gi, '中子号')
+    .replace(/Soyuz[\s-]+([0-9.a-zA-Z]+)/gi, '联盟$1号')
+    .replace(/Progress MS[\s-]*(\d+)/gi, '进步MS-$1号')
     .replace(/\|\s*Unknown Payload/gi, '· 轨道发射任务')
     .replace(/\s*\|\s*/g, ' · ')
     .trim();
@@ -132,42 +162,91 @@ function sanitizeExternalText(raw, maxLen) {
 
 export function buildLaunchLibraryEntries(json, nowMs = Date.now()) {
   const results = Array.isArray(json?.results) ? json.results : [];
+  const seenIds = new Set();
   const entries = [];
   for (const item of results) {
     if (!isNotableLaunch(item)) continue;
     const rawId = String(item?.id ?? '').trim();
-    if (!rawId || !/^[a-zA-Z0-9._-]{1,80}$/.test(rawId)) continue;
+    if (!rawId || !/^[a-zA-Z0-9._-]{1,80}$/.test(rawId) || seenIds.has(rawId)) continue;
+    seenIds.add(rawId);
     const netMs = Date.parse(item?.net || '');
     if (!Number.isFinite(netMs)) continue;
-    if (netMs < nowMs - 2 * HOUR_MS || netMs > nowMs + 21 * DAY_MS) continue;
+
+    const statusId = Number(item?.status?.id ?? 1);
+    const statusMeta = LAUNCH_STATUS_META[statusId] || LAUNCH_STATUS_META[1];
+    // Window rules by lifecycle phase
+    if (statusMeta.phase === 'completed') {
+      const keepMs = statusId === 3 ? 48 * HOUR_MS : 24 * HOUR_MS;
+      if (netMs < nowMs - keepMs || netMs > nowMs + 2 * HOUR_MS) continue;
+    } else if (statusMeta.phase === 'inflight') {
+      if (netMs < nowMs - 4 * HOUR_MS || netMs > nowMs + 4 * HOUR_MS) continue;
+    } else if (statusMeta.phase === 'hold') {
+      if (netMs < nowMs - 12 * HOUR_MS || netMs > nowMs + 14 * DAY_MS) continue;
+    } else if (statusMeta.phase === 'tbd') {
+      if (netMs < nowMs - 2 * HOUR_MS || netMs > nowMs + 30 * DAY_MS) continue;
+    } else {
+      if (netMs < nowMs - 2 * HOUR_MS || netMs > nowMs + 21 * DAY_MS) continue;
+    }
 
     const rawTitle = sanitizeExternalText(item?.name || 'Orbital Launch', 100);
     const zhName = sanitizeExternalText(localizeRocketName(rawTitle), 100);
     const locZh = sanitizeExternalText(localizeLaunchLocation(item?.location), 60);
     const locEn = sanitizeExternalText(item?.location || 'launch site', 80);
-    const statusAbbrev = sanitizeExternalText(item?.status?.abbrev || 'Go', 20);
     const timeZh = formatBeijingTime(netMs);
     const timeUtc = new Date(netMs).toISOString().slice(5, 16).replace('T', ' ');
-    const highlight = isHighlightLaunch(item);
+    const highlight = statusMeta.phase === 'inflight' || isHighlightLaunch(item);
+
+    let bodyZh;
+    let bodyEn;
+    let expiresAt;
+    if (statusId === 3) {
+      bodyZh = `${zhName} 已于北京时间 ${timeZh} 在${locZh}成功发射（状态：${statusMeta.zh}）。`;
+      bodyEn = `${rawTitle} launched successfully at ${timeUtc} UTC from ${locEn} (status: ${statusMeta.en}).`;
+      expiresAt = netMs + 48 * HOUR_MS;
+    } else if (statusId === 4 || statusId === 7) {
+      bodyZh = `${zhName} 于北京时间 ${timeZh} 在${locZh}发射，当前判定为${statusMeta.zh}。`;
+      bodyEn = `${rawTitle} launched at ${timeUtc} UTC from ${locEn} (status: ${statusMeta.en}).`;
+      expiresAt = netMs + 24 * HOUR_MS;
+    } else if (statusId === 6) {
+      bodyZh = `${zhName} 已于北京时间 ${timeZh} 从${locZh}点火升空，目前${statusMeta.zh}！`;
+      bodyEn = `${rawTitle} lifted off at ${timeUtc} UTC from ${locEn} and is currently in flight!`;
+      expiresAt = netMs + 6 * HOUR_MS;
+    } else if (statusId === 5) {
+      bodyZh = `${zhName} 原定北京时间 ${timeZh} 于${locZh}发射，目前${statusMeta.zh}，正在等待新的发射窗口。`;
+      bodyEn = `${rawTitle} (originally ${timeUtc} UTC from ${locEn}) is currently on Hold awaiting a new launch window.`;
+      expiresAt = Math.max(nowMs + 24 * HOUR_MS, netMs + 24 * HOUR_MS);
+    } else if (statusId === 2) {
+      bodyZh = `${zhName} 暂定北京时间 ${timeZh} 前后于${locZh}发射（状态：${statusMeta.zh}），具体窗口待官方进一步明确。`;
+      bodyEn = `${rawTitle} is tentatively targeted around ${timeUtc} UTC from ${locEn} (status: ${statusMeta.en}).`;
+      expiresAt = netMs + 24 * HOUR_MS;
+    } else {
+      bodyZh = `${zhName} 预计北京时间 ${timeZh} 于${locZh}发射（当前状态：${statusMeta.zh}）。发射窗口可能因气象或技术原因动态调整，建议临近发射前再次确认。`;
+      bodyEn = `${rawTitle} is scheduled to launch at ${timeUtc} UTC from ${locEn} (status: ${statusMeta.en}). Launch times may shift due to weather or technical checks.`;
+      expiresAt = netMs + 6 * HOUR_MS;
+    }
+
+    const badgeZh = (statusMeta.phase === 'upcoming' && highlight) ? '重点发射' : statusMeta.badgeZh;
+    const badgeEn = (statusMeta.phase === 'upcoming' && highlight) ? 'Major Launch' : statusMeta.badgeEn;
 
     const entry = {
       id: `remote:rocket:ll2:${rawId}`,
-      revision: Math.max(1, (Math.floor(netMs / 60000) % 1000000) + 1),
+      // Include statusId in revision so lifecycle transitions (Go -> In Flight -> Success / Hold) trigger client updates
+      revision: Math.max(1, ((Math.floor(netMs / 60000) % 100000) * 10) + statusId),
       action: 'upsert',
       kind: 'spaceflight',
       title: `火箭发射 · ${zhName}`.slice(0, 120),
       titleEn: `Rocket Launch · ${rawTitle}`.slice(0, 120),
-      body: `${zhName} 预计北京时间 ${timeZh} 于${locZh}发射（当前状态：${statusAbbrev}）。发射窗口可能因气象或技术原因动态调整，建议临近发射前再次确认。`,
-      bodyEn: `${rawTitle} is scheduled to launch at ${timeUtc} UTC from ${locEn} (status: ${statusAbbrev}). Launch times may shift due to weather or technical checks.`,
+      body: bodyZh,
+      bodyEn,
       at: netMs,
       endAt: netMs + 2 * HOUR_MS,
       target: 'ISS (ZARYA)',
       panel: 'calendar',
       observerPlanet: 'Earth',
-      badge: highlight ? '重点发射' : '火箭发射',
-      badgeEn: highlight ? 'Major Launch' : 'Rocket Launch',
+      badge: badgeZh,
+      badgeEn,
       highlight,
-      expiresAt: netMs + 6 * HOUR_MS
+      expiresAt
     };
     try {
       assertSafeCalendarFeed({ entries: [entry] });
@@ -179,11 +258,11 @@ export function buildLaunchLibraryEntries(json, nowMs = Date.now()) {
   return entries;
 }
 
-async function fetchLaunchLibraryJson() {
+async function fetchJsonWithRetry(url) {
   let lastErr = null;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const resp = await fetch(LAUNCH_LIBRARY_URL, {
+      const resp = await fetch(url, {
         headers: {
           'User-Agent': 'SkyInstrument-CalendarFeed/1.0 (https://skyinstrument.cn)',
           Accept: 'application/json'
@@ -202,6 +281,21 @@ async function fetchLaunchLibraryJson() {
     if (attempt === 0) await new Promise(r => setTimeout(r, 1500));
   }
   throw lastErr || new Error('launch library fetch failed');
+}
+
+async function fetchLaunchLibraryJson() {
+  const upcoming = await fetchJsonWithRetry(LAUNCH_LIBRARY_UPCOMING_URL);
+  const merged = Array.isArray(upcoming?.results) ? upcoming.results.slice() : [];
+  try {
+    await new Promise(r => setTimeout(r, 600));
+    const previous = await fetchJsonWithRetry(LAUNCH_LIBRARY_PREVIOUS_URL);
+    if (Array.isArray(previous?.results)) {
+      merged.push(...previous.results);
+    }
+  } catch (err) {
+    console.error(`[calendar-feed] Launch Library previous fetch skipped: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  return { results: merged };
 }
 
 export function kpStormMetadata(kp) {
