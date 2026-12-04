@@ -299,20 +299,19 @@ async function fetchLaunchLibraryJson() {
   return { results: merged };
 }
 
-// Curated Launch Library 2 spaceflight milestone event types:
-// returns/landings/splashdowns, station docking/undocking, EVA spacewalks, and deep-space flybys/orbit insertions.
-// PR events (press conferences, webcasts, static fires, rollouts) are intentionally excluded.
+// Official Launch Library 2 (/2.2.0/config/eventtype/) spaceflight milestone IDs:
+// excludes PR/ground-test types (5 Static Fire, 20 Press Event, 27 Rollout, 32 Earnings Calls, etc.).
 const SPACEFLIGHT_EVENT_TYPE_META = {
-  2: { zh: '空间站对接', en: 'Station Docking', badgeZh: '空间站对接', badgeEn: 'Docking', major: false },
-  3: { zh: '空间站撤离', en: 'Station Undocking', badgeZh: '空间站撤离', badgeEn: 'Undocking', major: false },
-  6: { zh: '出舱太空行走 (EVA)', en: 'Spacewalk (EVA)', badgeZh: '太空行走', badgeEn: 'Spacewalk', major: true },
-  8: { zh: '返回舱着陆', en: 'Landing', badgeZh: '返回着陆', badgeEn: 'Landing', major: true },
-  9: { zh: '飞船海上溅落', en: 'Splashdown', badgeZh: '飞船溅落', badgeEn: 'Splashdown', major: true },
-  11: { zh: '月球着陆', en: 'Lunar Landing', badgeZh: '月球着陆', badgeEn: 'Lunar Landing', major: true },
-  13: { zh: '火星着陆', en: 'Mars Landing', badgeZh: '火星着陆', badgeEn: 'Mars Landing', major: true },
-  14: { zh: '深空行星飞掠', en: 'Planetary Flyby', badgeZh: '深空飞掠', badgeEn: 'Flyby', major: true },
-  15: { zh: '深空入轨', en: 'Orbit Insertion', badgeZh: '深空入轨', badgeEn: 'Orbit Insertion', major: true },
-  20: { zh: '返回再入', en: 'Re-entry', badgeZh: '返回再入', badgeEn: 'Re-entry', major: true }
+  2:  { zh: '空间站对接', en: 'Docking', badgeZh: '空间站对接', badgeEn: 'Docking', major: false },
+  3:  { zh: '出舱太空行走 (EVA)', en: 'Spacewalk (EVA)', badgeZh: '太空行走', badgeEn: 'Spacewalk', major: true },
+  4:  { zh: '空间站停泊对接', en: 'Spacecraft Berthing', badgeZh: '空间站对接', badgeEn: 'Berthing', major: false },
+  7:  { zh: '月球着陆', en: 'Moon Landing', badgeZh: '月球着陆', badgeEn: 'Moon Landing', major: true },
+  8:  { zh: '空间站撤离', en: 'Spacecraft Undocking', badgeZh: '空间站撤离', badgeEn: 'Undocking', major: false },
+  9:  { zh: '返回着陆 / 溅落', en: 'Spacecraft Landing', badgeZh: '返回着陆', badgeEn: 'Landing', major: true },
+  13: { zh: '空间站释放撤离', en: 'Spacecraft Release', badgeZh: '空间站撤离', badgeEn: 'Release', major: false },
+  16: { zh: '深空探测器入轨', en: 'Orbital Insertion', badgeZh: '深空入轨', badgeEn: 'Orbit Insertion', major: true },
+  23: { zh: '深空近距离飞掠', en: 'Planetary Flyby', badgeZh: '深空飞掠', badgeEn: 'Flyby', major: true },
+  29: { zh: '空间站机械臂捕获', en: 'Spacecraft Capture', badgeZh: '空间站捕获', badgeEn: 'Capture', major: false }
 };
 
 function resolveSpaceflightEventTarget(text) {
