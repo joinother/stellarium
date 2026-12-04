@@ -1,4 +1,4 @@
-import { RecordingEntry } from '../pages/MainWindowModels'
+import { RecordCmd, RecordingEntry } from '../pages/MainWindowModels'
 import { ScriptMetadata } from '../pages/StellariumTypes'
 import { I18n } from '../pages/I18n'
 import { resourceText } from '../common/derive/labels'
@@ -32,10 +32,23 @@ export class ScriptStore {
   videoFps: string = '1'
   videoDuration: string = '5'
   screenVideoRecording: boolean = false
+  screenVideoHideUi: boolean = true
+  screenVideoHideCursor: boolean = true
   screenVideoPath: string = ''
   screenVideoBytes: number = 0
   screenVideoStatus: string = ''
   screenCaptureFinalizing: boolean = false
+
+  // —— 内置脚本编辑器 & 已加载录制编辑 ——
+  scriptEditorOpen: boolean = false
+  scriptEditorFile: string = ''
+  scriptEditorContent: string = ''
+  scriptEditorIsUser: boolean = false
+  scriptEditorBusy: boolean = false
+  scriptEditorStatus: string = ''
+  loadedRecordingFile: string = ''
+  loadedRecordingName: string = ''
+  loadedRecordingCommands: Array<RecordCmd> = []
 
   // —— 脚本播放引擎 / 回放 / 视频导出 ——
   scriptMetadata: Record<string, ScriptMetadata> = {}

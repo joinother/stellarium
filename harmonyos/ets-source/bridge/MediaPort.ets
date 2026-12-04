@@ -118,6 +118,8 @@ export interface ScreenCapturePort {
   releaseScreenCapture(): Promise<void>
   // 保存 MP4 到相册（对应 photoAccessHelper 的 createVideoAssetRequest + applyChanges）；成功返回 true。
   saveVideoToGallery(path: string): Promise<boolean>
+  // 纯净录屏模式下隐藏/恢复鼠标指针（PC 端支持，不支持的设备静默忽略）。
+  setPointerVisible(visible: boolean): void
 }
 
 // 组合端口：宿主适配器 HostMediaPort 单一实现该接口（不拆适配器）。

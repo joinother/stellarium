@@ -424,6 +424,9 @@ export interface StellariumBridgeResponse {
   reason?: string
   selectionRequired?: boolean
   name?: string
+  file?: string
+  content?: string
+  isUserScript?: boolean
   englishName?: string
   catalogId?: string
   type?: string

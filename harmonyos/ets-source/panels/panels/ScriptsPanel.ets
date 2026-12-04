@@ -1,6 +1,6 @@
 import { Theme } from '@kit.ArkUI'
 import { I18n } from '../../pages/I18n'
-import { RecordingEntry } from '../../pages/MainWindowModels'
+import { RecordCmd, RecordingEntry } from '../../pages/MainWindowModels'
 import { ToolsStore } from '../../state/ToolsStore'
 import { ScriptStore } from '../../state/ScriptStore'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
@@ -29,14 +29,26 @@ export struct ScriptsPanel {
   onStartGuide: (id: string) => void = () => {}
   onStopPlayback: () => void = () => {}
   onImportScript: () => void = () => {}
+  onNewScript: () => void = () => {}
+  onEditScript: (name: string) => void = () => {}
+  onSetScriptEditorFile: (value: string) => void = () => {}
+  onSetScriptEditorContent: (value: string) => void = () => {}
+  onSaveEditedScript: (runAfterSave: boolean) => void = () => {}
+  onDeleteEditedScript: () => void = () => {}
+  onCloseScriptEditor: () => void = () => {}
   onPlayScript: (name: string) => void = () => {}
   onToggleRecording: () => void = () => {}
   onSaveRecording: () => void = () => {}
   onSetRecordName: (value: string) => void = () => {}
   onPlayRecording: (file: string) => void = () => {}
   onLoadRecording: (file: string, name: string) => void = () => {}
+  onRemoveLoadedRecordingStep: (index: number) => void = () => {}
+  onSaveLoadedRecording: () => void = () => {}
+  onCloseLoadedRecording: () => void = () => {}
   onShareRecording: (rec: RecordingEntry, idx: number) => void = () => {}
   onDeleteRecording: (file: string) => void = () => {}
+  onToggleScreenVideoHideUi: (value: boolean) => void = () => {}
+  onToggleScreenVideoHideCursor: (value: boolean) => void = () => {}
   onToggleScreenVideo: () => void = () => {}
   onSaveScreenVideoToGallery: (result: SaveButtonOnClickResult) => void = () => {}
   onShareScreenVideo: () => void = () => {}
@@ -64,10 +76,50 @@ export struct ScriptsPanel {
             .borderRadius(UI_RADIUS_CONTROL).height(30).padding({ left: 10, right: 10 })
             .enabled(!this.scriptStore.scriptImporting)
             .onClick(() => { this.onImportScript() })
+          Button('新建脚本').fontSize(11).fontColor(this.c.onAccent).backgroundColor(this.c.accent)
+            .borderRadius(UI_RADIUS_CONTROL).height(30).padding({ left: 10, right: 10 })
+            .onClick(() => { this.onNewScript() })
           if (this.scriptStore.scriptImporting) {
             LoadingProgress().width(16).height(16).color(this.c.accent)
           }
         }.width('100%').padding({ left: 6, right: 6 })
+        if (this.scriptStore.scriptEditorOpen) {
+          Column({ space: 6 }) {
+            Row({ space: 6 }) {
+              Text('脚本编辑器 (.ssc)').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.c.text).layoutWeight(1)
+              Button('关闭').fontSize(10).fontColor(this.c.sub).backgroundColor(this.c.bg)
+                .borderRadius(UI_RADIUS_CONTROL).height(26).padding({ left: 8, right: 8 })
+                .onClick(() => { this.onCloseScriptEditor() })
+            }.width('100%')
+            TextInput({ placeholder: '脚本文件名，如 my_tour.ssc', text: this.scriptStore.scriptEditorFile })
+              .fontSize(11).fontColor(this.c.text).backgroundColor(this.c.input)
+              .borderRadius(UI_RADIUS_CONTROL).height(34).width('100%')
+              .onChange((v: string) => { this.onSetScriptEditorFile(v) })
+            TextArea({ placeholder: '// 输入 Stellarium .ssc 脚本代码…', text: this.scriptStore.scriptEditorContent })
+              .fontSize(10).fontColor(this.c.text).fontFamily('monospace').backgroundColor(this.c.input)
+              .borderRadius(UI_RADIUS_CONTROL).width('100%').height(150)
+              .onChange((v: string) => { this.onSetScriptEditorContent(v) })
+            if (this.scriptStore.scriptEditorStatus.length > 0) {
+              Text(this.scriptStore.scriptEditorStatus).fontSize(10).fontColor(this.c.sub).width('100%')
+            }
+            Row({ space: 6 }) {
+              Button('保存脚本').fontSize(11).fontColor(this.c.text).backgroundColor(this.c.bg)
+                .borderRadius(UI_RADIUS_CONTROL).height(30).padding({ left: 10, right: 10 })
+                .enabled(!this.scriptStore.scriptEditorBusy)
+                .onClick(() => { this.onSaveEditedScript(false) })
+              Button('保存并运行').fontSize(11).fontColor(this.c.onAccent).backgroundColor(this.c.accent)
+                .borderRadius(UI_RADIUS_CONTROL).height(30).padding({ left: 10, right: 10 })
+                .enabled(!this.scriptStore.scriptEditorBusy)
+                .onClick(() => { this.onSaveEditedScript(true) })
+              if (this.scriptStore.scriptEditorIsUser) {
+                Button('删除').fontSize(11).fontColor(this.c.textStrong).backgroundColor(this.c.error)
+                  .borderRadius(UI_RADIUS_CONTROL).height(30).padding({ left: 10, right: 10 })
+                  .enabled(!this.scriptStore.scriptEditorBusy)
+                  .onClick(() => { this.onDeleteEditedScript() })
+              }
+            }.width('100%')
+          }.width('100%').padding(10).backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL)
+        }
         if (this.scriptStore.scriptList.length === 0) {
           Text(I18n.t('msg_no_scripts')).fontSize(11).fontColor(this.c.sub).width('100%').padding({ left: 6 })
         }
@@ -80,9 +132,12 @@ export struct ScriptsPanel {
         Column({ space: 2 }) {
             ForEach(this.scriptStore.scriptList, (s: string) => {
               Column({ space: 0 }) {
-                Row() {
+                Row({ space: 6 }) {
                   Text(scriptZh(s)).fontSize(11).fontColor(this.c.text)
                     .fontWeight(FontWeight.Medium).layoutWeight(1)
+                  Button('编辑').fontSize(10).fontColor(this.c.sub).backgroundColor(this.c.input)
+                    .borderRadius(UI_RADIUS_CONTROL).height(22).padding({ left: 8, right: 8 })
+                    .onClick(() => { this.onEditScript(s) })
                   Polygon({ width: 9, height: 10 })
                     .points([[0, 0], [9, 5], [0, 10]])
                     .fill(this.c.dockActive)
@@ -188,11 +243,48 @@ export struct ScriptsPanel {
             .backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL)
         }, (item: RecordingEntry, idx: number) => item.file)
 
+        if (this.scriptStore.loadedRecordingCommands.length > 0) {
+          Column({ space: 6 }) {
+            Row({ space: 6 }) {
+              Text('已加载录制：' + this.scriptStore.loadedRecordingName + '（' + this.scriptStore.loadedRecordingCommands.length + ' 步）')
+                .fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.c.text).layoutWeight(1)
+              Button('保存修改').fontSize(10).fontColor(this.c.onAccent).backgroundColor(this.c.accent)
+                .borderRadius(UI_RADIUS_CONTROL).height(26).padding({ left: 8, right: 8 })
+                .onClick(() => { this.onSaveLoadedRecording() })
+              Button('关闭').fontSize(10).fontColor(this.c.sub).backgroundColor(this.c.input)
+                .borderRadius(UI_RADIUS_CONTROL).height(26).padding({ left: 8, right: 8 })
+                .onClick(() => { this.onCloseLoadedRecording() })
+            }.width('100%')
+            ForEach(this.scriptStore.loadedRecordingCommands, (cmd: RecordCmd, cIdx: number) => {
+              Row({ space: 6 }) {
+                Text('#' + (cIdx + 1).toString() + '  ' + cmd.c + (cmd.p.length > 0 ? ' · ' + cmd.p : ''))
+                  .fontSize(10).fontColor(this.c.sub).fontFamily('monospace')
+                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+                Button('移除').fontSize(9).fontColor(this.c.errorText).backgroundColor(this.c.input)
+                  .borderRadius(UI_RADIUS_CONTROL).height(22).padding({ left: 6, right: 6 })
+                  .onClick(() => { this.onRemoveLoadedRecordingStep(cIdx) })
+              }.width('100%')
+            }, (cmd: RecordCmd, cIdx: number) => cIdx.toString() + '_' + cmd.c + '_' + (cmd.t ?? 0).toString())
+          }.width('100%').padding(8).backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL)
+        }
+
         // ===== 直接屏幕录制 MP4 =====
         Row().width('100%').height(0.5).backgroundColor(this.c.border).margin({ top: 6, bottom: 6 })
         Text('屏幕视频（MP4）').fontSize(13).fontColor(this.c.text).width('100%').padding({ left: 6 })
-        Text('录制屏幕中的星图与交互界面；系统会在开始前显示录屏授权确认。默认不录麦克风。')
+        Text('开启「纯净模式」后将自动隐藏界面、面板与鼠标指针，获得无遮挡星空视频；按 Esc 键或双击屏幕右上角即可随时停止。')
           .fontSize(11).fontColor(this.c.sub).width('100%').padding({ left: 6, right: 6 }).maxLines(3)
+        Row({ space: 8 }) {
+          Text('纯净录屏（隐藏界面 UI）').fontSize(11).fontColor(this.c.text).layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.scriptStore.screenVideoHideUi })
+            .selectedColor(this.c.accent)
+            .onChange((isOn: boolean) => { this.onToggleScreenVideoHideUi(isOn) })
+        }.width('100%').padding({ left: 6, right: 6 })
+        Row({ space: 8 }) {
+          Text('录屏时隐藏鼠标指针（PC）').fontSize(11).fontColor(this.c.text).layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.scriptStore.screenVideoHideCursor })
+            .selectedColor(this.c.accent)
+            .onChange((isOn: boolean) => { this.onToggleScreenVideoHideCursor(isOn) })
+        }.width('100%').padding({ left: 6, right: 6 })
         Row({ space: 8 }) {
           Button(this.scriptStore.screenVideoRecording ? '停止并生成 MP4' : '开始录制 MP4')
             .fontSize(12).fontColor(this.c.textStrong)

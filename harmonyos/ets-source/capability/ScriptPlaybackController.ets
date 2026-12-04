@@ -284,17 +284,116 @@ export class ScriptPlaybackController {
     this.scriptStore.scriptMetadata = next
   }
 
-  // 按文件名载入录制并提示命令条数。
+  // 按文件名载入录制到步骤编辑器。
   loadRecordingByName(file: string, name: string): void {
     this.port.requestInteractive('loadRecording', file, (r: StellariumBridgeResponse) => {
       const resp = r as RecordingDetailResponse
       const cmds = resp.commands ?? []
       if (r.ok === true) {
-        this.hooks.flashHint('已加载录制：' + name + '（' + cmds.length + ' 条命令）')
+        this.scriptStore.loadedRecordingFile = file
+        this.scriptStore.loadedRecordingName = resp.name ?? name
+        this.scriptStore.loadedRecordingCommands = cmds.slice()
+        this.hooks.flashHint('已加载录制：' + (resp.name ?? name) + '（' + cmds.length + ' 条命令）')
       } else {
         this.hooks.flashHint('加载录制失败')
       }
     })
+  }
+
+  // ===== 内置 .ssc 脚本编辑器 =====
+  openNewScriptEditor(): void {
+    this.scriptStore.scriptEditorOpen = true
+    this.scriptStore.scriptEditorFile = 'my_tour.ssc'
+    this.scriptStore.scriptEditorIsUser = true
+    this.scriptStore.scriptEditorStatus = '新建用户脚本（保存后将出现在脚本列表）'
+    this.scriptStore.scriptEditorContent =
+      '// Name: 我的星空漫游\n' +
+      '// Description: 自定义观星演示脚本\n' +
+      'core.setDate("2026-12-15T14:30:00", "utc");\n' +
+      'core.selectObjectByName("Alnilam", false);\n' +
+      'StelMovementMgr.setFlagTracking(true);\n' +
+      'StelMovementMgr.zoomTo(55, 2.5);\n' +
+      'core.wait(3);\n'
+  }
+
+  openScriptForEdit(filename: string): void {
+    if (this.scriptStore.scriptEditorBusy) { return }
+    this.scriptStore.scriptEditorBusy = true
+    this.port.requestInteractive('readScript', filename, (r: StellariumBridgeResponse) => {
+      this.scriptStore.scriptEditorBusy = false
+      if (r.ok === true && typeof r.content === 'string') {
+        const isUser = r.isUserScript === true
+        this.scriptStore.scriptEditorOpen = true
+        this.scriptStore.scriptEditorIsUser = isUser
+        this.scriptStore.scriptEditorFile = isUser ? filename : ('custom_' + filename)
+        this.scriptStore.scriptEditorContent = r.content as string
+        this.scriptStore.scriptEditorStatus = isUser
+          ? '正在编辑用户脚本：' + filename
+          : '内置脚本已加载为副本，保存后存为用户脚本'
+      } else {
+        this.hooks.flashHint('读取脚本失败：' + (r.error ?? '未知错误'))
+      }
+    }, () => {
+      this.scriptStore.scriptEditorBusy = false
+      this.hooks.flashHint('读取脚本超时')
+    })
+  }
+
+  saveEditedScript(runAfterSave: boolean): void {
+    const file = this.scriptStore.scriptEditorFile.trim()
+    const content = this.scriptStore.scriptEditorContent
+    if (content.trim().length === 0) {
+      this.scriptStore.scriptEditorStatus = '脚本内容不能为空'
+      return
+    }
+    this.scriptStore.scriptEditorBusy = true
+    const payload = JSON.stringify({ file: file.length > 0 ? file : 'custom_script.ssc', content: content })
+    this.port.requestInteractive('saveScript', payload, (r: StellariumBridgeResponse) => {
+      this.scriptStore.scriptEditorBusy = false
+      if (r.ok === true) {
+        const savedFile = typeof r.file === 'string' && r.file.length > 0 ? r.file : file
+        this.scriptStore.scriptEditorFile = savedFile
+        this.scriptStore.scriptEditorIsUser = true
+        this.scriptStore.scriptEditorStatus = '已保存：' + savedFile
+        this.hooks.flashHint('脚本已保存：' + savedFile)
+        this.loadScriptList()
+        if (runAfterSave && savedFile.length > 0) {
+          this.playScriptByName(savedFile)
+        }
+      } else {
+        this.scriptStore.scriptEditorStatus = '保存失败：' + (r.error ?? '未知错误')
+        this.hooks.flashHint(this.scriptStore.scriptEditorStatus)
+      }
+    }, () => {
+      this.scriptStore.scriptEditorBusy = false
+      this.hooks.flashHint('保存脚本超时')
+    })
+  }
+
+  deleteEditedScript(): void {
+    const file = this.scriptStore.scriptEditorFile.trim()
+    if (!this.scriptStore.scriptEditorIsUser || file.length === 0) {
+      this.hooks.flashHint('仅支持删除用户自建脚本')
+      return
+    }
+    this.port.requestInteractive('deleteScript', file, (r: StellariumBridgeResponse) => {
+      if (r.ok === true) {
+        this.scriptStore.scriptEditorOpen = false
+        this.scriptStore.scriptEditorFile = ''
+        this.scriptStore.scriptEditorContent = ''
+        this.scriptStore.scriptEditorIsUser = false
+        this.scriptStore.scriptEditorStatus = ''
+        this.hooks.flashHint('已删除用户脚本：' + file)
+        this.loadScriptList()
+      } else {
+        this.hooks.flashHint('删除失败：' + (r.error ?? '未知错误'))
+      }
+    })
+  }
+
+  closeScriptEditor(): void {
+    this.scriptStore.scriptEditorOpen = false
+    this.scriptStore.scriptEditorStatus = ''
   }
 
   // 视频帧序列录制状态轮询。

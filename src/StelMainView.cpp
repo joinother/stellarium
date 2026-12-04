@@ -2207,6 +2207,41 @@ QJsonObject lx200GotoTarget(const QString& payload, bool sync)
 	return result;
 }
 
+static GLuint s_ohosReadbackFBO = 0;
+static GLuint s_ohosReadbackTex = 0;
+static int s_ohosReadbackW = 0;
+static int s_ohosReadbackH = 0;
+
+static QImage captureOhosReadbackImage(QOpenGLFunctions* gl)
+{
+	if (!gl || s_ohosReadbackFBO == 0 || s_ohosReadbackW <= 0 || s_ohosReadbackH <= 0)
+		return QImage();
+	const int w = s_ohosReadbackW;
+	const int h = s_ohosReadbackH;
+	GLint prevReadFbo = 0;
+	gl->glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prevReadFbo);
+	QByteArray rgba(w * h * 4, Qt::Uninitialized);
+	gl->glPixelStorei(GL_PACK_ALIGNMENT, 1);
+	gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, s_ohosReadbackFBO);
+	gl->glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+	gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(prevReadFbo));
+	if (gl->glGetError() != GL_NO_ERROR)
+		return QImage();
+	// Flip vertically (OpenGL bottom-left origin -> QImage top-left) and force opaque RGBX8888.
+	QImage out(w, h, QImage::Format_RGBX8888);
+	const int stride = w * 4;
+	const unsigned char* src = reinterpret_cast<const unsigned char*>(rgba.constData());
+	for (int y = 0; y < h; ++y)
+	{
+		unsigned char* dst = out.scanLine(y);
+		const unsigned char* row = src + (h - 1 - y) * stride;
+		memcpy(dst, row, static_cast<size_t>(stride));
+		for (int x = 3; x < stride; x += 4)
+			dst[x] = 255;
+	}
+	return out;
+}
+
 void submitOhosFramebuffer(QOpenGLFunctions* gl)
 {
 	static int paintCounter = 0;
@@ -2272,10 +2307,10 @@ void submitOhosFramebuffer(QOpenGLFunctions* gl)
 	const int readH = qMax(1, int(height * readbackScale));
 
 	// Create downsample FBO + texture (once)
-	static GLuint s_readbackFBO = 0;
-	static GLuint s_readbackTex = 0;
-	static int s_readbackW = 0;
-	static int s_readbackH = 0;
+	GLuint& s_readbackFBO = s_ohosReadbackFBO;
+	GLuint& s_readbackTex = s_ohosReadbackTex;
+	int& s_readbackW = s_ohosReadbackW;
+	int& s_readbackH = s_ohosReadbackH;
 	if (s_readbackFBO == 0 || s_readbackW != readW || s_readbackH != readH)
 	{
 		if (s_readbackFBO == 0)
@@ -6502,7 +6537,9 @@ static QList<RecordingItem> recordingsList()
 struct VideoRecorder
 {
 	bool recording = false;
+	bool capturing = false;
 	QString dir;
+	QString format = QStringLiteral("jpg");
 	int fps = 1;
 	int attemptedFrames = 0;
 	int frameCount = 0;
@@ -6514,7 +6551,7 @@ static VideoRecorder g_videoRecorder;
 
 static void videoCaptureFrame()
 {
-	if (!g_videoRecorder.recording)
+	if (!g_videoRecorder.recording || g_videoRecorder.capturing)
 		return;
 	if (g_videoRecorder.attemptedFrames >= g_videoRecorder.maxFrames)
 	{
@@ -6523,7 +6560,23 @@ static void videoCaptureFrame()
 			g_videoRecorder.timer->stop();
 		return;
 	}
+	g_videoRecorder.capturing = true;
 	const QString prefix = QString("frame_%1").arg(g_videoRecorder.attemptedFrames++, 5, 10, QChar('0'));
+#if defined(__OHOS__)
+	QImage img = StelMainView::getInstance().captureOhosSkyImage(false);
+	const QString framePath = QDir(g_videoRecorder.dir).filePath(prefix + "." + g_videoRecorder.format);
+	bool ok = false;
+	if (!img.isNull())
+	{
+		QImageWriter writer(framePath);
+		writer.setQuality(90);
+		ok = writer.write(img);
+	}
+	if (ok)
+		++g_videoRecorder.frameCount;
+	else
+		++g_videoRecorder.failedFrames;
+#else
 	StelMainView::getInstance().saveScreenShot(prefix, g_videoRecorder.dir, true);
 	const QString format = StelMainView::getInstance().getScreenshotFormat();
 	const QFileInfo frame(QDir(g_videoRecorder.dir).filePath(prefix + "." + format));
@@ -6531,6 +6584,8 @@ static void videoCaptureFrame()
 		++g_videoRecorder.frameCount;
 	else
 		++g_videoRecorder.failedFrames;
+#endif
+	g_videoRecorder.capturing = false;
 }
 
 static QString videosDir()
@@ -6575,7 +6630,7 @@ static QJsonObject archiveVideoFrames()
 	manifest["fps"] = g_videoRecorder.fps;
 	manifest["frameCount"] = countVideoFrames(g_videoRecorder.dir);
 	manifest["failedFrames"] = g_videoRecorder.failedFrames;
-	manifest["format"] = StelMainView::getInstance().getScreenshotFormat();
+	manifest["format"] = g_videoRecorder.format;
 	writer.addFile("manifest.json", QJsonDocument(manifest).toJson(QJsonDocument::Indented));
 	const QStringList frames = source.entryList(QStringList() << "frame_*.jpg" << "frame_*.jpeg" << "frame_*.png", QDir::Files, QDir::Name);
 	for (const QString& frameName : frames)
@@ -12304,6 +12359,130 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			result["ok"] = true;
 			result["file"] = sourceInfo.fileName();
 			result["path"] = destinationPath;
+			return result;
+		}
+
+		if (commandName == "readScript")
+		{
+			const QString reqFile = QFileInfo(arg.trimmed()).fileName();
+			if (reqFile.isEmpty() || !reqFile.endsWith(QStringLiteral(".ssc"), Qt::CaseInsensitive))
+			{
+				result["ok"] = false;
+				result["error"] = "invalid script filename";
+				return result;
+			}
+			const QString userScriptPath = StelFileMgr::getUserDir() + QStringLiteral("/scripts/") + reqFile;
+			QString resolvedPath;
+			bool isUserScript = false;
+			if (QFileInfo::exists(userScriptPath))
+			{
+				resolvedPath = userScriptPath;
+				isUserScript = true;
+			}
+			else
+			{
+				resolvedPath = StelFileMgr::findFile(QStringLiteral("scripts/") + reqFile);
+			}
+			if (resolvedPath.isEmpty() || !QFileInfo::exists(resolvedPath))
+			{
+				result["ok"] = false;
+				result["error"] = "script not found";
+				return result;
+			}
+			QFile sf(resolvedPath);
+			if (!sf.open(QIODevice::ReadOnly | QIODevice::Text))
+			{
+				result["ok"] = false;
+				result["error"] = "cannot open script";
+				return result;
+			}
+			const QByteArray raw = sf.read(2 * 1024 * 1024);
+			sf.close();
+			result["ok"] = true;
+			result["file"] = reqFile;
+			result["path"] = resolvedPath;
+			result["isUserScript"] = isUserScript;
+			result["content"] = QString::fromUtf8(raw);
+			return result;
+		}
+
+		if (commandName == "saveScript")
+		{
+			QString fileName;
+			QString content;
+			const QJsonDocument doc = QJsonDocument::fromJson(arg.toUtf8());
+			if (doc.isObject())
+			{
+				fileName = doc.object().value(QStringLiteral("file")).toString().trimmed();
+				content = doc.object().value(QStringLiteral("content")).toString();
+			}
+			else
+			{
+				const int sep = arg.indexOf('|');
+				if (sep > 0)
+				{
+					fileName = arg.left(sep).trimmed();
+					content = arg.mid(sep + 1);
+				}
+			}
+			fileName = QFileInfo(fileName).fileName();
+			fileName.replace('/', '_').replace('\\', '_').replace(':', '_').replace(' ', '_');
+			if (fileName.isEmpty())
+				fileName = QStringLiteral("custom_") + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss")) + QStringLiteral(".ssc");
+			if (!fileName.endsWith(QStringLiteral(".ssc"), Qt::CaseInsensitive))
+				fileName += QStringLiteral(".ssc");
+			const QByteArray bytes = content.toUtf8();
+			if (bytes.isEmpty() || bytes.size() > 2 * 1024 * 1024)
+			{
+				result["ok"] = false;
+				result["error"] = "script content must be between 1 byte and 2 MiB";
+				return result;
+			}
+			const QString scriptDir = StelFileMgr::getUserDir() + QStringLiteral("/scripts");
+			if (!QDir().mkpath(scriptDir))
+			{
+				result["ok"] = false;
+				result["error"] = "cannot create user script directory";
+				return result;
+			}
+			const QString destPath = scriptDir + QStringLiteral("/") + fileName;
+			QFile outFile(destPath);
+			if (!outFile.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
+			{
+				result["ok"] = false;
+				result["error"] = "cannot write script file";
+				return result;
+			}
+			const qint64 written = outFile.write(bytes);
+			outFile.close();
+			result["ok"] = written == bytes.size();
+			result["file"] = fileName;
+			result["path"] = destPath;
+			result["bytes"] = written;
+			return result;
+		}
+
+		if (commandName == "deleteScript")
+		{
+			const QString reqFile = QFileInfo(arg.trimmed()).fileName();
+			if (reqFile.isEmpty() || !reqFile.endsWith(QStringLiteral(".ssc"), Qt::CaseInsensitive))
+			{
+				result["ok"] = false;
+				result["error"] = "invalid script filename";
+				return result;
+			}
+			const QString userScriptPath = StelFileMgr::getUserDir() + QStringLiteral("/scripts/") + reqFile;
+			if (!QFileInfo::exists(userScriptPath))
+			{
+				result["ok"] = false;
+				result["error"] = "only user scripts can be deleted";
+				return result;
+			}
+			const bool removed = QFile::remove(userScriptPath);
+			result["ok"] = removed;
+			result["file"] = reqFile;
+			if (!removed)
+				result["error"] = "cannot remove script";
 			return result;
 		}
 
@@ -27361,9 +27540,39 @@ void StelMainView::saveScreenShot(const QString& filePrefix, const QString& save
 	emit screenshotRequested();
 }
 
+#if defined(__OHOS__)
+QImage StelMainView::captureOhosSkyImage(bool refreshFrame)
+{
+	if (!glWidget || !glWidget->context())
+		return QImage();
+	if (refreshFrame || s_ohosReadbackFBO == 0 || s_ohosReadbackW <= 0 || s_ohosReadbackH <= 0)
+		renderOhosFrameNow();
+	glWidget->makeCurrent();
+	QOpenGLContext* currentContext = QOpenGLContext::currentContext();
+	if (!currentContext)
+		return QImage();
+	QImage img = captureOhosReadbackImage(currentContext->functions());
+	if (!img.isNull() && flagInvertScreenShotColors)
+		img.invertPixels();
+	return img;
+}
+#endif
+
 void StelMainView::doScreenshot(void)
 {
 	QFileInfo shotDir;
+#if defined(__OHOS__)
+	// On OpenHarmony, the live sky (including aurora, star trails, spectral lens,
+	// mist horizon, and GPU night-vision tint) is rendered exclusively by renderOhosFrameNow()
+	// into s_ohosReadbackFBO. Reading directly from that FBO produces a crisp, pure-sky
+	// frame with zero ArkUI chrome instead of the empty black QGraphicsScene FBO.
+	QImage im = captureOhosSkyImage(true);
+	if (im.isNull())
+	{
+		qWarning() << "OHOS screenshot capture returned empty image! Aborting.";
+		return;
+	}
+#else
 	// Make a screenshot which may be larger than the current window. This is harder than you would think:
 	// fbObj the framebuffer governs size of the target image, that's the easy part, but it also has its limits.
 	// However, the GUI parts need to be placed properly,
@@ -27501,6 +27710,7 @@ void StelMainView::doScreenshot(void)
 	}
 	if (flagInvertScreenShotColors)
 		im.invertPixels();
+#endif
 
 	if (StelFileMgr::getScreenshotDir().isEmpty())
 	{

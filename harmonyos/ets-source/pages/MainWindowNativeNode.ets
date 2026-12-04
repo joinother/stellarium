@@ -4,6 +4,7 @@ import { sensor } from '@kit.SensorServiceKit'
 import { curves, window } from '@kit.ArkUI'
 import { uniformTypeDescriptor as utd } from '@kit.ArkData'
 import { media } from '@kit.MediaKit'
+import { pointer } from '@kit.InputKit'
 import { photoAccessHelper } from '@kit.MediaLibraryKit'
 import { systemShare } from '@kit.ShareKit'
 import { privacyManager } from '@kit.AppGalleryKit'
@@ -871,6 +872,16 @@ class HostMediaPort implements MediaPort {
     } catch (error) {
       hilog.error(0x0000, 'StellariumArkUI', 'Save video to gallery failed: %{public}s', String(error))
       return false
+    }
+  }
+
+  setPointerVisible(visible: boolean): void {
+    try {
+      if (canIUse('SystemCapability.MultimodalInput.Input.Pointer')) {
+        pointer.setPointerVisibleSync(visible)
+      }
+    } catch (error) {
+      hilog.warn(0x0000, 'StellariumArkUI', 'setPointerVisible failed: %{public}s', String(error))
     }
   }
 }
@@ -7297,7 +7308,27 @@ export struct WindowNativeNode {
     this.skyInputCtl().handleSkyMouse(event)
   }
 
+  private lastCleanStopTapAt: number = 0
+
+  private isCleanScreenRecording(): boolean {
+    return this.scriptStore.screenVideoRecording && this.scriptStore.screenVideoHideUi
+  }
+
+  private handleCleanStopCornerTap(): void {
+    const now = Date.now()
+    if (now - this.lastCleanStopTapAt <= 450) {
+      this.lastCleanStopTapAt = 0
+      void this.recordingCtl().stopScreenVideoRecording()
+      return
+    }
+    this.lastCleanStopTapAt = now
+  }
+
   private handleSkyKeyboard(event: KeyEvent, panelOnly: boolean = false): boolean {
+    if (event.type === KeyType.Down && event.keyCode === 2070 && this.scriptStore.screenVideoRecording) {
+      void this.recordingCtl().stopScreenVideoRecording()
+      return true
+    }
     if (event.type === KeyType.Down && this.startupChoreographyActive) {
       this.skipStageBChoreography()
     }
@@ -11481,14 +11512,14 @@ export struct WindowNativeNode {
           })
         }
       }
-      if (!this.scriptStore.scriptPlaybackVisible(this.guideStore.guideState.active) && this.tools.recording && !this.tools.recordingUiExpanded) {
+      if (!this.scriptStore.scriptPlaybackVisible(this.guideStore.guideState.active) && ((this.tools.recording && !this.tools.recordingUiExpanded) || this.isCleanScreenRecording())) {
         RecordingFocusShell({
           onSkyTouch: (event: TouchEvent) => { this.handleSkySurfaceTouch(event) },
           onSkyMouse: (event: MouseEvent) => { this.handleSkySurfaceMouse(event) },
           onSkyAxis: (event: AxisEvent) => { this.skyInputCtl().handleSkyAxis(event) }
         })
       }
-      if (!this.scriptStore.scriptPlaybackVisible(this.guideStore.guideState.active) && !(this.tools.recording && !this.tools.recordingUiExpanded) && !this.polarScopeStore.polarScopeVisible) {
+      if (!this.scriptStore.scriptPlaybackVisible(this.guideStore.guideState.active) && !(this.tools.recording && !this.tools.recordingUiExpanded) && !this.isCleanScreenRecording() && !this.polarScopeStore.polarScopeVisible) {
         Stack() {
           if (this.isFoldHoverLayout) {
             Stack() {
@@ -11929,7 +11960,7 @@ export struct WindowNativeNode {
           .zIndex(3)
           .hitTestBehavior(HitTestMode.Default)
       }
-      if (!this.scriptStore.scriptPlaybackVisible(this.guideStore.guideState.active) && this.tools.recording) {
+      if (!this.scriptStore.scriptPlaybackVisible(this.guideStore.guideState.active) && this.tools.recording && !this.isCleanScreenRecording()) {
         RecordingControlBar({
           store: this.tools, recordCount: this.scriptStore.recordCount, skyWidth: this.skyWidth, safeTop: this.scriptControlSafeTop(),
           onToggleUi: () => { this.scriptPlaybackCtl().toggleRecordingUi() },
@@ -11937,7 +11968,34 @@ export struct WindowNativeNode {
           onStop: () => { this.recordingCtl().stopRecording() }
         })
       }
-      if (!this.scriptStore.scriptPlaybackVisible(this.guideStore.guideState.active) && (!this.tools.recording || this.tools.recordingUiExpanded)) {
+      if (this.scriptStore.screenVideoRecording && this.scriptStore.screenVideoHideUi) {
+        // 纯净录屏模式下零视觉污染的隐形停止热区：双击屏幕右上角即可停止并弹出导出选项（PC 也可直接按 Esc）。
+        Stack() { }
+          .width(72)
+          .height(72)
+          .position({ x: Math.max(0, this.skyWidth - 72), y: 0 })
+          .backgroundColor(Color.Transparent)
+          .hitTestBehavior(HitTestMode.Default)
+          .zIndex(140)
+          .onClick(() => { this.handleCleanStopCornerTap() })
+      } else if (this.scriptStore.screenVideoRecording && !this.scriptStore.screenVideoHideUi) {
+        Row({ space: 8 }) {
+          Circle({ width: 8, height: 8 }).fill(this.hostSlots().error)
+          Text('正在录制 MP4').fontSize(12).fontColor(this.hostSlots().textStrong)
+          Button('停止并生成')
+            .fontSize(11).fontColor(this.hostSlots().onAccent).backgroundColor(this.hostSlots().error)
+            .borderRadius(UI_RADIUS_CONTROL).height(30).padding({ left: 10, right: 10 })
+            .onClick(() => { void this.recordingCtl().stopScreenVideoRecording() })
+        }
+          .padding({ left: 12, right: 8, top: 6, bottom: 6 })
+          .backgroundColor(this.hostSlots().overlayPanel)
+          .backdropBlur(24)
+          .border({ width: 1, color: this.hostSlots().errorBg })
+          .borderRadius(UI_RADIUS_PANEL)
+          .position({ x: Math.max(12, (this.skyWidth - 216) / 2), y: this.scriptControlSafeTop() })
+          .zIndex(135)
+      }
+      if (!this.scriptStore.scriptPlaybackVisible(this.guideStore.guideState.active) && (!this.tools.recording || this.tools.recordingUiExpanded) && !this.isCleanScreenRecording()) {
         if (this.polarScopeStore.polarScopeVisible) {
             PolarScopeOverlay({
               polarScopeStore: this.polarScopeStore,
@@ -13772,18 +13830,30 @@ export struct WindowNativeNode {
         onStartGuide: (id: string) => { this.guideCtl().executeGuideRequest('startGuide', id) },
         onStopPlayback: () => { this.scriptPlaybackCtl().stopScriptPlayback() },
         onImportScript: () => { this.scriptPlaybackCtl().importScriptFile() },
+        onNewScript: () => { this.scriptPlaybackCtl().openNewScriptEditor() },
+        onEditScript: (name: string) => { this.scriptPlaybackCtl().openScriptForEdit(name) },
+        onSetScriptEditorFile: (value: string) => { this.scriptStore.scriptEditorFile = value },
+        onSetScriptEditorContent: (value: string) => { this.scriptStore.scriptEditorContent = value },
+        onSaveEditedScript: (runAfterSave: boolean) => { this.scriptPlaybackCtl().saveEditedScript(runAfterSave) },
+        onDeleteEditedScript: () => { this.scriptPlaybackCtl().deleteEditedScript() },
+        onCloseScriptEditor: () => { this.scriptPlaybackCtl().closeScriptEditor() },
         onPlayScript: (name: string) => { this.scriptPlaybackCtl().playScriptByName(name) },
         onToggleRecording: () => { this.tools.recording ? this.recordingCtl().stopRecording() : this.recordingCtl().startRecording() },
         onSaveRecording: () => { this.recordingCtl().saveCurrentRecording() },
         onSetRecordName: (value: string) => { this.scriptStore.recordName = value },
         onPlayRecording: (file: string) => { this.recordingCtl().playRecording(file) },
         onLoadRecording: (file: string, name: string) => { this.scriptPlaybackCtl().loadRecordingByName(file, name) },
+        onRemoveLoadedRecordingStep: (index: number) => { this.recordingCtl().removeLoadedRecordingStep(index) },
+        onSaveLoadedRecording: () => { this.recordingCtl().saveLoadedRecordingEdits() },
+        onCloseLoadedRecording: () => { this.recordingCtl().closeLoadedRecordingEditor() },
         onShareRecording: (rec: RecordingEntry, idx: number) => {
           shareFile(this.hostMediaPort, this.hostPlatformPort, rec.path ?? '', utd.UniformDataType.PLAIN_TEXT, rec.name,
             'Stellarium 操作录制', 'recording-share-' + idx.toString(),
             { flashHint: (text: ResourceStr): void => this.flashHint(text), isExpandedLayout: (): boolean => this.isExpandedLayout })
         },
         onDeleteRecording: (file: string) => { this.recordingCtl().deleteRecording(file) },
+        onToggleScreenVideoHideUi: (value: boolean) => { this.scriptStore.screenVideoHideUi = value },
+        onToggleScreenVideoHideCursor: (value: boolean) => { this.scriptStore.screenVideoHideCursor = value },
         onToggleScreenVideo: () => {
           if (this.scriptStore.screenVideoRecording) this.recordingCtl().stopScreenVideoRecording()
           else this.recordingCtl().startScreenVideoRecording()

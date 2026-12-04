@@ -86,6 +86,11 @@ export class RecordingController {
     if (this.scriptStore.replaying) {
       this.finishRecordingReplay('回放已结束')
     }
+    if (this.scriptStore.screenVideoRecording || this.mediaPort.hasActiveScreenCapture()) {
+      this.scriptStore.screenVideoRecording = false
+      void this.mediaPort.stopScreenCapture()
+    }
+    this.mediaPort.setPointerVisible(true)
     this.tools.recording = false
     this.tools.recordingPaused = false
   }
@@ -392,36 +397,84 @@ export class RecordingController {
   private onScreenCaptureState(state: ScreenCaptureState): void {
     if (state === ScreenCaptureState.Started) {
       this.scriptStore.screenVideoRecording = true
-      this.scriptStore.screenVideoStatus = '正在录制 MP4'
+      this.scriptStore.screenVideoStatus = this.scriptStore.screenVideoHideUi
+        ? '纯净录屏中（按 Esc 或双击右上角停止）'
+        : '正在录制 MP4'
+      if (this.scriptStore.screenVideoHideUi) {
+        this.hooks.hidePanelAndInfo()
+      }
+      if (this.scriptStore.screenVideoHideCursor) {
+        this.mediaPort.setPointerVisible(false)
+      }
     } else if (state === ScreenCaptureState.Canceled) {
-      void this.finalizeScreenVideo('用户取消了录屏授权')
+      void this.finalizeScreenVideo('用户取消了录屏授权', false)
     } else if (state === ScreenCaptureState.StoppedByUser) {
-      void this.finalizeScreenVideo('MP4 已生成，可保存到相册或分享')
+      void this.finalizeScreenVideo('MP4 已生成，可保存到相册或分享', true)
     } else {
-      void this.finalizeScreenVideo('录屏已被系统中断，已保留现有视频')
+      void this.finalizeScreenVideo('录屏已被系统中断，已保留现有视频', true)
     }
   }
 
-  private async finalizeScreenVideo(message: string): Promise<void> {
+  private async finalizeScreenVideo(message: string, reopenPanel: boolean = false): Promise<void> {
     if (this.scriptStore.screenCaptureFinalizing) { return }
     this.scriptStore.screenCaptureFinalizing = true
+    this.mediaPort.setPointerVisible(true)
     await this.mediaPort.releaseScreenCapture()
     this.scriptStore.screenVideoRecording = false
     this.scriptStore.screenVideoBytes = this.scriptStore.screenVideoPath.length > 0 ? this.mediaPort.fileSize(this.scriptStore.screenVideoPath) : 0
     this.scriptStore.screenVideoStatus = this.scriptStore.screenVideoBytes > 0 ? message : '录屏没有生成有效视频'
     this.scriptStore.screenCaptureFinalizing = false
     this.hooks.flashHint(this.scriptStore.screenVideoStatus)
+    if (reopenPanel) {
+      this.hooks.openScriptsPanel()
+    }
   }
 
   async stopScreenVideoRecording(): Promise<void> {
     if (!this.mediaPort.hasActiveScreenCapture() || this.scriptStore.screenCaptureFinalizing) { return }
     this.scriptStore.screenCaptureFinalizing = true
+    this.mediaPort.setPointerVisible(true)
     await this.mediaPort.stopScreenCapture()
     this.scriptStore.screenVideoRecording = false
     this.scriptStore.screenVideoBytes = this.mediaPort.fileSize(this.scriptStore.screenVideoPath)
     this.scriptStore.screenVideoStatus = this.scriptStore.screenVideoBytes > 0 ? 'MP4 已生成，可保存到相册或分享' : '录屏没有生成有效视频'
     this.scriptStore.screenCaptureFinalizing = false
     this.hooks.flashHint(this.scriptStore.screenVideoStatus)
+    this.hooks.openScriptsPanel()
+  }
+
+  // ===== 已加载录制步骤编辑与转存 =====
+  removeLoadedRecordingStep(index: number): void {
+    if (index < 0 || index >= this.scriptStore.loadedRecordingCommands.length) { return }
+    const next: Array<RecordCmd> = []
+    for (let i = 0; i < this.scriptStore.loadedRecordingCommands.length; i++) {
+      if (i !== index) { next.push(this.scriptStore.loadedRecordingCommands[i]) }
+    }
+    this.scriptStore.loadedRecordingCommands = next
+  }
+
+  saveLoadedRecordingEdits(): void {
+    const name = this.scriptStore.loadedRecordingName.trim()
+    if (name.length === 0 || this.scriptStore.loadedRecordingCommands.length === 0) {
+      this.hooks.flashHint('没有可保存的录制命令')
+      return
+    }
+    const safeName = name.replace(/\|/g, '_').replace(/\n/g, ' ')
+    const payload = safeName + '|' + JSON.stringify(this.scriptStore.loadedRecordingCommands)
+    this.port.requestInteractive('saveRecording', payload, (r: StellariumBridgeResponse) => {
+      if (r.ok === true) {
+        this.hooks.flashHint('已更新录制：' + (r.name ?? name))
+        this.hooks.loadRecordings()
+      } else {
+        this.hooks.flashHint('保存录制失败：' + (r.error ?? '未知错误'))
+      }
+    })
+  }
+
+  closeLoadedRecordingEditor(): void {
+    this.scriptStore.loadedRecordingFile = ''
+    this.scriptStore.loadedRecordingName = ''
+    this.scriptStore.loadedRecordingCommands = []
   }
 
   // authorized = 用户在 SaveButton 上授予了临时相册写权限（宿主侧 SaveButtonOnClickResult.SUCCESS）。

@@ -164,6 +164,9 @@ public slots:
 	//! @arg overwrite if true, @arg filePrefix is used as filename, and existing file will be overwritten.
 	//! @note To set file type, use setScreenshotFormat() first.
 	void saveScreenShot(const QString& filePrefix="stellarium-", const QString& saveDir="", const bool overwrite=false);
+#if defined(__OHOS__)
+	QImage captureOhosSkyImage(bool refreshFrame = false);
+#endif
 	//! @arg filetype is the preferred file type (ending) like "png", "jpg", "bmp" etc.
 	//! The supported filetypes depend on the underlying Qt version.
 	//! The most popular may be PNG, JPG/JPEG, BMP, TIF (LZW compressed), TIFF (uncompressed), WEBP,
