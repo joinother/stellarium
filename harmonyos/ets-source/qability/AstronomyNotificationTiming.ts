@@ -49,9 +49,9 @@ export const SUBSCRIPTION_PRESETS: SubscriptionPresetDefinition[] = [
     id: 'recommended',
     labelZh: '观星推荐',
     labelEn: 'Recommended',
-    summaryZh: '流星雨、亮彗星突发天象、火箭发射、行星冲合与空间站，按最佳窗口提醒',
-    summaryEn: 'Meteors, comets/aurora alerts, rocket launches, planets & space stations',
-    flags: { meteor: true, planet: true, moon: true, solarTerm: false, satellite: true, rocket: true, transient: true, highlightOnly: true },
+    summaryZh: '流星雨、亮彗星与极光突发、行星冲合与空间站，按最佳窗口提醒',
+    summaryEn: 'Meteors, comets/aurora alerts, planets & space stations',
+    flags: { meteor: true, planet: true, moon: true, solarTerm: false, satellite: true, rocket: false, transient: true, highlightOnly: true },
     passLeadMinutes: 10,
     timingMode: 'smart',
     dndEnabled: true,
@@ -61,9 +61,9 @@ export const SUBSCRIPTION_PRESETS: SubscriptionPresetDefinition[] = [
     id: 'stations',
     labelZh: '追空间站',
     labelEn: 'Space Stations',
-    summaryZh: '专注国际空间站、天宫可见过境与重点火箭发射提醒，自动避开深夜',
-    summaryEn: 'ISS & Tiangong passes plus major rocket launches with quiet hours',
-    flags: { meteor: false, planet: false, moon: false, solarTerm: false, satellite: true, rocket: true, transient: false, highlightOnly: false },
+    summaryZh: '专注国际空间站与天宫可见过境提醒，自动避开深夜',
+    summaryEn: 'ISS & Tiangong visible passes with quiet hours',
+    flags: { meteor: false, planet: false, moon: false, solarTerm: false, satellite: true, rocket: false, transient: false, highlightOnly: false },
     passLeadMinutes: 10,
     timingMode: 'smart',
     dndEnabled: true,
@@ -111,6 +111,7 @@ export interface TimingEventInput {
   isSupermoon?: boolean
   separationDegrees?: number
   observerPlanet?: string
+  showerCode?: string
   satMaxAlt?: number
   remoteHighlight?: boolean
 }
@@ -152,20 +153,42 @@ export function topicOfEventKind(kind: string): NotificationTopicId {
   if (kind === 'meteor-peak') return 'meteor'
   if (kind === 'moon-phase' || kind === 'companion-phase') return 'moon'
   if (kind === 'solar-term' || kind === 'planetary-season') return 'solar_term'
+  if (kind === 'rocket-launch' || kind === 'spaceflight') return 'rocket'
+  if (kind === 'comet-event' || kind === 'comet-alert' || kind === 'aurora-alert' || kind === 'transient') return 'transient'
   return 'planet'
 }
+
+const MAJOR_METEOR_SHOWER_CODES: string[] = ['QUA', 'LYR', 'ETA', 'SDA', 'PER', 'ORI', 'LEO', 'GEM', 'URS']
+const MAJOR_METEOR_TITLE_KEYWORDS: string[] = [
+  '象限仪', 'quadrantid', '天琴', 'lyrid', '宝瓶座η', 'eta aquariid', '宝瓶座δ', 'delta aquariid',
+  '英仙', 'perseid', '猎户', 'orionid', '狮子', 'leonid', '双子', 'geminid', '小熊', 'ursid'
+]
 
 export function isMajorAstronomyEvent(event: TimingEventInput): boolean {
   if (event.remoteHighlight === true || event.kind === 'aurora-alert' ||
     event.kind === 'comet-event' || event.kind === 'spaceflight' || event.kind === 'transient') {
     return true
   }
-  if (event.kind === 'meteor-peak' || event.kind === 'solar-eclipse' ||
-    event.kind === 'lunar-eclipse' || event.kind === 'companion-eclipse') {
+  if (event.kind === 'solar-eclipse' || event.kind === 'lunar-eclipse' || event.kind === 'companion-eclipse') {
     return true
+  }
+  if (event.kind === 'meteor-peak') {
+    const code = (event.showerCode ?? '').trim().toUpperCase()
+    if (code.length > 0) return MAJOR_METEOR_SHOWER_CODES.includes(code)
+    const lowerTitle = event.title.toLowerCase()
+    return MAJOR_METEOR_TITLE_KEYWORDS.some((kw: string) => lowerTitle.includes(kw))
   }
   if (event.kind === 'moon-phase' || event.kind === 'companion-phase') {
     return event.isSupermoon === true || event.phaseIndex === 0 || event.phaseIndex === 2
+  }
+  if (event.kind === 'solar-term' || event.kind === 'planetary-season') {
+    if (event.phaseIndex === 5 || event.phaseIndex === 11 || event.phaseIndex === 17 || event.phaseIndex === 23) {
+      return true
+    }
+    const lowerTitle = event.title.toLowerCase()
+    return event.title.includes('春分') || event.title.includes('夏至') ||
+      event.title.includes('秋分') || event.title.includes('冬至') ||
+      lowerTitle.includes('equinox') || lowerTitle.includes('solstice')
   }
   if (event.kind === 'planetary-event') {
     const sub = (event.subtype ?? '').toLowerCase()
@@ -181,6 +204,8 @@ export function isMajorAstronomyEvent(event: TimingEventInput): boolean {
 export function eventMatchesTopicFlags(event: TimingEventInput, flags: SubscriptionTopicFlags): boolean {
   const topic = topicOfEventKind(event.kind)
   if (topic === 'satellite') return flags.satellite
+  if (topic === 'rocket') return flags.rocket === true
+  if (topic === 'transient') return flags.transient === true
   if (topic === 'meteor' && !flags.meteor) return false
   if (topic === 'planet' && !flags.planet) return false
   if (topic === 'moon' && !flags.moon) return false
@@ -194,7 +219,7 @@ export function hasAnyAstronomyTopic(flags: SubscriptionTopicFlags): boolean {
 }
 
 export function hasAnyCloudPushTopic(flags: SubscriptionTopicFlags): boolean {
-  return flags.rocket === true || flags.transient === true || flags.meteor
+  return flags.rocket === true || flags.transient === true || flags.satellite
 }
 
 export function activePresetIdForFlags(
@@ -301,14 +326,33 @@ function adjustOutOfQuietHours(
   const wc = wallClockInOffset(fireAtMs, offsetMinutes)
   const minuteOfDay = wc.hour * 60 + wc.minute
   if (!isQuietMinute(minuteOfDay, dndStart, dndEnd)) return fireAtMs
-  // Shift an advance astronomy preview to 19:30 on the evening before the quiet block rather than waking the user.
-  const eveningSameDay = epochFromWallClockInOffset(wc.year, wc.month, wc.day, 19, 30, offsetMinutes)
-  const eveningPrevDay = eveningSameDay - 86400000
-  const target = (wc.hour < 12 ? eveningPrevDay : eveningSameDay)
-  if (target >= nowMs + 60000 && target <= eventAtMs) {
-    const twc = wallClockInOffset(target, offsetMinutes)
-    if (!isQuietMinute(twc.hour * 60 + twc.minute, dndStart, dndEnd)) {
-      return target
+  // Prefer 19:30 on the safe evening before the quiet block; if user's quiet hours start at or
+  // before 19:30 (e.g. 19:00–07:00), dynamically fall back to 30 min before dndStart instead of
+  // dropping the astronomy preview completely.
+  const candidateMinutes: number[] = [19 * 60 + 30]
+  const preQuietMin = ((dndStart - 30) % 1440 + 1440) % 1440
+  if (!candidateMinutes.includes(preQuietMin)) candidateMinutes.push(preQuietMin)
+  const postQuietMin = (dndEnd + 15) % 1440
+  if (!candidateMinutes.includes(postQuietMin)) candidateMinutes.push(postQuietMin)
+
+  for (let i = 0; i < candidateMinutes.length; i++) {
+    const cm = candidateMinutes[i]
+    if (isQuietMinute(cm, dndStart, dndEnd)) continue
+    const ch = Math.floor(cm / 60)
+    const cmin = cm % 60
+    const sameDay = epochFromWallClockInOffset(wc.year, wc.month, wc.day, ch, cmin, offsetMinutes)
+    const prevDay = sameDay - 86400000
+    // Prefer the latest valid candidate strictly before fireAtMs (previous evening if fireAt is post-midnight),
+    // falling back to same-day slot if within [now + 60s, eventAt].
+    const order = cm === postQuietMin ? [sameDay, prevDay] : (sameDay < fireAtMs ? [sameDay, prevDay] : [prevDay, sameDay])
+    for (let j = 0; j < order.length; j++) {
+      const target = order[j]
+      if (target >= nowMs + 60000 && target <= eventAtMs) {
+        const twc = wallClockInOffset(target, offsetMinutes)
+        if (!isQuietMinute(twc.hour * 60 + twc.minute, dndStart, dndEnd)) {
+          return target
+        }
+      }
     }
   }
   return fireAtMs
@@ -367,19 +411,23 @@ export function resolveReminderTimingPlan(
     const altHintEn = typeof event.satMaxAlt === 'number' && event.satMaxAlt > 0
       ? ` (max alt ~${Math.round(event.satMaxAlt)}°)` : ''
     const contentZh = passLead > 0
-      ? `${event.title} 将在 ${passLead} 分钟后过境${altHintZh}，抬头追踪飞行轨迹${region.regionSuffixZh}。`
-      : `${event.title} 即将开始过境${altHintZh}，抬头观测${region.regionSuffixZh}！`
+      ? `${event.title} 将在 ${passLead} 分钟后过境达最高点${altHintZh}，抬头追踪飞行轨迹${region.regionSuffixZh}。`
+      : `${event.title} 即将达过境最高点${altHintZh}，抬头观测${region.regionSuffixZh}！`
     const contentEn = passLead > 0
-      ? `${event.title} passes in ${passLead} min${altHintEn}. Look up to track${region.regionSuffixEn}.`
-      : `${event.title} is passing now${altHintEn}${region.regionSuffixEn}.`
+      ? `${event.title} peaks in ${passLead} min${altHintEn}. Look up to track${region.regionSuffixEn}.`
+      : `${event.title} is reaching pass peak now${altHintEn}${region.regionSuffixEn}.`
     return {
       fireAt: fireAt,
       leadMinutes: passLead,
       windowType: 'pass_countdown',
-      timingTagZh: passLead > 0 ? `过境前 ${passLead} 分钟` : '过境开始时',
-      timingTagEn: passLead > 0 ? `${passLead}m before pass` : 'At pass start',
-      summaryZh: `${formatRegionDateTime(fireAt, region.offsetMinutes, true)} 提醒（提前 ${passLead} 分钟）`,
-      summaryEn: `Alert at ${formatRegionDateTime(fireAt, region.offsetMinutes, false)} (${passLead}m lead)`,
+      timingTagZh: passLead > 0 ? `峰值前 ${passLead} 分钟` : '过境最高点',
+      timingTagEn: passLead > 0 ? `${passLead}m before peak` : 'At pass peak',
+      summaryZh: passLead > 0
+        ? `${formatRegionDateTime(fireAt, region.offsetMinutes, true)} 提醒（峰值前 ${passLead} 分钟）`
+        : `${formatRegionDateTime(fireAt, region.offsetMinutes, true)} 提醒（过境最高点）`,
+      summaryEn: passLead > 0
+        ? `Alert at ${formatRegionDateTime(fireAt, region.offsetMinutes, false)} (${passLead}m before peak)`
+        : `Alert at ${formatRegionDateTime(fireAt, region.offsetMinutes, false)} (at peak)`,
       contentZh: contentZh,
       contentEn: contentEn,
       skippedByQuietHours: skipped
@@ -551,8 +599,10 @@ export function resolveReminderTimingPlan(
     const swc = wallClockInOffset(shifted, region.offsetMinutes)
     if (isQuietMinute(swc.hour * 60 + swc.minute, dndStart, dndEnd)) {
       skippedByQuietHours = true
-    } else {
+    } else if (shifted !== fireAt) {
       fireAt = shifted
+      timingTagZh = '避开静默提前预告'
+      timingTagEn = 'Shifted before quiet hours'
     }
   }
 

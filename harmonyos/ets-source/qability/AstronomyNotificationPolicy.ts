@@ -210,7 +210,7 @@ export function reminderEventKey(type: string, kind: string, eventId: string, ev
 }
 
 export function isQuietMinute(minute: number, start: number, end: number): boolean {
-  if (start === end) return true
+  if (start === end) return false
   return start < end ? minute >= start && minute < end : minute >= start || minute < end
 }
 

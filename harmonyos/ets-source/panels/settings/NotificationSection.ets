@@ -200,6 +200,20 @@ export struct NotificationSection {
     return String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0')
   }
 
+  private timingModeLabel(): string {
+    const mode = normalizeTimingMode(this.timingMode)
+    if (mode === 'day_before') return this.tr('提前一天傍晚', '1 Day Ahead')
+    if (mode === 'just_in_time') return this.tr('临场前 1 小时', '1h Before')
+    return this.tr('智能最佳窗口', 'Smart Window')
+  }
+
+  private astronomyTopicTimingHint(smartZh: string, smartEn: string): string {
+    const mode = normalizeTimingMode(this.timingMode)
+    if (mode === 'day_before') return this.tr('前一日 19:00 预告 · 本地提醒', 'Day before 19:00 · Local')
+    if (mode === 'just_in_time') return this.tr('发生前 1 小时 · 本地提醒', '1h before event · Local')
+    return this.tr(smartZh, smartEn)
+  }
+
   private reminderTimeText(item: AstronomyReminderItem): string {
     const dt = item.dateTime
     if (dt === null || dt === undefined) return this.t('倒计时或周期提醒 · 由系统管理')
@@ -397,33 +411,33 @@ export struct NotificationSection {
 
         this.topicSwitchRow({
           title: this.tr('流星雨极大', 'Meteor Showers'),
-          timingHint: this.tr('前一晚 19:00 预告 · 本地提醒', 'Night before 19:00 · Local'),
-          detailTip: this.tr('年度重点流星雨（如双子座、英仙座、象限仪座等）默认在极大前一晚 19:00 入夜前预告，不凌晨吵醒。开启「仅重磅」时仅保留 ZHR 较高的主要流星雨。',
-            'Annual major meteor showers alert at 19:00 the evening before peak without overnight disturbance.'),
+          timingHint: this.astronomyTopicTimingHint('前一晚 19:00 预告 · 本地提醒', 'Night before 19:00 · Local'),
+          detailTip: this.tr('年度重点流星雨（如双子座、英仙座、象限仪座等）智能模式下在极大前一晚 19:00 入夜前预告，也可在下方切换通知时机。开启「仅重磅」时仅保留 ZHR 较高的主要流星雨。',
+            'Annual major meteor showers alert at 19:00 the evening before peak in Smart mode, or follow your chosen timing mode below. Major-only keeps high-ZHR showers.'),
           isOn: this.meteorOn,
           onFlip: (v: boolean) => { this.meteorOn = v; this.onToggleTopic('meteor', v) }
         })
         this.topicSwitchRow({
           title: this.tr('行星冲日 / 大距 / 合月', 'Planets & Conjunctions'),
-          timingHint: this.tr('智能最佳窗口 · 本地提醒', 'Smart window · Local'),
-          detailTip: this.tr('西大距与明晨合相在前一晚 20:00 提醒提前准备；昏后行星伴月、冲日等在日落前提醒；日食与月食提前一天傍晚预告。完全由本机离线历算。',
-            'Pre-dawn elongations/conjunctions alert the evening before; evening events before sunset; eclipses 1 day ahead. Computed offline.'),
+          timingHint: this.astronomyTopicTimingHint('智能最佳窗口 · 本地提醒', 'Smart window · Local'),
+          detailTip: this.tr('智能模式下西大距与明晨合相在前一晚 20:00 提醒，昏后行星伴月、冲日在日落前提醒，日食与月食提前一天傍晚预告；也可在下方切换统一通知时机。完全由本机离线历算。',
+            'In Smart mode, pre-dawn elongations/conjunctions alert the evening before, evening events before sunset, eclipses 1 day ahead. Computed offline.'),
           isOn: this.planetOn,
           onFlip: (v: boolean) => { this.planetOn = v; this.onToggleTopic('planet', v) }
         })
         this.topicSwitchRow({
           title: this.tr('满月、超级月亮与新月', 'Moon Phases'),
-          timingHint: this.tr('傍晚 17:30 赏月 · 本地提醒', 'Evening 17:30 · Local'),
-          detailTip: this.tr('满月与超级月亮在傍晚 17:30 月升前提醒赏月；新月在入夜前提醒最佳深空暗夜窗口。开启「仅重磅」时仅保留满月/超级月亮与新月。',
-            'Full/supermoons alert at 17:30 before moonrise; new moons alert before dark-sky evening.'),
+          timingHint: this.astronomyTopicTimingHint('傍晚 17:30 赏月 · 本地提醒', 'Evening 17:30 · Local'),
+          detailTip: this.tr('智能模式下满月与超级月亮在傍晚 17:30 月升前提醒，新月在入夜前提醒最佳深空暗夜窗口；也可在下方切换统一通知时机。开启「仅重磅」时仅保留满月/超级月亮与新月。',
+            'In Smart mode, full/supermoons alert at 17:30 before moonrise and new moons before dark-sky evening. Major-only keeps full, supermoon & new moon.'),
           isOn: this.moonOn,
           onFlip: (v: boolean) => { this.moonOn = v; this.onToggleTopic('moon', v) }
         })
         this.topicSwitchRow({
           title: this.tr('二十四节气与分至点', 'Solar Terms'),
-          timingHint: this.tr('交节当日 09:00 · 本地提醒', 'Morning 09:00 · Local'),
-          detailTip: this.tr('二十四节气及二分二至在交节当日早间 09:00 推送提醒，并根据当前所在南北半球自动匹配季节文案。',
-            'Alerts at 09:00 on each solar term / equinox / solstice with hemisphere-aware seasonal wording.'),
+          timingHint: this.astronomyTopicTimingHint('交节当日 09:00 · 本地提醒', 'Morning 09:00 · Local'),
+          detailTip: this.tr('二十四节气及二分二至在智能模式下于交节当日早间 09:00 提醒（也可在下方切换时机），并按当前南北半球自动匹配季节文案。开启「仅重磅」时保留春分、夏至、秋分、冬至。',
+            'Alerts at 09:00 on each solar term in Smart mode with hemisphere-aware seasonal wording. Major-only keeps equinoxes and solstices.'),
           isOn: this.solarTermOn,
           onFlip: (v: boolean) => { this.solarTermOn = v; this.onToggleTopic('solar_term', v) }
         })
@@ -511,8 +525,8 @@ export struct NotificationSection {
               .fontWeight(FontWeight.Medium)
               .fontColor(this.c.text)
             Text(this.tr(
-              `${this.timingMode === 'day_before' ? '提前一天傍晚' : (this.timingMode === 'just_in_time' ? '临场前 1 小时' : '智能最佳窗口')} · 卫星提前 ${this.passLeadMinutes} 分 · ${this.dndOn ? ('静默 ' + this.hhmm(this.dndStartMinutes) + '–' + this.hhmm(this.dndEndMinutes)) : '未开静默'}`,
-              `${this.timingMode} · Sat ${this.passLeadMinutes}m · ${this.dndOn ? ('Quiet ' + this.hhmm(this.dndStartMinutes) + '–' + this.hhmm(this.dndEndMinutes)) : 'No quiet hours'}`))
+              `${this.timingModeLabel()} · 卫星提前 ${this.passLeadMinutes} 分 · ${this.dndOn ? ('静默 ' + this.hhmm(this.dndStartMinutes) + '–' + this.hhmm(this.dndEndMinutes)) : '未开静默'}`,
+              `${this.timingModeLabel()} · Sat ${this.passLeadMinutes}m · ${this.dndOn ? ('Quiet ' + this.hhmm(this.dndStartMinutes) + '–' + this.hhmm(this.dndEndMinutes)) : 'No quiet hours'}`))
               .fontSize(panelFontSize(10, this.readableUi))
               .fontColor(this.c.sub)
               .maxLines(1)
@@ -601,10 +615,10 @@ export struct NotificationSection {
                   InfoTipButton({
                     title: this.t('静默时段'),
                     tip: this.dndSatelliteOnlyOn
-                      ? this.tr('默认仅跳过夜间卫星过境；重要天文事件已通过智能窗口在傍晚提前通知。',
-                        'Quiet hours skip overnight satellite passes; major sky events already alert in the evening.')
-                      : this.tr('全类别静默开启时，夜间天文预告将自动提前至傍晚 19:30 安全窗口，不打扰睡眠。',
-                        'Overnight astronomy previews shift safely to 19:30 evening window instead of waking you.')
+                      ? this.tr('默认仅跳过夜间自动订阅的卫星过境；重要天文事件已通过智能窗口提前通知。你在日历中手动预约的单场提醒不受静默时段限制。',
+                        'Skips overnight auto-subscribed satellite passes; major sky events alert in the evening. Manual single-event calendar bookings always fire on time.')
+                      : this.tr('全类别静默开启时，夜间自动天文预告将自动提前至静默前的安全窗口（默认 19:30），不打扰睡眠；你在日历中手动预约的单场提醒不受静默时段限制。',
+                        'Overnight auto astronomy previews shift to a safe pre-quiet window (default 19:30) without waking you. Manual single-event calendar bookings always fire on time.')
                   })
                 }.layoutWeight(1).alignItems(VerticalAlign.Center)
                 Toggle({ type: ToggleType.Switch, isOn: this.dndOn }).width(44).height(24)

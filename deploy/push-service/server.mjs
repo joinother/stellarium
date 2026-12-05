@@ -520,11 +520,23 @@ function shouldFireEventForSubscriber(event, sub, nowMs) {
     if (mode === 'just_in_time') {
       return nowMs >= at - 75 * 60000 && nowMs <= at + 15 * 60000;
     }
-    // smart / day_before: fire between 18:00 and 21:30 local time on the evening before peak (within 36h before peak)
+    // smart / day_before: fire on the evening before peak (within 36h before peak).
+    // Default evening window is 18:00..21:30; if user enabled global DND starting earlier in the evening
+    // (e.g. 19:00), adapt the safe window earlier so the preview fires before quiet hours instead of dropping.
     const diff = at - nowMs;
     if (diff < 60 * 60000 || diff > 36 * 3600000) return false;
     const localMin = localMinuteOfDay(nowMs, sub.utcOffsetMinutes ?? 480);
-    return localMin >= 18 * 60 && localMin <= 21 * 60 + 30;
+    let winStart = 18 * 60;
+    let winEnd = 21 * 60 + 30;
+    if (sub.dndEnabled && !sub.dndSatelliteOnly) {
+      const dndStart = sub.dndStartMinutes ?? 1350;
+      if (dndStart > 12 * 60 && dndStart <= 21 * 60 + 30) {
+        const safeEnd = Math.max(12 * 60, dndStart - 15);
+        winEnd = Math.min(winEnd, safeEnd);
+        winStart = Math.min(winStart, Math.max(12 * 60, safeEnd - 120));
+      }
+    }
+    return localMin >= winStart && localMin <= winEnd;
   }
 
   // Default (rocket launch): fire in [at - windowBeforeMs, at - windowAfterMs]
@@ -648,19 +660,21 @@ async function runDispatchPass(nowMs = Date.now()) {
             continue;
           }
 
-          // Quiet hours ALWAYS apply to satellite pass alerts when dndEnabled is true
-          const utcOff = sub.utcOffsetMinutes ?? 480;
-          if (sub.dndEnabled !== false) {
-            const peakLocalMin = localMinuteOfDay(pass.peakMs, utcOff);
-            if (isQuietMinute(peakLocalMin, sub.dndStartMinutes ?? 1350, sub.dndEndMinutes ?? 390)) {
-              continue;
-            }
-          }
-
           const leadMin = Number.isFinite(sub.passLeadMinutes)
             ? Math.min(60, Math.max(0, Math.round(sub.passLeadMinutes)))
             : 10;
           const targetFireMs = pass.peakMs - leadMin * 60000;
+
+          // Quiet hours ALWAYS apply to satellite pass alerts when dndEnabled is true;
+          // evaluate against the actual alert fire time (peak - leadMin) to match client behavior 100%.
+          const utcOff = sub.utcOffsetMinutes ?? 480;
+          if (sub.dndEnabled !== false) {
+            const fireLocalMin = localMinuteOfDay(targetFireMs, utcOff);
+            if (isQuietMinute(fireLocalMin, sub.dndStartMinutes ?? 1350, sub.dndEndMinutes ?? 390)) {
+              continue;
+            }
+          }
+
           const windowStart = targetFireMs - 60000;
           const windowEnd = Math.min(pass.peakMs - 60000, targetFireMs + 4 * 60000);
           if (nowMs < windowStart || nowMs > windowEnd) continue;

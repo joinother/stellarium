@@ -233,3 +233,38 @@ test('WidgetStudioPanel and AstronomyCalendarCard wiring contracts exist', () =>
   assert.match(formAbilitySrc, /resolveReminderTimingPlan/)
   assert.match(formAbilitySrc, /readNotificationPreferencesSync/)
 })
+
+test('Quiet-hours edge cases, dynamic pre-quiet shift, major event filter, and topic mapping stay consistent', () => {
+  // Equal start & end must match server behavior (not quiet, never silent 24h mute)
+  assert.equal(policyMod.isQuietMinute(1320, 1320, 1320), false)
+  assert.equal(policyMod.isQuietMinute(600, 1320, 1320), false)
+
+  // Early quiet hours (19:00..07:00) + global DND + just_in_time 03:00 event must shift to 18:30 (dndStart - 30m)
+  // rather than failing on hardcoded 19:30, and update timingTagZh cleanly.
+  const nowMs = regionMod.epochFromWallClockInOffset(2026, 12, 10, 10, 0, 480)
+  const eventMs = regionMod.epochFromWallClockInOffset(2026, 12, 14, 3, 0, 480)
+  const shiftedPlan = timingMod.resolveReminderTimingPlan({
+    id: 'conj-early-dnd', kind: 'planetary-event', subtype: 'conjunction',
+    primary: 'Mars', secondary: 'Moon', title: '火星合月', at: eventMs
+  }, {
+    nowMs, timingMode: 'just_in_time', regionId: 'beijing',
+    dndEnabled: true, dndSatelliteOnly: false, dndStartMinutes: 19 * 60, dndEndMinutes: 7 * 60
+  })
+  assert.equal(shiftedPlan.skippedByQuietHours, false)
+  const swc = regionMod.wallClockInOffset(shiftedPlan.fireAt, 480)
+  assert.equal(swc.day, 13)
+  assert.equal(swc.hour, 18)
+  assert.equal(swc.minute, 30)
+  assert.equal(shiftedPlan.timingTagZh, '避开静默提前预告')
+
+  // Major-only filter: major meteor showers & cardinal solar terms pass; minor showers & ordinary terms filter out
+  assert.equal(timingMod.isMajorAstronomyEvent({ id: 'm-gem', kind: 'meteor-peak', showerCode: 'GEM', title: '双子座流星雨极大', at: eventMs }), true)
+  assert.equal(timingMod.isMajorAstronomyEvent({ id: 'm-hyd', kind: 'meteor-peak', showerCode: 'HYD', title: '长蛇座σ流星雨极大', at: eventMs }), false)
+  assert.equal(timingMod.isMajorAstronomyEvent({ id: 'st-ws', kind: 'solar-term', phaseIndex: 23, title: '冬至', at: eventMs }), true)
+  assert.equal(timingMod.isMajorAstronomyEvent({ id: 'st-xx', kind: 'solar-term', phaseIndex: 20, title: '小雪', at: eventMs }), false)
+
+  // Topic mapping covers dynamic cloud kinds explicitly
+  assert.equal(timingMod.topicOfEventKind('rocket-launch'), 'rocket')
+  assert.equal(timingMod.topicOfEventKind('aurora-alert'), 'transient')
+  assert.equal(timingMod.topicOfEventKind('comet-event'), 'transient')
+})

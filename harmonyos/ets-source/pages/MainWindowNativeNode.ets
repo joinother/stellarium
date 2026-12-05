@@ -1509,6 +1509,8 @@ export struct WindowNativeNode {
   @State private panelTouching: boolean = false
   // 全屏地图是页面级覆盖层；放在宿主根 Stack 才能盖住浮动面板和 Dock。
   @State private locationMapFullscreen: boolean = false
+  // 位置面板内联地图正在被拖动/滚轮缩放时，暂时暂停外层面板 Scroll，避免手势冲突。
+  @State private inlineMapInteracting: boolean = false
   // 「地图与导航」选择地图应用的大弹窗（仿系统选择导航方式面板）。
   @State private mapActionPickerOpen: boolean = false
   @State private mapActionName: string = ''
@@ -3636,15 +3638,26 @@ export struct WindowNativeNode {
             this.commandPort().fire('setSkyDisplaySetting', 'auroraEnabled|1')
           }
           const runJump = (): void => {
-            // 直接切换至事件时刻（不做耗时数秒的时间旋转过渡），随后选中并居中锁定目标星体（或转向目标方位）。
-            this.callInteractive('setJD', event.jd.toString(), () => {
-              this.refreshDockClock()
-              this.syncSimulatedDateLabel(event.jd)
+            const nowMs = Date.now()
+            const eventAtMs = Number.isFinite(event.at) && event.at > 0
+              ? event.at
+              : (Number.isFinite(event.jd) && event.jd > 0 ? (event.jd - 2440587.5) * 86400000 : NaN)
+            const satInLiveWindow = isSat &&
+              this.isSatellitePassInLiveWindow(nowMs, eventAtMs, event.satStartAt, event.satEndAt)
+            const nearLiveNow = satInLiveWindow ||
+              (Number.isFinite(eventAtMs) && Math.abs(eventAtMs - nowMs) < 5 * 60 * 1000)
+            const shouldShiftTime = !nearLiveNow && Number.isFinite(event.jd) && event.jd > 0
+            const focusAfterJump = (): void => {
               if (searchArg.length > 0) {
                 this.callInteractive('searchObject', searchArg, (response: StellariumBridgeResponse) => {
                   this.applySelectedObject(response, false, '', true)
                   if (!this.gyroStore.gyroscopeEnabled && response.found !== false) {
-                    this.callInteractive('moveToSelected', '', () => { this.refreshState() })
+                    this.callInteractive('moveToSelected', '', () => {
+                      if (satInLiveWindow && response.aboveHorizon === false && this.flashHint !== undefined) {
+                        this.flashHint(this.satelliteLiveRisingHint(nowMs, event.satStartAt, eventAtMs))
+                      }
+                      this.refreshState()
+                    })
                   } else {
                     this.refreshState()
                   }
@@ -3655,9 +3668,33 @@ export struct WindowNativeNode {
               } else {
                 this.refreshState()
               }
-            })
-            if (Number.isFinite(event.at) && event.at > 0) {
-              this.showLandingBanner(event.title, 'calendar', event.target, true, event.id, new Date(event.at).toISOString())
+            }
+            if (shouldShiftTime) {
+              // 直接切换至未来/历史事件时刻（不做耗时数秒的时间旋转过渡），随后选中并居中锁定目标星体。
+              this.callInteractive('setJD', event.jd.toString(), () => {
+                this.refreshDockClock()
+                this.syncSimulatedDateLabel(event.jd)
+                focusAfterJump()
+              })
+              if (Number.isFinite(event.at) && event.at > 0) {
+                this.showLandingBanner(event.title, 'calendar', event.target, true, event.id, new Date(event.at).toISOString())
+              }
+            } else {
+              // 处于实时观测窗口（卫星即将/正在过境，或普通天象 ±5 分钟内）：保持实时星空，不跳时间也不弹「时间已更改」。
+              this.dismissLandingBanner()
+              if (this.landingBannerHasTimeShift) {
+                this.landingBannerHasTimeShift = false
+                this.callInteractive('triggerAction', 'actionReturn_To_Current_Time', () => {
+                  this.timeCtl().resetRateToRealTime()
+                  this.refreshDockClock()
+                  focusAfterJump()
+                })
+              } else {
+                focusAfterJump()
+              }
+              if (satInLiveWindow) {
+                this.handleSatelliteLandingLiveView(event.id, satId, eventAtMs, 'calendar')
+              }
             }
           }
           const targetPlanet = event.observerPlanet?.trim() ?? ''
@@ -5499,6 +5536,49 @@ export struct WindowNativeNode {
     })
   }
 
+  // 判断卫星过境是否处于“实时观测窗口”（正在过境中，或距升起 ≤ 15 分钟 / 距最高点 ≤ 20 分钟）。
+  // 窗口内点击通知或天象日历查看时，保持真实实时星空而不快进仿真时间，便于对照真实天空观测。
+  private isSatellitePassInLiveWindow(
+    nowMs: number,
+    peakOrAtMs: number,
+    satStartMs?: number,
+    satEndMs?: number
+  ): boolean {
+    const leadBeforeStartMs = 15 * 60 * 1000
+    const leadBeforePeakMs = 20 * 60 * 1000
+    const graceAfterPeakMs = 10 * 60 * 1000
+    const startMs = satStartMs !== undefined && Number.isFinite(satStartMs) && satStartMs > 0 ? satStartMs : NaN
+    const endMs = satEndMs !== undefined && Number.isFinite(satEndMs) && satEndMs > 0 ? satEndMs : NaN
+    if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs) {
+      return nowMs >= startMs - leadBeforeStartMs && nowMs <= endMs
+    }
+    if (Number.isFinite(startMs)) {
+      const deltaStart = startMs - nowMs
+      return deltaStart <= leadBeforeStartMs && deltaStart >= -graceAfterPeakMs
+    }
+    if (Number.isFinite(peakOrAtMs)) {
+      const deltaPeak = peakOrAtMs - nowMs
+      return deltaPeak <= leadBeforePeakMs && deltaPeak >= -graceAfterPeakMs
+    }
+    return false
+  }
+
+  private satelliteLiveRisingHint(nowMs: number, satStartMs?: number, peakOrAtMs?: number): string {
+    const zh = I18n.getLanguage().startsWith('zh')
+    const refMs = satStartMs !== undefined && Number.isFinite(satStartMs) && satStartMs > nowMs
+      ? satStartMs
+      : (peakOrAtMs !== undefined && Number.isFinite(peakOrAtMs) && peakOrAtMs > nowMs ? peakOrAtMs : NaN)
+    if (Number.isFinite(refMs)) {
+      const mins = Math.max(1, Math.round((refMs - nowMs) / 60000))
+      return zh
+        ? `该卫星约 ${mins} 分钟后升起，当前显示实时星空（已开启轨道线并锁定）`
+        : `Satellite rises in ~${mins} min; showing live sky with orbit line locked`
+    }
+    return zh
+      ? '该卫星即将升起，当前显示实时星空（已开启轨道线并锁定）'
+      : 'Satellite rising soon; showing live sky with orbit line locked'
+  }
+
   private handleSatelliteLandingLiveView(eventId: string, satId: string, eventAtMs: number, _landingSource: string): void {
     if (!this.notificationStore.inAppSatellitePassAlertEnabled) return
     const matchedPass = this.calendarStore.events.find((ev: AstronomyCalendarEvent) =>
@@ -5701,7 +5781,7 @@ export struct WindowNativeNode {
           this.layerStore.auroraEnabled = true
           this.commandPort().fire('setSkyDisplaySetting', 'auroraEnabled|1')
         }
-        const focusTarget = (): void => {
+        const focusTarget = (liveRisingHint: string): void => {
           if (searchArg.length > 0) {
             this.callInteractive('searchObject', searchArg, (response: StellariumBridgeResponse) => {
               this.applySelectedObject(response, false, '', true)
@@ -5719,9 +5799,11 @@ export struct WindowNativeNode {
                   // 以保留鸿蒙版默认的「固定星体」（s_viewLock）在居中动画结束后自动锁定目标位置。
                   this.callInteractive('moveToSelected', '', () => {
                     if (isSatelliteLanding && response.aboveHorizon === false && this.flashHint !== undefined) {
-                      this.flashHint(I18n.getLanguage().startsWith('zh')
-                        ? '该卫星当前位于地平线以下，可点击下方详情预演下次过境'
-                        : 'Satellite is currently below the horizon; open details to preview its next pass')
+                      this.flashHint(liveRisingHint.length > 0
+                        ? liveRisingHint
+                        : (I18n.getLanguage().startsWith('zh')
+                          ? '该卫星当前位于地平线以下，可点击下方详情预演下次过境'
+                          : 'Satellite is currently below the horizon; open details to preview its next pass'))
                     }
                     this.refreshState()
                   })
@@ -5764,8 +5846,9 @@ export struct WindowNativeNode {
         }
         // 通知落地时间校验：
         // - 若通知对应的天象/卫星过境时效已过（超过宽限窗口），保持实时星空，不再把时间倒回过去，也不弹出「时间已更改」胶囊；
-        // - 若事件几乎就是当前实时时刻（±2 分钟内），同样无需改动仿真时间或弹出胶囊；
-        // - 仅当需要跳往未来事件时刻（或非通知的显式时间跳转）时才调用 setJD 并展示「时间已更改」胶囊。
+        // - 卫星过境在实时观测窗口内（正在过境中，或距升起 ≤ 15 分钟 / 距最高点 ≤ 20 分钟，完整覆盖提前 5/10/15 分钟提醒）
+        //   或普通天象在 ±5 分钟内，保持真实实时星空，不改仿真时间、不弹「时间已更改」胶囊，并正常露出实时倒计时引导卡；
+        // - 仅当需要跳往较远的未来预演时刻时才调用 setJD 并展示「时间已更改」胶囊。
         const isNotificationLanding = landingSource === 'reminder' || landingSource === 'push' ||
           (landingSource.length === 0 && isSatelliteLanding)
         const targetMs = Number.isFinite(eventAtMs)
@@ -5773,18 +5856,32 @@ export struct WindowNativeNode {
           : (hasValidTargetJd ? (targetJd - 2440587.5) * 86400000 : NaN)
         const nowMs = Date.now()
         const deltaMs = Number.isFinite(targetMs) ? targetMs - nowMs : NaN
+        const matchedSatPass = isSatelliteLanding
+          ? this.calendarStore.events.find((ev: AstronomyCalendarEvent) =>
+              ev.kind === 'satellite-pass' && (ev.id === eventId ||
+                (satId.length > 0 && ev.satCatalogId === satId && Number.isFinite(targetMs) && Math.abs(ev.at - targetMs) < 3600000)))
+          : undefined
+        const satEndMs = matchedSatPass?.satEndAt
         const expiredGraceMs = isSatelliteLanding ? 10 * 60 * 1000 : 15 * 60 * 1000
-        const nearLiveWindowMs = 2 * 60 * 1000
-        const notificationExpired = isNotificationLanding && Number.isFinite(deltaMs) && deltaMs < -expiredGraceMs
-        const nearLiveNow = Number.isFinite(deltaMs) && Math.abs(deltaMs) < nearLiveWindowMs
+        const notificationExpired = isNotificationLanding && (
+          (satEndMs !== undefined && Number.isFinite(satEndMs) && nowMs > satEndMs + 2 * 60 * 1000) ||
+          (satEndMs === undefined && Number.isFinite(deltaMs) && deltaMs < -expiredGraceMs)
+        )
+        const satInLiveWindow = isSatelliteLanding && !notificationExpired &&
+          this.isSatellitePassInLiveWindow(nowMs, targetMs, matchedSatPass?.satStartAt, satEndMs)
+        const nearLiveWindowMs = 5 * 60 * 1000
+        const nearLiveNow = satInLiveWindow || (Number.isFinite(deltaMs) && Math.abs(deltaMs) < nearLiveWindowMs)
         const shouldShiftTime = hasValidTargetJd && !notificationExpired && !nearLiveNow
+        const liveRisingHint = satInLiveWindow
+          ? this.satelliteLiveRisingHint(nowMs, matchedSatPass?.satStartAt, targetMs)
+          : ''
         const runSkyLanding = (): void => {
           if (shouldShiftTime) {
             // 直接跳转至事件时刻，不做缓慢的时间旋转动画，随后立即选中并平滑居中目标星体。
             this.callInteractive('setJD', targetJd.toString(), () => {
               if (this.refreshDockClock !== undefined) this.refreshDockClock()
               if (this.syncSimulatedDateLabel !== undefined) this.syncSimulatedDateLabel(targetJd)
-              focusTarget()
+              focusTarget('')
             })
           } else {
             if (notificationExpired && this.flashHint !== undefined) {
@@ -5792,7 +5889,16 @@ export struct WindowNativeNode {
                 ? '该提醒事件已过，当前显示实时星空'
                 : 'This reminder has passed; showing live sky')
             }
-            focusTarget()
+            if (this.landingBannerHasTimeShift) {
+              this.landingBannerHasTimeShift = false
+              this.callInteractive('triggerAction', 'actionReturn_To_Current_Time', () => {
+                this.timeCtl().resetRateToRealTime()
+                if (this.refreshDockClock !== undefined) this.refreshDockClock()
+                focusTarget(liveRisingHint)
+              })
+            } else {
+              focusTarget(liveRisingHint)
+            }
           }
         }
         const targetPlanet = typeof route['observerPlanet'] === 'string' ? String(route['observerPlanet']).trim() : ''
@@ -5819,6 +5925,9 @@ export struct WindowNativeNode {
             eventId,
             eventAtIso
           )
+        }
+        if (satInLiveWindow) {
+          this.handleSatelliteLandingLiveView(eventId, satId, targetMs, landingSource)
         }
         return
       }
@@ -10311,6 +10420,7 @@ export struct WindowNativeNode {
   private jumpToSatellitePass(pass: SatellitePass): void {
     const startJD = typeof pass.startJD === 'number' && Number.isFinite(pass.startJD) ? pass.startJD : 0
     const peakJD = typeof pass.peakJD === 'number' && Number.isFinite(pass.peakJD) ? pass.peakJD : 0
+    const endJD = typeof pass.endJD === 'number' && Number.isFinite(pass.endJD) ? pass.endJD : 0
     let targetJD = 0
     if (startJD > 0 && peakJD > startJD) {
       // Land ~25% into the rising pass arc so the satellite is cleanly above horizon and climbing
@@ -10323,6 +10433,27 @@ export struct WindowNativeNode {
     if (targetJD <= 0) return
     if (!this.satelliteStore.satOrbitLines) {
       this.satelliteCtl().setSatelliteFlag('orbitLines', true)
+    }
+    const nowMs = Date.now()
+    const startMs = startJD > 0 ? (startJD - 2440587.5) * 86400000 : undefined
+    const peakMs = (peakJD > 0 ? peakJD : targetJD - 0) > 0 ? ((peakJD > 0 ? peakJD : targetJD) - 2440587.5) * 86400000 : NaN
+    const endMs = endJD > 0 ? (endJD - 2440587.5) * 86400000 : undefined
+    if (this.isSatellitePassInLiveWindow(nowMs, peakMs, startMs, endMs)) {
+      this.dismissLandingBanner()
+      if (this.landingBannerHasTimeShift) {
+        this.landingBannerHasTimeShift = false
+        this.callInteractive('triggerAction', 'actionReturn_To_Current_Time', () => {
+          this.timeCtl().resetRateToRealTime()
+          this.refreshDockClock()
+          this.moveToSelectedObject()
+        })
+      } else {
+        this.moveToSelectedObject()
+      }
+      if (this.flashHint !== undefined) {
+        this.flashHint(this.satelliteLiveRisingHint(nowMs, startMs, peakMs))
+      }
+      return
     }
     this.callNativeWhenReady('setJD', targetJD.toString(), () => {
       this.refreshDockClock()
@@ -12600,6 +12731,7 @@ export struct WindowNativeNode {
         .width('100%')
         .height('100%')
         .scrollable(ScrollDirection.Vertical)
+        .enableScrollInteraction(!(this.activePanel === 'place' && this.inlineMapInteracting))
         .id('panel-scroll-' + this.i18nLang)
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring)
@@ -12721,6 +12853,7 @@ export struct WindowNativeNode {
       }
         .width('100%')
         .height('100%')
+        .enableScrollInteraction(!(this.activePanel === 'place' && this.inlineMapInteracting))
         .id('panel-scroll-' + this.i18nLang)
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring)
@@ -12961,7 +13094,16 @@ export struct WindowNativeNode {
         fixedObserverPoint: this.sessionToolStore.isObserverOverviewPoint(),
         previewMapAllowed: this.privacyNativeStartupAllowed && this.applicationInForeground && this.cachedPrivacyConsent,
         mapSuspended: this.locationMapFullscreen,
-        onOpenFullMap: () => { this.locationMapFullscreen = true },
+        onOpenFullMap: () => { this.inlineMapInteracting = false; this.locationMapFullscreen = true },
+        onMapDragPreview: (lat: number, lon: number, alt: number, rawName: string, displayLabel: string) => {
+          this.locationCtl().previewMapDragLocation(lat, lon, alt, rawName, displayLabel, this.sessionToolStore.observerPlanet)
+        },
+        onMapDragCommit: (lat: number, lon: number, alt: number, rawName: string, displayLabel: string,
+          onRefinedLabel: (refined: string) => void) => {
+          this.locationCtl().commitMapDragLocation(lat, lon, alt, rawName, displayLabel, this.sessionToolStore.observerPlanet, onRefinedLabel)
+          setTimeout(() => { this.scheduleSpacetimeCultureSuggest('location') }, 450)
+        },
+        onMapInteracting: (interacting: boolean) => { this.inlineMapInteracting = interacting },
         planetLabel: (en: string) => this.sessionToolStore.observerPlanetLabel(en),
         contextOf: (item: LocSearchItem) => this.locationPickerStore.locationResultContext(item, this.sessionToolStore.observerPlanet),
         onSearchLocations: (query: string) => { this.locationStore.searchLocations(query) },

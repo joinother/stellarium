@@ -14,6 +14,8 @@ export interface SubscriptionObserver {
 export interface SubscriptionSatellitePass {
   startJD: number
   peakJD?: number
+  endJD?: number
+  maxAltitude?: number
   visible: boolean
   ongoing: boolean
 }
@@ -173,10 +175,18 @@ export class AstronomySubscriptionFeedLoader {
         const targetJD = (typeof pass.peakJD === 'number' && Number.isFinite(pass.peakJD)) ? pass.peakJD : pass.startJD
         const at = Math.round((targetJD - 2440587.5) * 86400000)
         if (at <= from || at >= until) continue
+        const satStartAt = Math.round((pass.startJD - 2440587.5) * 86400000)
+        const satEndAt = (typeof pass.endJD === 'number' && Number.isFinite(pass.endJD))
+          ? Math.round((pass.endJD - 2440587.5) * 86400000)
+          : undefined
+        const satMaxAlt = (typeof pass.maxAltitude === 'number' && Number.isFinite(pass.maxAltitude))
+          ? pass.maxAltitude
+          : undefined
         events.push({
           id: 'pass:' + id + ':' + observer.key + ':' + Math.floor(at / 1000), kind: 'satellite-pass',
           title: data.name || data.englishName || id, body: '', at: at, jd: targetJD,
-          target: data.englishName || id, panel: 'satellites', tab: 0
+          target: data.englishName || id, panel: 'satellites', tab: 0,
+          satMaxAlt: satMaxAlt, satStartAt: satStartAt, satEndAt: satEndAt
         })
       }
     }

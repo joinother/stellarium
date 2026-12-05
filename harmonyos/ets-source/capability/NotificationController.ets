@@ -472,10 +472,11 @@ export class NotificationController {
     this.store.topicTransient = preset.flags.transient === true
     this.store.subscriptionHighlightOnly = preset.flags.highlightOnly
     this.store.astronomyEventsEnabled = hasAnyAstronomyTopic(preset.flags)
-    this.store.timingMode = preset.timingMode
-    this.store.passLeadMinutes = preset.passLeadMinutes
-    this.store.dndEnabled = preset.dndEnabled
-    this.store.dndSatelliteOnly = preset.dndSatelliteOnly
+    // Presets configure topic switches & astronomical timing mode without clobbering user's
+    // customized quiet hours or satellite pass lead time; "Pause All" leaves timing intact too.
+    if (preset.id !== 'paused' && preset.id !== 'stations') {
+      this.store.timingMode = preset.timingMode
+    }
     this.persistPreferences()
     this.report(notificationText('已应用订阅方案：') + preset.labelZh)
   }
@@ -702,7 +703,9 @@ export class NotificationController {
       }
       for (const item of owned) {
         if (!current()) return
-        const stillWanted = candidates.some((event: AstronomyCalendarEvent) => item.eventId === event.id &&
+        const normItemId = normalizeCanonicalEventId(item.eventId)
+        const stillWanted = candidates.some((event: AstronomyCalendarEvent) =>
+          normItemId === normalizeCanonicalEventId(event.id) &&
           item.kind === event.kind && item.eventAt !== undefined && Math.abs(Date.parse(item.eventAt) - event.at) < 1000)
         if (!stillWanted) {
           const result = await AstronomyReminderService.cancelOwned(item)
@@ -776,8 +779,15 @@ export class NotificationController {
       }
       if (!failure) {
         if (category === 'satellite') {
-          // 本机代理提醒已覆盖未来 48 小时；上报 46 小时安全覆盖线，超过 46 小时未开 App 时云端自动无缝续接
-          this.localSatelliteCoveredUntilMs = Date.now() + 46 * 3600000
+          // 若本地 6 场限额已截断，则只上报实际覆盖到的最后一场峰值 + 5 分钟，
+          // 让第 7 场起由云端无缝续接；未截断时本机已覆盖完整 48 小时，上报 46 小时安全覆盖线。
+          const horizon46h = Date.now() + 46 * 3600000
+          if (candidates.length >= 6 && scheduled > 0) {
+            const lastScheduledAt = candidates[Math.min(scheduled, candidates.length) - 1].at
+            this.localSatelliteCoveredUntilMs = Math.min(horizon46h, lastScheduledAt + 5 * 60000)
+          } else {
+            this.localSatelliteCoveredUntilMs = horizon46h
+          }
         }
         this.subscriptionStatus(category, candidates.length > 0 ? '订阅已更新，提醒由系统管理。' : '订阅已开启，当前时段暂无符合偏好的事件。', true)
       }
@@ -790,14 +800,24 @@ export class NotificationController {
     if (lastError.length > 0) this.store.astronomyNotificationStatus = notificationText(lastError)
   }
 
-  setDndEnabled(enabled: boolean): void { this.store.dndEnabled = enabled; this.persistPreferences() }
-  setDndSatelliteOnly(enabled: boolean): void { this.store.dndSatelliteOnly = enabled; this.persistPreferences() }
+  setDndEnabled(enabled: boolean): void {
+    this.store.dndEnabled = enabled
+    const cats: AstronomySubscriptionCategory[] = this.store.dndSatelliteOnly ? ['satellite'] : ['astronomy', 'satellite']
+    this.persistPreferences(true, cats)
+  }
+  setDndSatelliteOnly(enabled: boolean): void {
+    this.store.dndSatelliteOnly = enabled
+    this.persistPreferences(true, ['astronomy', 'satellite'])
+  }
 
   public async setQuietHours(value: AstronomyQuietHours): Promise<AstronomyReminderResult> {
     if (value === null || typeof value !== 'object' || Array.isArray(value) || typeof value.enabled !== 'boolean' ||
       !Number.isInteger(value.startMinutes) || value.startMinutes < 0 || value.startMinutes > 1439 ||
       !Number.isInteger(value.endMinutes) || value.endMinutes < 0 || value.endMinutes > 1439) return {
       ok: false, reason: 'validation', error: notificationText('静默时段或提前量无效。')
+    }
+    if (value.enabled && value.startMinutes === value.endMinutes) return {
+      ok: false, reason: 'validation', error: notificationText('静默开始与结束时间不能相同。')
     }
     try {
       await this.loadPreferences()
@@ -824,8 +844,24 @@ export class NotificationController {
     }
   }
 
-  setDndStartMinutes(minutes: number): void { this.store.dndStartMinutes = minutes; this.persistPreferences() }
-  setDndEndMinutes(minutes: number): void { this.store.dndEndMinutes = minutes; this.persistPreferences() }
+  setDndStartMinutes(minutes: number): void {
+    if (minutes === this.store.dndEndMinutes) {
+      this.report(notificationText('静默开始与结束时间不能相同。'))
+      return
+    }
+    this.store.dndStartMinutes = minutes
+    const cats: AstronomySubscriptionCategory[] = this.store.dndSatelliteOnly ? ['satellite'] : ['astronomy', 'satellite']
+    this.persistPreferences(true, cats)
+  }
+  setDndEndMinutes(minutes: number): void {
+    if (minutes === this.store.dndStartMinutes) {
+      this.report(notificationText('静默开始与结束时间不能相同。'))
+      return
+    }
+    this.store.dndEndMinutes = minutes
+    const cats: AstronomySubscriptionCategory[] = this.store.dndSatelliteOnly ? ['satellite'] : ['astronomy', 'satellite']
+    this.persistPreferences(true, cats)
+  }
   changeLeadMinutes(delta: number): void {
     this.store.passLeadMinutes = Math.min(60, Math.max(0, this.store.passLeadMinutes + delta))
     this.persistPreferences(true, ['satellite'], 260)
@@ -861,6 +897,26 @@ export class NotificationController {
       })
       this.store.astronomyReminders = enriched
       this.store.astronomyReminderCount = enriched.length
+      // Restore localSatelliteCoveredUntilMs from active system satellite reminders on cold start
+      // so initial refreshStatus() cloud sync never overwrites the server's coverage horizon with 0
+      // and causes duplicate local + cloud satellite notifications.
+      if (!this.store.satellitePassEnabled) {
+        this.localSatelliteCoveredUntilMs = 0
+      } else if (this.localSatelliteCoveredUntilMs === 0 && !this.localReminderPermissionDenied) {
+        let maxSatAt = 0
+        const nowMs = Date.now()
+        for (let i = 0; i < enriched.length; i++) {
+          const item = enriched[i]
+          if (item.subscription !== 'satellite' || !item.eventAt) continue
+          const evMs = Date.parse(item.eventAt)
+          if (Number.isFinite(evMs) && evMs > nowMs && evMs > maxSatAt) {
+            maxSatAt = evMs
+          }
+        }
+        if (maxSatAt > nowMs) {
+          this.localSatelliteCoveredUntilMs = maxSatAt + 5 * 60000
+        }
+      }
       const ids: string[] = []
       const syncedForWidgets: SyncedWidgetReminderEntry[] = []
       for (let i = 0; i < enriched.length; i++) {
@@ -989,132 +1045,6 @@ export class NotificationController {
     return localized
   }
 
-  private clockText(atMs: number): string {
-    const date = new Date(atMs)
-    return String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0')
-  }
-
-  private moonElongationDeg(jd: number): number {
-    if (!Number.isFinite(jd) || jd <= 0) return -1
-    const t = (jd - 2451545.0) / 36525.0
-    const rad = Math.PI / 180.0
-    const d = 297.8501921 + 445267.1114034 * t
-    const m = 357.5291092 + 35999.0502909 * t
-    const mp = 134.9633964 + 477198.8675055 * t
-    const elong = d
-      + 6.289 * Math.sin(mp * rad)
-      - 1.274 * Math.sin((mp - 2 * d) * rad)
-      + 0.658 * Math.sin(2 * d * rad)
-      - 0.214 * Math.sin(2 * mp * rad)
-      - 1.856 * Math.sin(m * rad)
-    return ((elong % 360) + 360) % 360
-  }
-
-  private localizedPlanet(englishName: string | undefined): string {
-    if (!englishName) return ''
-    return notificationText(englishName)
-  }
-
-  private eventReminderContent(event: AstronomyCalendarEvent, category: string, leadMinutes: number): string {
-    if (category === 'satellite' || event.kind === 'satellite-pass') {
-      return leadMinutes > 0
-        ? event.title + notificationText(' 将在 ') + String(leadMinutes) + notificationText(' 分钟后达到过境最高点，抬头观测！')
-        : event.title + notificationText(' 即将达到过境最高点，抬头观测！')
-    }
-    if (event.kind === 'moon-phase') {
-      if (event.isSupermoon === true) {
-        return leadMinutes > 0
-          ? notificationText('今晚迎来超级满月，将在 ') + String(leadMinutes) + notificationText(' 分钟后到达近地点满月时刻，抬头赏月！')
-          : notificationText('今晚迎来超级满月，月球接近近地点，打开星象仪查看月相与观测时刻。')
-      }
-      if (event.phaseIndex === 0) {
-        return notificationText('今晚迎来新月，整夜几乎无月光干扰，是观银河与深空天体的绝佳暗夜。')
-      }
-      if (event.phaseIndex === 2) {
-        if (event.distanceKm !== undefined && event.distanceKm >= 404000) {
-          return notificationText('今晚迎来微满月（月球临近远地点），日落后自东方升起。')
-        }
-        return leadMinutes > 0
-          ? notificationText('满月将在 ') + String(leadMinutes) + notificationText(' 分钟后到达满月时刻，抬头赏月。')
-          : notificationText('今晚迎来满月，日落后即可向东方地平线赏月。')
-      }
-      if (event.phaseIndex === 1 || event.phaseIndex === 3) {
-        return event.title + notificationText(' 即将到来，月面晨昏线环形山立体清晰，适合举镜赏月。')
-      }
-      return event.title + notificationText(' 即将到来，打开星象仪查看月相与观测时刻。')
-    }
-    if (event.kind === 'solar-term') {
-      const lat = this.hooks.observerLatitude ? this.hooks.observerLatitude() : 39.9
-      const southern = Number.isFinite(lat) && lat < 0
-      const clock = this.clockText(event.at)
-      if (event.phaseIndex === 5) {
-        return notificationText('今日 ') + clock + notificationText(southern ? ' 迎来二分点（南半球入秋），全球昼夜几乎等长，夜空窗口渐长。' : ' 迎来春分（北半球入春），全球昼夜几乎等长。')
-      }
-      if (event.phaseIndex === 11) {
-        return notificationText('今日 ') + clock + notificationText(southern ? ' 迎来至点（南半球入冬），迎来全年最长观星暗夜。' : ' 迎来夏至（北半球入夏），白昼达到全年最长。')
-      }
-      if (event.phaseIndex === 17) {
-        return notificationText('今日 ') + clock + notificationText(southern ? ' 迎来二分点（南半球入春），全球昼夜几乎等长。' : ' 迎来秋分（北半球入秋），全球昼夜几乎等长，秋季观星季开启。')
-      }
-      if (event.phaseIndex === 23) {
-        return notificationText('今日 ') + clock + notificationText(southern ? ' 迎来至点（南半球入夏），白昼达到全年最长。' : ' 迎来冬至（北半球入冬），迎来全年最长观星暗夜。')
-      }
-      return notificationText('今日 ') + clock + notificationText(' 步入') + event.title + notificationText(' 节气，打开星象仪查看当季星空。')
-    }
-    if (event.kind === 'meteor-peak') {
-      const elong = this.moonElongationDeg(event.jd)
-      const bortle = this.hooks.bortleScale ? this.hooks.bortleScale() : undefined
-      const urbanSky = bortle !== undefined && Number.isFinite(bortle) && bortle >= 6
-      let moonTail = notificationText('：选择开阔暗空处，打开星象仪定位辐射点。')
-      if (elong >= 0) {
-        if (elong < 22 || elong >= 338) {
-          moonTail = urbanSky
-            ? notificationText('：无月干扰，建议远离城区灯火以捕捉更多暗弱流星。')
-            : notificationText('：无月干扰，暗空通透，非常适合守候流星！')
-        } else if (elong < 95) {
-          moonTail = notificationText('：月光仅影响上半夜，午夜月落后迎来暗空窗口。')
-        } else if (elong >= 275) {
-          moonTail = notificationText('：残月黎明前才升起，深夜核心时段几乎不受月光干扰。')
-        } else {
-          moonTail = notificationText('：当晚月光较强，建议背向月亮重点守候明亮火流星。')
-        }
-      }
-      return notificationText('今夜迎来') + event.title + moonTail
-    }
-    if (event.kind === 'planetary-event') {
-      const pName = this.localizedPlanet(event.primary ?? event.target)
-      if (event.subtype === 'opposition' && pName.length > 0) {
-        return notificationText('今夜 ') + pName + notificationText(' 冲日，整夜可见且亮度与视直径均处全年高位！')
-      }
-      if (event.subtype === 'greatest-elongation' && pName.length > 0) {
-        if (event.direction === 'east') {
-          return notificationText('今夜日落后不久面向西方低空，即可寻觅 ') + pName + notificationText('（东大距，傍晚观测窗口）！')
-        }
-        if (event.direction === 'west') {
-          return notificationText('明晨日出前的一小段时间面向东方低空，即可寻觅 ') + pName + notificationText('（西大距，清晨观测窗口）！')
-        }
-      }
-      if (event.subtype === 'conjunction') {
-        if (event.secondary && event.secondary !== 'Sun' && pName.length > 0) {
-          const sName = this.localizedPlanet(event.secondary)
-          const hour = new Date(event.at).getHours()
-          const morning = hour >= 2 && hour < 10
-          const sepText = event.separationDegrees !== undefined && Number.isFinite(event.separationDegrees)
-            ? notificationText('（约 ') + event.separationDegrees.toFixed(1) + notificationText('°）')
-            : ''
-          return pName + notificationText(' 与 ') + sName + notificationText(' 近距离相合') + sepText +
-            notificationText(morning ? '，留意明晨 ' : '，留意今晚 ') +
-            this.clockText(event.at) + notificationText(' 前后同框观测。')
-        }
-        if (event.secondary === 'Sun') {
-          return event.title + notificationText(' 即将合日（贴近太阳耀眼日光，严禁举镜直视）。')
-        }
-      }
-      return event.title + notificationText(' 即将发生，打开星象仪查看行星位置与观测窗口。')
-    }
-    return event.title + notificationText(' 即将到来，打开星象仪查看事件与观测信息。')
-  }
-
   async scheduleEvent(event: AstronomyCalendarEvent): Promise<AstronomyCalendarReminderResult> {
     if (event === undefined || event === null || typeof event.id !== 'string' || event.id.trim().length === 0 ||
       typeof event.title !== 'string' || event.title.trim().length === 0 ||
@@ -1138,6 +1068,8 @@ export class NotificationController {
       ? notificationText('星象仪 · 【' + planetLabel + '】')
       : notificationText('星象仪 · ')
     const canonicalId = normalizeCanonicalEventId(event.id)
+    // User-initiated single-event bookings from the calendar intentionally exempt quiet hours
+    // so observers can explicitly schedule overnight passes/peaks and match the calendar preview 100%.
     const timingPlan = resolveReminderTimingPlan(event, {
       nowMs: Date.now(),
       timingMode: normalizeTimingMode(this.store.timingMode),
@@ -1145,10 +1077,7 @@ export class NotificationController {
       regionId: this.store.regionId,
       observerLatitude: this.hooks.observerLatitude ? this.hooks.observerLatitude() : undefined,
       bortleScale: this.hooks.bortleScale ? this.hooks.bortleScale() : undefined,
-      dndEnabled: this.store.dndEnabled,
-      dndSatelliteOnly: this.store.dndSatelliteOnly,
-      dndStartMinutes: this.store.dndStartMinutes,
-      dndEndMinutes: this.store.dndEndMinutes
+      dndEnabled: false
     })
     const req: AstronomyReminderRequest = {
       eventAt: new Date(event.at).toISOString(), title: titlePrefix + event.title,
@@ -1157,7 +1086,6 @@ export class NotificationController {
       leadMinutes: timingPlan.leadMinutes
     }
     if (isOffEarth) req.observerPlanet = rawPlanet
-    // Manual single-event booking should succeed even if bulk auto-subscriptions are off, while still honoring DND.
     return this.scheduleManualOne(req)
   }
 
@@ -1179,11 +1107,18 @@ export class NotificationController {
       if (!hasCurrentPrivacyConsent()) return this.reportReminderResult({
         ok: false, reason: 'privacy-required', error: notificationText('请先同意当前隐私协议。')
       })
+      if (!this.store.astronomyNotificationEnabled) {
+        const enabled = await AstronomyNotificationService.requestAuthorization(this.hooks.hostContext())
+        this.store.astronomyNotificationEnabled = enabled
+        if (!enabled) {
+          return this.reportReminderResult({
+            ok: false, reason: 'notification-disabled', error: notificationText('未开启系统通知权限，无法添加提醒。')
+          })
+        }
+      }
+      // Manual single-event bookings are explicitly requested by the user and exempt from quiet hours.
       const manualPrefs: AstronomyReminderPreferences = {
-        dndEnabled: this.store.dndEnabled,
-        dndSatelliteOnly: this.store.dndSatelliteOnly,
-        dndStartMinutes: this.store.dndStartMinutes,
-        dndEndMinutes: this.store.dndEndMinutes
+        dndEnabled: false
       }
       const result = await AstronomyReminderService.schedule(payload, this.hooks.hostContext().abilityInfo.bundleName,
         manualPrefs, (): boolean => this.canInteract())

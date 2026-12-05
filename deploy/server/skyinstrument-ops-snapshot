@@ -233,8 +233,8 @@ def collect_push():
             if age_ms <= 7 * 86400 * 1000:
                 updated_7d += 1
         grid_entry = {
-            "lat": round(float(s["coarseLat"]), 1) if "coarseLat" in s else None,
-            "lon": round(float(s["coarseLon"]), 1) if "coarseLon" in s else None,
+            "lat": round(float(s["coarseLat"]), 1) if s.get("coarseLat") is not None else None,
+            "lon": round(float(s["coarseLon"]), 1) if s.get("coarseLon") is not None else None,
             "topics": [k for k, v in t.items() if v is True] if isinstance(t, dict) else [],
             "updatedAtMs": upd,
         }

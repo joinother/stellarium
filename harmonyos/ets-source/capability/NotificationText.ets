@@ -40,7 +40,7 @@ const NOTIFICATION_TEXT: string[][] = [
   ["开关仅控制后续添加，不会自动订阅天象。已添加的提醒可在下方取消。","This switch controls new reminders only. Events are not subscribed automatically. Cancel existing reminders below."],
   ["静默时段","Quiet hours"],
   ["至","to"],
-  ["起止时间相同表示全天静默。","Matching start and end times mean quiet hours last all day."],
+  ["静默开始与结束时间不能相同。","Quiet hours start and end times cannot be identical."],
   ["新添加的提醒若落在静默时段，将提示你调整时间。","If a new reminder falls within quiet hours, you will be asked to adjust its time."],
   ["天象提前量","Event lead time"],
   [" 分钟"," min"],
