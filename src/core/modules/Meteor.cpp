@@ -897,12 +897,11 @@ void Meteor::buildColorVectors(const QList<ColorPair> colors)
 			}
 		}
 
-		// Incandescent white-hot core: crisp colored needle at entry, blazing white at terminal flare,
-		// then cooling slightly into the delicate violet/white extinguishing tip
-		const float dFlare = (u - m_flarePos) / 0.14f;
-		const float flareWhite = m_hasTerminalFlare ? (0.58f * std::exp(-dFlare * dFlare)) : 0.f;
-		const float tipCool = (u > 0.86f) ? (0.28f * ((u - 0.86f) / 0.14f)) : 0.f;
-		const float whiteMix = qBound(0.18f, 0.20f + 0.34f * std::pow(u, 1.15f) + flareWhite - tipCool, 0.97f);
+		// Incandescent white-hot core: spectral plasma color along the trailing wake,
+		// warming monotonically into a blazing white-hot leading head at u -> 1.0.
+		const float headHeat = std::pow(u, 1.45f);
+		const float flareWhite = m_hasTerminalFlare ? (0.28f * std::pow(u, 3.0f)) : 0.f;
+		const float whiteMix = qBound(0.16f, 0.16f + 0.74f * headHeat + flareWhite, 0.98f);
 		const Vec3f coreRgb(
 			outerRgb[0] * (1.f - whiteMix) + 1.0f * whiteMix,
 			outerRgb[1] * (1.f - whiteMix) + 1.0f * whiteMix,
@@ -1513,29 +1512,28 @@ void Meteor::drawTrain(const StelCore* core, StelPainter& sPainter, const double
 	for (int i = 0; i < m_segments; ++i)
 	{
 		const float u = static_cast<float>(i) / static_cast<float>(m_segments - 1);
-		// Fine razor-sharp entry hairline that builds gracefully and tapers swiftly to a fine pointed tip
-		const float entryLine = 0.16f + 0.52f * std::pow(u, 1.35f);
-		const float tipTaper = (u > 0.84f)
-			? qMax(0.10f, 1.0f - 0.88f * std::pow((u - 0.84f) / 0.16f, 1.15f))
+		// Live moving comet/teardrop profile: gossamer hairline tail (u=0) building
+		// monotonically into the blazing leading head (u=0.96..1.00) so NO dim needle
+		// ever protrudes ahead of the bright head.
+		const float wedge = 0.14f + 0.86f * std::pow(u, 1.45f);
+		// Subtle rounded front cap on the final 4% so the ribbon merges cleanly into drawBolide
+		const float headCap = (u > 0.96f)
+			? (1.0f - 0.24f * std::pow((u - 0.96f) / 0.04f, 2.0f))
 			: 1.0f;
-		const float spindle = entryLine * tipTaper;
 
 		float flareBoost = 0.f;
 		if (m_hasTerminalFlare)
 		{
-			// Tight Gaussian terminal ablation burst peaking at m_flarePos (~0.75-0.84)
-			const float d = (u - m_flarePos) / 0.082f;
-			flareBoost = m_flareStrength * std::exp(-d * d);
+			// Ablation swell anchored directly at the leading head (u = 0.96)
+			const float d = (u - 0.96f) / 0.14f;
+			flareBoost = m_flareStrength * 0.55f * std::exp(-d * d);
 		}
 
-		halfWidthPx[i] = basePx * static_cast<double>(qMax(0.14f, spindle * (1.0f + 0.92f * flareBoost)));
+		halfWidthPx[i] = basePx * static_cast<double>(qMax(0.14f, wedge * headCap * (1.0f + 0.72f * flareBoost)));
 
-		// Crisp entry luminance ramping smoothly into blazing flare burst, then sharp dimming at tip
-		const float onset = std::pow(u, 0.85f);
-		const float tipDim = (u > 0.88f)
-			? qMax(0.18f, 1.0f - 0.78f * ((u - 0.88f) / 0.12f))
-			: 1.0f;
-		float lum = m_aptMag * (0.28f + 0.72f * onset) * tipDim * (1.0f + 1.05f * flareBoost);
+		// Monotonic tail-to-head luminance ramp peaking cleanly at the leading head
+		const float onset = std::pow(u, 1.25f);
+		float lum = m_aptMag * (0.08f + 0.92f * onset) * (1.0f + 0.75f * flareBoost);
 		if (i == 0)
 			lum = 0.f;
 		lumProfile[i] = qBound(0.f, lum, 1.25f);
@@ -2131,8 +2129,8 @@ void Meteor::drawAirburstGlare(StelPainter& sPainter, const Vec3d& burstDir, flo
 			return static_cast<float>(h & 0xFFFFu) / 65535.f;
 		};
 
-		const float primaryLen = baseGlareR * (1.20f + 0.85f * spikeVis);
-		const float primaryBaseW = static_cast<float>(qBound(1.0, 1.45 * screenScale * (0.62 + 0.52 * spikeVis), 4.8));
+		const float primaryLen = baseGlareR * (0.78f + 0.52f * spikeVis);
+		const float primaryBaseW = static_cast<float>(qBound(1.0, 1.35 * screenScale * (0.60 + 0.48 * spikeVis), 4.2));
 
 		if (m_glareStyle == 0)
 		{
