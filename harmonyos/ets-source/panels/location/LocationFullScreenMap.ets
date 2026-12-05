@@ -1,4 +1,6 @@
 import { Theme } from '@kit.ArkUI'
+import { abilityAccessCtrl, bundleManager } from '@kit.AbilityKit'
+import { geoLocationManager } from '@kit.LocationKit'
 import { map, mapCommon, MapComponent, site } from '@kit.MapKit'
 import { image } from '@kit.ImageKit'
 import { connection } from '@kit.NetworkKit'
@@ -10,6 +12,7 @@ import { HierCity, LocSearchItem } from '../../pages/StellariumTypes'
 import { LocationPort } from '../../bridge/LocationPort'
 import { inverseMapPoint, MapPoint } from '../../pages/MapCoordinate'
 import { smallestAdminDivision } from '../../common/location/ReverseGeocodeName'
+import { LOCATION_ZH_NAMES } from '../../common/location/names_zh'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
 import { METERED_MAP_APIS_ENABLED } from '../../common/config/OhosFeatureFlags'
 import { tintMatrixFor } from '../../common/ui/IconTint'
@@ -314,6 +317,7 @@ export struct LocationFullScreenMap {
       this.searchTimer = -1
     }
     this.searchRequestId += 1
+    this.gpsRefineSeq += 1
     try {
       this.controller?.setMyLocationEnabled(false)
     } catch (_error) {
@@ -400,6 +404,65 @@ export struct LocationFullScreenMap {
     this.applyMapPadding()
     await this.placeInitialPoint()
     await this.syncNamedPlaceMarkers()
+    if (this.observerPlanet === 'Earth' && !this.localGlobe) {
+      void this.autoShowMyLocationBlueDot()
+    }
+  }
+
+  private hasGrantedLocationPermission(): boolean {
+    try {
+      const bundleInfo = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION)
+      const tokenId = bundleInfo.appInfo.accessTokenId
+      const atManager = abilityAccessCtrl.createAtManager()
+      const precise = atManager.checkAccessTokenSync(tokenId, 'ohos.permission.LOCATION') ===
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED
+      const approx = atManager.checkAccessTokenSync(tokenId, 'ohos.permission.APPROXIMATELY_LOCATION') ===
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED
+      return precise || approx
+    } catch (_error) {
+      return false
+    }
+  }
+
+  // 打开全屏地球地图时，若用户已授权定位则静默显示华为地图原生蓝点（不弹权限框、不移动当前镜头）。
+  private async autoShowMyLocationBlueDot(): Promise<void> {
+    if (this.observerPlanet !== 'Earth' || this.localGlobe || !this.mapReady) return
+    if (!this.hasGrantedLocationPermission()) return
+    const controller = this.controller
+    if (!controller) return
+    await this.enableMyLocationLayer()
+    try {
+      if (!geoLocationManager.isLocationEnabled()) return
+      try {
+        const lastLoc = geoLocationManager.getLastLocation()
+        if (this.mapReady && this.controller === controller &&
+          Number.isFinite(lastLoc.latitude) && Number.isFinite(lastLoc.longitude)) {
+          controller.setMyLocation(lastLoc)
+          if (!this.gpsHasFix) {
+            this.gpsHasFix = true
+            this.gpsLat = lastLoc.latitude
+            this.gpsLon = lastLoc.longitude
+            this.gpsAlt = Number.isFinite(lastLoc.altitude) ? lastLoc.altitude : 0
+          }
+        }
+      } catch (_lastErr) {
+        // Fall through to quick single fix.
+      }
+      const freshLoc = await geoLocationManager.getCurrentLocation({
+        locatingPriority: geoLocationManager.LocatingPriority.PRIORITY_LOCATING_SPEED,
+        locatingTimeoutMs: 5000
+      })
+      if (this.mapReady && this.controller === controller &&
+        Number.isFinite(freshLoc.latitude) && Number.isFinite(freshLoc.longitude)) {
+        controller.setMyLocation(freshLoc)
+        this.gpsHasFix = true
+        this.gpsLat = freshLoc.latitude
+        this.gpsLon = freshLoc.longitude
+        this.gpsAlt = Number.isFinite(freshLoc.altitude) ? freshLoc.altitude : 0
+      }
+    } catch (_locErr) {
+      // Keep native my-location layer enabled even if single fix times out.
+    }
   }
 
   private onMapError(error: BusinessError): void {
@@ -785,9 +848,40 @@ export struct LocationFullScreenMap {
     }
   }
 
-  // GPS is Earth-only. The button requests precise location, centers the map on
-  // the fix and enables Map Kit's my-location layer, whose blue dot rotates
-  // with the device heading (TRACK_ROTATE). Tapping the dot selects the point.
+  private gpsRefineSeq: number = 0
+
+  private async applyGpsFixToMap(latitude: number, longitude: number, altitude: number,
+    accuracy?: number, altitudeAccuracy?: number, moveCamera: boolean = true): Promise<void> {
+    this.gpsHasFix = true
+    this.gpsLat = latitude
+    this.gpsLon = longitude
+    this.gpsAlt = Number.isFinite(altitude) ? altitude : 0
+    let msg = ''
+    if (accuracy !== undefined && accuracy > 0) {
+      msg = I18n.t('loc_gps_accuracy').replace('%s', Math.round(accuracy).toString())
+    }
+    if (altitudeAccuracy !== undefined && altitudeAccuracy > 0) {
+      msg += (msg.length > 0 ? ' · ' : '') +
+        I18n.t('loc_gps_altitude_accuracy').replace('%s', Math.round(altitudeAccuracy).toString())
+    }
+    this.gpsMessage = msg
+    const point = await this.toMapCoordinate(latitude, longitude)
+    if (moveCamera) {
+      this.focusMap(point)
+    }
+    void this.enableMyLocationLayer()
+    await this.ensureGpsHitMarker()
+    // 定位成功后直接将 GPS 蓝点设为当前选点，方便用户一步点按「选此点」。
+    this.selectedPointSource = 'gps'
+    await this.setDraft(latitude, longitude, point, I18n.t('m_current_location'), this.gpsAlt, 'gps')
+    this.recenterZoomed = false
+  }
+
+  // GPS is Earth-only. Instant two-stage fix:
+  //   1) If already authorized and a blue-dot / system cached fix exists, fly to it
+  //      immediately (< 50ms) and refresh quietly in the background;
+  //   2) Otherwise use fast PRIORITY_LOCATING_SPEED first instead of blocking 5-10s
+  //      on indoor GNSS PRIORITY_ACCURACY.
   private async useGps(): Promise<void> {
     if (this.observerPlanet !== 'Earth' || this.gpsBusy) return
     const port = this.locationPort
@@ -797,41 +891,81 @@ export struct LocationFullScreenMap {
     }
     this.gpsBusy = true
     this.gpsMessage = ''
+    const refineSeq = ++this.gpsRefineSeq
     try {
-      const permission = await port.requestLocationPermissions()
-      if (permission !== 'precise') {
-        this.gpsMessage = permission === 'approximate'
-          ? I18n.t('m_gps_precise_required') : I18n.t('loc_gps_denied_settings')
+      if (!this.hasGrantedLocationPermission()) {
+        const permission = await port.requestLocationPermissions()
+        if (permission !== 'precise' && permission !== 'approximate') {
+          this.gpsMessage = I18n.t('loc_gps_denied_settings')
+          return
+        }
+      }
+
+      // Stage 1: Instant jump from already-known blue dot or OS cached last location.
+      let instantLat = Number.NaN
+      let instantLon = Number.NaN
+      let instantAlt = 0
+      let instantAcc: number | undefined = undefined
+      if (this.gpsHasFix && Number.isFinite(this.gpsLat) && Number.isFinite(this.gpsLon)) {
+        instantLat = this.gpsLat
+        instantLon = this.gpsLon
+        instantAlt = this.gpsAlt
+      } else {
+        try {
+          if (geoLocationManager.isLocationEnabled()) {
+            const cached = geoLocationManager.getLastLocation()
+            if (Number.isFinite(cached.latitude) && Number.isFinite(cached.longitude)) {
+              instantLat = cached.latitude
+              instantLon = cached.longitude
+              instantAlt = Number.isFinite(cached.altitude) ? cached.altitude : 0
+              instantAcc = cached.accuracy
+            }
+          }
+        } catch (_cachedErr) {
+          // No cached fix; proceed to live fast fix.
+        }
+      }
+
+      if (Number.isFinite(instantLat) && Number.isFinite(instantLon)) {
+        await this.applyGpsFixToMap(instantLat, instantLon, instantAlt, instantAcc, undefined, true)
+        this.gpsBusy = false
+        // Quiet background refresh: if user actually moved > 80m or altitude was missing, update smoothly.
+        void this.refreshGpsFixInBackground(port, instantLat, instantLon, instantAlt, refineSeq)
         return
       }
-      const fix = await port.getCurrentLocation()
+
+      // Stage 2: Fast speed-priority fix first (avoids 5-10s indoor GNSS stall on PC/indoor phones).
+      const fix = port.getQuickCurrentLocation !== undefined
+        ? await port.getQuickCurrentLocation().catch(() => port.getCurrentLocation())
+        : await port.getCurrentLocation()
       if (!Number.isFinite(fix.latitude) || !Number.isFinite(fix.longitude)) {
         this.gpsMessage = I18n.t('m_gps_unavailable')
         return
       }
-      this.gpsHasFix = true
-      this.gpsLat = fix.latitude
-      this.gpsLon = fix.longitude
-      this.gpsAlt = Number.isFinite(fix.altitude) ? fix.altitude : 0
-      if (fix.accuracy !== undefined && fix.accuracy > 0) {
-        this.gpsMessage = I18n.t('loc_gps_accuracy').replace('%s', Math.round(fix.accuracy).toString())
-      }
-      if (fix.altitudeAccuracy !== undefined && fix.altitudeAccuracy > 0) {
-        this.gpsMessage += (this.gpsMessage.length > 0 ? ' · ' : '') +
-          I18n.t('loc_gps_altitude_accuracy').replace('%s', Math.round(fix.altitudeAccuracy).toString())
-      }
-      await this.enableMyLocationLayer()
-      const point = await this.toMapCoordinate(fix.latitude, fix.longitude)
-      this.focusMap(point)
-      await this.ensureGpsHitMarker()
-      // 定位成功后直接将 GPS 蓝点设为当前选点，方便用户一步点按「选此点」。
-      this.selectedPointSource = 'gps'
-      await this.setDraft(fix.latitude, fix.longitude, point, I18n.t('m_current_location'), this.gpsAlt, 'gps')
-      this.recenterZoomed = false
+      await this.applyGpsFixToMap(fix.latitude, fix.longitude, fix.altitude, fix.accuracy, fix.altitudeAccuracy, true)
     } catch (_error) {
       this.gpsMessage = I18n.t('m_gps_unavailable')
     } finally {
       this.gpsBusy = false
+    }
+  }
+
+  private async refreshGpsFixInBackground(port: LocationPort, baseLat: number, baseLon: number,
+    baseAlt: number, refineSeq: number): Promise<void> {
+    try {
+      const fresh = port.getQuickCurrentLocation !== undefined
+        ? await port.getQuickCurrentLocation()
+        : await port.getCurrentLocation()
+      if (refineSeq !== this.gpsRefineSeq || !this.mapReady) return
+      if (!Number.isFinite(fresh.latitude) || !Number.isFinite(fresh.longitude)) return
+      const movedDeg = Math.hypot(fresh.latitude - baseLat, fresh.longitude - baseLon)
+      const altImproved = baseAlt === 0 && Number.isFinite(fresh.altitude) && Math.abs(fresh.altitude) > 0.5
+      if (movedDeg > 0.0008 || altImproved) {
+        await this.applyGpsFixToMap(fresh.latitude, fresh.longitude, fresh.altitude,
+          fresh.accuracy, fresh.altitudeAccuracy, movedDeg > 0.003)
+      }
+    } catch (_err) {
+      // Keep the instant fix if background refresh times out.
     }
   }
 
@@ -1301,6 +1435,7 @@ export struct LocationFullScreenMap {
     this.resultsOpen = query.length > 0
     if (query.length === 0) {
       this.searchRequestId += 1
+    this.gpsRefineSeq += 1
       this.clearResultLists()
       return
     }
@@ -1423,6 +1558,7 @@ export struct LocationFullScreenMap {
       this.searchTimer = -1
     }
     this.searchRequestId += 1
+    this.gpsRefineSeq += 1
     this.searchQuery = ''
     this.resultsOpen = false
     this.clearResultLists()
@@ -1507,18 +1643,20 @@ export struct LocationFullScreenMap {
 
   private sidePanelWidth(): number {
     const width = this.skyWidth > 0 ? this.skyWidth : 900
-    return Math.max(300, Math.min(360, width * 0.34))
+    return Math.max(304, Math.min(344, width * 0.30))
   }
 
   private applyMapPadding(): void {
     const controller = this.controller
     if (!controller) return
-    const left = Math.round(this.getUIContext().vp2px(this.expandedLayout ? this.sidePanelWidth() : 0))
+    // On wide screens the corner cards float over the globe instead of an opaque
+    // full-height curtain, so keep balanced padding to center the 3D globe cleanly.
+    const left = Math.round(this.getUIContext().vp2px(16))
     const top = Math.round(this.getUIContext().vp2px(
-      this.safeTop() + (this.expandedLayout ? 16 : 120)))
+      this.safeTop() + (this.expandedLayout ? 16 : 116)))
     const right = Math.round(this.getUIContext().vp2px(16))
     const bottom = Math.round(this.getUIContext().vp2px(
-      this.safeBottom() + (this.expandedLayout ? 16 : 160)))
+      this.safeBottom() + (this.expandedLayout ? 16 : 140)))
     const key = left + ',' + top + ',' + right + ',' + bottom
     if (key === this.lastMapPadding) return
     this.lastMapPadding = key
@@ -1527,6 +1665,16 @@ export struct LocationFullScreenMap {
     } catch (_error) {
       // Padding is best-effort; the map still works without it.
     }
+  }
+
+  private displaySelectedName(): string {
+    const raw = this.selectedName.trim()
+    if (raw.length === 0) return I18n.t('map_selected_point')
+    if (I18n.isChineseLanguage()) {
+      const zh = LOCATION_ZH_NAMES[raw]
+      if (zh !== undefined && zh.length > 0) return zh
+    }
+    return raw
   }
 
   private surfaceLabel(): string {
@@ -1601,19 +1749,92 @@ export struct LocationFullScreenMap {
     }
   }
 
+  // Unified floating header + search card (single clean frosted glass surface,
+  // zero nested borders; search results expand smoothly underneath only while typing).
+  @Builder
+  floatingHeaderCard() {
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        Row() {
+          Image($r('app.media.ic_back')).width(16).height(16)
+            .supportSvg2(true).colorFilter(tintMatrixFor(this.c.text))
+        }
+          .width(32).height(32).justifyContent(FlexAlign.Center)
+          .backgroundColor(this.c.soft)
+          .borderRadius(UI_RADIUS_PILL)
+          .clickEffect({ level: ClickEffectLevel.LIGHT })
+          .onClick(() => { this.onClose() })
+          .accessibilityText(I18n.t('map_close'))
+        Text(this.planetLabel(this.observerPlanet))
+          .fontSize(15).fontWeight(FontWeight.Medium)
+          .fontColor(this.c.text).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.surfaceLabel())
+          .fontSize(10).fontColor(this.c.sub)
+          .padding({ left: 7, right: 7, top: 3, bottom: 3 })
+          .backgroundColor(this.c.soft)
+          .borderRadius(UI_RADIUS_PILL)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Blank()
+      }
+        .width('100%').alignItems(VerticalAlign.Center)
+
+      Row({ space: 8 }) {
+        Image($r('app.media.ic_search')).width(15).height(15)
+          .supportSvg2(true).colorFilter(tintMatrixFor(this.c.sub))
+        TextInput({ text: this.searchQuery, placeholder: this.searchPlaceholder() })
+          .layoutWeight(1).height(36).fontSize(13)
+          .backgroundColor(Color.Transparent).fontColor(this.c.text).placeholderColor(this.c.tertiary)
+          .onChange((value: string) => {
+            this.searchQuery = value
+            this.scheduleSearch()
+          })
+          .onSubmit(() => {
+            if (this.searchTimer >= 0) clearTimeout(this.searchTimer)
+            const query = this.searchQuery.trim()
+            this.resultsOpen = query.length > 0
+            if (query.length > 0) this.runSearch(query)
+          })
+        if (this.searchQuery.length > 0) {
+          Row() {
+            Image($r('app.media.ic_close')).width(13).height(13)
+              .supportSvg2(true).colorFilter(tintMatrixFor(this.c.sub))
+          }
+            .width(26).height(26).justifyContent(FlexAlign.Center)
+            .onClick(() => { this.clearSearch() })
+            .accessibilityText(I18n.t('map_search_clear'))
+        }
+        if (this.searchBusy()) {
+          LoadingProgress().width(15).height(15).color(this.c.accent)
+        }
+      }
+        .width('100%').height(38).padding({ left: 10, right: 6 })
+        .backgroundColor(this.c.input)
+        .border({ width: 0.5, color: this.c.inputBorder })
+        .borderRadius(UI_RADIUS_CONTROL)
+
+      if (this.resultsOpen && this.searchQuery.trim().length > 0) {
+        this.resultsPanel()
+      }
+    }
+      .width('100%')
+      .padding(12)
+      .backgroundColor(this.c.panelGlassStrong)
+      .backdropBlur(28)
+      .border({ width: 0.5, color: this.c.border })
+      .borderRadius(UI_RADIUS_PANEL)
+      .shadow({ radius: 24, color: this.c.shadowSoft, offsetX: 0, offsetY: 10 })
+  }
+
   @Builder
   topBar() {
-    // Back button and title are separate elements. The title uses the same
-    // long pill shape and glass backing as the search bar, so it stays legible
-    // over bright map tiles without a second stacked plate.
     Row({ space: 8 }) {
       Row() {
         Image($r('app.media.ic_back')).width(18).height(18)
           .supportSvg2(true).colorFilter(tintMatrixFor(this.c.text))
       }
-        .width(44).height(44).justifyContent(FlexAlign.Center)
+        .width(40).height(40).justifyContent(FlexAlign.Center)
         .backgroundColor(this.c.panelGlassStrong)
-        .border({ width: 1, color: this.c.border })
+        .border({ width: 0.5, color: this.c.border })
         .borderRadius(UI_RADIUS_PILL)
         .clickEffect({ level: ClickEffectLevel.LIGHT })
         .onClick(() => { this.onClose() })
@@ -1625,180 +1846,158 @@ export struct LocationFullScreenMap {
         Text(this.surfaceLabel()).fontSize(10).fontColor(this.c.sub)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
       }
-        .layoutWeight(1).height(44).justifyContent(FlexAlign.Center)
+        .layoutWeight(1).height(40).justifyContent(FlexAlign.Center)
         .alignItems(HorizontalAlign.Start)
         .padding({ left: 14, right: 14 })
         .backgroundColor(this.c.panelGlassStrong)
-        .border({ width: 1, color: this.c.border })
+        .border({ width: 0.5, color: this.c.border })
         .borderRadius(UI_RADIUS_PILL)
     }
       .width('100%')
   }
 
   @Builder
-  searchCard() {
-    Row({ space: 8 }) {
-      Image($r('app.media.ic_search')).width(16).height(16)
-        .supportSvg2(true).colorFilter(tintMatrixFor(this.c.sub))
-      TextInput({ text: this.searchQuery, placeholder: this.searchPlaceholder() })
-        .layoutWeight(1).height(40).fontSize(13)
-        .backgroundColor(Color.Transparent).fontColor(this.c.text).placeholderColor(this.c.sub)
-        .onChange((value: string) => {
-          this.searchQuery = value
-          this.scheduleSearch()
-        })
-        .onSubmit(() => {
-          if (this.searchTimer >= 0) clearTimeout(this.searchTimer)
-          const query = this.searchQuery.trim()
-          this.resultsOpen = query.length > 0
-          if (query.length > 0) this.runSearch(query)
-        })
-      if (this.searchQuery.length > 0) {
-        Row() {
-          Image($r('app.media.ic_close')).width(14).height(14)
-            .supportSvg2(true).colorFilter(tintMatrixFor(this.c.sub))
-        }
-          .width(28).height(28).justifyContent(FlexAlign.Center)
-          .onClick(() => { this.clearSearch() })
-          .accessibilityText(I18n.t('map_search_clear'))
-      }
-      if (this.searchBusy()) {
-        LoadingProgress().width(16).height(16).color(this.c.accent)
-      }
-    }
-      .width('100%').height(44).padding({ left: 12, right: 6 })
-      .backgroundColor(this.c.panelGlassStrong)
-      .border({ width: 1, color: this.c.border })
-      .borderRadius(UI_RADIUS_PILL)
-  }
-
-  @Builder
   resultsPanel() {
-    if (this.resultsOpen && this.searchQuery.trim().length > 0) {
-      Scroll() {
-        Column({ space: 4 }) {
-          if (this.observerPlanet === 'Earth' && this.petalState === 'loading') {
-            Row({ space: 8 }) {
-              LoadingProgress().width(16).height(16).color(this.c.accent)
-              Text(I18n.t('map_search_loading')).fontSize(11).fontColor(this.c.sub)
-            }
-              .width('100%').padding(8)
+    Scroll() {
+      Column({ space: 4 }) {
+        if (this.observerPlanet === 'Earth' && this.petalState === 'loading') {
+          Row({ space: 8 }) {
+            LoadingProgress().width(16).height(16).color(this.c.accent)
+            Text(I18n.t('map_search_loading')).fontSize(11).fontColor(this.c.sub)
           }
-          if (this.observerPlanet === 'Earth' && this.petalResults.length > 0) {
-            Text(I18n.t('map_search_online_section')).fontSize(10).fontColor(this.c.tertiary)
-              .width('100%').padding({ left: 4, top: 4, bottom: 2 })
-            ForEach(this.petalResults, (item: MapApiSearchResult) => {
-              Row({ space: 8 }) {
-                Column() {
-                  Text(item.name).fontSize(12).fontColor(this.c.text).maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-                  if (item.address.length > 0) {
-                    Text(item.address).fontSize(10).fontColor(this.c.sub).maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-                  }
-                }
-                  .layoutWeight(1).alignItems(HorizontalAlign.Start)
-                Text(I18n.t('map_search_online_badge')).fontSize(8).fontColor(this.c.onAccent)
-                  .padding({ left: 5, right: 5, top: 2, bottom: 2 })
-                  .backgroundColor(this.c.accent).borderRadius(3)
-              }
-                .width('100%').padding(8).backgroundColor(this.c.soft)
-                .borderRadius(UI_RADIUS_CONTROL)
-                .onClick(() => { this.chooseApiResult(item) })
-            }, (item: MapApiSearchResult) =>
-              item.mapLatitude.toString() + ',' + item.mapLongitude.toString() + item.name)
-          }
-          if (this.observerPlanet === 'Earth' && this.petalState === 'error') {
-            Text(I18n.t('map_search_local_hint')).fontSize(9).fontColor(this.c.sub)
-              .width('100%').padding({ left: 4, top: 2 })
-          }
-          if (this.locationStore.locSearchResults.length > 0) {
-            Text(this.observerPlanet === 'Earth'
-              ? I18n.t('map_search_offline_section')
-              : I18n.t('map_search_offline_section') + ' · ' + this.planetLabel(this.observerPlanet))
-              .fontSize(10).fontColor(this.c.tertiary)
-              .width('100%').padding({ left: 4, top: 4, bottom: 2 })
-            ForEach(this.locationStore.locSearchResults, (item: LocSearchItem) => {
-              Row({ space: 8 }) {
-                Column() {
-                  Text(item.displayName ?? item.name).fontSize(12).fontColor(this.c.text)
-                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-                  Text(this.contextOf(item)).fontSize(10).fontColor(this.c.sub)
-                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-                }
-                  .layoutWeight(1).alignItems(HorizontalAlign.Start)
-                Text(I18n.t('map_search_offline_badge')).fontSize(8).fontColor(this.c.text)
-                  .padding({ left: 5, right: 5, top: 2, bottom: 2 })
-                  .backgroundColor(this.c.softStrong).borderRadius(3)
-              }
-                .width('100%').padding(8).backgroundColor(this.c.soft)
-                .borderRadius(UI_RADIUS_CONTROL)
-                .onClick(() => { this.chooseLocalResult(item) })
-            }, (item: LocSearchItem) => item.name + item.lat.toString() + item.planet)
-          }
-          if (!this.searchBusy() && this.petalResults.length === 0 &&
-            this.locationStore.locSearchResults.length === 0) {
-            Text(I18n.t('map_search_no_results')).fontSize(11).fontColor(this.c.sub)
-              .width('100%').padding(10)
-          }
+            .width('100%').padding(8)
         }
-          .width('100%').padding(6)
+        if (this.observerPlanet === 'Earth' && this.petalResults.length > 0) {
+          Text(I18n.t('map_search_online_section')).fontSize(10).fontColor(this.c.tertiary)
+            .width('100%').padding({ left: 4, top: 4, bottom: 2 })
+          ForEach(this.petalResults, (item: MapApiSearchResult) => {
+            Row({ space: 8 }) {
+              Column() {
+                Text(item.name).fontSize(12).fontColor(this.c.text).maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+                if (item.address.length > 0) {
+                  Text(item.address).fontSize(10).fontColor(this.c.sub).maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+                }
+              }
+                .layoutWeight(1).alignItems(HorizontalAlign.Start)
+              Text(I18n.t('map_search_online_badge')).fontSize(8).fontColor(this.c.onAccent)
+                .padding({ left: 5, right: 5, top: 2, bottom: 2 })
+                .backgroundColor(this.c.accent).borderRadius(3)
+            }
+              .width('100%').padding(8).backgroundColor(this.c.soft)
+              .borderRadius(UI_RADIUS_CONTROL)
+              .onClick(() => { this.chooseApiResult(item) })
+          }, (item: MapApiSearchResult) =>
+            item.mapLatitude.toString() + ',' + item.mapLongitude.toString() + item.name)
+        }
+        if (this.observerPlanet === 'Earth' && this.petalState === 'error') {
+          Text(I18n.t('map_search_local_hint')).fontSize(9).fontColor(this.c.sub)
+            .width('100%').padding({ left: 4, top: 2 })
+        }
+        if (this.locationStore.locSearchResults.length > 0) {
+          Text(this.observerPlanet === 'Earth'
+            ? I18n.t('map_search_offline_section')
+            : I18n.t('map_search_offline_section') + ' · ' + this.planetLabel(this.observerPlanet))
+            .fontSize(10).fontColor(this.c.tertiary)
+            .width('100%').padding({ left: 4, top: 4, bottom: 2 })
+          ForEach(this.locationStore.locSearchResults, (item: LocSearchItem) => {
+            Row({ space: 8 }) {
+              Column() {
+                Text(item.displayName ?? item.name).fontSize(12).fontColor(this.c.text)
+                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+                Text(this.contextOf(item)).fontSize(10).fontColor(this.c.sub)
+                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+              }
+                .layoutWeight(1).alignItems(HorizontalAlign.Start)
+              Text(I18n.t('map_search_offline_badge')).fontSize(8).fontColor(this.c.text)
+                .padding({ left: 5, right: 5, top: 2, bottom: 2 })
+                .backgroundColor(this.c.softStrong).borderRadius(3)
+            }
+              .width('100%').padding(8).backgroundColor(this.c.soft)
+              .borderRadius(UI_RADIUS_CONTROL)
+              .onClick(() => { this.chooseLocalResult(item) })
+          }, (item: LocSearchItem) => item.name + item.lat.toString() + item.planet)
+        }
+        if (!this.searchBusy() && this.petalResults.length === 0 &&
+          this.locationStore.locSearchResults.length === 0) {
+          Text(I18n.t('map_search_no_results')).fontSize(11).fontColor(this.c.sub)
+            .width('100%').padding(10)
+        }
       }
-        .width('100%')
-        .layoutWeight(this.expandedLayout ? 1 : 0)
-        .constraintSize({ maxHeight: this.expandedLayout ? 2000 : 236 })
-        .backgroundColor(this.c.panelGlassStrong)
-        .borderRadius(UI_RADIUS_CONTROL)
-    } else if (this.expandedLayout) {
-      Column() {
-        Text(I18n.t('map_search_hint')).fontSize(11).fontColor(this.c.sub).width('100%')
-      }
-        .width('100%').layoutWeight(1).padding({ top: 10 })
+        .width('100%').padding({ top: 4, bottom: 4 })
     }
+      .width('100%')
+      .constraintSize({ maxHeight: this.expandedLayout ? 360 : 236 })
+      .scrollBar(BarState.Off)
   }
 
   // 当前选点直接打开仿系统大弹窗；坐标与名称在点按时取自草稿点。
   private shareSelected(): void {
-    const name = this.selectedName.length > 0 ? this.selectedName : this.locationName
+    const name = this.displaySelectedName()
     this.onShare(this.draftLat, this.draftLon, name)
   }
 
   @Builder
   actionCard() {
-    Column({ space: 8 }) {
-      Column({ space: 2 }) {
-        Text(this.selectedName.length > 0 ? this.selectedName : I18n.t('map_selected_point'))
-          .fontSize(13).fontColor(this.c.text).maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-        Text(this.pointDetailLine())
-          .fontSize(10.5).fontColor(this.c.sub).width('100%').maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-      }
-        .width('100%').alignItems(HorizontalAlign.Start)
+    Column({ space: 10 }) {
+      // Tapping the selected place summary recenter-flies the camera back to the red pin,
+      // replacing the duplicate recenter button that previously sat above GPS.
       Row({ space: 8 }) {
-        Button(I18n.t('map_use_point')).fontSize(12).layoutWeight(1)
+        Column({ space: 3 }) {
+          Text(this.displaySelectedName())
+            .fontSize(15).fontWeight(FontWeight.Medium)
+            .fontColor(this.c.text).maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+          Text(this.pointDetailLine())
+            .fontSize(11.5).fontColor(this.c.sub).width('100%').maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+          .layoutWeight(1).alignItems(HorizontalAlign.Start)
+        Row() {
+          Image($r('app.media.ic_location')).width(15).height(15)
+            .supportSvg2(true).colorFilter(tintMatrixFor(this.c.sub))
+        }
+          .width(30).height(30).justifyContent(FlexAlign.Center)
+          .backgroundColor(this.c.soft)
+          .borderRadius(UI_RADIUS_PILL)
+      }
+        .width('100%').alignItems(VerticalAlign.Center)
+        .clickEffect({ level: ClickEffectLevel.LIGHT })
+        .accessibilityText(I18n.t('map_view_selected'))
+        .onClick(() => {
+          this.layerMenuOpen = false
+          this.recenter()
+        })
+      Row({ space: 8 }) {
+        Button(I18n.t('map_use_point'))
+          .fontSize(13).fontWeight(FontWeight.Medium)
+          .height(38).layoutWeight(1)
+          .backgroundColor(this.c.accent)
+          .fontColor(this.c.onAccent)
           .borderRadius(UI_RADIUS_CONTROL)
           .enabled(this.hasDraft)
           .onClick(() => { this.selectDraft() })
-        Button(I18n.t('map_close')).fontSize(12).layoutWeight(1)
-          .backgroundColor(this.c.soft).fontColor(this.c.text)
-          .borderRadius(UI_RADIUS_CONTROL)
-          .onClick(() => { this.onClose() })
+        if (this.observerPlanet === 'Earth') {
+          Button(I18n.t('loc_map_actions'))
+            .fontSize(12).height(38)
+            .padding({ left: 14, right: 14 })
+            .backgroundColor(this.c.soft)
+            .fontColor(this.c.text)
+            .border({ width: 0.5, color: this.c.border })
+            .borderRadius(UI_RADIUS_CONTROL)
+            .id('loc-open-map-selected')
+            .onClick(() => { this.shareSelected() })
+        }
       }
         .width('100%')
-      // 外星球没有对应的外部地图，入口只在未选点（地球）时出现。
-      if (this.observerPlanet === 'Earth') {
-        Button(I18n.t('loc_map_actions')).fontSize(12).width('100%')
-          .backgroundColor(this.c.soft).fontColor(this.c.text)
-          .borderRadius(UI_RADIUS_CONTROL)
-          .id('loc-open-map-selected')
-          .onClick(() => { this.shareSelected() })
-      }
     }
-      .width('100%').padding(12)
+      .width('100%').padding(14)
       .backgroundColor(this.c.panelGlassStrong)
-      .border({ width: 1, color: this.c.border })
+      .backdropBlur(28)
+      .border({ width: 0.5, color: this.c.border })
       .borderRadius(UI_RADIUS_PANEL)
+      .shadow({ radius: 24, color: this.c.shadowSoft, offsetX: 0, offsetY: 10 })
   }
 
   @Builder
@@ -1817,12 +2016,13 @@ export struct LocationFullScreenMap {
       .onClick(() => { this.setMapLayerType(type) })
   }
 
-  // Bottom-right side bar: recenter, GPS (Earth only) and map type (online
-  // Petal only). The layer picker expands above the three small buttons.
+  // Bottom-right floating tools: GPS locate (crosshair, Earth only) and map
+  // layer switcher (online Petal only). Recentering on the red pin lives in
+  // the selected-place card header so the corner never shows two location icons.
   @Builder
   mapSideTools() {
     Row() {
-      Blank()
+      Blank().hitTestBehavior(HitTestMode.None)
       Column({ space: 8 }) {
         if (this.layerMenuOpen && this.mapLayerAvailable()) {
           Column({ space: 2 }) {
@@ -1834,36 +2034,26 @@ export struct LocationFullScreenMap {
           }
             .width(136).padding(6)
             .backgroundColor(this.c.panelGlassStrong)
-            .border({ width: 1, color: this.c.border })
+            .backdropBlur(26)
+            .border({ width: 0.5, color: this.c.border })
             .borderRadius(UI_RADIUS_CONTROL)
+            .shadow({ radius: 20, color: this.c.shadowSoft, offsetX: 0, offsetY: 8 })
         }
-        Row() {
-          Image($r('app.media.ic_recenter')).width(18).height(18)
-            .supportSvg2(true).colorFilter(tintMatrixFor(this.c.text))
-        }
-          .width(40).height(40).justifyContent(FlexAlign.Center)
-          .backgroundColor(this.c.panelGlassStrong)
-          .border({ width: 1, color: this.c.border })
-          .borderRadius(UI_RADIUS_PILL)
-          .clickEffect({ level: ClickEffectLevel.LIGHT })
-          .onClick(() => {
-            this.layerMenuOpen = false
-            this.recenter()
-          })
-          .accessibilityText(I18n.t('map_view_selected'))
         if (this.observerPlanet === 'Earth') {
           Row() {
             if (this.gpsBusy) {
               LoadingProgress().width(18).height(18).color(this.c.sub)
             } else {
-              Image($r('app.media.ic_location')).width(18).height(18)
+              Image($r('app.media.ic_recenter')).width(18).height(18)
                 .supportSvg2(true).colorFilter(tintMatrixFor(this.c.text))
             }
           }
             .width(40).height(40).justifyContent(FlexAlign.Center)
             .backgroundColor(this.c.panelGlassStrong)
-            .border({ width: 1, color: this.c.border })
+            .backdropBlur(22)
+            .border({ width: 0.5, color: this.c.border })
             .borderRadius(UI_RADIUS_PILL)
+            .shadow({ radius: 14, color: this.c.shadowSoft, offsetX: 0, offsetY: 6 })
             .clickEffect({ level: ClickEffectLevel.LIGHT })
             .opacity(this.gpsBusy ? 0.6 : 1)
             .onClick(() => {
@@ -1882,8 +2072,10 @@ export struct LocationFullScreenMap {
           }
             .width(40).height(40).justifyContent(FlexAlign.Center)
             .backgroundColor(this.c.panelGlassStrong)
-            .border({ width: 1, color: this.c.border })
+            .backdropBlur(22)
+            .border({ width: 0.5, color: this.c.border })
             .borderRadius(UI_RADIUS_PILL)
+            .shadow({ radius: 14, color: this.c.shadowSoft, offsetX: 0, offsetY: 6 })
             .clickEffect({ level: ClickEffectLevel.LIGHT })
             .onClick(() => { this.layerMenuOpen = !this.layerMenuOpen })
             .accessibilityText(I18n.t('map_layer_title'))
@@ -1895,7 +2087,8 @@ export struct LocationFullScreenMap {
       }
         .alignItems(HorizontalAlign.End)
     }
-      .width('100%').margin({ bottom: 16 })
+      .width('100%').margin({ bottom: 14 })
+      .hitTestBehavior(HitTestMode.Transparent)
   }
 
   @Builder
@@ -1942,12 +2135,7 @@ export struct LocationFullScreenMap {
   @Builder
   phoneOverlay() {
     Column() {
-      this.topBar()
-      Column({ space: 8 }) {
-        this.searchCard()
-        this.resultsPanel()
-      }
-        .width('100%').margin({ top: 8 })
+      this.floatingHeaderCard()
       Blank().layoutWeight(1).hitTestBehavior(HitTestMode.None)
       this.mapSideTools()
       this.actionCard()
@@ -1959,21 +2147,29 @@ export struct LocationFullScreenMap {
 
   @Builder
   tabletOverlay() {
+    // Floating corner cards directly over the full-bleed 3D globe:
+    //   - Top-left: compact header + search card (expands only when searching)
+    //   - Bottom-left: selected point & single-row action card
+    //   - Bottom-right: floating recenter / GPS / layer map tools
     Row() {
       Column() {
-        this.topBar()
-        Column({ space: 8 }) {
-          this.searchCard()
-          this.resultsPanel()
-        }
-          .width('100%').layoutWeight(1).margin({ top: 8 })
-        this.mapSideTools()
+        this.floatingHeaderCard()
+        Blank().layoutWeight(1).hitTestBehavior(HitTestMode.None)
         this.actionCard()
       }
         .width(this.sidePanelWidth()).height('100%')
-        .padding({ left: 12, right: 12, top: this.safeTop(), bottom: this.safeBottom() })
-        .backgroundColor(this.c.panelGlassStrong)
-      Blank().layoutWeight(1).hitTestBehavior(HitTestMode.None)
+        .padding({ left: 18, top: this.safeTop() + 14, bottom: this.safeBottom() + 14 })
+        .hitTestBehavior(HitTestMode.Transparent)
+
+      Stack({ alignContent: Alignment.BottomEnd }) {
+        Column() {
+          this.mapSideTools()
+        }
+          .padding({ right: 18, bottom: this.safeBottom() })
+          .hitTestBehavior(HitTestMode.Transparent)
+      }
+        .layoutWeight(1).height('100%')
+        .hitTestBehavior(HitTestMode.Transparent)
     }
       .width('100%').height('100%')
       .hitTestBehavior(HitTestMode.Transparent)
@@ -2007,5 +2203,22 @@ export struct LocationFullScreenMap {
       .width('100%').height('100%')
       .backgroundColor(this.c.mediaCard)
       .onAreaChange(() => { this.applyMapPadding() })
+      .onAxisEvent((event: AxisEvent) => {
+        if (!this.mapReady || !this.controller) return
+        if (event.action === AxisAction.CANCEL || event.action === AxisAction.END) return
+        const vertical = event.getVerticalAxisValue()
+        if (!Number.isFinite(vertical) || Math.abs(vertical) < 0.01) return
+        try {
+          const cam = this.controller.getCameraPosition()
+          const baseZoom = Number.isFinite(cam.zoom) ? cam.zoom : this.initialZoomValue
+          const step = Math.max(-1.2, Math.min(1.2, -vertical * 0.035))
+          const nextZoom = Math.max(2, Math.min(this.maxZoom(), baseZoom + step))
+          if (Math.abs(nextZoom - baseZoom) >= 0.01) {
+            this.controller.moveCamera(map.newCameraPosition({ target: cam.target, zoom: nextZoom }))
+          }
+        } catch (_error) {
+          // Ignore transient camera errors.
+        }
+      })
   }
 }

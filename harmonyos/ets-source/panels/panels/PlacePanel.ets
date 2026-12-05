@@ -40,6 +40,10 @@ export struct PlacePanel {
   @State private fixedMapFailed: boolean = false
   planetLabel: (en: string) => string = (en: string) => en
   onOpenFullMap: () => void = () => {}
+  onMapDragPreview: (latitude: number, longitude: number, altitude: number, rawName: string, displayLabel: string) => void = () => {}
+  onMapDragCommit: (latitude: number, longitude: number, altitude: number, rawName: string, displayLabel: string,
+    onRefinedLabel: (refined: string) => void) => void = () => {}
+  onMapInteracting: (interacting: boolean) => void = () => {}
   contextOf: (item: LocSearchItem) => string = () => ''
   onSearchLocations: (query: string) => void = () => {}
   onPickSearchItem: (item: LocSearchItem) => void = () => {}
@@ -106,8 +110,8 @@ export struct PlacePanel {
         .borderRadius(UI_RADIUS_PILL)
         .position({ x: 8, y: 8 })
     }
-      .width(this.fixedPreviewWidth())
-      .height(this.fixedPreviewWidth() / 2)
+      .width('100%')
+      .height(this.expandedLayout ? 220 : Math.round(this.fixedPreviewWidth() / 2))
       .alignSelf(ItemAlign.Center)
       .clip(true)
       .backgroundColor(this.c.mediaCard)
@@ -170,7 +174,15 @@ export struct PlacePanel {
         onSelectCountry: (c: string) => { this.onSelectCountry(c) },
         onSelectRegion: (r: string) => { this.onSelectRegion(r) },
         onSelectCity: (c: string) => { this.onSelectCity(c) },
-        onOpenFullMap: () => { this.onOpenFullMap() }
+        onOpenFullMap: () => { this.onOpenFullMap() },
+        onMapDragPreview: (lat: number, lon: number, alt: number, rawName: string, displayLabel: string) => {
+          this.onMapDragPreview(lat, lon, alt, rawName, displayLabel)
+        },
+        onMapDragCommit: (lat: number, lon: number, alt: number, rawName: string, displayLabel: string,
+          onRefinedLabel: (refined: string) => void) => {
+          this.onMapDragCommit(lat, lon, alt, rawName, displayLabel, onRefinedLabel)
+        },
+        onMapInteracting: (interacting: boolean) => { this.onMapInteracting(interacting) }
       })
 
       // Earth-only: station pressure / reference temperature derived from the

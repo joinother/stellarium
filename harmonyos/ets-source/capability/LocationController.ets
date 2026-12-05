@@ -57,6 +57,15 @@ export class LocationController {
   private gpsAltitudeUnavailable: boolean = false
   // GPS 定位后异步反查的最小行政区名称，追加在 “GPS” 标签后；过期请求序号。
   private gpsNameRequestId: number = 0
+  // 地图拖动实时预览节流/合并队列（拖动过程中只更新星空与标题文案，不写盘、不刷今晚天象）。
+  private dragPreviewInFlight: boolean = false
+  private dragPreviewPendingPlanet: string = ''
+  private dragPreviewPendingLat: number = 0
+  private dragPreviewPendingLon: number = 0
+  private dragPreviewPendingAlt: number = 0
+  private dragPreviewPendingName: string = ''
+  private hasDragPreviewPending: boolean = false
+  private dragGeocodeRequestId: number = 0
   // 旧持久化记录没有 GPS 行政区名称；待观测点恢复提交后补查一次，避免启动时反查与提交竞态。
   private restoreDetailPending: boolean = false
   private restoreDetailLatitude: number = 0
@@ -404,6 +413,102 @@ export class LocationController {
   applyPickerLocation(): void {
     // 来源沿用 picker 暂存值（GPS / 地图点选各自设过）；其余经本路径应用的场景默认 named。
     this.setLocation(this.pickerStore.locationPickerName, this.pickerStore.locationPickerLatitude, this.pickerStore.locationPickerLongitude, this.pickerStore.locationPickerAltitude, this.sessionToolStore.observerPlanet, false, this.pickerStore.locationSource)
+  }
+
+  // 地图拖动时的轻量实时预览：直接驱动底层星空随地图移动并实时刷新面板顶部的地名与坐标，
+  // 不改写 pickerStore 坐标（避免回推地图镜头抖动）、不写磁盘也不触发今晚天象重算。
+  previewMapDragLocation(latitude: number, longitude: number, altitude: number,
+    rawName: string, displayLabel: string, planet: string = 'Earth'): void {
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+      latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return
+    const targetPlanet = planet.length > 0 ? planet : 'Earth'
+    const normalizedAltitude = targetPlanet === 'Earth'
+      ? Math.max(LocationController.EARTH_ALTITUDE_MIN,
+        Math.min(LocationController.EARTH_ALTITUDE_MAX, Math.round(altitude)))
+      : Math.round(altitude)
+    const label = displayLabel.length > 0 ? displayLabel : rawName
+    const planetDisplay = this.sessionToolStore.observerPlanetLabel(targetPlanet)
+    this.hooks.setLocationTexts(
+      (label.length > 0 ? label : I18n.t('custom_location')) + ' · ' + planetDisplay,
+      this.locationStore.formatDegrees(latitude, 'N', 'S') + ' / ' + this.locationStore.formatDegrees(longitude, 'E', 'W'),
+      normalizedAltitude.toFixed(0) + ' m',
+      false)
+    this.pickerStore.observerTimeZone = targetPlanet === 'Earth' ? approximateTimeZoneDisplay(longitude) : I18n.t('tz_system')
+    this.dragGeocodeRequestId += 1
+
+    const safeName = (rawName.length > 0 ? rawName : label).replace(/\|/g, ' ')
+    if (this.dragPreviewInFlight || this.sessionToolStore.observerPlanetPending) {
+      this.hasDragPreviewPending = true
+      this.dragPreviewPendingPlanet = targetPlanet
+      this.dragPreviewPendingLat = latitude
+      this.dragPreviewPendingLon = longitude
+      this.dragPreviewPendingAlt = normalizedAltitude
+      this.dragPreviewPendingName = safeName
+      return
+    }
+    this.dispatchDragPreview(targetPlanet, latitude, longitude, normalizedAltitude, safeName)
+  }
+
+  private dispatchDragPreview(planet: string, latitude: number, longitude: number, altitude: number, safeName: string): void {
+    this.dragPreviewInFlight = true
+    const done = (_response: StellariumBridgeResponse): void => {
+      this.dragPreviewInFlight = false
+      if (this.hasDragPreviewPending && !this.sessionToolStore.observerPlanetPending) {
+        this.hasDragPreviewPending = false
+        this.dispatchDragPreview(
+          this.dragPreviewPendingPlanet,
+          this.dragPreviewPendingLat,
+          this.dragPreviewPendingLon,
+          this.dragPreviewPendingAlt,
+          this.dragPreviewPendingName)
+      }
+    }
+    this.port.requestWhenReady('setObserverPlanet',
+      `${planet}|${latitude}|${longitude}|${Math.round(altitude)}|${safeName}`,
+      done, done, 0, 12, 40)
+  }
+
+  // 地图拖动停止、中心图钉落下后提交新观测点；若在地球且允许联网，静默补查一次精细行政区名。
+  commitMapDragLocation(latitude: number, longitude: number, altitude: number,
+    rawName: string, displayLabel: string, planet: string = 'Earth',
+    onRefinedLabel?: (refined: string) => void): void {
+    this.hasDragPreviewPending = false
+    const targetPlanet = planet.length > 0 ? planet : 'Earth'
+    const fallbackName = rawName.length > 0 ? rawName : (displayLabel.length > 0 ? displayLabel : I18n.t('custom_location'))
+    const geocodeId = ++this.dragGeocodeRequestId
+    this.setLocation(fallbackName, latitude, longitude, altitude, targetPlanet, true, 'map')
+    if (targetPlanet === 'Earth' && METERED_MAP_APIS_ENABLED &&
+      this.hooks.privacyAllowed() && this.hooks.inForeground() && this.hooks.hasPrivacyConsent()) {
+      void this.resolveDragPlaceName(latitude, longitude, geocodeId, onRefinedLabel)
+    }
+  }
+
+  private async resolveDragPlaceName(latitude: number, longitude: number, requestId: number,
+    onRefinedLabel?: (refined: string) => void): Promise<void> {
+    try {
+      const detail = await this.locationPort.reverseGeocodePlaceName(latitude, longitude)
+      if (requestId !== this.dragGeocodeRequestId) return
+      if (detail.length === 0 || this.pickerStore.locationSource !== 'map') return
+      if (Math.abs(this.pickerStore.locationPickerLatitude - latitude) > 0.005 ||
+        Math.abs(this.pickerStore.locationPickerLongitude - longitude) > 0.005) return
+      this.pickerStore.locationPickerName = detail
+      if (this.hasLastEarthLocation) {
+        this.lastEarthName = detail
+      }
+      void this.saveObserverLocationToStorage()
+      const planetDisplay = this.sessionToolStore.observerPlanetLabel('Earth')
+      this.hooks.setLocationTexts(
+        detail + ' · ' + planetDisplay,
+        this.locationStore.formatDegrees(this.pickerStore.locationPickerLatitude, 'N', 'S') + ' / ' +
+          this.locationStore.formatDegrees(this.pickerStore.locationPickerLongitude, 'E', 'W'),
+        this.pickerStore.locationPickerAltitude.toFixed(0) + ' m',
+        false)
+      if (onRefinedLabel !== undefined) {
+        onRefinedLabel(detail)
+      }
+    } catch (_error) {
+      // Keep the offline nearest-city label if reverse geocode fails.
+    }
   }
 
   setLocation(name: string, latitude: number, longitude: number, altitude: number,

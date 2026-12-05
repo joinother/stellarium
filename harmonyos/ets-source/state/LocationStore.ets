@@ -22,8 +22,36 @@ export interface OfflinePlaceAltitude {
   name: string
 }
 
+// 地图拖动实时地点反查结果：基于内存纬度分桶索引，<0.1ms 返回当前所在城市/地区/海域名称。
+export interface LivePlaceMatch {
+  found: boolean
+  rawName: string
+  displayName: string
+  countryName: string
+  label: string
+  altitude: number
+  distanceKm: number
+}
+
 // 反查距离上限（约 150 km）：避免把大洋/无人区点选匹配到很远的内陆城市。
 const OFFLINE_ALTITUDE_MAX_DISTANCE_DEG: number = 1.5
+const EARTH_SPATIAL_BUCKET_DEG: number = 5
+const EARTH_SPATIAL_BUCKET_COUNT: number = 36
+
+function oceanOrRegionLabel(latitude: number, longitude: number, zh: boolean): string {
+  if (latitude <= -60) return zh ? '南极洲' : 'Antarctica'
+  if (latitude >= 66.5) return zh ? '北冰洋' : 'Arctic Ocean'
+  if (longitude >= 20 && longitude <= 120 && latitude <= 25) {
+    return zh ? '印度洋' : 'Indian Ocean'
+  }
+  if (longitude > 120 || longitude < -75) {
+    return zh ? '太平洋' : 'Pacific Ocean'
+  }
+  if (longitude >= -75 && longitude <= 20) {
+    return zh ? '大西洋' : 'Atlantic Ocean'
+  }
+  return ''
+}
 
 function normalizeOfflinePlaceName(value: string): string {
   return value.trim().toLowerCase()
@@ -78,6 +106,137 @@ export class LocationStore {
   private locationSearchLastPublishMs: number = 0
   private locationSearchScanStartedAt: number = 0
   private locationSearchScanWorkMs: number = 0
+  // 地球离线城市 5° 纬度分桶索引（首次地图拖动时懒构建，后续每次反查 < 0.1 ms）。
+  private earthSpatialBuckets: Array<Array<HierCity>> | null = null
+
+  private ensureEarthSpatialBuckets(): Array<Array<HierCity>> {
+    if (this.earthSpatialBuckets !== null) return this.earthSpatialBuckets
+    const buckets: Array<Array<HierCity>> = []
+    for (let i = 0; i < EARTH_SPATIAL_BUCKET_COUNT; i += 1) {
+      buckets.push([])
+    }
+    const hooks = this.hooks
+    for (const continent of Object.keys(LOCATION_HIERARCHY)) {
+      for (const region of Object.keys(LOCATION_HIERARCHY[continent])) {
+        for (const city of LOCATION_HIERARCHY[continent][region]) {
+          const cityPlanet = hooks !== null ? hooks.locationPlanet(city) : (city.planet ?? 'Earth')
+          if (cityPlanet !== 'Earth' && cityPlanet.toLowerCase() !== 'earth') continue
+          const rawIdx = Math.floor((city.la + 90) / EARTH_SPATIAL_BUCKET_DEG)
+          const idx = Math.max(0, Math.min(EARTH_SPATIAL_BUCKET_COUNT - 1, rawIdx))
+          buckets[idx].push(city)
+        }
+      }
+    }
+    this.earthSpatialBuckets = buckets
+    return buckets
+  }
+
+  // 地图拖动实时反查位置名称（纯本地内存空间索引，<0.1ms，无网络延迟与配额消耗）。
+  describePointFast(latitude: number, longitude: number, planet: string = 'Earth'): LivePlaceMatch {
+    const zh = I18n.isChineseLanguage()
+    const coordFallback = this.formatDegrees(latitude, 'N', 'S') + ', ' + this.formatDegrees(longitude, 'E', 'W')
+    if (planet !== 'Earth' && planet.toLowerCase() !== 'earth') {
+      const hooks = this.hooks
+      const cosLat = Math.cos(latitude * Math.PI / 180)
+      let bestDistSq = 12 * 12
+      let best: HierCity | null = null
+      for (const continent of Object.keys(LOCATION_HIERARCHY)) {
+        for (const region of Object.keys(LOCATION_HIERARCHY[continent])) {
+          for (const city of LOCATION_HIERARCHY[continent][region]) {
+            const cityPlanet = hooks !== null ? hooks.locationPlanet(city) : (city.planet ?? 'Earth')
+            if (cityPlanet !== planet && cityPlanet.toLowerCase() !== planet.toLowerCase()) continue
+            const distSq = this.offlineCityDistance(city, latitude, longitude, cosLat)
+            if (distSq < bestDistSq) {
+              bestDistSq = distSq
+              best = city
+            }
+          }
+        }
+      }
+      if (best !== null) {
+        const displayName = zh ? (LOCATION_ZH_NAMES[best.n] ?? best.n) : best.n
+        return {
+          found: true,
+          rawName: best.n,
+          displayName: displayName,
+          countryName: '',
+          label: displayName,
+          altitude: best.al,
+          distanceKm: Math.sqrt(bestDistSq) * 111.32
+        }
+      }
+      return {
+        found: false, rawName: '', displayName: coordFallback, countryName: '',
+        label: coordFallback, altitude: 0, distanceKm: Number.MAX_VALUE
+      }
+    }
+
+    const buckets = this.ensureEarthSpatialBuckets()
+    const centerIdx = Math.max(0, Math.min(EARTH_SPATIAL_BUCKET_COUNT - 1,
+      Math.floor((latitude + 90) / EARTH_SPATIAL_BUCKET_DEG)))
+    const minIdx = Math.max(0, centerIdx - 1)
+    const maxIdx = Math.min(EARTH_SPATIAL_BUCKET_COUNT - 1, centerIdx + 1)
+    const cosLat = Math.max(0.05, Math.cos(latitude * Math.PI / 180))
+    let bestDistSq = Number.MAX_VALUE
+    let best: HierCity | null = null
+    for (let idx = minIdx; idx <= maxIdx; idx += 1) {
+      const list = buckets[idx]
+      for (let i = 0; i < list.length; i += 1) {
+        const city = list[i]
+        const distSq = this.offlineCityDistance(city, latitude, longitude, cosLat)
+        if (distSq < bestDistSq) {
+          bestDistSq = distSq
+          best = city
+        }
+      }
+    }
+
+    if (best !== null) {
+      const distanceKm = Math.sqrt(bestDistSq) * 111.32
+      const displayName = zh ? (LOCATION_ZH_NAMES[best.n] ?? best.n) : best.n
+      const countryEntry = best.country ? LOCATION_COUNTRY_NAMES[best.country] : undefined
+      const countryName = countryEntry !== undefined ? (zh ? countryEntry.zh : countryEntry.en) : ''
+      if (distanceKm <= 85) {
+        const label = countryName.length > 0 && countryName !== displayName
+          ? (displayName + ' · ' + countryName)
+          : displayName
+        return {
+          found: true,
+          rawName: best.n,
+          displayName: displayName,
+          countryName: countryName,
+          label: label,
+          altitude: best.al,
+          distanceKm: distanceKm
+        }
+      }
+      if (distanceKm <= 380) {
+        const nearText = zh ? (displayName + '附近') : ('Near ' + displayName)
+        const label = countryName.length > 0 ? (nearText + ' · ' + countryName) : nearText
+        return {
+          found: true,
+          rawName: best.n,
+          displayName: nearText,
+          countryName: countryName,
+          label: label,
+          altitude: best.al,
+          distanceKm: distanceKm
+        }
+      }
+    }
+
+    const regionLabel = oceanOrRegionLabel(latitude, longitude, zh)
+    const label = regionLabel.length > 0 ? regionLabel : coordFallback
+    return {
+      found: false,
+      rawName: regionLabel,
+      displayName: label,
+      countryName: '',
+      label: label,
+      altitude: 0,
+      distanceKm: Number.MAX_VALUE
+    }
+  }
 
   // 经纬度格式化为「绝对值°方向」（N/S、E/W），位置域共用。
   formatDegrees(value: number, positive: string, negative: string): string {
