@@ -1506,7 +1506,7 @@ void Meteor::drawTrain(const StelCore* core, StelPainter& sPainter, const double
 
 	// Compute ultra-sharp needle profile (razor-thin hairline entry -> compact ablation flare -> crisp needle tip)
 	const double screenScale = qBound(1.0, static_cast<double>(StelApp::getInstance().getScreenScale()), 3.5);
-	const double basePx = qBound(0.32, 0.36 * screenScale * static_cast<double>(m_widthScale), 2.1);
+	const double basePx = qBound(0.42, 0.48 * screenScale * static_cast<double>(m_widthScale), 2.6);
 
 	QVector<double> halfWidthPx(m_segments);
 	QVector<float> lumProfile(m_segments);
@@ -1596,7 +1596,16 @@ void Meteor::drawTrain(const StelCore* core, StelPainter& sPainter, const double
 					lastNy = ny;
 				}
 
-				const double hw = qMin(halfWidthPx[i] * widthMul, 14.0);
+				const double hwGeo = qMin(halfWidthPx[i] * widthMul, 14.0);
+				// Analytical sub-pixel coverage anti-aliasing:
+				// Never rasterize triangle sub-strips narrower than ~1.05 px on non-MSAA GL ES,
+				// otherwise pixel-center misses break diagonal tails into dashed/striped bands.
+				// Clamp raster half-width to minRasterHw and attenuate alpha by (hwGeo / hw)^0.85
+				// so ultra-fine hairlines stay visually needle-thin yet 100% smooth and continuous.
+				const bool useTwoStrip = (colorMode == 2);
+				const double minRasterHw = useTwoStrip ? 1.35 : (colorMode == 1 ? 2.50 : 3.20);
+				const double hw = qMax(hwGeo, minRasterHw);
+				const float covScale = static_cast<float>(qBound(0.0, std::pow(hwGeo / hw, 0.85), 1.0));
 				const float cx = static_cast<float>(winPts[i][0]);
 				const float cy = static_cast<float>(winPts[i][1]);
 				const float ox = static_cast<float>(nx * hw);
@@ -1624,34 +1633,46 @@ void Meteor::drawTrain(const StelCore* core, StelPainter& sPainter, const double
 					const float u = static_cast<float>(i) / static_cast<float>(m_segments - 1);
 					const float env = std::sin(u * M_PIf);
 					col = Vec4f(m_afterglowColor[0], m_afterglowColor[1], m_afterglowColor[2],
-						    qBound(0.f, env * env * alphaMul, 0.48f));
+						    qBound(0.f, env * env * alphaMul * covScale, 0.48f));
 				}
 
 				if (colorMode != 3)
 				{
 					const float fadeScale = (colorMode == 2) ? m_headFade : 1.0f;
-					col[3] = qBound(0.f, lumProfile[i] * alphaMul * fadeScale, 1.0f);
+					col[3] = qBound(0.f, lumProfile[i] * alphaMul * fadeScale * covScale, 1.0f);
 				}
 
 				const Vec4f colZero(col[0], col[1], col[2], 0.f);
-				const Vec4f colMid(col[0], col[1], col[2], col[3] * 0.42f);
-				const Vec3f pL2(cx - ox, cy - oy, 0.f);
-				const Vec3f pL1(cx - ox * 0.42f, cy - oy * 0.42f, 0.f);
 				const Vec3f pC(cx, cy, 0.f);
-				const Vec3f pR1(cx + ox * 0.42f, cy + oy * 0.42f, 0.f);
-				const Vec3f pR2(cx + ox, cy + oy, 0.f);
+				if (useTwoStrip)
+				{
+					const Vec3f pL(cx - ox, cy - oy, 0.f);
+					const Vec3f pR(cx + ox, cy + oy, 0.f);
+					stripVerts[0].append(pL); stripCols[0].append(colZero);
+					stripVerts[0].append(pC); stripCols[0].append(col);
+					stripVerts[1].append(pC); stripCols[1].append(col);
+					stripVerts[1].append(pR); stripCols[1].append(colZero);
+				}
+				else
+				{
+					const Vec4f colMid(col[0], col[1], col[2], col[3] * 0.42f);
+					const Vec3f pL2(cx - ox, cy - oy, 0.f);
+					const Vec3f pL1(cx - ox * 0.42f, cy - oy * 0.42f, 0.f);
+					const Vec3f pR1(cx + ox * 0.42f, cy + oy * 0.42f, 0.f);
+					const Vec3f pR2(cx + ox, cy + oy, 0.f);
 
-				stripVerts[0].append(pL2); stripCols[0].append(colZero);
-				stripVerts[0].append(pL1); stripCols[0].append(colMid);
+					stripVerts[0].append(pL2); stripCols[0].append(colZero);
+					stripVerts[0].append(pL1); stripCols[0].append(colMid);
 
-				stripVerts[1].append(pL1); stripCols[1].append(colMid);
-				stripVerts[1].append(pC);  stripCols[1].append(col);
+					stripVerts[1].append(pL1); stripCols[1].append(colMid);
+					stripVerts[1].append(pC);  stripCols[1].append(col);
 
-				stripVerts[2].append(pC);  stripCols[2].append(col);
-				stripVerts[2].append(pR1); stripCols[2].append(colMid);
+					stripVerts[2].append(pC);  stripCols[2].append(col);
+					stripVerts[2].append(pR1); stripCols[2].append(colMid);
 
-				stripVerts[3].append(pR1); stripCols[3].append(colMid);
-				stripVerts[3].append(pR2); stripCols[3].append(colZero);
+					stripVerts[3].append(pR1); stripCols[3].append(colMid);
+					stripVerts[3].append(pR2); stripCols[3].append(colZero);
+				}
 			}
 
 			for (int k = 0; k < 4; ++k)
