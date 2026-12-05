@@ -1,7 +1,14 @@
 import { Theme } from '@kit.ArkUI'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
 import { AstronomyCalendarStore } from '../../state/AstronomyCalendarStore'
-import { AstronomyCalendarEvent, CalendarDay, EclipseLocalProbeResult, calendarEventTime, calendarDayEvents } from '../../state/AstronomyCalendarEvent'
+import {
+  AstronomyCalendarEvent,
+  CalendarDay,
+  EclipseLocalProbeResult,
+  MeteorShowerForecastResult,
+  calendarEventTime,
+  calendarDayEvents
+} from '../../state/AstronomyCalendarEvent'
 import { calendarText, calendarMonthTitle, calendarEclipseScienceNote, calendarSolarEclipseSafetyNote } from '../../state/AstronomyCalendarText'
 import {
   CalendarConjunctionCard,
@@ -10,6 +17,7 @@ import {
   CalendarOppositionOrbitCard,
   CalendarSupermoonCompareCard
 } from '../calendar/CalendarEventVisuals'
+import { CalendarMeteorForecastCard } from '../calendar/CalendarMeteorForecastCard'
 import { RocketLaunchSimHost, RocketLaunchSimModal } from '../calendar/RocketLaunchSimModal'
 import { CalendarRocketDetailCard } from '../calendar/CalendarRocketDetailCard'
 import { ROCKET_LAUNCH_FEATURE_ENABLED } from '../../common/config/OhosFeatureFlags'
@@ -67,6 +75,8 @@ export interface AstronomyCalendarPanelHost {
   queryEclipseAtLocation?(kind: 'solar' | 'lunar', jd: number, lat: number, lon: number): Promise<EclipseLocalProbeResult | undefined>
   describePlace?(lat: number, lon: number): string
   simulateEclipseAtLocation?(lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean): void
+  queryMeteorShowerForecast?(showerCode: string, peakJD: number, lat: number, lon: number, bortle: number): Promise<MeteorShowerForecastResult | undefined>
+  jumpToMeteorTime?(jd: number, showerCode: string, targetName: string): void
 }
 
 interface SatelliteSubOption {
@@ -104,6 +114,7 @@ export struct AstronomyCalendarPanel {
   @Prop notificationPassLeadMinutes: number = 10
   @Prop observerLatitude: number = 39.9
   @Prop observerLongitude: number = 116.4
+  @Prop bortleScale: number = 4
   @Prop earthMapUri: string = ''
   @Prop onlineMapAllowed: boolean = false
   @Prop activeLiveViewEventId: string = ''
@@ -1196,6 +1207,17 @@ export struct AstronomyCalendarPanel {
                 .padding({ left: 10, right: 10, top: 7, bottom: 7 })
                 .backgroundColor(this.c.soft)
                 .borderRadius(UI_RADIUS_CONTROL)
+            }
+            if (event.kind === 'meteor-peak' && (event.showerCode?.length ?? 0) > 0) {
+              CalendarMeteorForecastCard({
+                event: event,
+                language: this.language,
+                observerLat: this.observerLatitude,
+                observerLon: this.observerLongitude,
+                bortleScale: this.bortleScale,
+                onQueryMeteorForecast: this.host.queryMeteorShowerForecast,
+                onJumpToMeteorTime: this.host.jumpToMeteorTime
+              })
             }
             Text(event.body).fontSize(this.panelFontSize + 1).lineHeight(this.panelFontSize * 1.8)
               .fontColor(this.c.text).width('100%')

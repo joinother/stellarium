@@ -47,6 +47,54 @@ export interface EclipseLocalProbeResult {
   c4At?: number
 }
 
+export interface MeteorForecastPoint {
+  at: number
+  jd: number
+  zhr: number
+  hr: number
+  hrSub: number
+  hrDark: number
+  radAlt: number
+  radAz: number
+  sunAlt?: number
+  moonAlt: number
+  lm?: number
+}
+
+export interface MeteorShowerForecastResult {
+  ok: boolean
+  showerCode: string
+  bortle: number
+  altTierBortle?: number
+  peakZHR: number
+  zhrVarMin?: number
+  zhrVarMax?: number
+  pidx: number
+  speedKmS: number
+  parentObj: string
+  startLon: number
+  finishLon: number
+  peakLon: number
+  isDaytimeShower: boolean
+  bestAt: number
+  bestJD: number
+  bestHR: number
+  bestHRSub: number
+  bestHRDark: number
+  bestZHR: number
+  bestRadAlt: number
+  bestRadAz: number
+  bestMoonAlt: number
+  bestLM: number
+  moonIllumPct: number
+  duskAt?: number
+  dawnAt?: number
+  moonRiseAt?: number
+  moonSetAt?: number
+  nightSeries: MeteorForecastPoint[]
+  multiDaySeries: MeteorForecastPoint[]
+}
+
 export interface AstronomyCalendarEvent {
   id: string
   kind: string

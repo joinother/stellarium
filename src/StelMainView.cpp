@@ -8969,6 +8969,452 @@ static QJsonObject ohosEclipseAtLocation(StelCore* core, const QString& payload)
 	return result;
 }
 
+static QJsonObject ohosMeteorShowerForecast(StelCore* core, const QString& payload)
+{
+	QJsonObject result;
+	result["ok"] = false;
+	if (!core)
+	{
+		result["error"] = "core unavailable";
+		return result;
+	}
+	QJsonParseError parseError;
+	const QJsonDocument doc = QJsonDocument::fromJson(payload.toUtf8(), &parseError);
+	if (parseError.error != QJsonParseError::NoError || !doc.isObject())
+	{
+		result["error"] = "invalid json payload";
+		return result;
+	}
+	const QJsonObject obj = doc.object();
+	const QString showerCode = obj.value("showerCode").toString().trimmed().toUpper();
+	const double peakJD = obj.value("peakJD").toDouble(std::numeric_limits<double>::quiet_NaN());
+	if (showerCode.isEmpty() || !std::isfinite(peakJD) || peakJD <= 0.0)
+	{
+		result["error"] = "invalid showerCode or peakJD";
+		return result;
+	}
+
+	SolarSystem* ssmgr = GETSTELMODULE(SolarSystem);
+	if (!ssmgr)
+	{
+		result["error"] = "solar system unavailable";
+		return result;
+	}
+	const PlanetP earth = ssmgr->getEarth();
+	const PlanetP sun = ssmgr->getSun();
+	const PlanetP moon = ssmgr->getMoon();
+	if (!earth || !sun || !moon)
+	{
+		result["error"] = "sun/earth/moon unavailable";
+		return result;
+	}
+
+	// Load built-in 44-shower catalog once
+	static QJsonObject s_forecastShowers;
+	if (s_forecastShowers.isEmpty())
+	{
+		QFile showerCatalog(":/MeteorShowers/MeteorShowers.json");
+		if (showerCatalog.open(QIODevice::ReadOnly))
+		{
+			s_forecastShowers = QJsonDocument::fromJson(showerCatalog.readAll()).object().value("showers").toObject();
+		}
+	}
+	if (!s_forecastShowers.contains(showerCode))
+	{
+		result["error"] = "unknown showerCode";
+		return result;
+	}
+	const QJsonObject sData = s_forecastShowers.value(showerCode).toObject();
+
+	// Observer coordinates & Bortle scale
+	const StelLocation curLoc = core->getCurrentLocation();
+	const double latDeg = obj.contains("lat") && std::isfinite(obj.value("lat").toDouble())
+		? qBound(-89.9, obj.value("lat").toDouble(), 89.9)
+		: static_cast<double>(curLoc.getLatitude());
+	const double lonDeg = obj.contains("lon") && std::isfinite(obj.value("lon").toDouble())
+		? qBound(-180.0, obj.value("lon").toDouble(), 180.0)
+		: static_cast<double>(curLoc.getLongitude());
+	const int defaultBortle = core->getSkyDrawer() ? qBound(1, core->getSkyDrawer()->getBortleScaleIndex(), 9) : 4;
+	const int bortleCurrent = obj.contains("bortle") && std::isfinite(obj.value("bortle").toDouble())
+		? qBound(1, qRound(obj.value("bortle").toDouble()), 9)
+		: defaultBortle;
+
+	// Determine shower activity parameters for the peak year
+	int peakYear = 2026;
+	int peakMonth = 1, peakDay = 1;
+	StelUtils::getDateFromJulianDay(peakJD, &peakYear, &peakMonth, &peakDay);
+	const QJsonArray activities = ohosCalendarMeteorActivities(sData.value("activity").toArray(), peakYear);
+	if (activities.isEmpty())
+	{
+		result["error"] = "no activity profile for shower";
+		return result;
+	}
+
+	auto solarLonDegAt = [&](double jd) -> double {
+		const double jde = jd + core->computeDeltaT(jd) / 86400.0;
+		Vec3d pos, vel;
+		earth->computePosition(jde, pos, vel);
+		if (!std::isfinite(pos.norm()) || pos.norm() <= 0.0) return 0.0;
+		return StelUtils::fmodpos(std::atan2(-pos[1], -pos[0]) * M_180_PI - 20.4898 / (3600.0 * pos.norm()), 360.0);
+	};
+	const double seedSolarLon = solarLonDegAt(peakJD);
+
+	// Pick activity entry closest to peakJD's solar longitude
+	QJsonObject act = activities.first().toObject();
+	double bestLonDiff = 1e9;
+	for (const QJsonValue& v : activities)
+	{
+		const QJsonObject cand = v.toObject();
+		const double p = cand.value("peak").toDouble(std::numeric_limits<double>::quiet_NaN());
+		if (!std::isfinite(p)) continue;
+		double d = std::fabs(StelUtils::fmodpos(p - seedSolarLon + 180.0, 360.0) - 180.0);
+		if (d < bestLonDiff) { bestLonDiff = d; act = cand; }
+	}
+
+	double maxZHR = act.value("zhr").toDouble(0.0);
+	int varMin = 0, varMax = 0;
+	if (maxZHR <= 0.0)
+	{
+		const QJsonArray varArr = act.value("variable").toArray();
+		if (varArr.size() >= 2)
+		{
+			varMin = varArr.at(0).toInt(5);
+			varMax = varArr.at(1).toInt(varMin);
+			maxZHR = std::max(1.0, static_cast<double>(varMax));
+		}
+		else if (varArr.size() == 1)
+		{
+			varMin = varMax = varArr.at(0).toInt(5);
+			maxZHR = std::max(1.0, static_cast<double>(varMax));
+		}
+		else
+		{
+			maxZHR = 5.0;
+		}
+	}
+	const double peakLonDeg = act.value("peak").toDouble(seedSolarLon);
+	const double startLonDeg = act.value("start").toDouble(StelUtils::fmodpos(peakLonDeg - 10.0, 360.0));
+	const double finishLonDeg = act.value("finish").toDouble(StelUtils::fmodpos(peakLonDeg + 10.0, 360.0));
+	const int distType = act.value("disttype").toInt(0);
+	const double b1 = act.value("b1").toDouble(0.19) > 0.005 ? act.value("b1").toDouble(0.19) : 0.19;
+	const double b2 = act.value("b2").toDouble(b1) > 0.005 ? act.value("b2").toDouble(b1) : b1;
+	const double pidxRaw = sData.value("pidx").toDouble(2.5);
+	const double pidx = (std::isfinite(pidxRaw) && pidxRaw >= 1.5 && pidxRaw <= 4.0) ? pidxRaw : 2.5;
+	const double radAlphaPeak = sData.value("radiantAlpha").toDouble(0.0);
+	const double radDeltaPeak = sData.value("radiantDelta").toDouble(0.0);
+	const double driftAlpha = sData.value("driftAlpha").toDouble(0.0);
+	const double driftDelta = sData.value("driftDelta").toDouble(0.0);
+	const int speedKmS = sData.value("speed").toInt(0);
+	const QString parentObj = sData.value("parentObj").toString().trimmed();
+
+	// Convert Bortle 1..9 -> base sky MPSAS & nanoLamberts (Krisciunas & Schaefer 1991)
+	// Calibrated so Bortle 1-2 matches IMO reference dark sky (LM ~6.4-6.5), Bortle 4 ~5.6, Bortle 7 ~4.1.
+	auto bortleToBaseNL = [](int b) -> double {
+		static const double kMpsas[9] = { 21.85, 21.55, 21.15, 20.65, 20.05, 19.40, 18.80, 18.25, 17.75 };
+		const double mu = kMpsas[qBound(1, b, 9) - 1];
+		return 34.08 * std::exp(20.7233 - 0.92104 * mu);
+	};
+	auto totalNLToLimMag = [](double bNL) -> double {
+		const double mu = (20.7233 - std::log(std::max(1.0, bNL) / 34.08)) / 0.92104;
+		// Standard Crumey/Schaefer visual NELM relation anchored at IMO reference 6.5 mag for Bortle 1 dark sky
+		const double nelm = 7.93 - 5.0 * std::log10(std::pow(10.0, 4.316 - mu * 0.2) + 1.0);
+		return qBound(-2.0, nelm, 6.55);
+	};
+
+	const double latRad = latDeg * M_PI / 180.0;
+	const double sinLat = std::sin(latRad);
+	const double cosLat = std::cos(latRad);
+	const double baseNLCurrent = bortleToBaseNL(bortleCurrent);
+	const double baseNLSuburban = bortleToBaseNL(4);
+	// When the observer is already in top dark skies (Bortle <= 2), offer a Bortle 7 city comparison as the 3rd tier
+	const int altTierBortle = (bortleCurrent <= 2) ? 7 : 2;
+	const double baseNLAlt = bortleToBaseNL(altTierBortle);
+
+	struct SamplePoint {
+		double jd = 0.0;
+		double zhrDark = 0.0;
+		double hrCurrent = 0.0;
+		double hrSuburban = 0.0;
+		double hrDarkSky = 0.0;
+		double radAltDeg = -90.0;
+		double radAzDeg = 0.0;
+		double sunAltDeg = -90.0;
+		double moonAltDeg = -90.0;
+		double lmCurrent = 0.0;
+	};
+
+	auto evaluateAt = [&](double jd) -> SamplePoint {
+		SamplePoint sp;
+		sp.jd = jd;
+		const double jde = jd + core->computeDeltaT(jd) / 86400.0;
+		const double curSolLon = solarLonDegAt(jd);
+		const double diffLong = StelUtils::fmodpos(curSolLon - peakLonDeg + 180.0, 360.0) - 180.0;
+
+		// 1. Intrinsic ZHR(t): Jenniskens asymmetric exponential (disttype=0) or Lorentz outburst (disttype=1)
+		double zhr = 0.0;
+		if (distType == 0)
+		{
+			const double b = (diffLong < 0.0) ? b1 : b2;
+			zhr = maxZHR * std::pow(10.0, -(b * std::fabs(diffLong)));
+		}
+		else
+		{
+			zhr = maxZHR * (b1 * b1 * 0.25) / ((diffLong * diffLong) + (b1 * b1 * 0.25));
+		}
+		sp.zhrDark = std::max(0.0, zhr);
+
+		// 2. Equatorial-of-date transform + Local Sidereal Time
+		const Mat4d vsopToEq = ohosCalendarVsopToEq(earth, jde);
+		const double lstRad = (earth->getSiderealTime(jd, jde) + lonDeg) * M_PI / 180.0;
+
+		auto eqDirToAltAz = [&](const Vec3d& eqUnit, double& altDegOut, double& azDegOut) {
+			const double ra = std::atan2(eqUnit[1], eqUnit[0]);
+			const double dec = std::asin(qBound(-1.0, eqUnit[2], 1.0));
+			const double ha = lstRad - ra;
+			const double sAlt = sinLat * std::sin(dec) + cosLat * std::cos(dec) * std::cos(ha);
+			altDegOut = std::asin(qBound(-1.0, sAlt, 1.0)) * M_180_PI;
+			const double yE = -std::cos(dec) * std::sin(ha);
+			const double xN = std::sin(dec) * cosLat - std::cos(dec) * sinLat * std::cos(ha);
+			azDegOut = StelUtils::fmodpos(std::atan2(yE, xN) * M_180_PI, 360.0);
+		};
+
+		// Radiant position with daily solar-longitude drift (J2000 -> Equatorial of Date)
+		const double raDeg = radAlphaPeak + driftAlpha * diffLong;
+		const double decDeg = qBound(-89.9, radDeltaPeak + driftDelta * diffLong, 89.9);
+		Vec3d radJ2000;
+		StelUtils::spheToRect(raDeg * M_PI / 180.0, decDeg * M_PI / 180.0, radJ2000);
+		Vec3d radEq = vsopToEq * (StelCore::matJ2000ToVsop87 * radJ2000);
+		radEq.normalize();
+		eqDirToAltAz(radEq, sp.radAltDeg, sp.radAzDeg);
+
+		// Sun & Moon Alt/Az + Moon phase angle
+		const Vec3d sunDir = ohosCalendarDirection(core, earth, sun, jd);
+		const Vec3d moonDir = ohosCalendarDirection(core, earth, moon, jd);
+		Vec3d sunEq = vsopToEq * (sunDir / std::max(1e-12, sunDir.norm()));
+		sunEq.normalize();
+		Vec3d moonEq = vsopToEq * (moonDir / std::max(1e-12, moonDir.norm()));
+		moonEq.normalize();
+		double dummyAz = 0.0;
+		eqDirToAltAz(sunEq, sp.sunAltDeg, dummyAz);
+		eqDirToAltAz(moonEq, sp.moonAltDeg, dummyAz);
+
+		// 3. Twilight + Moonlight sky brightness in nanoLamberts (Krisciunas & Schaefer 1991)
+		double twiNL = 0.0;
+		if (sp.sunAltDeg > -18.0)
+		{
+			twiNL = 60.0 * std::pow(10.0, 0.42 * (sp.sunAltDeg + 16.5));
+		}
+		double moonNL = 0.0;
+		if (sp.moonAltDeg > -1.0)
+		{
+			const double elongDeg = sunDir.angle(moonDir) * M_180_PI;
+			const double alphaDeg = qBound(0.0, 180.0 - elongDeg, 180.0);
+			const double iStar = std::pow(10.0, -0.4 * (3.84 + 0.026 * alphaDeg + 4.0e-9 * std::pow(alphaDeg, 4.0)));
+			const double zMoonRad = qBound(0.0, (90.0 - std::max(0.0, sp.moonAltDeg)) * M_PI / 180.0, 89.0 * M_PI / 180.0);
+			const double sinZm = std::sin(zMoonRad);
+			const double xMoon = 1.0 / std::sqrt(std::max(0.04, 1.0 - 0.96 * sinZm * sinZm));
+			const double horizonFade = qBound(0.0, (sp.moonAltDeg + 1.0) / 4.0, 1.0);
+			// Representative sky-averaged lunar scattering function (rho ~ 55 deg, k ~ 0.172)
+			constexpr double fRho = 4.6e5;
+			constexpr double extK = 0.172;
+			constexpr double oneMinusSkyExt = 0.196;
+			moonNL = fRho * iStar * std::pow(10.0, -0.4 * extK * xMoon) * oneMinusSkyExt * horizonFade;
+		}
+
+		const double lmCur = totalNLToLimMag(baseNLCurrent + moonNL + twiNL);
+		const double lmSub = totalNLToLimMag(baseNLSuburban + moonNL + twiNL);
+		const double lmDrk = totalNLToLimMag(baseNLAlt + moonNL + twiNL);
+		sp.lmCurrent = lmCur;
+
+		// 4. Standard IMO observable hourly rate: HR = ZHR * sin(max(alt,0)) / r^(6.5 - LM)
+		// Clamp denominator >= 1.0 so local HR never misleadingly exceeds the dashed ideal ZHR ceiling.
+		auto calcHR = [&](double lm) -> double {
+			if (sp.sunAltDeg >= -6.0 || sp.radAltDeg <= 0.0 || sp.zhrDark <= 0.0) return 0.0;
+			const double sinAlt = std::sin(sp.radAltDeg * M_PI / 180.0);
+			const double denom = std::max(1.0, std::pow(pidx, 6.5 - lm));
+			// Smooth civil/nautical twilight rolloff near -6..-9 deg
+			const double twiGate = qBound(0.0, (-6.0 - sp.sunAltDeg) / 3.0, 1.0);
+			return (sp.zhrDark * sinAlt / denom) * twiGate;
+		};
+		sp.hrCurrent = calcHR(lmCur);
+		sp.hrSuburban = calcHR(lmSub);
+		sp.hrDarkSky = calcHR(lmDrk);
+		return sp;
+	};
+
+	// Scan 36 hours around peakJD (30-min cadence) to find the observer's best viewing night
+	constexpr int kScanSteps = 72;
+	QVector<SamplePoint> scan;
+	scan.reserve(kScanSteps + 1);
+	int bestScanIdx = kScanSteps / 2;
+	double bestScanScore = -1.0;
+	for (int i = 0; i <= kScanSteps; ++i)
+	{
+		const double jd = peakJD + (static_cast<double>(i) - 36.0) / 48.0;
+		const SamplePoint sp = evaluateAt(jd);
+		scan.append(sp);
+		// Prefer highest local HR; break ties (e.g. daytime/urban zero) with dark-sky HR then lowest sun
+		const double score = sp.hrCurrent * 100.0 + sp.hrDarkSky * 1.0 + (sp.sunAltDeg < -12.0 ? 0.01 : 0.0);
+		if (score > bestScanScore)
+		{
+			bestScanScore = score;
+			bestScanIdx = i;
+		}
+	}
+
+	// Anchor the 16-hour observing night on local solar midnight closest to bestScanIdx
+	const double bestGuessJD = scan.at(bestScanIdx).jd;
+	double localMidnightJD = bestGuessJD;
+	double minSunAlt = 100.0;
+	for (int k = -24; k <= 24; ++k)
+	{
+		const double candJD = bestGuessJD + static_cast<double>(k) / 48.0;
+		const SamplePoint sp = evaluateAt(candJD);
+		if (sp.sunAltDeg < minSunAlt)
+		{
+			minSunAlt = sp.sunAltDeg;
+			localMidnightJD = candJD;
+		}
+	}
+	// Round midnight anchor to clean 30-min boundary in UTC for tidy labels
+	const double snappedMidJD = std::round((localMidnightJD - 2440587.5) * 48.0) / 48.0 + 2440587.5;
+	const double nightStartJD = snappedMidJD - 7.5 / 24.0; // ~16:30 local
+	constexpr int kNightPoints = 31; // 15 hours at 30-min cadence (~16:30 to ~07:30)
+
+	QJsonArray nightArr;
+	SamplePoint bestNight;
+	double bestNightScore = -1.0;
+	double duskAtMs = 0.0, dawnAtMs = 0.0;
+	double moonRiseAtMs = 0.0, moonSetAtMs = 0.0;
+	double prevSunAlt = 90.0, prevMoonAlt = -90.0;
+	bool hasPrev = false;
+
+	for (int i = 0; i < kNightPoints; ++i)
+	{
+		const double jd = nightStartJD + static_cast<double>(i) / 48.0;
+		const SamplePoint sp = evaluateAt(jd);
+		const double atMs = std::round((jd - 2440587.5) * 86400000.0);
+		if (hasPrev)
+		{
+			if (prevSunAlt > -12.0 && sp.sunAltDeg <= -12.0 && duskAtMs <= 0.0)
+			{
+				const double frac = (prevSunAlt - (-12.0)) / std::max(1e-6, prevSunAlt - sp.sunAltDeg);
+				duskAtMs = std::round(((jd - 1.0 / 48.0 + frac / 48.0) - 2440587.5) * 86400000.0);
+			}
+			if (prevSunAlt <= -12.0 && sp.sunAltDeg > -12.0 && dawnAtMs <= 0.0)
+			{
+				const double frac = (-12.0 - prevSunAlt) / std::max(1e-6, sp.sunAltDeg - prevSunAlt);
+				dawnAtMs = std::round(((jd - 1.0 / 48.0 + frac / 48.0) - 2440587.5) * 86400000.0);
+			}
+			if (prevMoonAlt <= 0.0 && sp.moonAltDeg > 0.0 && moonRiseAtMs <= 0.0)
+			{
+				const double frac = (0.0 - prevMoonAlt) / std::max(1e-6, sp.moonAltDeg - prevMoonAlt);
+				moonRiseAtMs = std::round(((jd - 1.0 / 48.0 + frac / 48.0) - 2440587.5) * 86400000.0);
+			}
+			if (prevMoonAlt > 0.0 && sp.moonAltDeg <= 0.0 && moonSetAtMs <= 0.0)
+			{
+				const double frac = prevMoonAlt / std::max(1e-6, prevMoonAlt - sp.moonAltDeg);
+				moonSetAtMs = std::round(((jd - 1.0 / 48.0 + frac / 48.0) - 2440587.5) * 86400000.0);
+			}
+		}
+		prevSunAlt = sp.sunAltDeg;
+		prevMoonAlt = sp.moonAltDeg;
+		hasPrev = true;
+
+		const double sc = sp.hrCurrent * 100.0 + sp.hrDarkSky;
+		if (sc > bestNightScore)
+		{
+			bestNightScore = sc;
+			bestNight = sp;
+		}
+
+		QJsonObject pt;
+		pt["at"] = atMs;
+		pt["jd"] = jd;
+		pt["zhr"] = std::round(sp.zhrDark * 10.0) / 10.0;
+		pt["hr"] = std::round(sp.hrCurrent * 10.0) / 10.0;
+		pt["hrSub"] = std::round(sp.hrSuburban * 10.0) / 10.0;
+		pt["hrDark"] = std::round(sp.hrDarkSky * 10.0) / 10.0;
+		pt["radAlt"] = std::round(sp.radAltDeg * 10.0) / 10.0;
+		pt["radAz"] = std::round(sp.radAzDeg * 10.0) / 10.0;
+		pt["sunAlt"] = std::round(sp.sunAltDeg * 10.0) / 10.0;
+		pt["moonAlt"] = std::round(sp.moonAltDeg * 10.0) / 10.0;
+		pt["lm"] = std::round(sp.lmCurrent * 100.0) / 100.0;
+		nightArr.append(pt);
+	}
+
+	// Multi-day trend: 11 nights centered on the peak night (day -5 .. +5), each taking that night's best hour
+	QJsonArray multiDayArr;
+	for (int d = -5; d <= 5; ++d)
+	{
+		const double dayMidJD = snappedMidJD + static_cast<double>(d);
+		SamplePoint dayBest;
+		double dayBestScore = -1.0;
+		for (int h = -6; h <= 6; ++h)
+		{
+			const SamplePoint sp = evaluateAt(dayMidJD + static_cast<double>(h) / 24.0);
+			const double sc = sp.hrCurrent * 100.0 + sp.hrDarkSky;
+			if (sc > dayBestScore)
+			{
+				dayBestScore = sc;
+				dayBest = sp;
+			}
+		}
+		QJsonObject dp;
+		dp["at"] = std::round((dayBest.jd - 2440587.5) * 86400000.0);
+		dp["jd"] = dayBest.jd;
+		dp["zhr"] = std::round(dayBest.zhrDark * 10.0) / 10.0;
+		dp["hr"] = std::round(dayBest.hrCurrent * 10.0) / 10.0;
+		dp["hrSub"] = std::round(dayBest.hrSuburban * 10.0) / 10.0;
+		dp["hrDark"] = std::round(dayBest.hrDarkSky * 10.0) / 10.0;
+		dp["radAlt"] = std::round(dayBest.radAltDeg * 10.0) / 10.0;
+		dp["radAz"] = std::round(dayBest.radAzDeg * 10.0) / 10.0;
+		dp["moonAlt"] = std::round(dayBest.moonAltDeg * 10.0) / 10.0;
+		multiDayArr.append(dp);
+	}
+
+	// Moon illumination at best night peak
+	const double elongAtBest = ohosCalendarDirection(core, earth, sun, bestNight.jd)
+		.angle(ohosCalendarDirection(core, earth, moon, bestNight.jd)) * M_180_PI;
+	const double moonIllum = 0.5 * (1.0 - std::cos(elongAtBest * M_PI / 180.0));
+
+	result["ok"] = true;
+	result["showerCode"] = showerCode;
+	result["bortle"] = bortleCurrent;
+	result["altTierBortle"] = altTierBortle;
+	result["peakZHR"] = std::round(maxZHR * 10.0) / 10.0;
+	if (varMin > 0 && varMax > 0)
+	{
+		result["zhrVarMin"] = varMin;
+		result["zhrVarMax"] = varMax;
+	}
+	result["pidx"] = std::round(pidx * 100.0) / 100.0;
+	result["speedKmS"] = speedKmS;
+	result["parentObj"] = parentObj;
+	result["startLon"] = startLonDeg;
+	result["finishLon"] = finishLonDeg;
+	result["peakLon"] = peakLonDeg;
+	result["isDaytimeShower"] = (bestNight.hrDarkSky < 0.4);
+	result["bestAt"] = std::round((bestNight.jd - 2440587.5) * 86400000.0);
+	result["bestJD"] = bestNight.jd;
+	result["bestHR"] = std::round(bestNight.hrCurrent * 10.0) / 10.0;
+	result["bestHRSub"] = std::round(bestNight.hrSuburban * 10.0) / 10.0;
+	result["bestHRDark"] = std::round(bestNight.hrDarkSky * 10.0) / 10.0;
+	result["bestZHR"] = std::round(bestNight.zhrDark * 10.0) / 10.0;
+	result["bestRadAlt"] = std::round(bestNight.radAltDeg * 10.0) / 10.0;
+	result["bestRadAz"] = std::round(bestNight.radAzDeg * 10.0) / 10.0;
+	result["bestMoonAlt"] = std::round(bestNight.moonAltDeg * 10.0) / 10.0;
+	result["bestLM"] = std::round(bestNight.lmCurrent * 100.0) / 100.0;
+	result["moonIllumPct"] = qRound(moonIllum * 100.0);
+	if (duskAtMs > 0.0) result["duskAt"] = duskAtMs;
+	if (dawnAtMs > 0.0) result["dawnAt"] = dawnAtMs;
+	if (moonRiseAtMs > 0.0) result["moonRiseAt"] = moonRiseAtMs;
+	if (moonSetAtMs > 0.0) result["moonSetAt"] = moonSetAtMs;
+	result["nightSeries"] = nightArr;
+	result["multiDaySeries"] = multiDayArr;
+	return result;
+}
+
 static bool parseOhosLocationCoordinates(const QStringList& parts, int offset, StelLocation& location, QJsonObject& result)
 {
 	bool latitudeOk = false;
@@ -13397,6 +13843,9 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 
 		if (commandName == "getEclipseAtLocation")
 			return ohosEclipseAtLocation(core, arg);
+
+		if (commandName == "getMeteorShowerForecast")
+			return ohosMeteorShowerForecast(core, arg);
 
 		// getAlmanac — sun/companion rise/set/transit & planetary seasons (Earth + off-Earth)
 		if (commandName == "getAlmanac")
@@ -21189,17 +21638,36 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 		{
 			MeteorShowersMgr* ms = qobject_cast<MeteorShowersMgr*>(StelApp::getInstance().getModuleMgr().getModule(QStringLiteral("MeteorShowers")));
 			if (!ms) { result["ok"] = false; result["error"] = "MeteorShowers plugin not loaded"; return result; }
-			QStringList parts = arg.split(":", Qt::SkipEmptyParts);
+			const QChar sep = arg.contains(QLatin1Char(':')) ? QLatin1Char(':') : QLatin1Char('|');
+			QStringList parts = arg.split(sep, Qt::SkipEmptyParts);
 			QString name = parts.size() > 0 ? parts[0].trimmed() : "";
 			bool val = (parts.size() > 1 && (parts[1].trimmed() == "1" || parts[1].trimmed() == "true"));
 			bool ok = true;
+			bool shouldSave = true;
 			if (name == "enabled") ms->setEnablePlugin(val);
 			else if (name == "labels") ms->setEnableLabels(val);
 			else if (name == "activeOnly") ms->setActiveRadiantOnly(val);
 			else if (name == "marker") ms->setEnableMarker(val);
+			else if (name == "showcase")
+			{
+				shouldSave = false;
+				const QString target = parts.size() > 1 ? parts[1].trimmed() : QString();
+				if (target.isEmpty() || target.compare(QStringLiteral("off"), Qt::CaseInsensitive) == 0 || target == QStringLiteral("0"))
+				{
+					ms->clearShowcaseMode();
+				}
+				else
+				{
+					bool rateOk = false;
+					const float rate = parts.size() > 2 ? parts[2].trimmed().toFloat(&rateOk) : 3.2f;
+					ms->setShowcaseMode(target, rateOk ? rate : 3.2f);
+				}
+			}
 			else ok = false;
-			if (ok) ms->saveSettings();
+			if (ok && shouldSave) ms->saveSettings();
 			result["ok"] = ok;
+			result["showcaseShower"] = ms->getShowcaseShowerId();
+			result["showcaseRate"] = static_cast<double>(ms->getShowcaseRatePerSec());
 			if (!ok) result["error"] = "unknown meteor showers flag: " + name;
 			return result;
 		}

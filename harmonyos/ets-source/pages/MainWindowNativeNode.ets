@@ -14,7 +14,7 @@ import { createHapticFeedback } from '../capability/HarmonyHapticFeedback'
 import { AstronomyCalendarController, AstronomyCalendarHostHooks, AstronomyCalendarReminderResult } from '../capability/AstronomyCalendarController'
 import { AstronomyCalendarStore } from '../state/AstronomyCalendarStore'
 import { AstronomyCalendarCache } from '../state/AstronomyCalendarCache'
-import { AstronomyCalendarEvent, EclipseLocalProbeResult } from '../state/AstronomyCalendarEvent'
+import { AstronomyCalendarEvent, EclipseLocalProbeResult, MeteorShowerForecastResult } from '../state/AstronomyCalendarEvent'
 import { RemoteCalendarEntry } from '../state/RemoteCalendarFeed'
 import { RemoteCalendarFeedService } from '../capability/RemoteCalendarFeedService'
 import { StationCrewService, resolveStationCrewKey } from '../capability/StationCrewService'
@@ -1313,6 +1313,10 @@ export struct WindowNativeNode {
   @State private eclipsePreviewActive: boolean = false
   @State private eclipsePreviewLabel: string = ''
   @State private eclipsePreviewResetWasLocation: boolean = false
+  // 流星雨辐射点临时加密演示态（不覆写用户持久化设置，点顶部胶囊还原实时后自动关闭）
+  @State private meteorShowcaseActive: boolean = false
+  @State private meteorShowcaseLabel: string = ''
+  @State private meteorShowcaseResetConfirmed: boolean = false
   private eclipsePreviewSavedLat: number = 39.9
   private eclipsePreviewSavedLon: number = 116.4
   private eclipsePreviewSavedAlt: number = 44
@@ -3638,16 +3642,19 @@ export struct WindowNativeNode {
             searchArg = `object|Planet|${rawTarget}`
           }
           if (isSat) {
+            this.clearMeteorShowcase()
             this.satelliteCtl().setSatelliteFlag('hints', true)
             if (!this.satelliteStore.satOrbitLines) {
               this.satelliteCtl().setSatelliteFlag('orbitLines', true)
             }
           } else if (isMeteor) {
-            this.commandPort().fire('setMeteorShowersFlag', 'enabled|1')
-            this.commandPort().fire('setMeteorShowersFlag', 'marker|1')
+            this.activateMeteorShowcase(showerCode, event.title)
           } else if (event.kind === 'aurora-alert' && !this.layerStore.auroraEnabled) {
+            this.clearMeteorShowcase()
             this.layerStore.auroraEnabled = true
             this.commandPort().fire('setSkyDisplaySetting', 'auroraEnabled|1')
+          } else {
+            this.clearMeteorShowcase()
           }
           const runJump = (): void => {
             const nowMs = Date.now()
@@ -3665,6 +3672,12 @@ export struct WindowNativeNode {
                   this.applySelectedObject(response, false, '', true)
                   if (!this.gyroStore.gyroscopeEnabled && response.found !== false) {
                     this.callInteractive('moveToSelected', '', () => {
+                      if (isMeteor) {
+                        this.callInteractive('setFOV', '74', () => {
+                          this.refreshState()
+                        })
+                        return
+                      }
                       if (satInLiveWindow && response.aboveHorizon === false && this.flashHint !== undefined) {
                         this.flashHint(this.satelliteLiveRisingHint(nowMs, event.satStartAt, eventAtMs))
                       }
@@ -5343,8 +5356,10 @@ export struct WindowNativeNode {
       clearTimeout(this.landingTimeResetTimer)
       this.landingTimeResetTimer = 0
     }
+    this.clearMeteorShowcase()
     this.landingBannerVisible = false
     this.landingTimeResetConfirmed = false
+    this.meteorShowcaseResetConfirmed = false
   }
 
   private liveViewCtl(): LiveViewController {
@@ -5630,7 +5645,86 @@ export struct WindowNativeNode {
     })
   }
 
+  private queryMeteorShowerForecast(
+    showerCode: string,
+    peakJD: number,
+    lat: number,
+    lon: number,
+    bortle: number
+  ): Promise<MeteorShowerForecastResult | undefined> {
+    return new Promise<MeteorShowerForecastResult | undefined>((resolve) => {
+      const payload = JSON.stringify({
+        showerCode: showerCode,
+        peakJD: peakJD,
+        lat: lat,
+        lon: lon,
+        bortle: bortle
+      })
+      this.callInteractive('getMeteorShowerForecast', payload, (resp: StellariumBridgeResponse) => {
+        const raw = resp as Object as MeteorShowerForecastResult
+        resolve(raw && raw.ok === true ? raw : undefined)
+      }, () => {
+        resolve(undefined)
+      })
+    })
+  }
+
+  private activateMeteorShowcase(showerCode: string, displayLabel: string): void {
+    const code = showerCode.trim()
+    this.commandPort().fire('setMeteorShowersFlag', 'enabled:1')
+    this.commandPort().fire('setMeteorShowersFlag', 'marker:1')
+    this.commandPort().fire('setMeteorShowersFlag', 'labels:1')
+    if (code.length > 0) {
+      const cleanLabel = displayLabel.replace(/极大$/, '').trim()
+      this.meteorShowcaseActive = true
+      this.meteorShowcaseLabel = cleanLabel.length > 0 ? cleanLabel : code
+      this.meteorShowcaseResetConfirmed = false
+      this.commandPort().fire('setMeteorShowersFlag', `showcase:${code}:4.2`)
+    }
+    this.timeCtl().resetRateToRealTime()
+  }
+
+  private clearMeteorShowcase(): void {
+    if (!this.meteorShowcaseActive) return
+    this.meteorShowcaseActive = false
+    this.meteorShowcaseLabel = ''
+    this.commandPort().fire('setMeteorShowersFlag', 'showcase:off')
+  }
+
+  private jumpToMeteorTime(jd: number, showerCode: string, targetName: string): void {
+    if (!Number.isFinite(jd) || jd <= 0) return
+    this.closePanel(true)
+    const displayLabel = targetName.trim().length > 0 ? targetName.trim() : showerCode
+    this.activateMeteorShowcase(showerCode, displayLabel)
+    this.callInteractive('setJD', jd.toString(), () => {
+      this.refreshDockClock()
+      this.syncSimulatedDateLabel(jd)
+      const searchArg = showerCode.trim().length > 0
+        ? `object|MeteorShower|${showerCode.trim()}`
+        : (targetName.trim().length > 0 ? `object|MeteorShower|${targetName.trim()}` : '')
+      if (searchArg.length > 0) {
+        this.callInteractive('searchObject', searchArg, (response: StellariumBridgeResponse) => {
+          this.applySelectedObject(response, false, '', true)
+          if (!this.gyroStore.gyroscopeEnabled && response.found !== false) {
+            this.callInteractive('moveToSelected', '', () => {
+              this.callInteractive('setFOV', '74', () => {
+                this.refreshState()
+              })
+            })
+          } else {
+            this.refreshState()
+          }
+        })
+      } else {
+        this.refreshState()
+      }
+    })
+    const eventAtIso = new Date((jd - 2440587.5) * 86400000).toISOString()
+    this.showLandingBanner(displayLabel, 'meteor_peak', showerCode, true, '', eventAtIso)
+  }
+
   private simulateEclipseAtLocation(lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean): void {
+    this.clearMeteorShowcase()
     // 首次进入试看时备份用户真实观测点，确保连续点选多个城市试看后仍能一键恢复原位置。
     if (!this.eclipsePreviewActive) {
       this.eclipsePreviewSavedLat = Number.isFinite(this.observerLatLive) ? this.observerLatLive : 39.9
@@ -5675,7 +5769,10 @@ export struct WindowNativeNode {
     }
     this.cancelSelectedObjectUiChange()
     const restoreLoc = this.eclipsePreviewActive
+    const wasMeteorShowcase = this.meteorShowcaseActive
+    this.clearMeteorShowcase()
     this.eclipsePreviewResetWasLocation = restoreLoc
+    this.meteorShowcaseResetConfirmed = wasMeteorShowcase
     const finishTimeReset = (): void => {
       this.callInteractive('triggerAction', 'actionReturn_To_Current_Time', () => {
         this.timeCtl().resetRateToRealTime()
@@ -5693,6 +5790,7 @@ export struct WindowNativeNode {
           this.landingBannerVisible = false
           this.landingTimeResetConfirmed = false
           this.eclipsePreviewResetWasLocation = false
+          this.meteorShowcaseResetConfirmed = false
         }, 1500) as number
       })
     }
@@ -7308,7 +7406,7 @@ export struct WindowNativeNode {
     }
     if (this.landingBannerVisible && (this.landingBannerHasTimeShift || this.landingTimeResetConfirmed) &&
       !this.panelVisible && !this.locationMapFullscreen) {
-      const pillW = this.eclipsePreviewActive ? 340 : 224
+      const pillW = (this.eclipsePreviewActive || this.meteorShowcaseActive) ? 340 : 224
       const pillH = 56
       const pillX = (this.skyWidth - pillW) / 2
       const pillY = this.landingTimePillY()
@@ -12326,7 +12424,9 @@ export struct WindowNativeNode {
           Row() {
             Text(this.eclipsePreviewResetWasLocation
               ? (I18n.getLanguage().startsWith('zh') ? '已恢复原位置与时间' : 'Location & Time Reset')
-              : (I18n.getLanguage().startsWith('zh') ? '已重新设置时间' : 'Time Reset'))
+              : (this.meteorShowcaseResetConfirmed
+                ? (I18n.getLanguage().startsWith('zh') ? '已结束流星雨演示并还原实时' : 'Showcase Ended · Real-Time Restored')
+                : (I18n.getLanguage().startsWith('zh') ? '已重新设置时间' : 'Time Reset')))
               .fontSize(14)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.hostSlots().textStrong)
@@ -12357,7 +12457,11 @@ export struct WindowNativeNode {
                 ? (I18n.getLanguage().startsWith('zh')
                   ? `临时试看 · ${this.eclipsePreviewLabel}`
                   : `Preview · ${this.eclipsePreviewLabel}`)
-                : (I18n.getLanguage().startsWith('zh') ? '时间已更改' : 'Time Changed'))
+                : (this.meteorShowcaseActive
+                  ? (I18n.getLanguage().startsWith('zh')
+                    ? `流星雨演示 · ${this.meteorShowcaseLabel}`
+                    : `Meteor Showcase · ${this.meteorShowcaseLabel}`)
+                  : (I18n.getLanguage().startsWith('zh') ? '时间已更改' : 'Time Changed')))
                 .fontSize(14)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.hostSlots().textStrong)
@@ -12366,7 +12470,11 @@ export struct WindowNativeNode {
                 ? (I18n.getLanguage().startsWith('zh')
                   ? `${this.landingChangedDateLabel()} · 点此还原位置与时间`
                   : `${this.landingChangedDateLabel()} · Tap to restore`)
-                : this.landingChangedDateLabel())
+                : (this.meteorShowcaseActive
+                  ? (I18n.getLanguage().startsWith('zh')
+                    ? `${this.landingChangedDateLabel()} · 点此还原实时`
+                    : `${this.landingChangedDateLabel()} · Tap to reset`)
+                  : this.landingChangedDateLabel()))
                 .fontSize(12)
                 .fontColor(this.hostSlots().sub)
                 .maxLines(1)
@@ -13638,6 +13746,7 @@ export struct WindowNativeNode {
         notificationPassLeadMinutes: this.notificationStore.passLeadMinutes,
         observerLatitude: this.observerLatLive,
         observerLongitude: this.observerLonLive,
+        bortleScale: this.layerViewStore.bortleScale,
         earthMapUri: this.stellariumFilesDir().length > 0 ? ('file://' + this.stellariumFilesDir() + '/stellarium/textures/earth_cmap.png') : '',
         onlineMapAllowed: this.privacyNativeStartupAllowed && this.applicationInForeground && this.cachedPrivacyConsent,
         activeLiveViewEventId: this.liveViewActiveEventId,
@@ -13687,6 +13796,18 @@ export struct WindowNativeNode {
           },
           simulateEclipseAtLocation: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean): void => {
             this.simulateEclipseAtLocation(lat, lon, label, jd, target, isSolar)
+          },
+          queryMeteorShowerForecast: (
+            showerCode: string,
+            peakJD: number,
+            lat: number,
+            lon: number,
+            bortle: number
+          ): Promise<MeteorShowerForecastResult | undefined> => {
+            return this.queryMeteorShowerForecast(showerCode, peakJD, lat, lon, bortle)
+          },
+          jumpToMeteorTime: (jd: number, showerCode: string, targetName: string): void => {
+            this.jumpToMeteorTime(jd, showerCode, targetName)
           },
           rocketSimHost: {
             loadCatalog: (onDone: (catalog: RocketCatalogData | undefined) => void) => {

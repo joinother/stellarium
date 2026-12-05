@@ -22,7 +22,8 @@
 #include "StelApp.hpp"
 
 MeteorObj::MeteorObj(const StelCore* core, int speed, const float& radiantAlpha, const float& radiantDelta,
-		     const float& pidx, QList<Meteor::ColorPair> colors, const StelTextureSP& bolideTexture)
+		     const float& pidx, QList<Meteor::ColorPair> colors, const StelTextureSP& bolideTexture,
+		     bool radiantShowcase)
 	: Meteor(core, bolideTexture)
 {
 	// if speed is zero, use a random value
@@ -30,7 +31,7 @@ MeteorObj::MeteorObj(const StelCore* core, int speed, const float& radiantAlpha,
 		speed = StelApp::getInstance().getRandBounded(11, 73);  // abs range 11-72 km/s
 
 	// building meteor model
-	init(radiantAlpha, radiantDelta, speed, colors);
+	init(radiantAlpha, radiantDelta, speed, colors, radiantShowcase);
 
 	if (!isAlive())
 	{

@@ -46,7 +46,8 @@ public:
 
 	//! Initialize meteor
 	void init(const float& radiantAlpha, const float& radiantDelta,
-		  const float& speed, const QList<ColorPair> colors);
+		  const float& speed, const QList<ColorPair> colors,
+		  bool radiantShowcase = false);
 
 	//! Physical archetype for realistic meteor diversity
 	enum class Archetype

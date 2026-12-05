@@ -128,6 +128,19 @@ public:
 	void update(double deltaTime) override;
 	void draw(StelCore* core) override;
 	void setDrawSuppressed(bool suppress) { m_drawSuppressed = suppress; }
+	//! Temporary runtime-only radiant showcase boost (not persisted to settings).
+	void setShowcaseMode(const QString& showerId, float ratePerSec)
+	{
+		m_showcaseShowerId = showerId.trimmed();
+		m_showcaseRatePerSec = (m_showcaseShowerId.isEmpty() || ratePerSec <= 0.f) ? 0.f : qBound(0.f, ratePerSec, 12.f);
+	}
+	void clearShowcaseMode()
+	{
+		m_showcaseShowerId.clear();
+		m_showcaseRatePerSec = 0.f;
+	}
+	QString getShowcaseShowerId() const { return m_showcaseShowerId; }
+	float getShowcaseRatePerSec() const { return m_showcaseRatePerSec; }
 	double getCallOrder(StelModuleActionName actionName) const override;
 	bool configureGui(bool show=true) override;
 
@@ -311,6 +324,8 @@ private:
 
 	bool m_onEarth;
 	bool m_drawSuppressed = false;
+	QString m_showcaseShowerId;
+	float m_showcaseRatePerSec = 0.f;
 	bool m_enablePlugin;
 	bool m_activeRadiantOnly;
 	bool m_enableAtStartup;

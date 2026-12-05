@@ -307,32 +307,47 @@ void MeteorShower::update(StelCore* core, double deltaTime)
 
 	// calculates a ZHR for the current date
 	int currentZHR = calculateZHR(core);
-	if (currentZHR < 1)
+	const bool showcaseActive = m_mgr
+		&& m_mgr->getShowcaseRatePerSec() > 0.f
+		&& m_showerID.compare(m_mgr->getShowcaseShowerId(), Qt::CaseInsensitive) == 0
+		&& (currentZHR >= 1 || m_status != INACTIVE);
+	if (currentZHR < 1 && !showcaseActive)
 	{
 		return;
 	}
 
 	// average meteors per frame (strictly driven by simulation delta seconds)
-	const float mpf = currentZHR * static_cast<float>(qMin(simDeltaSec, 1.0)) / 3600.f;
+	float mpf = currentZHR * static_cast<float>(qMin(simDeltaSec, 1.0)) / 3600.f;
+	if (showcaseActive)
+	{
+		if (m_activeMeteors.size() >= 36)
+		{
+			return;
+		}
+		const float showcaseRate = qMax(static_cast<float>(currentZHR) / 3600.f, m_mgr->getShowcaseRatePerSec());
+		mpf = showcaseRate * static_cast<float>(qMin(simDeltaSec, 0.25));
+	}
 
 	// maximum amount of meteors for the current frame
 	int maxMpf = qRound(mpf);
 	maxMpf = maxMpf < 1 ? 1 : maxMpf;
 
 	float rate = mpf / static_cast<float>(maxMpf);
+	const int maxAttempts = showcaseActive ? 4 : 1;
 	for (int i = 0; i < maxMpf; ++i)
 	{
 		float prob = StelApp::getInstance().getRandF();
 		if (prob < rate)
 		{
-			MeteorObj *m = new MeteorObj(core, m_speed, static_cast<float>(m_radiantAlpha), static_cast<float>(m_radiantDelta),
-						     m_pidx, m_colors, m_mgr->getBolideTexture());
-			if (m->isAlive())
+			for (int attempt = 0; attempt < maxAttempts; ++attempt)
 			{
-				m_activeMeteors.append(m);
-			}
-			else
-			{
+				MeteorObj *m = new MeteorObj(core, m_speed, static_cast<float>(m_radiantAlpha), static_cast<float>(m_radiantDelta),
+							     m_pidx, m_colors, m_mgr->getBolideTexture(), showcaseActive);
+				if (m->isAlive())
+				{
+					m_activeMeteors.append(m);
+					break;
+				}
 				delete m;
 			}
 		}

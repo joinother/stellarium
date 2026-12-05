@@ -256,7 +256,8 @@ void Meteor::configureMorphology(bool forceFireball, float speedKmS, const QList
 }
 
 void Meteor::init(const float& radiantAlpha, const float& radiantDelta,
-		  const float& speed, const QList<ColorPair> colors)
+		  const float& speed, const QList<ColorPair> colors,
+		  bool radiantShowcase)
 {
 	m_bypassDaylight = false;
 	m_startDelay = 0.f;
@@ -294,19 +295,53 @@ void Meteor::init(const float& radiantAlpha, const float& radiantDelta,
 	m_matAltAzToRadiant = Mat4d::zrotation(static_cast<double>(radiantAz)) * Mat4d::yrotation(M_PI_2 - static_cast<double>(radiantAlt));
 
 	// select a random initial meteor altitude in the horizontal system [MIN_ALTITUDE, MAX_ALTITUDE]
-	float initialAlt = MIN_ALTITUDE + (MAX_ALTITUDE - MIN_ALTITUDE) * StelApp::getInstance().getRandF();
+	float initialAlt = radiantShowcase
+		? (108.f + 11.5f * StelApp::getInstance().getRandF())
+		: (MIN_ALTITUDE + (MAX_ALTITUDE - MIN_ALTITUDE) * StelApp::getInstance().getRandF());
 	// calculates the max z-coordinate for the current radiant
 	float maxZ = meteorZ(M_PI_2f - radiantAlt, initialAlt);
 
 	// meteor trajectory
 	// select a random xy position in polar coordinates (radiant system)
-	const float xyDist = maxZ     * StelApp::getInstance().getRandF(); // [0, maxZ]
 	const float theta = 2 * M_PIf * StelApp::getInstance().getRandF(); // [0, 2pi]
-
-	// initial meteor coordinates (radiant system)
-	m_position[0] = static_cast<double>(xyDist * std::cos(theta));
-	m_position[1] = static_cast<double>(xyDist * std::sin(theta));
-	m_position[2] = static_cast<double>(maxZ);
+	float xyDist = 0.f;
+	const bool showcaseHighRadiant = radiantShowcase && radiantAlt >= 0.18f;
+	if (showcaseHighRadiant)
+	{
+		// Sample an annular radial cone [7.5 deg .. 23 deg] around the radiant so streaks
+		// begin near the radiant without head-on foreshortening and travel radially outward
+		// into [14 deg .. 35 deg], staying 100% inside a 74 deg FOV in all 360 directions.
+		const float startAngleRad = 0.131f + 0.270f * std::sqrt(StelApp::getInstance().getRandF());
+		const double tanStart = std::tan(static_cast<double>(startAngleRad));
+		const double sinAlt = std::sin(static_cast<double>(radiantAlt));
+		const double cosAlt = std::cos(static_cast<double>(radiantAlt));
+		const double denom = sinAlt - cosAlt * tanStart * std::cos(static_cast<double>(theta));
+		if (denom <= 0.18)
+		{
+			m_rejectionReason = QStringLiteral("below-horizon");
+			return;
+		}
+		const double zEntry = qBound(78.0, static_cast<double>(initialAlt) / denom, 460.0);
+		xyDist = static_cast<float>(zEntry * tanStart);
+		m_position[0] = static_cast<double>(xyDist * std::cos(theta));
+		m_position[1] = static_cast<double>(xyDist * std::sin(theta));
+		m_position[2] = zEntry;
+	}
+	else if (radiantShowcase)
+	{
+		const float radFrac = 0.16f + 0.34f * std::sqrt(StelApp::getInstance().getRandF());
+		xyDist = maxZ * radFrac;
+		m_position[0] = static_cast<double>(xyDist * std::cos(theta));
+		m_position[1] = static_cast<double>(xyDist * std::sin(theta));
+		m_position[2] = static_cast<double>(maxZ);
+	}
+	else
+	{
+		xyDist = maxZ * StelApp::getInstance().getRandF(); // [0, maxZ]
+		m_position[0] = static_cast<double>(xyDist * std::cos(theta));
+		m_position[1] = static_cast<double>(xyDist * std::sin(theta));
+		m_position[2] = static_cast<double>(maxZ);
+	}
 	m_posTrain = m_position;
 
 	// store the initial z-component (radiant system)
@@ -321,7 +356,7 @@ void Meteor::init(const float& radiantAlpha, const float& radiantDelta,
 
 	// this meteor should not be visible if it is above the maximum altitude
 	// or if it's below the horizon!
-	if (positionAltAz[2] > static_cast<double>(MAX_ALTITUDE) || meteorAlt <= 0.f)
+	if (positionAltAz[2] > static_cast<double>(MAX_ALTITUDE) + (showcaseHighRadiant ? 1.0 : 0.0) || meteorAlt <= 0.f)
 	{
 		m_rejectionReason = positionAltAz[2] > static_cast<double>(MAX_ALTITUDE)
 			? QStringLiteral("above-max-altitude")
@@ -333,7 +368,17 @@ void Meteor::init(const float& radiantAlpha, const float& radiantDelta,
 	// Keep shallow earth-grazers (< 8 deg radiant) physically proportioned (15..38 deg arc, ~0.8..1.9s)
 	// so they feel authentic rather than slashing across the entire screen.
 	const bool isLongGrazer = (radiantAlt < 0.14f);
-	if (radiantAlt < 0.0262f) // (<1.5 degrees) deep earth-grazing meteor
+	if (showcaseHighRadiant)
+	{
+		// Travel ~38..50% closer along -Z so each streak spans a crisp 7..15 deg radial arc
+		// pointing straight outward from the radiant center (duration ~0.95..1.55s).
+		const double fracTravel = 0.36 + 0.14 * static_cast<double>(StelApp::getInstance().getRandF());
+		const double speedTravel = static_cast<double>(m_speed) * (0.95 + 0.60 * static_cast<double>(StelApp::getInstance().getRandF()));
+		const double travel = qBound(34.0, qMax(m_position[2] * fracTravel, speedTravel * 0.85), m_position[2] - 28.0);
+		m_finalZ = static_cast<float>(m_position[2] - travel);
+		m_minDist = sqrt(m_finalZ * m_finalZ + xyDist * xyDist);
+	}
+	else if (radiantAlt < 0.0262f) // (<1.5 degrees) deep earth-grazing meteor
 	{
 		// limit lifetime to 2.4sec so grazers stay physically plausible
 		m_finalZ = -static_cast<float>(m_position[2]);
@@ -358,14 +403,17 @@ void Meteor::init(const float& radiantAlpha, const float& radiantDelta,
 	}
 
 	// a meteor cannot hit the observer!
-	if (m_minDist < 72.f) {
+	const float minSafeDist = radiantShowcase ? 48.f : 72.f;
+	if (m_minDist < minSafeDist) {
 		m_rejectionReason = QStringLiteral("observer-distance");
 		return;
 	}
 
 	// select random magnitude [-3.8; 4.2] with realistic natural falloff
 	const float uMag = StelApp::getInstance().getRandF();
-	float Mag = isLongGrazer ? (uMag * 5.2f - 3.8f) : (uMag * 8.4f - 3.6f);
+	float Mag = radiantShowcase
+		? (uMag * 3.6f - 3.2f)
+		: (isLongGrazer ? (uMag * 5.2f - 3.8f) : (uMag * 8.4f - 3.6f));
 	// compute RMag and CMag
 	RCMag rcMag;
 	if (m_core->getSkyDrawer()->computeRCMag(Mag, &rcMag) && rcMag.luminance > 0.f)
@@ -374,17 +422,36 @@ void Meteor::init(const float& radiantAlpha, const float& radiantDelta,
 		m_absMag = qBound(0.14f, std::pow(10.f, -0.4f * (Mag + 4.2f)), 1.f);
 
 	// most visible meteors are under about 210km distant
-	const float refDist = isLongGrazer ? 235.0f : 195.0f;
+	const float refDist = (isLongGrazer || radiantShowcase) ? 245.0f : 195.0f;
 	float scale = std::pow(refDist / m_minDist, isLongGrazer ? 1.45f : 1.75f);
-	m_absMag = qBound(isLongGrazer ? 0.28f : 0.14f, m_absMag * qMin(scale, 1.0f), 1.0f);
+	m_absMag = qBound(radiantShowcase ? 0.52f : (isLongGrazer ? 0.28f : 0.14f), m_absMag * qMin(scale, 1.0f), 1.0f);
 	m_peakAbsMag = m_absMag;
 	m_aptMag = m_absMag;
 
-	configureMorphology(isLongGrazer && (m_absMag >= 0.78f), speed, colors);
-	if (isLongGrazer)
+	if (radiantShowcase)
 	{
-		// Slightly longer graceful wake for rare grazers, kept well within realistic bounds
-		m_trainSeconds = qBound(0.42f, qMax(m_trainSeconds, 0.48f + 0.24f * StelApp::getInstance().getRandF()), 0.76f);
+		// Showcase prioritizes crisp luminous radial streaks with only rare bolide bursts
+		// so the starburst geometry around the radiant reads cleanly without white glare blobs.
+		const float roll = StelApp::getInstance().getRandF();
+		const int forced = (roll < 0.80f)
+			? static_cast<int>(Archetype::SpectralStreak)
+			: ((roll < 0.94f) ? static_cast<int>(Archetype::MicroNeedle)
+					  : static_cast<int>(Archetype::AirburstBolide));
+		configureMorphology(false, speed, colors, forced);
+		m_trainSeconds = qBound(0.62f, qMax(m_trainSeconds, 0.68f + 0.30f * StelApp::getInstance().getRandF()), 1.05f);
+		// Skip multi-second post-burn smoke persistence so active slots stay filled with live streaks
+		m_smokeDurationSec = 0.f;
+		m_afterglowDuration = qMin(m_afterglowDuration, 0.35f);
+		m_afterglowRemaining = m_afterglowDuration;
+	}
+	else
+	{
+		configureMorphology(isLongGrazer && (m_absMag >= 0.78f), speed, colors);
+		if (isLongGrazer)
+		{
+			// Slightly longer graceful wake for rare grazers, kept well within realistic bounds
+			m_trainSeconds = qBound(0.42f, qMax(m_trainSeconds, 0.48f + 0.24f * StelApp::getInstance().getRandF()), 0.76f);
+		}
 	}
 
 	// build the color vector
