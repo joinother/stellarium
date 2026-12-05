@@ -1,7 +1,7 @@
 import { Theme } from '@kit.ArkUI'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
 import { AstronomyCalendarStore } from '../../state/AstronomyCalendarStore'
-import { AstronomyCalendarEvent, CalendarDay, calendarEventTime, calendarDayEvents } from '../../state/AstronomyCalendarEvent'
+import { AstronomyCalendarEvent, CalendarDay, EclipseLocalProbeResult, calendarEventTime, calendarDayEvents } from '../../state/AstronomyCalendarEvent'
 import { calendarText, calendarMonthTitle, calendarEclipseScienceNote, calendarSolarEclipseSafetyNote } from '../../state/AstronomyCalendarText'
 import {
   CalendarConjunctionCard,
@@ -64,6 +64,9 @@ export interface AstronomyCalendarPanelHost {
   stopLiveView?(): void
   syncRemoteFeed?(): void
   rocketSimHost?: RocketLaunchSimHost
+  queryEclipseAtLocation?(kind: 'solar' | 'lunar', jd: number, lat: number, lon: number): Promise<EclipseLocalProbeResult | undefined>
+  describePlace?(lat: number, lon: number): string
+  simulateEclipseAtLocation?(lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean): void
 }
 
 interface SatelliteSubOption {
@@ -113,6 +116,25 @@ export struct AstronomyCalendarPanel {
   @State private filterDrawerOpen: boolean = false
   @State private showPastEvents: boolean = false
   @State private rocketSimOpen: boolean = false
+  @State private enableInnerTransition: boolean = false
+  private innerTransitionTimer: number = -1
+
+  aboutToAppear(): void {
+    // 面板初次挂载时由宿主执行统一的路由滑入动画；延迟开启内部列表↔详情切换过渡，
+    // 避免与宿主路由动画方向相反导致双重拉扯。
+    this.enableInnerTransition = false
+    this.innerTransitionTimer = setTimeout(() => {
+      this.innerTransitionTimer = -1
+      this.enableInnerTransition = true
+    }, 240) as number
+  }
+
+  aboutToDisappear(): void {
+    if (this.innerTransitionTimer >= 0) {
+      clearTimeout(this.innerTransitionTimer)
+      this.innerTransitionTimer = -1
+    }
+  }
 
   @Builder
   private rocketSimModalBuilder() {
@@ -1134,7 +1156,7 @@ export struct AstronomyCalendarPanel {
               }.width('100%').alignItems(VerticalAlign.Center).padding({ top: 4, bottom: 4 })
             }
           }
-        }.width('100%').transition(uiEnterSlideTransition(-1))
+        }.width('100%').transition(this.enableInnerTransition ? uiEnterSlideTransition(-1) : TransitionEffect.IDENTITY)
       } else {
         Column({ space: 14 }) {
           // 统一使用顶栏唯一的「< 天象详情」返回键退回列表，不再在内容区堆叠第二个返回按钮。
@@ -1185,7 +1207,10 @@ export struct AstronomyCalendarPanel {
                 observerLat: this.observerLatitude,
                 observerLon: this.observerLongitude,
                 earthMapUri: this.earthMapUri,
-                onlineMapAllowed: this.onlineMapAllowed
+                onlineMapAllowed: this.onlineMapAllowed,
+                onQueryEclipseAtLocation: this.host.queryEclipseAtLocation,
+                onDescribePlace: this.host.describePlace,
+                onSimulateEclipseAtLocation: this.host.simulateEclipseAtLocation
               })
               Text(calendarEclipseScienceNote(this.language, event.kind === 'solar-eclipse' ? 'solar-eclipse' : 'lunar-eclipse', event.subtype))
                 .fontSize(this.panelFontSize - 1)
@@ -1243,7 +1268,7 @@ export struct AstronomyCalendarPanel {
               })
             }
           }, (event: AstronomyCalendarEvent) => `${event.id}:${event.title}:${this.isEventReminded(event.id) ? 1 : 0}:${this.calendarStore.regionId}`)
-        }.width('100%').alignItems(HorizontalAlign.Start).transition(uiEnterSlideTransition(1))
+        }.width('100%').alignItems(HorizontalAlign.Start).transition(this.enableInnerTransition ? uiEnterSlideTransition(1) : TransitionEffect.IDENTITY)
       }
       if (this.calendarStore.error !== '') {
         Text(this.calendarStore.error).fontSize(this.panelFontSize).fontColor(this.c.sub)

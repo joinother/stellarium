@@ -3,8 +3,8 @@ import { util } from '@kit.ArkTS'
 import hilog from '@ohos.hilog'
 import { CalendarNativeResponse } from './AstronomyCalendarEvent'
 
-const CACHE_FILE_NAME = 'astronomy_calendar_cache_v3.json'
-const CACHE_SCHEMA_VERSION = 3
+const CACHE_FILE_NAME = 'astronomy_calendar_cache_v4.json'
+const CACHE_SCHEMA_VERSION = 4
 const MAX_CACHED_MONTHS = 48
 
 interface SerializedCalendarCache {

@@ -2,7 +2,6 @@ import { Theme } from '@kit.ArkUI'
 import { I18n } from '../../pages/I18n'
 import { panelFontSize, uiControlHeight } from '../../common/ui/UiTypography'
 import { UI_MOTION_FAST_MS, UI_OPTION_ANIMATION_MS, UI_RADIUS_PILL } from '../../common/ui/UiTokens'
-import { uiSpringSnappy } from '../../common/ui/UiMotion'
 import { getIcon } from '../../common/ui/ShellIcons'
 import { tintMatrixFor } from '../../common/ui/IconTint'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
@@ -193,8 +192,7 @@ export struct PanelHeader {
             }
           })
           .transition(TransitionEffect.asymmetric(
-            TransitionEffect.OPACITY.animation({ duration: UI_MOTION_FAST_MS, curve: Curve.EaseOut })
-              .combine(TransitionEffect.translate({ x: -10, y: 0 }).animation({ curve: uiSpringSnappy() })),
+            TransitionEffect.OPACITY.animation({ duration: UI_MOTION_FAST_MS, curve: Curve.EaseOut }),
             TransitionEffect.OPACITY.animation({ duration: 100, curve: Curve.EaseIn })
           ))
           .onClick(() => {
@@ -392,6 +390,5 @@ export struct PanelHeader {
       .alignItems(VerticalAlign.Center)
       .margin({ bottom: this.compactMargin ? 0 : 12 })
       .zIndex(4)
-      .animation({ curve: uiSpringSnappy() })
   }
 }

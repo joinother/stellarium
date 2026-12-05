@@ -1,7 +1,7 @@
 import { Theme } from '@kit.ArkUI'
 import { connection } from '@kit.NetworkKit'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
-import { AstronomyCalendarEvent, CalendarEclipseMapData } from '../../state/AstronomyCalendarEvent'
+import { AstronomyCalendarEvent, CalendarEclipseMapData, EclipseLocalProbeResult } from '../../state/AstronomyCalendarEvent'
 import { calendarMoonElongationDeg, calendarPlanetName, calendarText } from '../../state/AstronomyCalendarText'
 import { UI_RADIUS_CARD, UI_RADIUS_PILL } from '../../common/ui/UiTokens'
 import { CalendarEclipsePetalModal } from './CalendarEclipsePetalModal'
@@ -18,6 +18,9 @@ export struct CalendarEclipseMapCard {
   @Prop observerLon: number = 116.4
   @Prop earthMapUri: string = ''
   @Prop onlineMapAllowed: boolean = false
+  onQueryEclipseAtLocation?: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number) => Promise<EclipseLocalProbeResult | undefined>
+  onDescribePlace?: (lat: number, lon: number) => string
+  onSimulateEclipseAtLocation?: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean) => void
   @State private c: ThemeSlots = DEFAULT_SLOTS
   @State private zoomOpen: boolean = false
 
@@ -188,7 +191,22 @@ export struct CalendarEclipseMapCard {
         ctx.stroke()
       }
       drawPath(this.c.isNight ? 'rgba(255, 160, 130, 0.55)' : 'rgba(255, 255, 255, 0.42)', Math.max(4.0, w * 0.012))
-      drawPath(this.c.isNight ? '#FF7043' : '#18202E', Math.max(2.2, w * 0.007))
+      drawPath(this.c.isNight ? '#FF7043' : '#FF5722', Math.max(2.2, w * 0.007))
+    }
+
+    // 最佳食甚中心点金色圆标
+    if (typeof data.greatestLat === 'number' && typeof data.greatestLon === 'number' &&
+      Number.isFinite(data.greatestLat) && Number.isFinite(data.greatestLon)) {
+      const gx = ((data.greatestLon + 180) / 360) * w
+      const gy = ((90 - data.greatestLat) / 180) * h
+      ctx.beginPath()
+      ctx.arc(gx, gy, Math.max(4.4, w * 0.013), 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(255, 213, 79, 0.38)'
+      ctx.fill()
+      ctx.beginPath()
+      ctx.arc(gx, gy, Math.max(2.6, w * 0.008), 0, Math.PI * 2)
+      ctx.fillStyle = '#FFD54F'
+      ctx.fill()
     }
   }
 
@@ -234,6 +252,14 @@ export struct CalendarEclipseMapCard {
       observerLon: this.observerLon,
       earthMapUri: this.earthMapUri,
       onlineMapAllowed: this.onlineMapAllowed,
+      onQueryEclipseAtLocation: this.onQueryEclipseAtLocation,
+      onDescribePlace: this.onDescribePlace,
+      onSimulateEclipseAtLocation: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean) => {
+        this.zoomOpen = false
+        if (this.onSimulateEclipseAtLocation !== undefined) {
+          this.onSimulateEclipseAtLocation(lat, lon, label, jd, target, isSolar)
+        }
+      },
       onClose: () => { this.zoomOpen = false }
     })
   }
@@ -243,8 +269,8 @@ export struct CalendarEclipseMapCard {
       Stack({ alignContent: Alignment.BottomEnd }) {
         this.mapCanvasLayer()
         Text(this.canOpenPetalMap()
-          ? this.t('花瓣地图探索 ↗', 'Open Petal Maps ↗')
-          : this.t('点击放大', 'Tap to zoom'))
+          ? this.t('选点模拟食况 ↗', 'Explore & Simulate ↗')
+          : this.t('点击选点模拟', 'Tap to explore'))
           .fontSize(10)
           .fontColor('#EEF3FC')
           .padding({ left: 8, right: 8, top: 3, bottom: 3 })

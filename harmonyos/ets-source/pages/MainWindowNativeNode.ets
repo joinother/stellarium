@@ -14,7 +14,7 @@ import { createHapticFeedback } from '../capability/HarmonyHapticFeedback'
 import { AstronomyCalendarController, AstronomyCalendarHostHooks, AstronomyCalendarReminderResult } from '../capability/AstronomyCalendarController'
 import { AstronomyCalendarStore } from '../state/AstronomyCalendarStore'
 import { AstronomyCalendarCache } from '../state/AstronomyCalendarCache'
-import { AstronomyCalendarEvent } from '../state/AstronomyCalendarEvent'
+import { AstronomyCalendarEvent, EclipseLocalProbeResult } from '../state/AstronomyCalendarEvent'
 import { RemoteCalendarEntry } from '../state/RemoteCalendarFeed'
 import { RemoteCalendarFeedService } from '../capability/RemoteCalendarFeedService'
 import { StationCrewService, resolveStationCrewKey } from '../capability/StationCrewService'
@@ -1309,6 +1309,15 @@ export struct WindowNativeNode {
   private redLightWindowChain: Promise<void> = Promise.resolve()
   private redLightBrightnessTimer: number = -1
   @State private landingBannerVisible: boolean = false
+  // 日食/月食沙盘地图临时试看位置状态（不覆写持久化常用观测点，不触发云端推送位置同步，一键还原）
+  @State private eclipsePreviewActive: boolean = false
+  @State private eclipsePreviewLabel: string = ''
+  @State private eclipsePreviewResetWasLocation: boolean = false
+  private eclipsePreviewSavedLat: number = 39.9
+  private eclipsePreviewSavedLon: number = 116.4
+  private eclipsePreviewSavedAlt: number = 44
+  private eclipsePreviewSavedName: string = ''
+  private eclipsePreviewSavedPlanet: string = 'Earth'
   @State private landingBannerTitle: string = ''
   @State private landingBannerSource: string = ''
   @State private landingBannerTarget: string = ''
@@ -1355,6 +1364,9 @@ export struct WindowNativeNode {
   @Watch('onPanelVisibilityChanged') @State private panelVisible: boolean = false
   @State private panelNavigationDepth: number = 0
   private panelNavigationStack: string[] = []
+  // 标记当前天象详情是否由「探索」大卡片直达（未经过日历列表），决定点返回直达探索还是先回日历列表。
+  private calendarDetailOpenedDirectly: boolean = false
+  private pendingClearCalendarSelection: boolean = false
   // 记录每个底部 Dock 入口关闭前的页面路径（子面板 + 返回栈 + 页签）与滚动偏移，
   // 再次点进同一菜单入口时直接恢复到上次停留的同一位置。
   private dockPanelMemory: Map<string, DockPanelMemoryEntry> = new Map<string, DockPanelMemoryEntry>()
@@ -5606,28 +5618,95 @@ export struct WindowNativeNode {
       : 52
   }
 
+  private queryEclipseAtLocation(kind: 'solar' | 'lunar', jd: number, lat: number, lon: number): Promise<EclipseLocalProbeResult | undefined> {
+    return new Promise<EclipseLocalProbeResult | undefined>((resolve) => {
+      const payload = JSON.stringify({ kind: kind, jd: jd, lat: lat, lon: lon })
+      this.callInteractive('getEclipseAtLocation', payload, (resp: StellariumBridgeResponse) => {
+        const raw = resp as Object as EclipseLocalProbeResult
+        resolve(raw && raw.ok === true ? raw : undefined)
+      }, () => {
+        resolve(undefined)
+      })
+    })
+  }
+
+  private simulateEclipseAtLocation(lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean): void {
+    // 首次进入试看时备份用户真实观测点，确保连续点选多个城市试看后仍能一键恢复原位置。
+    if (!this.eclipsePreviewActive) {
+      this.eclipsePreviewSavedLat = Number.isFinite(this.observerLatLive) ? this.observerLatLive : 39.9
+      this.eclipsePreviewSavedLon = Number.isFinite(this.observerLonLive) ? this.observerLonLive : 116.4
+      this.eclipsePreviewSavedAlt = Number.isFinite(this.locationPickerStore.locationPickerAltitude)
+        ? this.locationPickerStore.locationPickerAltitude
+        : 44
+      this.eclipsePreviewSavedName = this.locationPickerStore.locationPickerName || ''
+      this.eclipsePreviewSavedPlanet = this.sessionToolStore.observerPlanet || 'Earth'
+    }
+    this.eclipsePreviewActive = true
+    this.eclipsePreviewLabel = label
+    this.eclipsePreviewResetWasLocation = false
+    this.closePanel(true)
+    const safeLabel = label.replace(/\|/g, ' ').trim() || 'Eclipse Site'
+    this.callInteractive('setObserverPlanet', `Earth|${lat}|${lon}|0|${safeLabel}`, () => {
+      this.callInteractive('setJD', jd.toString(), () => {
+        this.refreshDockClock()
+        this.syncSimulatedDateLabel(jd)
+        const searchArg = `object|Planet|${target}`
+        this.callInteractive('searchObject', searchArg, (response: StellariumBridgeResponse) => {
+          this.applySelectedObject(response, false, '', true)
+          if (!this.gyroStore.gyroscopeEnabled && response.found !== false) {
+            this.callInteractive('moveToSelected', '', () => {
+              this.callInteractive('setFOV', isSolar ? '4.5' : '2.6', () => {
+                this.refreshState()
+              })
+            })
+          } else {
+            this.refreshState()
+          }
+        })
+      })
+    })
+    const eventAtIso = new Date((jd - 2440587.5) * 86400000).toISOString()
+    this.showLandingBanner(safeLabel, 'eclipse_preview', target, true, '', eventAtIso)
+  }
+
   private returnToNowFromLanding(): void {
     if (this.landingTimeResetConfirmed) {
       return
     }
     this.cancelSelectedObjectUiChange()
-    this.callInteractive('triggerAction', 'actionReturn_To_Current_Time', () => {
-      this.timeCtl().resetRateToRealTime()
-      this.landingBannerHasTimeShift = false
-      this.landingTimeResetConfirmed = true
-      this.landingBannerVisible = true
-      this.refreshDockClock()
-      this.refreshState()
-      this.refreshSelectedObject()
-      if (this.landingTimeResetTimer !== 0) {
-        clearTimeout(this.landingTimeResetTimer)
-      }
-      this.landingTimeResetTimer = setTimeout(() => {
-        this.landingTimeResetTimer = 0
-        this.landingBannerVisible = false
-        this.landingTimeResetConfirmed = false
-      }, 1400) as number
-    })
+    const restoreLoc = this.eclipsePreviewActive
+    this.eclipsePreviewResetWasLocation = restoreLoc
+    const finishTimeReset = (): void => {
+      this.callInteractive('triggerAction', 'actionReturn_To_Current_Time', () => {
+        this.timeCtl().resetRateToRealTime()
+        this.landingBannerHasTimeShift = false
+        this.landingTimeResetConfirmed = true
+        this.landingBannerVisible = true
+        this.refreshDockClock()
+        this.refreshState()
+        this.refreshSelectedObject()
+        if (this.landingTimeResetTimer !== 0) {
+          clearTimeout(this.landingTimeResetTimer)
+        }
+        this.landingTimeResetTimer = setTimeout(() => {
+          this.landingTimeResetTimer = 0
+          this.landingBannerVisible = false
+          this.landingTimeResetConfirmed = false
+          this.eclipsePreviewResetWasLocation = false
+        }, 1500) as number
+      })
+    }
+    if (restoreLoc) {
+      this.eclipsePreviewActive = false
+      const planet = this.eclipsePreviewSavedPlanet.length > 0 ? this.eclipsePreviewSavedPlanet : 'Earth'
+      const safeName = this.eclipsePreviewSavedName.replace(/\|/g, ' ').trim() || 'Observer'
+      const payload = `${planet}|${this.eclipsePreviewSavedLat}|${this.eclipsePreviewSavedLon}|${Math.round(this.eclipsePreviewSavedAlt)}|${safeName}`
+      this.callInteractive('setObserverPlanet', payload, () => {
+        finishTimeReset()
+      })
+      return
+    }
+    finishTimeReset()
   }
 
   private toggleFindStarFromLanding(): void {
@@ -6412,8 +6491,14 @@ export struct WindowNativeNode {
       this.schedulePanelDataLoad(panel, false)
       this.getUIContext().animateTo({ duration: 145, curve: Curve.EaseIn, onFinish: () => {
         if (this.panelContentKey !== routeSerial) return
+        if (this.pendingClearCalendarSelection && panel !== 'calendar') {
+          this.pendingClearCalendarSelection = false
+          this.calendarCtl().showMonthEvents()
+        }
         this.activePanel = panel
         this.panelVisible = true
+        // 与新面板同帧提交返回栈深度，避免顶栏左箭头在旧页面淡出期间提前弹出或提前消失。
+        this.panelNavigationDepth = this.panelNavigationStack.length
         this.panelRouteOpacity = 0
         this.panelRouteOffsetX = direction * 10
         this.resetPanelIdle()
@@ -6428,8 +6513,13 @@ export struct WindowNativeNode {
       })
       return
     }
+    if (this.pendingClearCalendarSelection && panel !== 'calendar') {
+      this.pendingClearCalendarSelection = false
+      this.calendarCtl().showMonthEvents()
+    }
     this.activePanel = panel
     this.panelVisible = true
+    this.panelNavigationDepth = this.panelNavigationStack.length
     this.resetPanelIdle()
     this.schedulePanelDataLoad(panel, true)
     this.scheduleSelectedObjectForUiChange(380)
@@ -6796,10 +6886,13 @@ export struct WindowNativeNode {
 
   private openCalendarFromSearch(eventId: string): void {
     this.captureCurrentPanelScroll()
+    this.pendingClearCalendarSelection = false
     if (eventId.length > 0) {
+      this.calendarDetailOpenedDirectly = true
       this.calendarCtl().selectEvent(eventId)
       this.pendingScrollRestoreOffsetY = 0
     } else {
+      this.calendarDetailOpenedDirectly = false
       this.calendarCtl().showMonthEvents()
       this.pendingScrollRestoreOffsetY = this.panelScrollOffsets.get('calendar:list') ?? 0
     }
@@ -6829,7 +6922,7 @@ export struct WindowNativeNode {
     return panel + '#' + viewTab.toString() + '#' + configTab.toString()
   }
 
-  private pushPanelRoute(): void {
+  private pushPanelRoute(syncDepth: boolean = true): void {
     if (!this.panelVisible || this.activePanel.length === 0) return
     const entry = this.encodePanelRoute(this.activePanel, this.viewTab, this.configTab)
     const n = this.panelNavigationStack.length
@@ -6837,7 +6930,9 @@ export struct WindowNativeNode {
     let next = this.panelNavigationStack.concat([entry])
     if (next.length > 32) next = next.slice(next.length - 32)
     this.panelNavigationStack = next
-    this.panelNavigationDepth = next.length
+    if (syncDepth) {
+      this.panelNavigationDepth = next.length
+    }
   }
 
   // 面板内标签切换（UI 回调经此进入）：先压返回栈，再交给 LayerController 切标签。
@@ -6895,7 +6990,8 @@ export struct WindowNativeNode {
 
   private openSubPanel(panel: string): void {
     if (this.activePanel !== panel && this.panelVisible) {
-      this.pushPanelRoute()
+      // 跨面板切换时把 panelNavigationDepth 延迟到 setPanel 换页瞬间同步，避免左箭头抢先弹出与淡出标题打架。
+      this.pushPanelRoute(false)
     }
     this.setPanel(panel, true, true)
   }
@@ -6917,8 +7013,16 @@ export struct WindowNativeNode {
       this.quickPanelStore.discardEdit()
       return
     }
-    // 天文日历处于单条天象详情时，顶栏返回先回到日历事件列表（并恢复列表滚动位置），再点一次才回到上级菜单。
+    // 天文日历处于单条天象详情时：
+    // - 若由「探索」大卡片直达详情（未经过日历列表），直接返回上级（探索主界面），并在换页瞬间再清选中态避免闪回列表；
+    // - 若由日历列表点入详情，则先退回日历列表（并恢复列表滚动位置），再点一次才回上级菜单。
     if (this.activePanel === 'calendar' && this.calendarStore.selectedEventId.length > 0) {
+      if (this.calendarDetailOpenedDirectly && this.panelNavigationStack.length > 0) {
+        this.calendarDetailOpenedDirectly = false
+        this.pendingClearCalendarSelection = true
+        this.goBackPanel()
+        return
+      }
       this.captureCurrentPanelScroll()
       this.calendarCtl().showMonthEvents()
       this.restoreScrollKeyAsync('calendar:list', 32)
@@ -6938,18 +7042,20 @@ export struct WindowNativeNode {
       entry = panelRouteParent(this.activePanel)
     }
     if (entry.length === 0) {
+      this.panelNavigationDepth = this.panelNavigationStack.length
       this.closePanel(true)
       return
     }
-    this.panelNavigationDepth = this.panelNavigationStack.length
     const parts: string[] = entry.split('#')
     const targetPanel: string = parts.length > 0 ? parts[0] : ''
     if (targetPanel.length === 0) {
+      this.panelNavigationDepth = this.panelNavigationStack.length
       this.closePanel(true)
       return
     }
     if (targetPanel === this.activePanel) {
       // 同一面板内返回上一个标签：只恢复标签，不重开面板。
+      this.panelNavigationDepth = this.panelNavigationStack.length
       if (parts.length >= 3) {
         const v = Number(parts[1])
         const c = Number(parts[2])
@@ -7202,7 +7308,7 @@ export struct WindowNativeNode {
     }
     if (this.landingBannerVisible && (this.landingBannerHasTimeShift || this.landingTimeResetConfirmed) &&
       !this.panelVisible && !this.locationMapFullscreen) {
-      const pillW = 224
+      const pillW = this.eclipsePreviewActive ? 340 : 224
       const pillH = 56
       const pillX = (this.skyWidth - pillW) / 2
       const pillY = this.landingTimePillY()
@@ -11078,7 +11184,7 @@ export struct WindowNativeNode {
       this.observerLatitude = result.latitude
       this.observerLatLive = result.latitude
       this.observerLonLive = result.longitude
-      if (this.notificationStore.satellitePassEnabled &&
+      if (!this.eclipsePreviewActive && this.notificationStore.satellitePassEnabled &&
         (Math.round(prevLat * 20) !== Math.round(result.latitude * 20) ||
           Math.round(prevLon * 20) !== Math.round(result.longitude * 20))) {
         this.notificationCtl().scheduleCloudPushSync(800)
@@ -12218,7 +12324,9 @@ export struct WindowNativeNode {
       if (this.landingBannerVisible && (this.landingBannerHasTimeShift || this.landingTimeResetConfirmed) && !this.panelVisible && !this.locationMapFullscreen) {
         if (this.landingTimeResetConfirmed) {
           Row() {
-            Text(I18n.getLanguage().startsWith('zh') ? '已重新设置时间' : 'Time Reset')
+            Text(this.eclipsePreviewResetWasLocation
+              ? (I18n.getLanguage().startsWith('zh') ? '已恢复原位置与时间' : 'Location & Time Reset')
+              : (I18n.getLanguage().startsWith('zh') ? '已重新设置时间' : 'Time Reset'))
               .fontSize(14)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.hostSlots().textStrong)
@@ -12245,12 +12353,20 @@ export struct WindowNativeNode {
               .height(22)
               .fillColor(this.hostSlots().textStrong)
             Column({ space: 2 }) {
-              Text(I18n.getLanguage().startsWith('zh') ? '时间已更改' : 'Time Changed')
+              Text(this.eclipsePreviewActive
+                ? (I18n.getLanguage().startsWith('zh')
+                  ? `临时试看 · ${this.eclipsePreviewLabel}`
+                  : `Preview · ${this.eclipsePreviewLabel}`)
+                : (I18n.getLanguage().startsWith('zh') ? '时间已更改' : 'Time Changed'))
                 .fontSize(14)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.hostSlots().textStrong)
                 .maxLines(1)
-              Text(this.landingChangedDateLabel())
+              Text(this.eclipsePreviewActive
+                ? (I18n.getLanguage().startsWith('zh')
+                  ? `${this.landingChangedDateLabel()} · 点此还原位置与时间`
+                  : `${this.landingChangedDateLabel()} · Tap to restore`)
+                : this.landingChangedDateLabel())
                 .fontSize(12)
                 .fontColor(this.hostSlots().sub)
                 .maxLines(1)
@@ -13533,6 +13649,7 @@ export struct WindowNativeNode {
           nextMonth: () => this.calendarCtl().nextMonth(),
           selectDay: (day: number) => this.calendarCtl().selectDay(day),
           selectEvent: (id: string) => {
+            this.calendarDetailOpenedDirectly = false
             this.captureCurrentPanelScroll()
             this.calendarCtl().selectEvent(id)
             this.restoreScrollKeyAsync('calendar:detail:' + id, 0)
@@ -13561,6 +13678,16 @@ export struct WindowNativeNode {
           startLiveView: (event: AstronomyCalendarEvent) => { this.startLiveViewForEvent(event, false) },
           stopLiveView: () => { this.stopActiveLiveView() },
           syncRemoteFeed: () => { this.syncRemoteCalendarFeed(true) },
+          queryEclipseAtLocation: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number): Promise<EclipseLocalProbeResult | undefined> => {
+            return this.queryEclipseAtLocation(kind, jd, lat, lon)
+          },
+          describePlace: (lat: number, lon: number): string => {
+            const m = this.locationStore.describePointFast(lat, lon)
+            return m.found ? m.label : ''
+          },
+          simulateEclipseAtLocation: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean): void => {
+            this.simulateEclipseAtLocation(lat, lon, label, jd, target, isSolar)
+          },
           rocketSimHost: {
             loadCatalog: (onDone: (catalog: RocketCatalogData | undefined) => void) => {
               this.commandPort().requestLongRunning('getRocketLaunchCatalog', '', (resp: StellariumBridgeResponse) => {

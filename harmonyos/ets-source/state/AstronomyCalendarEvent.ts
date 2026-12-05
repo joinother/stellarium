@@ -16,7 +16,35 @@ export interface CalendarEclipseMapData {
   rows?: number
   grid?: string
   centralPath?: number[][]
+  centralNorth?: number[][]
+  centralSouth?: number[][]
+  greatestLat?: number
+  greatestLon?: number
+  greatestJD?: number
   subLunarPoints?: number[][]
+}
+
+export interface EclipseLocalProbeResult {
+  ok: boolean
+  kind: 'solar' | 'lunar'
+  visible: boolean
+  type: string
+  magnitude: number
+  obscuration: number
+  durationSec: number
+  totalitySec?: number
+  sunAltAtMax: number
+  visStart?: boolean
+  visC2?: boolean
+  visMax?: boolean
+  visC3?: boolean
+  visEnd?: boolean
+  maxJD: number
+  maxAt: number
+  c1At?: number
+  c2At?: number
+  c3At?: number
+  c4At?: number
 }
 
 export interface AstronomyCalendarEvent {
