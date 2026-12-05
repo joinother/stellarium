@@ -698,6 +698,8 @@ private:
 	bool m_hasPrevTrailJDE = false;
 	double m_prevTrailJDE = 0.0;
 	double m_timeSinceLastJdChange = 0.0;
+	double m_pendingFastStepAge = 10.0;
+	double m_pendingFastStepSign = 0.0;
 	QString m_prevTrailObserverKey;
 	double m_smoothedAngularVel = 0.0;
 	double m_smoothedTrailAngleRad = 0.0;

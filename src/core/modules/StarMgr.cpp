@@ -1617,6 +1617,8 @@ void StarMgr::update(double deltaTime)
 		m_smoothedAngularVel = 0.0;
 		m_smoothedTrailAngleRad = 0.0;
 		m_hasPrevTrailJDE = false;
+		m_pendingFastStepAge = 10.0;
+		m_pendingFastStepSign = 0.0;
 		return;
 	}
 
@@ -1639,6 +1641,8 @@ void StarMgr::update(double deltaTime)
 		m_prevTrailJDE = jde;
 		m_prevTrailObserverKey = observerKey;
 		m_timeSinceLastJdChange = 0.0;
+		m_pendingFastStepAge = 10.0;
+		m_pendingFastStepSign = 0.0;
 		m_smoothedAngularVel = 0.0;
 		m_smoothedTrailAngleRad = 0.0;
 		return;
@@ -1647,6 +1651,7 @@ void StarMgr::update(double deltaTime)
 	const double deltaJD = jde - m_prevTrailJDE;
 	m_prevTrailJDE = jde;
 	m_timeSinceLastJdChange += dt;
+	m_pendingFastStepAge += dt;
 
 	StelMovementMgr* mmgr = core->getMovementMgr();
 	const bool anyObjectSelected = objectMgr && objectMgr->getWasSelected();
@@ -1664,6 +1669,8 @@ void StarMgr::update(double deltaTime)
 		const double decay = std::exp(-dt / 0.10);
 		m_smoothedAngularVel *= decay;
 		m_smoothedTrailAngleRad *= decay;
+		m_pendingFastStepAge = 10.0;
+		m_pendingFastStepSign = 0.0;
 		return;
 	}
 
@@ -1677,21 +1684,13 @@ void StarMgr::update(double deltaTime)
 	}
 	const double siderealRadPerDay = (2.0 * M_PI) / siderealDay;
 
-	const bool hasStep = std::fabs(deltaJD) > 1e-7;
-	if (hasStep)
+	// Ignore normal 1x real-time ticks (~1.85e-7 d/frame) and gentle playback so they never mask
+	// idle time or turn a single discrete setJD() jump into a max-speed impulse.
+	const bool hasFastStep = std::fabs(deltaJD) > 2.0e-5;
+	if (hasFastStep)
 	{
 		const double stepElapsed = qBound(dt, m_timeSinceLastJdChange, 0.18);
-		const double idleBeforeStep = m_timeSinceLastJdChange;
 		m_timeSinceLastJdChange = 0.0;
-
-		// Cold one-shot multi-day/year jump (e.g., jumping to an eclipse date while idle): do not flash bogus arcs.
-		// Allow continuous fast-forward (e.g. 1 day/sec) and active Date/Time wheel scrubbing to trail smoothly.
-		if (std::fabs(deltaJD) > 2.5 && std::fabs(m_smoothedAngularVel) < 0.05 && idleBeforeStep > 0.25)
-		{
-			m_smoothedAngularVel = 0.0;
-			m_smoothedTrailAngleRad = 0.0;
-			return;
-		}
 
 		double deltaTheta = deltaJD * siderealRadPerDay;
 		// For integer-day calendar scrubbing (same wall clock HH:MM:SS across consecutive days),
@@ -1705,6 +1704,25 @@ void StarMgr::update(double deltaTime)
 		else
 		{
 			deltaTheta = qBound(-0.45, deltaTheta, 0.45);
+		}
+
+		// Two-step arming for cold discrete jumps (satellite pass jump, calendar event jump, Now):
+		// a single isolated setJD() frame never flashes bogus star trails regardless of jump size
+		// (minutes, hours, or years), while continuous fast-forward playback or multi-tick time-wheel
+		// scrubbing in the same direction engages trails seamlessly on the 2nd tick (~16-40ms).
+		const bool continuousFastPlayback = std::fabs(core->getTimeRate()) >= 0.0035;
+		const bool alreadyTrailing = std::fabs(m_smoothedAngularVel) >= 0.04
+			|| std::fabs(m_smoothedTrailAngleRad) > 0.0015;
+		const double stepSign = (deltaTheta >= 0.0) ? 1.0 : -1.0;
+		if (!continuousFastPlayback && !alreadyTrailing)
+		{
+			const bool confirmedScrub = (m_pendingFastStepAge <= 0.24) && (m_pendingFastStepSign * stepSign > 0.0);
+			m_pendingFastStepAge = 0.0;
+			m_pendingFastStepSign = stepSign;
+			if (!confirmedScrub)
+			{
+				return;
+			}
 		}
 
 		const double instOmega = qBound(-8.0, deltaTheta / stepElapsed, 8.0);
