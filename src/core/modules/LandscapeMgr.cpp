@@ -1600,18 +1600,28 @@ void LandscapeMgr::onTargetLocationChanged(const StelLocation &loc, const QStrin
 	{
 		SolarSystem* ssystem = static_cast<SolarSystem*>(StelApp::getInstance().getModuleMgr().getModule("SolarSystem"));
 		PlanetP pl = ssystem->searchByEnglishName(loc.planetName);
+		QSettings* conf = StelApp::getInstance().getSettings();
+		const bool savedShowLandscape = conf->value("landscape/flag_landscape", true).toBool();
+		const bool showNonEarthFromMist = (loc.planetName != QStringLiteral("Earth")) && mistHorizonEnabled && flagLandscapeAutoSelection;
+		const bool showLandscape = (loc.planetName == QStringLiteral("Earth"))
+			? savedShowLandscape
+			: (savedShowLandscape || showNonEarthFromMist);
 		if (pl && flagEnvironmentAutoEnabling && currentPlanetName!=loc.planetName)
 		{
-			QSettings* conf = StelApp::getInstance().getSettings();
 			const bool hasAtmosphere = pl->hasAtmosphere();
 			setFlagAtmosphereAndFogForEnvironment(
 				hasAtmosphere && conf->value("landscape/flag_atmosphere", true).toBool(),
 				hasAtmosphere && conf->value("landscape/flag_fog", true).toBool());
-			setFlagLandscapeInternal(conf->value("landscape/flag_landscape", true).toBool(), false);
+			setFlagLandscapeInternal(showLandscape, false);
 			setFlagCardinalPoints(conf->value("viewing/flag_cardinal_points", true).toBool());
 			setFlagOrdinalPoints(conf->value("viewing/flag_ordinal_points", true).toBool());
 			setFlagOrdinal16WRPoints(conf->value("viewing/flag_16wcr_points", false).toBool());
 			setFlagOrdinal32WRPoints(conf->value("viewing/flag_32wcr_points", false).toBool());
+		}
+		else if (currentPlanetName != loc.planetName && mistHorizonEnabled &&
+			(showNonEarthFromMist || loc.planetName == QStringLiteral("Earth")))
+		{
+			setFlagLandscapeInternal(showLandscape, false);
 		}
 	}
 	currentPlanetName = loc.planetName;
@@ -1827,6 +1837,32 @@ void LandscapeMgr::setFlagLandscapeAutoSelection(bool enableAutoSelect)
 		flagLandscapeAutoSelection = enableAutoSelect;
 		StelApp::immediateSave("viewing/flag_landscape_autoselection", enableAutoSelect);
 		emit flagLandscapeAutoSelectionChanged(enableAutoSelect);
+	}
+	// If the user enables planet auto-selection while already standing on a non-Earth body,
+	// immediately switch to that body's landscape and transiently reveal it when Earth's
+	// Mist Mountain mode had hidden photo landscapes.
+	if (enableAutoSelect && landscape != nullptr)
+	{
+		StelCore* core = StelApp::getInstance().getCore();
+		if (core)
+		{
+			const StelLocation& loc = core->getCurrentLocation();
+			if (loc.role != QChar('o') && !loc.planetName.isEmpty() && loc.planetName != QStringLiteral("Earth"))
+			{
+				const bool landscapeSetsLocation = getFlagLandscapeSetsLocation();
+				setFlagLandscapeSetsLocation(false);
+				const QString lowerId = loc.planetName.toLower();
+				if (getAllLandscapeIDs().contains(lowerId))
+					setCurrentLandscapeID(lowerId);
+				else if (getAllLandscapeNames().indexOf(loc.planetName) >= 0)
+					setCurrentLandscapeName(loc.planetName);
+				else
+					setCurrentLandscapeID("zero");
+				setFlagLandscapeSetsLocation(landscapeSetsLocation);
+				if (mistHorizonEnabled && !getFlagLandscape())
+					setFlagLandscapeInternal(true, false);
+			}
+		}
 	}
 }
 

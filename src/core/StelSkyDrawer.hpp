@@ -460,6 +460,11 @@ private:
 	bool flagStarTwinkle;      //! flickering stars due to atmospheric turbulence
 	bool flagForcedTwinkle;    //! force flickering even if atmosphere is off
 	double twinkleAmount;      //! magnitude range of atmospheric flicker at horizon
+	double twinkleElapsedTime; //! monotonic wall-clock seconds for smooth frame-rate-independent scintillation
+	float twinklePhase1;       //! low-frequency scintillation phase
+	float twinklePhase2;       //! mid-frequency scintillation phase
+	float twinklePhase3;       //! high-frequency scintillation phase
+	float twinkleRateDamping;  //! smoothly damps scintillation during rapid time fast-forward
 	bool flagDrawBigStarHalo;
 	bool flagStarSpiky;
 

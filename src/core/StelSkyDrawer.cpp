@@ -40,6 +40,8 @@
 #include "Planet.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <QOpenGLContext>
 #include <QOpenGLVertexArrayObject>
 #include <QOpenGLShaderProgram>
@@ -53,6 +55,47 @@
 #define EYE_RESOLUTION (0.25f)
 #define MAX_LINEAR_RADIUS 8.f
 
+namespace
+{
+constexpr float kTwinkleLatticePeriod = 4096.0f;
+constexpr uint32_t kTwinkleLatticeMask = 4095u;
+
+inline float twinkleHashLattice(uint32_t x) noexcept
+{
+	x ^= x >> 16;
+	x *= 0x7feb352du;
+	x ^= x >> 15;
+	x *= 0x846ca68bu;
+	x ^= x >> 16;
+	return static_cast<float>(x & 0x00ffffffu) * (1.0f / 16777216.0f);
+}
+
+inline float twinkleValueNoise1D(float x, uint32_t octaveSalt) noexcept
+{
+	const float fi = std::floor(x);
+	const float u = x - fi;
+	const float s = u * u * (3.0f - 2.0f * u);
+	const uint32_t i0 = static_cast<uint32_t>(static_cast<int32_t>(fi)) & kTwinkleLatticeMask;
+	const uint32_t i1 = (i0 + 1u) & kTwinkleLatticeMask;
+	const float h0 = twinkleHashLattice(i0 ^ octaveSalt);
+	const float h1 = twinkleHashLattice(i1 ^ octaveSalt);
+	return h0 + (h1 - h0) * s;
+}
+
+// Smooth, frame-rate-independent 3-octave value-noise fBm in [-1, 1], keyed by world-space direction.
+inline float sampleSmoothScintillation(const Vec3d& v, float phase1, float phase2, float phase3) noexcept
+{
+	const double rawHash = v[0] * 5013.7 + v[1] * 25703.3 + v[2] * 62507.9;
+	const float starSeed = static_cast<float>(rawHash - std::floor(rawHash)) * kTwinkleLatticePeriod;
+
+	const float n1 = twinkleValueNoise1D(starSeed + phase1, 0x00000000u);
+	const float n2 = twinkleValueNoise1D(starSeed * 1.37f + phase2, 0x9e3779b9u);
+	const float n3 = twinkleValueNoise1D(starSeed * 2.13f + phase3, 0x85ebca6bu);
+	const float fbm = (n1 + 0.55f * n2 + 0.25f * n3) * (1.0f / 1.80f);
+	return qBound(-1.0f, (fbm - 0.5f) * 3.0f, 1.0f);
+}
+}
+
 StelSkyDrawer::StelSkyDrawer(StelCore* acore) :
 	core(acore),
 	eye(acore->getToneReproducer()),
@@ -64,6 +107,11 @@ StelSkyDrawer::StelSkyDrawer(StelCore* acore) :
 	flagStarTwinkle(false),
 	flagForcedTwinkle(false),
 	twinkleAmount(0.0),
+	twinkleElapsedTime(0.0),
+	twinklePhase1(0.f),
+	twinklePhase2(0.f),
+	twinklePhase3(0.f),
+	twinkleRateDamping(1.f),
 	flagDrawBigStarHalo(true),
 	flagStarSpiky(false),
 	flagStarMagnitudeLimit(false),
@@ -295,8 +343,31 @@ void StelSkyDrawer::releaseVAO()
 	}
 }
 
-void StelSkyDrawer::update(double)
+void StelSkyDrawer::update(double deltaTime)
 {
+	if (deltaTime > 0.0)
+	{
+		twinkleElapsedTime += qMin(deltaTime, 0.1);
+		const double period = static_cast<double>(kTwinkleLatticePeriod);
+		twinklePhase1 = static_cast<float>(std::fmod(twinkleElapsedTime * 3.0, period));
+		twinklePhase2 = static_cast<float>(std::fmod(twinkleElapsedTime * 6.8, period));
+		twinklePhase3 = static_cast<float>(std::fmod(twinkleElapsedTime * 14.5, period));
+	}
+	const double speedRatio = std::fabs(core->getTimeRate()) / StelCore::JD_SECOND;
+	if (speedRatio <= 120.0)
+	{
+		twinkleRateDamping = 1.0f;
+	}
+	else if (speedRatio >= 1200.0)
+	{
+		twinkleRateDamping = 0.0f;
+	}
+	else
+	{
+		const float r = static_cast<float>((speedRatio - 120.0) / (1200.0 - 120.0));
+		twinkleRateDamping = 1.0f - r * r * (3.0f - 2.0f * r);
+	}
+
 	const unsigned int vividGeneration = StelApp::getInstance().getVividRenderingGeneration();
 	if (vividGeneration != lastVividGeneration)
 	{
@@ -615,11 +686,27 @@ bool StelSkyDrawer::drawPointSource(StelPainter* sPainter, const Vec3d& v, const
 			return false;
 	}
 
-	const float frand=StelApp::getInstance().getRandF();
-
-	// Random coef for star twinkling. twinkleFactor can introduce height-dependent twinkling.
+	// Smooth, world-space-seeded atmospheric scintillation. twinkleFactor introduces height-dependent twinkling.
 	const float twinkleStrength = flagForcedTwinkle ? 1.f : (flagHasAtmosphere ? atmosphereVisualStrength : 0.f);
-	const float tw = flagStarTwinkle ? (1.f-twinkleStrength*twinkleFactor*static_cast<float>(twinkleAmount)*frand)*rcMag.luminance : rcMag.luminance;
+	const float effTwinkle = flagStarTwinkle
+		? (twinkleStrength * twinkleRateDamping * twinkleFactor * static_cast<float>(twinkleAmount))
+		: 0.f;
+	float tw = rcMag.luminance;
+	float drawRadius = radius;
+	float haloTwinkleScale = 1.0f;
+	if (effTwinkle > 1e-4f)
+	{
+		const float scint = sampleSmoothScintillation(v, twinklePhase1, twinklePhase2, twinklePhase3);
+		const float dip = 0.5f * (1.0f - scint); // [0, 1] smooth breathing envelope
+		const float lumScale = qBound(0.15f, 1.0f - effTwinkle * 1.35f * dip, 1.0f);
+		tw = rcMag.luminance * lumScale;
+		if (radius > 1.3f * scale)
+		{
+			const float radiusScale = qBound(0.88f, 1.0f + 0.12f * effTwinkle * scint, 1.12f);
+			drawRadius = radius * radiusScale;
+		}
+		haloTwinkleScale = 1.0f - 0.45f * (1.0f - lumScale);
+	}
 
 	if (hasBigHalo)
 	{
@@ -628,7 +715,7 @@ bool StelSkyDrawer::drawPointSource(StelPainter* sPainter, const Vec3d& v, const
 
 		texBigHalo->bind();
 		sPainter->setBlending(true, GL_ONE, GL_ONE);
-		sPainter->setColor(color*cmag);
+		sPainter->setColor(color*(cmag*haloTwinkleScale));
 		sPainter->drawSprite2dModeNoDeviceScale(win[0], win[1], rmag);
 	}
 
@@ -639,12 +726,12 @@ bool StelSkyDrawer::drawPointSource(StelPainter* sPainter, const Vec3d& v, const
 	
 	// Store the drawing instructions in the vertex arrays
 	StarVertex* vx = &(vertexArray[nbPointSources*6]);
-	vx->pos.set(win[0]-radius,win[1]-radius); std::memcpy(vx->color, starColor, 3); ++vx;
-	vx->pos.set(win[0]+radius,win[1]-radius); std::memcpy(vx->color, starColor, 3); ++vx;
-	vx->pos.set(win[0]+radius,win[1]+radius); std::memcpy(vx->color, starColor, 3); ++vx;
-	vx->pos.set(win[0]-radius,win[1]-radius); std::memcpy(vx->color, starColor, 3); ++vx;
-	vx->pos.set(win[0]+radius,win[1]+radius); std::memcpy(vx->color, starColor, 3); ++vx;
-	vx->pos.set(win[0]-radius,win[1]+radius); std::memcpy(vx->color, starColor, 3); ++vx;
+	vx->pos.set(win[0]-drawRadius,win[1]-drawRadius); std::memcpy(vx->color, starColor, 3); ++vx;
+	vx->pos.set(win[0]+drawRadius,win[1]-drawRadius); std::memcpy(vx->color, starColor, 3); ++vx;
+	vx->pos.set(win[0]+drawRadius,win[1]+drawRadius); std::memcpy(vx->color, starColor, 3); ++vx;
+	vx->pos.set(win[0]-drawRadius,win[1]-drawRadius); std::memcpy(vx->color, starColor, 3); ++vx;
+	vx->pos.set(win[0]+drawRadius,win[1]+drawRadius); std::memcpy(vx->color, starColor, 3); ++vx;
+	vx->pos.set(win[0]-drawRadius,win[1]+drawRadius); std::memcpy(vx->color, starColor, 3); ++vx;
 
 	++nbPointSources;
 	if (nbPointSources>=maxPointSources)
