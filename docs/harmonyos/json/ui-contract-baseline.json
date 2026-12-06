@@ -38,6 +38,7 @@
     "capability/ObjectInspectorMediaController.ets",
     "capability/ObjectModelRenderer.ets",
     "capability/ObservingListController.ets",
+    "capability/ObservingShareController.ets",
     "capability/OcularController.ets",
     "capability/PluginFeatureController.ets",
     "capability/PolarScopeController.ets",
@@ -82,7 +83,9 @@
     "common/derive/media.ets",
     "common/derive/observing.ets",
     "common/derive/observingExport.ets",
+    "common/derive/observingShare.ets",
     "common/derive/ocularEquipment.ets",
+    "common/derive/qrLayout.ets",
     "common/derive/quickActions.ets",
     "common/derive/skycult.ets",
     "common/location/LocationShareLink.ets",
@@ -104,6 +107,7 @@
     "common/ui/IconTint.ets",
     "common/ui/InfoRow.ets",
     "common/ui/InfoTipButton.ets",
+    "common/ui/ModalDialog.ets",
     "common/ui/MosaicCameraMetric.ets",
     "common/ui/NavStarsToggleRow.ets",
     "common/ui/QuickChipRow.ets",
@@ -153,6 +157,7 @@
     "panels/astro/WutTargetCard.ets",
     "panels/calendar/CalendarEclipsePetalModal.ets",
     "panels/calendar/CalendarEventVisuals.ets",
+    "panels/calendar/CalendarMeteorForecastCard.ets",
     "panels/calendar/CalendarRocketDetailCard.ets",
     "panels/calendar/RocketLaunchSimModal.ets",
     "panels/calendar/RocketPetalGlobeModal.ets",
@@ -430,6 +435,12 @@
     "loc-open-map-current",
     "loc-open-map-saved",
     "loc-open-map-selected",
+    "location-coord-apply",
+    "location-coord-lat",
+    "location-coord-lat-hemi",
+    "location-coord-lon",
+    "location-coord-lon-hemi",
+    "location-coord-toggle",
     "map-app-cancel",
     "map-app-close",
     "minor-bodies-import-comets-btn",
@@ -584,11 +595,11 @@
     "satellites-",
     "search-category-"
   ],
-  "totalIdAnchors": 165,
+  "totalIdAnchors": 176,
   "count": {
     "panels": 41,
-    "staticIds": 116,
+    "staticIds": 122,
     "dynamicIdPrefixes": 45,
-    "totalIdAnchors": 165
+    "totalIdAnchors": 176
   }
 }

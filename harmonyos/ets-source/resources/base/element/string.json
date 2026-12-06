@@ -2518,7 +2518,7 @@
     },
     {
       "name": "m_drag_map_hint",
-      "value": "拖动地图或点击自动定位"
+      "value": "点击地图预览打开全屏地图，或使用自动定位"
     },
     {
       "name": "m_req_location_perm",

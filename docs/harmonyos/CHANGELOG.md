@@ -1,5 +1,27 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-06] 位置面板内嵌地图恢复 bd1460 只读设计 + 全屏地图 WGS84 经纬度定位
+
+- **修改文件：** `harmonyos/ets-source/panels/location/LocationOverviewCard.ets`、`LocationPickerPanel.ets`、`panels/panels/PlacePanel.ets`、`LocationFullScreenMap.ets`、`capability/LocationController.ets`、`pages/MainWindowNativeNode.ets`、`capability/I18n.ets`、`resources/base/element/string.json`、`docs/harmonyos/json/ui-contract-baseline.json`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 面板内嵌地图恢复到 bd1460 之前的只读设计：12 级地形图、2:1 比例（宽度取面板可用宽度，高度为宽度一半，便于外星底图/经纬网展示）、禁用拖动/缩放、整卡点击打开全屏；固定观测点底图预览同样恢复 2:1，缩放等级沿用既定 12 级。
+  2. 移除为实时拖动新增的链路：`LocationController.previewMapDragLocation/commitMapDragLocation/resolveDragPlaceName` 及拖动状态、`LocationPickerPanel`/`PlacePanel`/`MainWindowNativeNode` 的拖动回调与 `inlineMapInteracting` 面板滚动暂停；`LocationStore.describePointFast` 因全屏/日历仍在使用而保留。
+  3. 全屏地图搜索输入框右侧新增小型「经纬度」入口按钮（不再单独占一行）；展开面板使用 WGS84，支持十进制与度分秒两种格式，二者使用同一套两行排版：每行 = 纬度/经度短标签 + 输入 + 末尾 N/S 或 E/W 半球按钮。十进制只填度数（°），度分秒按度/分/秒分栏（°、′、″ 固定标注）；两种方式都不需要用户输入单位或半球字母。
+  4. 新增 UI 契约锚点：`location-coord-toggle`、`location-coord-mode-decimal/dms`、`location-coord-lat/lon`、`location-coord-lat-deg/min/sec`、`location-coord-lon-deg/min/sec`、`location-coord-lat-hemi/lon-hemi`、`location-coord-apply`，更新契约基线。
+  5. 新增统一入口 `locateZoom()`：全屏“当前位置”栏大/小切换的大级别、GPS 定位、经纬度定位共用同一放大级别（地球 15 级；非地球沿用原 5/3 级）；搜索结果仍用 6 级区域概览。`focusMap()` 输出 `[full-map] focus zoom=...` 日志便于核对。
+- **修改原因：** 内嵌地图拖动会直接改变观测点，容易被面板滚动/误触触发；回退为只读并保持既定 2:1 预览比例与缩放等级，既防止定位意外偏移，又保留外星底图与局部细节展示。全屏地图是唯一可改点入口，补充 WGS84 经纬度定位并统一“定位/大缩放”的放大级别。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`，signed HAP 804.1 MB，已覆盖安装到 192.168.3.95:36717。
+- **验证结果：**
+  1. 真机布局确认内嵌地图恢复 2:1（实际 1046×533 px，面板视口内可见部分被裁剪）；在其上执行 `uitest uiInput swipe` 后 `getObserverInfo` 的坐标/海拔/名称均未变化。
+  2. 十进制两行输入（末尾 N/S、E/W 按钮）：22.5431 / 114.0579（默认 N/E）→ 草稿显示「莲花街道」与 22.5404°N / 114.0630°E（地图 GCJ02）；切换为 S/W 后输入 33.45 / 70.6667 → 草稿 33.4500°S / 70.6667°W、556 m。
+  3. 度分秒输入 22°32′35.2″N / 114°3′28.9″E（只填数字）→ 草稿 22.5404°N / 114.0631°E，与十进制结果一致。
+  4. 度分秒南/西半球 33°27′S / 70°40′W → 草稿 33.4500°S / 70.6667°W、556 m，半球按钮生效。
+  5. 输入 200 / 300 显示「请输入有效纬度（-90～90）与经度（-180～180）」错误，观测点不变。
+  6. GPS 定位日志 `[full-map] focus zoom=15`，与“当前位置”栏大级别一致；经纬度定位等同。
+  7. 用同一坐标输入恢复原 Aberdeen 21.697687/114.24807、alt 19；强制停止并重启后 `getObserverInfo` 仍返回该坐标/海拔/名称，启动 `sky-revealed`，无冻结事件。
+  8. `test-ohos-observing-*` 25/25、i18n、UI 契约（122 静态 id / 176 锚点）、隐私产物检查通过。
+- **备注：** 度分秒输入不要求用户输入 °′″ 或半球字母；全屏地图仍保留搜索/GPS/蓝点/3D 地球等既有入口。
+
 ## [2026-12-06] 观测分享卡真机验收（§16 收官）+ 自定义类型标签修复
 
 - **修改文件：** `harmonyos/ets-source/capability/ObservingShareController.ets`、`scripts/test-ohos-observing-share-controller.mjs`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。

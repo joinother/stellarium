@@ -2000,8 +2000,6 @@ export struct WindowNativeNode {
   @State private panelTouching: boolean = false
   // 全屏地图是页面级覆盖层；放在宿主根 Stack 才能盖住浮动面板和 Dock。
   @State private locationMapFullscreen: boolean = false
-  // 位置面板内联地图正在被拖动/滚轮缩放时，暂时暂停外层面板 Scroll，避免手势冲突。
-  @State private inlineMapInteracting: boolean = false
   // 「地图与导航」选择地图应用的大弹窗（仿系统选择导航方式面板）。
   @State private mapActionPickerOpen: boolean = false
   @State private mapActionName: string = ''
@@ -13979,7 +13977,6 @@ export struct WindowNativeNode {
         .width('100%')
         .height('100%')
         .scrollable(ScrollDirection.Vertical)
-        .enableScrollInteraction(!(this.activePanel === 'place' && this.inlineMapInteracting))
         .id('panel-scroll-' + this.i18nLang)
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring)
@@ -14101,7 +14098,6 @@ export struct WindowNativeNode {
       }
         .width('100%')
         .height('100%')
-        .enableScrollInteraction(!(this.activePanel === 'place' && this.inlineMapInteracting))
         .id('panel-scroll-' + this.i18nLang)
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring)
@@ -14333,16 +14329,7 @@ export struct WindowNativeNode {
         fixedObserverPoint: this.sessionToolStore.isObserverOverviewPoint(),
         previewMapAllowed: this.privacyNativeStartupAllowed && this.applicationInForeground && this.cachedPrivacyConsent,
         mapSuspended: this.locationMapFullscreen,
-        onOpenFullMap: () => { this.inlineMapInteracting = false; this.locationMapFullscreen = true },
-        onMapDragPreview: (lat: number, lon: number, alt: number, rawName: string, displayLabel: string) => {
-          this.locationCtl().previewMapDragLocation(lat, lon, alt, rawName, displayLabel, this.sessionToolStore.observerPlanet)
-        },
-        onMapDragCommit: (lat: number, lon: number, alt: number, rawName: string, displayLabel: string,
-          onRefinedLabel: (refined: string) => void) => {
-          this.locationCtl().commitMapDragLocation(lat, lon, alt, rawName, displayLabel, this.sessionToolStore.observerPlanet, onRefinedLabel)
-          setTimeout(() => { this.scheduleSpacetimeCultureSuggest('location') }, 450)
-        },
-        onMapInteracting: (interacting: boolean) => { this.inlineMapInteracting = interacting },
+        onOpenFullMap: () => { this.locationMapFullscreen = true },
         planetLabel: (en: string) => this.sessionToolStore.observerPlanetLabel(en),
         contextOf: (item: LocSearchItem) => this.locationPickerStore.locationResultContext(item, this.sessionToolStore.observerPlanet),
         onSearchLocations: (query: string) => { this.locationStore.searchLocations(query) },
