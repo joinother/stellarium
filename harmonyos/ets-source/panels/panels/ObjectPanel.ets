@@ -205,7 +205,8 @@ export struct ObjectPanel {
           StructuredDetailRows({ store: this.objectDetailStore, tablet: false })
         }
         Row() {
-          Button(this.observingListStore.observingList.includes(this.objectDetailStore.selectedName) ? I18n.t('s0739') : I18n.t('s0738'))
+          Button(this.observingListStore.hasTarget(this.objectDetailStore.selectedName) ||
+            this.observingListStore.hasTarget(this.objectDetailStore.selectedEnglishName) ? I18n.t('s0739') : I18n.t('s0738'))
             .fontSize(13).fontColor(this.c.text).backgroundColor(this.c.softStrong)
             .borderRadius(UI_RADIUS_CONTROL).height(36).layoutWeight(1)
             .onClick(() => { this.onToggleObserving() })

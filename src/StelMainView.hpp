@@ -39,6 +39,7 @@ class QResizeEvent;
 class StelGuiBase;
 class QMoveEvent;
 class QSettings;
+class QJsonObject;
 
 //! @class StelMainView
 //! Reimplement a QGraphicsView for Stellarium.
@@ -174,6 +175,18 @@ public slots:
 	//! XBM (X Bitmap) and XPM (X Pixmap).
 	void setScreenshotFormat(const QString filetype);
 	QString getScreenshotFormat() const {return screenShotFormat;}
+
+#if defined(__OHOS__)
+	//! Render the sky around a target into an offscreen FBO and write a PNG.
+	//! Temporarily applies the given Julian Day, view direction, FOV and a clean
+	//! display-flag set, then restores every saved state before returning.
+	//! Used by the observing-list share card; the regular QGraphicsScene
+	//! screenshot path is black on OHOS because the sky is drawn directly by
+	//! renderOhosFrameNow()/StelApp::draw(), not through QGraphicsScene::render().
+	bool captureOhosSkyHero(int width, int height, const QString& outputPath,
+		double jd, const QString& targetName, double raHours, double decDegrees,
+		double marginPercent, double centerYRatio, bool satellite, QJsonObject& result);
+#endif
 
 	//! Get whether colors are inverted when saving screenshot
 	bool getFlagInvertScreenShotColors() const {return flagInvertScreenShotColors;}

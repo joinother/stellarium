@@ -260,6 +260,9 @@ public:
 	double getLaunchJD() const { return jdLaunchYearJan1; }
 	bool shouldDisplayOrbit() const { return orbitDisplayed || orbitPreview; }
 	float getOrbitExpandProgress() const { return orbitExpandProgress; }
+	//! Share-card capture only: draw the orbit with the visible-satellite alpha
+	//! even when the satellite is below the horizon or hide-invisible is on.
+	void setForceVisibleOrbit(bool b) { forceVisibleOrbit = b; }
 	bool isStationComplexMember() const { return !stationComplexParentId.isEmpty(); }
 	bool isStationComplexPrimary() const { return !stationComplexId.isEmpty() && stationComplexParentId.isEmpty(); }
 	QString getStationComplexId() const { return stationComplexId; }
@@ -409,6 +412,7 @@ private:
 	bool displayed;
 	//! Flag indicating whether an orbit section should be displayed.
 	bool orbitDisplayed;  // draw orbit enabled/disabled
+	bool forceVisibleOrbit = false; // capture-only: ignore horizon/hide-invisible dimming
 	bool orbitPreview = false;
 	//! Runtime hints for staggered SGP4 propagation in Satellites::update().
 	mutable bool lastFrameOnScreen = false;

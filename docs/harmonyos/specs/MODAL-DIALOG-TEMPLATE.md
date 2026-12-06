@@ -1,6 +1,6 @@
 # 弹窗模板（Modal Dialog Template）设计与实施计划
 
-- **状态：** Phase 1、Phase 3 已完成（2026-12-06）；Phase 2 观测弹窗迁移在后续提交。
+- **状态：** 已实现（Phase 1–3 已完成，2026-12-06；Phase 4 文档与回归见 CHANGELOG）
 - **参考样式：** Commit `9f2129405fe` 的目镜器材编辑浮层，当前实现见 `harmonyos/ets-source/panels/telescope/OcularEquipmentForm.ets`
 - **首个迁移对象：** `harmonyos/ets-source/panels/panels/ObservingPanel.ets` 的备注 / 自定义目标弹窗
 - **关联文档：** `docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/specs/OCULARS-EQUIPMENT.md`
@@ -140,7 +140,7 @@ export class ModalCardModifier implements AttributeModifier<ColumnAttribute> {
 - 不迁移任何弹窗；先做一次 ArkTS-only 构建，确认 `AttributeModifier`、`ShadowOptions`、`@StorageProp` 与 ArkTS 严格模式无编译问题。
 - **验收：** `BUILD SUCCESSFUL`；模板文件纳入 UI 契约检查（若新增静态 id 则更新基线）。
 
-### Phase 2 — 观测弹窗迁移（后续提交）
+### Phase 2 — 观测弹窗迁移（已完成，修复透明度过高）
 
 - `ObservingPanel.editorCover` 改用模板：
   - 卡片：不透明 `#101E2C` / `#150505`、18vp 圆角、阴影、16vp 内边距、宽 90% / 最大 560vp。
@@ -177,8 +177,8 @@ export class ModalCardModifier implements AttributeModifier<ColumnAttribute> {
 ### 实现结果（2026-12-06）
 
 - 实际导出：`MODAL_*` 令牌、`modalCardSurface`、`modalButtonBackground/TextColor`、`ModalCardModifier`、`ModalScrim`、`ModalDialogHeader`；按钮继续由调用方用 `Button + 配色助手 + .id()` 组合，未做成组件。
-- 已迁移（本提交）：目镜导入选择、目镜器材编辑、卫星 TLE 来源编辑、图层预设重命名、大气参数编辑；日历图像/火箭叠层保持原样。观测备注/自定义目标弹窗在后续提交迁移。
-- 真机验证：目镜器材表单、卫星来源编辑卡片背景为 `#FF101E2C`，锚点与迁移前一致。
+- 已迁移：观测备注/自定义目标、目镜导入选择、目镜器材编辑、卫星 TLE 来源编辑、图层预设重命名、大气参数编辑；日历图像/火箭叠层保持原样。
+- 真机验证：卡片背景 `#FF101E2C`；备注在键盘打开时保存成功并即时回显；自定义目标备注为多行 `TextArea`，键盘打开时「验证并添加」可见。
 - 已知限制：`ModalPage` 在软键盘弹出时裁剪卡片下半部且不重新居中。观测弹窗已把操作行移到输入区上方；其他表单的底部操作行在键盘打开时可能需先收起键盘。
 
 ## 5. 风险与回退

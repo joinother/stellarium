@@ -1,7 +1,7 @@
 import { abilityAccessCtrl, bundleManager, common, Permissions, Want } from '@kit.AbilityKit'
 import { geoLocationManager } from '@kit.LocationKit'
 import { sensor } from '@kit.SensorServiceKit'
-import { curves, window } from '@kit.ArkUI'
+import { curves, UIContext, window } from '@kit.ArkUI'
 import { uniformTypeDescriptor as utd } from '@kit.ArkData'
 import { media } from '@kit.MediaKit'
 import { pointer } from '@kit.InputKit'
@@ -50,7 +50,7 @@ import { LOCATION_COUNTRY_NAMES } from '../common/location/countries'
 import { LOCATION_ZH_NAMES } from '../common/location/names_zh'
 import { ASTRONOMY_GUIDES, AstronomyGuide, GuideState, GuideStep, guideHasSkyAtmosphere } from '../common/derive/AstronomyGuide'
 
-import { StellariumBridgeResponse, SessionSnapshot, TonightPlanet, TonightShower, TonightEvents, WutTarget, EphemerisRow, AstroCalcContext, RtsCalendarDay, AltAzPoint, AnnualElevationPoint, ObservabilityDay, LunarElongationPoint, PlanetTimeSeriesPoint, PlanetPairDistancePoint, PlanetCalcItem, PhenomenonItem, EclipseItem, PlanetaryTransitItem, MoonPhaseItem, SeasonEvent, LangOption, HierCity, NameItem, SearchSug, WindowNativeNodeCreateInfo, ChipItem, LandscapeItem, ScriptMetadata, HeliocentricPosition, CelestialPosition, ObjectInfo, SkyCultureItem, SkyCultureRawItem, SkyCultureArtItem, SkyCultureDescriptionBlock, SkyCultureTerritoryEntry, SkyCultureTerritoryPolygon, PluginItem, Scenery3dItem, ShellAction, LocSearchItem, SavedLocation, ObjectDetailField, ObjectDetailModel, SatellitePass, StationComplexMember, KeyboardShortcutItem } from './StellariumTypes'
+import { StellariumBridgeResponse, SessionSnapshot, TonightPlanet, TonightShower, TonightEvents, WutTarget, EphemerisRow, AstroCalcContext, RtsCalendarDay, AltAzPoint, AnnualElevationPoint, ObservabilityDay, LunarElongationPoint, PlanetTimeSeriesPoint, PlanetPairDistancePoint, PlanetCalcItem, PhenomenonItem, EclipseItem, PlanetaryTransitItem, MoonPhaseItem, SeasonEvent, LangOption, HierCity, NameItem, SearchSug, WindowNativeNodeCreateInfo, ChipItem, LandscapeItem, ScriptMetadata, HeliocentricPosition, CelestialPosition, ObjectInfo, SkyCultureItem, SkyCultureRawItem, SkyCultureArtItem, SkyCultureDescriptionBlock, SkyCultureTerritoryEntry, SkyCultureTerritoryPolygon, PluginItem, Scenery3dItem, ShellAction, LocSearchItem, SavedLocation, ObjectDetailField, ObjectDetailModel, SatellitePass, StationComplexMember, KeyboardShortcutItem, ObservingTargetRecord, ObservingTargetMeta, ObservingCustomTargetInput, ObservingLocationSnapshot } from './StellariumTypes'
 import { setLifecycleListener, setCardRouteListener, peekPendingCardRoute, clearPendingCardRoute } from '../common/StellariumLifecycle'
 import { AudioEngine } from '../capability/AudioEngine'
 import { AetherisMaterialPreset, AetherisMoodId } from '../capability/AudioCatalog'
@@ -69,17 +69,30 @@ import {
 import { gyroRotateAboutAxis, gyroMultiplyQuaternions, gyroFilterDeviceVector, gyroCross, gyroRotateAboutVertical, gyroScreenAxisForDisplay, shortestGyroAzimuthDelta, wrapGyroAzimuth, gyroNormalizeVector, gyroNormalizeQuaternion, gyroConjugateQuaternion, gyroDot, gyroMagneticHeadingFromDeviceVectors } from '../common/derive/gyro'
 import { dateToJD, jdToLocalTimeText, graphModeLabel, graphStartOptionLabel, planetMetricUnit, planetPairBodyName, phenomenonCaption, hecPointColor, hecLayoutPositions, hecPointLeft, hecPointTop, messierNumberOf, minorPlanetNumberOf, fmtDegMin, clamp, distance } from '../common/derive/astro'
 import { resourceText, describeDecodeError, zhNameOf, zhType, planetZh, sensZh, scriptZh, scriptDesc, pluginZh, pluginDesc, pluginHostName, pluginFeatureRoute, approximateTimeZoneDisplay, panelTitleFor, celestialTitle, quickLocationLabel } from '../common/derive/labels'
-import { isSafeSkyCultureArtPath, cleanSkyCultureDescription, cleanSkyCultureNarration, isCliPanelName, parseObservingList, formatRate, configDitheringLabel, isRecordable } from '../common/derive/skycult'
+import { isSafeSkyCultureArtPath, cleanSkyCultureDescription, cleanSkyCultureNarration, isCliPanelName, formatRate, configDitheringLabel, isRecordable } from '../common/derive/skycult'
+import { formatObservedFullDateTime, formatObservedTime, formatObservedTimeForShare, formatObservedRecordFullDateTime, formatObservedRecordTimeForShare, isSimulatedObserved, observingHeroPlanetArtName, selectObservingShareTargets } from '../common/derive/observing'
+import {
+  buildObservingCopyText, buildObservingExportJson, buildObservingQrContent, mergeImportedRecords,
+  observingExportFileName, parseObservingImportText, QR_MAX_CUSTOM_TARGETS, ObservingImportResult
+} from '../common/derive/observingExport'
+import { nearestCityName } from '../common/derive/location'
+import {
+  isValidDecDegrees, isValidHourAngleHours, isValidRaHours, parseDegreesValue, parseHoursValue
+} from '../common/derive/coords'
+import { APPGALLERY_APP_URL } from '../common/QtAppConstants'
 import { primaryDockActions, moreActions, observingHubActions, skyDataHubActions, automationHubActions, getCityPreset, validationFromResponse, officialLocationAliases, panelRouteParent, panelRouteRoot, inferredPanelRouteDirection, locationSearchMatchScore } from '../common/derive/actions'
 import { quickActionById, quickCandidateRowsFor, quickCandidateVisibleRowsFor } from '../common/derive/quickActions'
 import { pointInsideRect, pointOverlapsUiObstacle, touchScreenX, touchScreenY, touchWindowX, touchWindowY, azBarHeight, compactTopQuickY, baseCompactObjectPeekY, expandedDetailSummaryHeight, isPhoneDetailPeek, useTabletObjectInspector, useExpandedDetailSummary, railTop, expandedMainPanelLeft, panelLeft, panelRight, baseExpandedDetailSummaryX, baseExpandedDetailSummaryY, baseTabletInspectorX, baseTabletInspectorY, tabletInspectorHeight, baseBottomCardX, baseBottomCardY, expandedDockOccupiedLeft, expandedDockWidth, expandedDockLeft, dockWidthPixels, dockLeft, chromeRowPosXLeft, chromeRowPosXRight, guideCardHeight, guideCardX, guideCardY, scriptControlWidth, scriptControlX, scriptControlY, isPanelBackPoint, isDockPoint, isObjectDetailCardPoint, canShowExpandedDetailSummary, expandedDetailSummaryWidth } from '../common/derive/geometry'
 import { catalogIconForModule, catalogIconForObjectType, wutCategoryOptions, wutCategoryKey, wutDirectionLabel } from '../common/derive/catalog'
-import { objectInspectorFallbackVisualKind, objectInspectorStarColor } from '../common/derive/media'
+import { objectInspectorDeepSkyImageName, objectInspectorFallbackVisualKind, objectInspectorPlanetTexturePath, objectInspectorStarColor } from '../common/derive/media'
 import { BridgeClient } from '../bridge/BridgeClient'
 import { CommandPort } from '../bridge/CommandPort'
 import { RocketCatalogData, RocketSimulationData, RocketSimulationRequest } from '../state/RocketLaunchTypes'
 import { MediaPort, MediaSaveResult, ScreenCaptureState, MediaImportResult } from '../bridge/MediaPort'
 import { PlatformPort } from '../bridge/PlatformPort'
+import { ObservingSharePort } from '../bridge/ObservingSharePort'
+import { generateBarcode, scanBarcode, scanCore } from '@kit.ScanKit'
+import { BusinessError } from '@kit.BasicServicesKit'
 import { SensorPort, SensorProbeInfo } from '../bridge/SensorPort'
 import { LocationPort, LocationFix } from '../bridge/LocationPort'
 import { LocationController, LocationHostHooks } from '../capability/LocationController'
@@ -126,6 +139,7 @@ import { ViewCoordinateController, ViewCoordinateHostHooks } from '../capability
 import { SatelliteController, SatelliteHostHooks, SatelliteUrlSafetyOutcome } from '../capability/SatelliteController'
 import { checkExternalUrlSafety, urlThreatMessage, UrlSafetyCheckResult } from '../capability/UrlSafetyGuard'
 import { AstroCalcController, AstroCalcHostHooks } from '../capability/AstroCalcController'
+import { ObservingListController } from '../capability/ObservingListController'
 import { PluginFeatureController, PluginFeatureHostHooks } from '../capability/PluginFeatureController'
 import { ObjectInspectorMediaController, ObjectInspectorMediaHostHooks } from '../capability/ObjectInspectorMediaController'
 import { ScriptPlaybackController, ScriptPlaybackHostHooks } from '../capability/ScriptPlaybackController'
@@ -232,6 +246,8 @@ import { ArchaeoStore } from '../state/ArchaeoStore'
 import { NavStarsStore } from '../state/NavStarsStore'
 import { MosaicStore } from '../state/MosaicStore'
 import { ObservingListStore } from '../state/ObservingListStore'
+import { ObservingShareCardModel, ObservingShareRow } from '../state/ObservingShareStore'
+import { ObservingShareCard } from '../panels/share/ObservingShareCard'
 import { AudioStore } from '../state/AudioStore'
 import { EphemerisStore } from '../state/EphemerisStore'
 import { NebulaTextureStore } from '../state/NebulaTextureStore'
@@ -1021,6 +1037,330 @@ class HostSensorPort implements SensorPort {
 // 宿主 → LocationPort 的具名适配器。承载 abilityAccessCtrl / geoLocationManager /
 // @ohos.data.preferences 三处 NAPI，使 LocationController 不 import NAPI。
 // UI 上下文工厂经 configure 惰性注入（适配器在字段初始化时构造，此时 getUIContext 尚不可用）。
+// 观测记录分享图适配器：picker/图片/二维码/快照/PNG 编码/文件清理都收在宿主侧。
+// ObservingListController / 面板只依赖 ObservingSharePort。
+class HostObservingSharePort implements ObservingSharePort {
+  private contextFactory: (() => common.UIAbilityContext) | null = null
+  private uiContextFactory: (() => UIContext) | null = null
+  private expandedFactory: (() => boolean) | null = null
+  private readonly mediaPort: MediaPort
+  private readonly platformPort: PlatformPort
+
+  constructor(mediaPort: MediaPort, platformPort: PlatformPort) {
+    this.mediaPort = mediaPort
+    this.platformPort = platformPort
+  }
+
+  configure(contextFactory: () => common.UIAbilityContext, uiContextFactory: () => UIContext,
+    expandedFactory: () => boolean): void {
+    this.contextFactory = contextFactory
+    this.uiContextFactory = uiContextFactory
+    this.expandedFactory = expandedFactory
+  }
+
+  private context(): common.UIAbilityContext {
+    const factory = this.contextFactory
+    if (factory === null) throw new Error('HostObservingSharePort not configured')
+    return factory()
+  }
+
+  cacheDir(): string {
+    return this.context().cacheDir
+  }
+
+  async pickHeroImage(): Promise<string> {
+    try {
+      const context = this.context()
+      const picker = new photoAccessHelper.PhotoViewPicker()
+      const options = new photoAccessHelper.PhotoSelectOptions()
+      options.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE
+      options.maxSelectNumber = 1
+      const result = await picker.select(options)
+      if (result.photoUris.length === 0) return ''
+      const uri = result.photoUris[0]
+      const dir = context.filesDir + '/observing-hero'
+      try {
+        fileIo.mkdirSync(dir, true)
+      } catch (_e) {
+        // 目录已存在。
+      }
+      const lower = uri.toLowerCase()
+      const dot = lower.lastIndexOf('.')
+      let extension = 'jpg'
+      if (dot > 0) {
+        const candidate = lower.substring(dot + 1).replace(/[^a-z0-9]/g, '')
+        if (candidate.length > 0 && candidate.length <= 5) extension = candidate
+      }
+      const name = Date.now().toString(36) + Math.floor(Math.random() * 1679616).toString(36) + '.' + extension
+      const destination = dir + '/' + name
+      const sourceFile = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY)
+      try {
+        await fileIo.copyFile(sourceFile.fd, destination)
+      } finally {
+        fileIo.closeSync(sourceFile)
+      }
+      return destination
+    } catch (error) {
+      hilog.warn(0x0000, 'StellariumArkUI', '[observing-share] pick hero image failed: %{public}s', String(error))
+      return ''
+    }
+  }
+
+  async decodeImage(path: string, maxWidth: number, maxHeight: number): Promise<image.PixelMap> {
+    // 沙箱绝对路径不能直接传给 image.createImageSource（file:// URI 在真机上
+    // 解析失败）；用 fd 与详情卡同一解码路径（ObjectInspectorMediaController）。
+    const file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY)
+    const source = image.createImageSource(file.fd)
+    try {
+      return await this.pixelMapFromSource(source, maxWidth, maxHeight)
+    } finally {
+      try {
+        source.release()
+      } catch (_error) {
+        // 已释放。
+      }
+      try {
+        fileIo.closeSync(file)
+      } catch (_error) {
+        // 已关闭。
+      }
+    }
+  }
+
+  // 预渲染行星艺术图（calendar_*_detail）直接来自 app.media 资源，避免等距圆柱贴图
+  // 全出血裁成一条云带。资源名由 observingHeroPlanetArtName 纯函数给出。
+  async decodeMediaImage(resName: string, maxWidth: number, maxHeight: number): Promise<image.PixelMap> {
+    const bytes = await this.context().resourceManager.getMediaByName(resName)
+    const source = image.createImageSource(bytes.buffer as ArrayBuffer)
+    try {
+      return await this.pixelMapFromSource(source, maxWidth, maxHeight)
+    } finally {
+      try {
+        source.release()
+      } catch (_error) {
+        // 已释放。
+      }
+    }
+  }
+
+  // 同步取尺寸：异步 getImageInfo() 在个别真机/图片上可能长期不 settle，
+  // 分享管线宁可解码失败也不能卡死（外层有看门狗兜底）。
+  private async pixelMapFromSource(source: image.ImageSource, maxWidth: number,
+    maxHeight: number): Promise<image.PixelMap> {
+    const info = source.getImageInfoSync()
+    const width = info.size.width
+    const height = info.size.height
+    const scale = Math.min(1, Math.min(maxWidth / width, maxHeight / height))
+    const desiredWidth = Math.max(1, Math.round(width * scale))
+    const desiredHeight = Math.max(1, Math.round(height * scale))
+    return await source.createPixelMap({ desiredSize: { width: desiredWidth, height: desiredHeight } })
+  }
+
+  async generateQr(text: string, size: number): Promise<image.PixelMap> {
+    const rawSize = Math.max(256, size * 2)
+    const raw = await generateBarcode.createBarcode(text, {
+      scanType: scanCore.ScanType.QR_CODE,
+      width: rawSize,
+      height: rawSize,
+      margin: 1,
+      level: generateBarcode.ErrorCorrectionLevel.LEVEL_M,
+      // 6 位十六进制：真机上带 alpha 的 0xFFFFFFFF 会被忽略并留下透明背景，
+      // 导致静区被渲染成模块色/黑底，二维码与白底之间出现黑框。
+      backgroundColor: 0xFFFFFF,
+      pixelMapColor: 0x000000
+    })
+    return await this.normalizeQrToSymbol(raw, size)
+  }
+
+  // ScanKit 的位图在真机上可能是「蓝模块 + 黑色/透明背景」，直接伸缩会把黑底
+  // 一起留下，二维码在灰度相机里无法识别。这里读取原始像素，按模块色/alpha
+  // 找到符号包围盒，再重建一张纯黑模块 + 纯白底的新位图；留白交给卡片底板
+  // 统一控制（大码 14px / 小码 7px）。任何一步失败都退回原始位图。
+  private async normalizeQrToSymbol(raw: image.PixelMap, target: number): Promise<image.PixelMap> {
+    try {
+      const info = raw.getImageInfoSync()
+      const width = info.size.width
+      const height = info.size.height
+      if (width <= 0 || height <= 0) return raw
+      if (info.pixelFormat !== image.PixelMapFormat.RGBA_8888 &&
+        info.pixelFormat !== image.PixelMapFormat.BGRA_8888) {
+        return raw
+      }
+      const stride = info.stride > 0 ? info.stride : width * 4
+      const buffer = new ArrayBuffer(stride * height)
+      await raw.readPixelsToBuffer(buffer)
+      const bytes = new Uint8Array(buffer)
+      const bgra = info.pixelFormat === image.PixelMapFormat.BGRA_8888
+      const rOff = bgra ? 2 : 0
+      const bOff = bgra ? 0 : 2
+      const total = width * height
+      let transparent = 0
+      let blue = 0
+      for (let y = 0; y < height; y++) {
+        const row = y * stride
+        for (let x = 0; x < width; x++) {
+          const p = row + x * 4
+          if (bytes[p + 3] < 128) transparent++
+          const b = bytes[p + bOff]
+          if (b > 150 && b > bytes[p + rOff] + 60 && b > bytes[p + 1] + 40) blue++
+        }
+      }
+      const usesAlpha = transparent > total * 0.15
+      const hasBlue = blue > total * 0.05
+      const isModule = (p: number): boolean => {
+        if (usesAlpha) return bytes[p + 3] >= 128
+        if (hasBlue) {
+          const b = bytes[p + bOff]
+          return b > 150 && b > bytes[p + rOff] + 60 && b > bytes[p + 1] + 40
+        }
+        return bytes[p] < 128 && bytes[p + 1] < 128 && bytes[p + 2] < 128
+      }
+      let minX = width
+      let minY = height
+      let maxX = -1
+      let maxY = -1
+      for (let y = 0; y < height; y++) {
+        const row = y * stride
+        for (let x = 0; x < width; x++) {
+          if (!isModule(row + x * 4)) continue
+          if (x < minX) minX = x
+          if (y < minY) minY = y
+          if (x > maxX) maxX = x
+          if (y > maxY) maxY = y
+        }
+      }
+      if (maxX < minX || maxY < minY) return raw
+      // ScanKit may paint its quiet zone with the module color when the
+      // background option is ignored, leaving a solid foreground frame between
+      // the QR and the white tile. Strip full-module border rows/columns
+      // (two at a time to avoid eating a genuine QR edge row) so only the
+      // symbol remains; the white tile supplies the real quiet zone.
+      const rowFullModule = (y: number): boolean => {
+        const row = y * stride
+        for (let x = minX; x <= maxX; x++) {
+          if (!isModule(row + x * 4)) return false
+        }
+        return true
+      }
+      const colFullModule = (x: number): boolean => {
+        for (let y = minY; y <= maxY; y++) {
+          if (!isModule(y * stride + x * 4)) return false
+        }
+        return true
+      }
+      for (let pass = 0; pass < 8; pass++) {
+        let changed = false
+        while (minY + 1 < maxY && rowFullModule(minY) && rowFullModule(minY + 1)) {
+          minY++
+          changed = true
+        }
+        while (maxY > minY + 1 && rowFullModule(maxY) && rowFullModule(maxY - 1)) {
+          maxY--
+          changed = true
+        }
+        while (minX + 1 < maxX && colFullModule(minX) && colFullModule(minX + 1)) {
+          minX++
+          changed = true
+        }
+        while (maxX > minX + 1 && colFullModule(maxX) && colFullModule(maxX - 1)) {
+          maxX--
+          changed = true
+        }
+        if (!changed) break
+      }
+      const spanX = maxX - minX + 1
+      const spanY = maxY - minY + 1
+      if (spanX < width * 0.2 || spanY < height * 0.2) return raw
+      const side = Math.max(spanX, spanY)
+      let sx = Math.round((minX + maxX + 1) / 2 - side / 2)
+      let sy = Math.round((minY + maxY + 1) / 2 - side / 2)
+      let sw = side
+      let sh = side
+      if (sx < 0) { sw += sx; sx = 0 }
+      if (sy < 0) { sh += sy; sy = 0 }
+      if (sx + sw > width) sw = width - sx
+      if (sy + sh > height) sh = height - sy
+      if (sw < 2 || sh < 2) return raw
+      const outBuffer = new ArrayBuffer(target * target * 4)
+      const out = new Uint8Array(outBuffer)
+      for (let y = 0; y < target; y++) {
+        const srcY = sy + Math.floor(y * sh / target)
+        for (let x = 0; x < target; x++) {
+          const srcX = sx + Math.floor(x * sw / target)
+          const dark = isModule(srcY * stride + srcX * 4)
+          const o = (y * target + x) * 4
+          // 近黑深蓝（SC_BG_TOP）与主题一致，亮度仍足够让相机按黑色二值化。
+          out[o] = dark ? 11 : 255
+          out[o + 1] = dark ? 18 : 255
+          out[o + 2] = dark ? 32 : 255
+          out[o + 3] = 255
+        }
+      }
+      const normalized = await image.createPixelMap(outBuffer, {
+        size: { width: target, height: target },
+        // 输入缓冲默认按 BGRA 解释；显式声明 RGBA，避免深蓝模块被读成棕红。
+        srcPixelFormat: image.PixelMapFormat.RGBA_8888,
+        pixelFormat: image.PixelMapFormat.RGBA_8888,
+        alphaType: image.AlphaType.OPAQUE,
+        editable: false
+      })
+      raw.release()
+      return normalized
+    } catch (error) {
+      hilog.warn(0x0000, 'StellariumArkUI', '[observing-share] QR normalize failed: %{public}s', String(error))
+      return raw
+    }
+  }
+
+  async captureCard(id: string): Promise<image.PixelMap> {
+    const factory = this.uiContextFactory
+    if (factory === null) throw new Error('HostObservingSharePort not configured')
+    return await factory().getComponentSnapshot().get(id, { waitUntilRenderFinished: true })
+  }
+
+  async packPng(pixelMap: image.PixelMap, path: string): Promise<void> {
+    const packer = image.createImagePacker()
+    const file = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY)
+    try {
+      await packer.packToFile(pixelMap, file.fd, { format: 'image/png', quality: 100 })
+    } finally {
+      fileIo.closeSync(file)
+      try {
+        await packer.release()
+      } catch (_error) {
+        // 已释放。
+      }
+    }
+  }
+
+  releasePixelMap(pixelMap: image.PixelMap | undefined): void {
+    if (pixelMap === undefined) return
+    try {
+      pixelMap.release()
+    } catch (_error) {
+      // 已释放。
+    }
+  }
+
+  sharePng(path: string, fileName: string, onDone: (ok: boolean) => void): void {
+    const expanded = this.expandedFactory !== null ? this.expandedFactory() : true
+    this.platformPort.shareFile(path, utd.UniformDataType.PNG, fileName, 'Stellarium observing log',
+      'observing-share', expanded, onDone)
+  }
+
+  savePngAs(path: string, fileName: string, onDone: (result: MediaSaveResult) => void): void {
+    this.mediaPort.saveFileAs(path, fileName, 'PNG 图片|.png', onDone)
+  }
+
+  deleteFile(path: string): void {
+    this.mediaPort.deleteFile(path)
+  }
+
+  fileExists(path: string): boolean {
+    return this.mediaPort.fileExists(path)
+  }
+}
+
 class HostLocationPort implements LocationPort {
   private contextFactory: (() => common.UIAbilityContext) | null = null
   private locationWatchCallback: ((loc: geoLocationManager.Location) => void) | null = null
@@ -1147,6 +1487,30 @@ class HostLocationPort implements LocationPort {
       geoLocationManager.off('locationChange', cb)
     } catch (_err) {
       // Ignore already-unregistered errors.
+    }
+  }
+
+  // 系统位置服务逆地理编码（仅观测记录地点快照使用）：返回县一级行政区名。
+  // getAddressesFromLocation 的联网由系统位置服务代理，应用侧无需 INTERNET 权限；
+  // 设备离线、Geocoder 不可用或调用失败时静默返回空串，由调用方回退本地城市库。
+  async reverseGeocodeCountyName(latitude: number, longitude: number): Promise<string> {
+    try {
+      if (!geoLocationManager.isGeocoderAvailable()) return ''
+      const addresses = await geoLocationManager.getAddressesFromLocation({
+        latitude: latitude,
+        longitude: longitude,
+        maxItems: 1,
+        locale: I18n.isChineseLanguage() ? 'zh' : 'en'
+      })
+      if (addresses.length === 0) return ''
+      const first = addresses[0]
+      const county = first.subLocality !== undefined && first.subLocality !== null ? first.subLocality.trim() : ''
+      if (county.length > 0) return county
+      const locality = first.locality !== undefined && first.locality !== null ? first.locality.trim() : ''
+      return locality
+    } catch (err) {
+      hilog.warn(0x0000, 'StellariumArkUI', '[observing] county geocode failed: %{public}s', JSON.stringify(err))
+      return ''
     }
   }
 
@@ -1426,6 +1790,12 @@ export struct WindowNativeNode {
   private skyHoverAnchorY: number = -1000
   // 位置域端口适配器（aboutToAppear 里 configure UI 上下文）。
   private hostLocationPort: HostLocationPort = new HostLocationPort()
+  private hostObservingSharePort: HostObservingSharePort =
+    new HostObservingSharePort(this.hostMediaPort, this.hostPlatformPort)
+  @State private observingShareCard: ObservingShareCardModel = new ObservingShareCardModel()
+  private observingShareRendering: boolean = false
+  // 每次分享渲染的令牌：看门狗/迟到回调只允许当前令牌收口，避免旧管线复位新渲染。
+  private observingShareRenderToken: number = 0
   // 统一 UI 偏好持久化（Preferences 端口在 aboutToAppear 注入）。
   private hostSettingsPort: HostSettingsPort = new HostSettingsPort()
   private settingsRepository: SettingsRepository = new SettingsRepository()
@@ -1483,6 +1853,7 @@ export struct WindowNativeNode {
   // 天文计算行为控制器（惰性构造；状态在 astro/ephemeris/wut store，picker/animateTo/Scroller
   // 与保留项 publishAstroPanelState/applySelectedObject 经 hooks 注入）。
   private astroCalcControllerImpl: AstroCalcController | null = null
+  private observingListControllerImpl: ObservingListController | null = null
   // 插件功能行为控制器（惰性构造；状态在 PluginStore，跨域路由经 hooks 注入）。
   private pluginFeatureControllerImpl: PluginFeatureController | null = null
   // 对象检查器媒体控制器（惰性构造；媒体渲染器经 hooks 持有，侧车读取上移 MediaPort）。
@@ -2163,6 +2534,10 @@ export struct WindowNativeNode {
     )
     // 配置位置端口适配器（权限/定位/preferences NAPI 在此收口）。
     this.hostLocationPort.configure((): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext)
+    this.hostObservingSharePort.configure(
+      (): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext,
+      (): UIContext => this.getUIContext(),
+      (): boolean => this.isExpandedLayout)
     // 配置统一设置持久化端口，并异步加载上次保存的 UI 偏好（引擎权威项不在此列）。
     this.hostSettingsPort.configure((): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext)
     this.settingsRepository.attachPort(this.hostSettingsPort)
@@ -2320,7 +2695,11 @@ export struct WindowNativeNode {
     this.obsListStore.attachHooks({
       readObservingListStorage: (): Promise<string> => this.readObservingListStorage(),
       writeObservingListStorage: (json: string): Promise<void> => this.writeObservingListStorage(json),
-      saveObservingListStorage: (): void => { this.saveObservingListToStorage() }
+      saveObservingListStorage: (): void => { this.saveObservingListToStorage() },
+      enrichObservedRecord: (key: string, observedAt: number, detectTimeMode: boolean): void => {
+        this.enrichObservedRecord(key, observedAt, detectTimeMode)
+      },
+      cleanupHeroImage: (path: string): void => { this.cleanupObservingHeroImage(path) }
     })
     this.overlayStore.attachPort(hostPort, () => {})
     // （其 loadSkyCultureConstellationSelectionFlags 已在 自持）；SkyCultuStore /
@@ -2574,6 +2953,111 @@ export struct WindowNativeNode {
       }
       if (commandName === 'closeOcularEquipmentEditor') {
         this.ocularEditorRequest = 'close|0|' + (++this.ocularEditorRequestSeq).toString()
+        return
+      }
+      if (commandName === 'setObservingTab') {
+        const tab = String(event['payload'] ?? '').trim()
+        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
+        this.obsListStore.setActiveTab(tab)
+        return
+      }
+      if (commandName === 'setObservingTargetObserved') {
+        const payload = String(event['payload'] ?? '').trim()
+        const separator = payload.lastIndexOf('|')
+        if (separator <= 0) return
+        const key = payload.substring(0, separator).trim()
+        const value = payload.substring(separator + 1).trim()
+        let observed = true
+        let timestamp = -1
+        if (value === '0') {
+          observed = false
+        } else if (value !== '1') {
+          const parsed = Number(value)
+          if (!Number.isFinite(parsed) || parsed <= 0) return
+          timestamp = Math.floor(parsed)
+        }
+        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
+        this.markObservingTargetObserved(key, observed, timestamp)
+        return
+      }
+      if (commandName === 'setObservingNotes') {
+        const payload = String(event['payload'] ?? '').trim()
+        let key = ''
+        let notes = ''
+        if (payload.startsWith('{')) {
+          try {
+            const parsed = JSON.parse(payload) as Record<string, Object>
+            key = parsed['key'] !== undefined && parsed['key'] !== null ? String(parsed['key']).trim() : ''
+            notes = parsed['notes'] !== undefined && parsed['notes'] !== null ? String(parsed['notes']) : ''
+          } catch (_e) {
+            return
+          }
+        } else {
+          const separator = payload.indexOf('|')
+          if (separator <= 0) return
+          key = payload.substring(0, separator).trim()
+          notes = payload.substring(separator + 1)
+        }
+        if (key.length === 0) return
+        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
+        this.obsListStore.setNotes(key, notes.trim())
+        return
+      }
+      if (commandName === 'clearObservingTimestamps') {
+        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
+        this.clearObservingTimestamps()
+        return
+      }
+      if (commandName === 'addObservingCustomTarget') {
+        const parts = String(event['payload'] ?? '').split('|')
+        if (parts.length < 3 || parts.length > 4) return
+        const name = parts[0].trim()
+        if (name.length === 0) return
+        const input: ObservingCustomTargetInput = {
+          name: name,
+          raText: parts[1],
+          decText: parts[2],
+          mode: parts.length > 3 ? parts[3].trim() : 'j2000',
+          notes: '',
+          centerAfter: false,
+          overrideKey: ''
+        }
+        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
+        this.submitObservingCustomTarget(input, (ok: boolean, errorCode: string) => {
+          if (!ok) {
+            this.flashHint(errorCode === 'convert' ? I18n.t('obs_convert_unavailable')
+              : (errorCode === 'dec' ? I18n.t('obs_custom_bad_dec') : I18n.t('obs_custom_bad_ra')))
+          }
+        })
+        return
+      }
+      if (commandName === 'exportObservingJson') {
+        this.resolveObservingLocation((location: ObservingLocationSnapshot) => {
+          const now = new Date()
+          const json = buildObservingExportJson(this.obsListStore.records, this.obsListStore.heroKey, location, now,
+            I18n.t('obs_copied_title'))
+          try {
+            const path = this.writeObservingExportCache(json)
+            const bytes = fileIo.statSync(path).size
+            AppStorage.setOrCreate('stellariumObservingExportState', JSON.stringify({
+              ok: true, requestId: requestId, path: path, bytes: bytes
+            }))
+          } catch (e) {
+            AppStorage.setOrCreate('stellariumObservingExportState', JSON.stringify({
+              ok: false, requestId: requestId, error: String(e)
+            }))
+          }
+        })
+        return
+      }
+      if (commandName === 'exportObservingShareCard') {
+        this.renderObservingShareCard(true, true, requestId)
+        return
+      }
+      if (commandName === 'setObservingHero') {
+        const key = String(event['payload'] ?? '').trim()
+        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
+        this.obsListStore.setHeroKey(key)
         return
       }
       if (commandName === 'setOcularsScroll') {
@@ -2876,10 +3360,8 @@ export struct WindowNativeNode {
     void feedback.initialize().then(() => this.refreshHapticState())
     void this.notificationCtl().loadPreferences()
     this.startTwinkle()
-    // Keep the old AppStorage value as a migration fallback while the durable
-    // preferences store is opened asynchronously.
-    const stored = AppStorage.get<string>("observingList")
-    if (stored) this.obsListStore.observingList = parseObservingList(stored)
+    // 观测列表统一由 store 从 Preferences 载入：旧版 string[] 在 store 内迁移为
+    // { version: 1, records, heroKey } 并写回；AppStorage 仅作为进程内回退。
     this.obsListStore.loadObservingListFromStorage()
     this.searchStore.loadSearchHistoryFromStorage()
     this.bookmarkStore.loadBookmarksFromStorage()
@@ -5091,7 +5573,7 @@ export struct WindowNativeNode {
     try {
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext
       const store = await preferences.getPreferences(ctx, OBSERVING_STORE)
-      await store.put('observingList', JSON.stringify(this.obsListStore.observingList))
+      await store.put('observingList', this.obsListStore.serializePayload())
       await store.flush()
     } catch (e) {
       hilog.warn(0xD002, 'Stellarium', 'save observing list failed: %{public}s', String(e))
@@ -5099,6 +5581,16 @@ export struct WindowNativeNode {
   }
 
   //（AppStorage 写入 + Preferences 经 ObservingListHostHooks.saveObservingListStorage 注入）。
+
+  // 删除/替换观测列表配图时清理沙箱文件。
+  private cleanupObservingHeroImage(path: string): void {
+    if (path.length === 0) return
+    try {
+      if (fileIo.accessSync(path)) fileIo.unlinkSync(path)
+    } catch (_e) {
+      hilog.warn(0x0000, 'StellariumArkUI', '[observing-share] cleanup failed: %{public}s', path)
+    }
+  }
 
   // Preferences 原始读取助手：供 ObservingListStore.loadObservingListFromStorage 经 hooks 调用
   //（store 不 import NAPI/UI 上下文）。
@@ -6517,6 +7009,8 @@ export struct WindowNativeNode {
       : (routeDirection < 0 ? -1 : 1)
     hilog.info(0x0000, 'StellariumArkUI', 'setPanel ' + panel)
     const nextVisible = panel.length === 0 ? false : (forceVisible ? true : (this.activePanel === panel ? !this.panelVisible : true))
+    // 观测列表页签不持久化：每次打开面板回到默认「观测列表」。
+    if (panel === 'observing' && nextVisible) this.obsListStore.setActiveTab('list')
     // 面板可能在上次会话结束时保持挂载，aboutToAppear 不会再触发；每次打开
     // 位置/图层页都重新回读引擎中的大气参数，确保手动行与“当前大气模型”一致。
     if (nextVisible && (panel === 'place' || panel === 'layers')) this.loadAtmosphereParams()
@@ -10182,16 +10676,44 @@ export struct WindowNativeNode {
     })
   }
 
+  // 详情卡/搜索面板「加入观测列表」：key 优先用引擎英文名（WUT/桌面查找键），
+  // 显示名快照用当前本地化名；元数据一并写入，分享/导出时不再临时猜。
+  private selectedObservingKey(): string {
+    const english = this.objectDetailStore.selectedEnglishName.trim()
+    return english.length > 0 ? english : this.objectDetailStore.selectedName
+  }
+
+  private selectedObservingMeta(): ObservingTargetMeta {
+    const magnitudeText = this.objectDetailStore.selectedMagnitude.trim()
+    const magnitude = magnitudeText.length > 0 ? Number(magnitudeText) : NaN
+    const type = this.objectDetailStore.selectedType.length > 0
+      ? this.objectDetailStore.selectedType : this.objectDetailStore.selectedObjectType
+    const meta: ObservingTargetMeta = {
+      catalogId: this.objectDetailStore.selectedCatalogId,
+      objectType: type,
+      objectTypeI18n: type.length > 0 ? zhType(type) : '',
+      magnitude: Number.isFinite(magnitude) ? magnitude : -999,
+      constellation: this.objectDetailStore.selectedConstellation
+    }
+    return meta
+  }
+
+  private selectedInObservingList(): boolean {
+    return this.obsListStore.hasTarget(this.objectDetailStore.selectedName) ||
+      this.obsListStore.hasTarget(this.objectDetailStore.selectedEnglishName)
+  }
+
   private toggleSelectedObservingList(): void {
-    const idx = this.obsListStore.observingList.indexOf(this.objectDetailStore.selectedName)
-    if (idx >= 0) {
-      this.obsListStore.observingList = this.obsListStore.observingList.filter((item: string) => item !== this.objectDetailStore.selectedName)
+    const key = this.selectedObservingKey()
+    if (key.length === 0) return
+    const existing = this.obsListStore.recordByName(key)
+    if (existing !== null) {
+      this.obsListStore.removeTarget(existing.key)
       this.flashHint(I18n.t('i0079'))
     } else {
-      this.obsListStore.observingList = this.obsListStore.observingList.concat([this.objectDetailStore.selectedName])
+      this.obsListStore.addKnownTarget(key, this.objectDetailStore.selectedName, this.selectedObservingMeta())
       this.flashHint(I18n.t('i0080'))
     }
-    this.obsListStore.persistObservingList()
   }
 
 // ----- 搜索 -----
@@ -10272,18 +10794,852 @@ export struct WindowNativeNode {
 
 // ----- 位置 / 观测点 -----
 
+  private observingListCtl(): ObservingListController {
+    if (this.observingListControllerImpl === null) {
+      this.observingListControllerImpl = new ObservingListController()
+      this.observingListControllerImpl.attachPort(this.commandPort())
+    }
+    return this.observingListControllerImpl
+  }
+
   private addWutTargetToObservingList(target: WutTarget): void {
     const name = (target.englishName ?? '').trim()
-    if (name.length === 0 || this.obsListStore.observingList.includes(name)) { return }
-    this.obsListStore.observingList = this.obsListStore.observingList.concat([name])
-    this.obsListStore.persistObservingList()
+    if (name.length === 0 || this.obsListStore.hasTarget(name)) { return }
+    const type = target.type ?? ''
+    const meta: ObservingTargetMeta = {
+      catalogId: '',
+      objectType: type,
+      objectTypeI18n: type.length > 0 ? zhType(type) : '',
+      magnitude: target.magnitude ?? -999,
+      constellation: target.constellation ?? ''
+    }
+    this.obsListStore.addKnownTarget(name, target.name ?? '', meta)
     this.flashHint(I18n.t('i0080'))
   }
 
   private removeObservingTarget(name: string): void {
-    this.obsListStore.observingList = this.obsListStore.observingList.filter((item: string) => item !== name)
-    this.obsListStore.persistObservingList()
+    this.obsListStore.removeTargetByName(name)
     this.flashHint(I18n.t('i0079'))
+  }
+
+  // 标记/撤销已观测：单条写入 + toast；随后 best-effort 补写模拟时间与地点时区。
+  // 观测时间用记录时区偏移（东正）显示，不随设备之后改时区而漂移。
+  private markObservingTargetObserved(key: string, observed: boolean, timestamp: number): void {
+    const at = this.obsListStore.setObserved(key, observed, timestamp)
+    if (at < 0) return
+    const offset = -new Date(at).getTimezoneOffset()
+    this.flashHint(I18n.format('obs_observed_toast', [formatObservedTime(at, offset)]))
+  }
+
+  private clearObservingTimestamps(): void {
+    this.obsListStore.clearObservedTimestamps()
+    this.flashHint(I18n.t('obs_times_cleared'))
+  }
+
+  // 观测列表行居中：已知目标走 searchObject；自定义/带记录坐标的目标走 gotoRADec（J2000），
+  // 固定第三参 0 关闭 select_nearest，并先清旧选中，避免视角移到空白天区后旧目标仍高亮。
+  private centerObservingRecord(record: ObservingTargetRecord): void {
+    if (record.custom || record.hasManualCoords) {
+      this.callInteractive('clearSelection', '', () => {})
+      const payload = record.raHours.toString() + '|' + record.decDegrees.toString() + '|0'
+      this.callInteractive('gotoRADec', payload, (r: StellariumBridgeResponse) => {
+        this.flashHint(r.ok === true ? I18n.t('msg_goto_coord') : I18n.t('msg_navigation_failed'))
+      })
+      return
+    }
+    this.searchObject(record.englishName.length > 0 ? record.englishName : record.key)
+  }
+
+  private newCustomObservingKey(): string {
+    return 'custom:' + Date.now().toString(36) + Math.floor(Math.random() * 1679616).toString(36)
+  }
+
+  // 自定义目标 / 已知目标记录实际坐标：面板已做纯语法校验，这里再次解析并负责换算与写入。
+  // mode=date/hourangle 经 ObservingListController.convertCoords 转为 J2000；
+  // 桥不可达时回 'convert'，面板提示「坐标换算需要引擎支持」。
+  private submitObservingCustomTarget(input: ObservingCustomTargetInput,
+    onResult: (ok: boolean, errorCode: string) => void): void {
+    const raValue = parseHoursValue(input.raText)
+    const decValue = parseDegreesValue(input.decText)
+    const mode = input.mode === 'date' || input.mode === 'hourangle' ? input.mode : 'j2000'
+    if (mode === 'hourangle') {
+      if (!isValidHourAngleHours(raValue)) {
+        onResult(false, 'ra')
+        return
+      }
+    } else if (!isValidRaHours(raValue)) {
+      onResult(false, 'ra')
+      return
+    }
+    if (!isValidDecDegrees(decValue)) {
+      onResult(false, 'dec')
+      return
+    }
+    const apply = (raJ2000: number, decJ2000: number, coordSource: string): void => {
+      let target: ObservingTargetRecord | null = null
+      if (input.overrideKey.length > 0) {
+        this.obsListStore.setManualCoords(input.overrideKey, raJ2000, decJ2000, coordSource)
+        target = this.obsListStore.recordByKey(input.overrideKey)
+        this.flashHint(I18n.t('obs_custom_coords_saved'))
+      } else {
+        const name = input.name.trim()
+        const key = this.newCustomObservingKey()
+        const record: ObservingTargetRecord = {
+          key: key,
+          englishName: '',
+          displayName: name,
+          custom: true,
+          designation: name,
+          catalogId: '',
+          objectType: 'custom',
+          objectTypeI18n: I18n.t('obs_custom_type'),
+          magnitude: -999,
+          constellation: '',
+          raHours: raJ2000,
+          decDegrees: decJ2000,
+          hasManualCoords: true,
+          coordSource: coordSource,
+          observedAt: -1,
+          observedAtOffsetMinutes: -1,
+          observedTimeZone: '',
+          observedJd: -1,
+          observedTimeMode: 'live',
+          notes: input.notes,
+          addedAt: Date.now(),
+          heroImagePath: ''
+        }
+        this.obsListStore.addCustomTarget(record)
+        target = this.obsListStore.recordByKey(key)
+        this.flashHint(I18n.format('obs_custom_added', [name]))
+      }
+      if (input.centerAfter && target !== null) this.centerObservingRecord(target)
+      onResult(true, '')
+    }
+    if (mode === 'j2000') {
+      apply(raValue, decValue, 'j2000')
+      return
+    }
+    this.observingListCtl().convertCoords(mode, raValue, decValue,
+      (ok: boolean, raJ2000: number, decJ2000: number) => {
+        if (!ok) {
+          onResult(false, 'convert')
+          return
+        }
+        apply(raJ2000, decJ2000, mode)
+      })
+  }
+
+  // 地点快照（§7）：source 取持久化观测点来源；GPS 优先用已持久化的县区名，
+  // 缺失时才调用系统逆地理编码；其余来源走本地城市库，非地球只显示引擎名。
+  private resolveObservingLocation(onDone: (snapshot: ObservingLocationSnapshot) => void): void {
+    // 必须恰好收口一次：getObserverInfo 在渲染泵忙碌/启动期可能超过交互式轮询预算，
+    // 若不交回常规就绪轮询并给出最终兜底，分享/导出管线会静默悬挂。
+    const deliver = (r: StellariumBridgeResponse): void => {
+      const latitude = Number(r.latitude)
+      const longitude = Number(r.longitude)
+      const altitude = Number(r.altitude)
+      const planet = r.planet !== undefined && r.planet !== null && String(r.planet).length > 0 ? String(r.planet) : 'Earth'
+      const engineName = r.name !== undefined && r.name !== null ? String(r.name).trim() : ''
+      const source = this.locationPickerStore.locationSource.length > 0 ? this.locationPickerStore.locationSource : 'named'
+      const done = (name: string, countyName: string): void => {
+        onDone({
+          source: source,
+          name: name,
+          countyName: countyName,
+          latitude: Number.isFinite(latitude) ? latitude : 0,
+          longitude: Number.isFinite(longitude) ? longitude : 0,
+          altitude: Number.isFinite(altitude) ? altitude : 0,
+          planet: planet
+        })
+      }
+      if (planet !== 'Earth') {
+        // 非地球只显示引擎名；名称为空时仅显示坐标，不伪造地点名。
+        done(engineName, '')
+        return
+      }
+      const engineNameUsable = engineName.length > 0 && engineName !== I18n.t('custom_location') &&
+        engineName !== I18n.t('m_current_location')
+      if (source !== 'gps' && engineNameUsable) {
+        done(engineName, '')
+        return
+      }
+      const localFallback = (): void => {
+        const city = nearestCityName(latitude, longitude)
+        done(city.length > 0 ? city : (engineNameUsable ? engineName : ''), '')
+      }
+      if (source === 'gps') {
+        const storedCounty = this.locationPickerStore.gpsPlaceDetail.trim()
+        if (storedCounty.length > 0) {
+          done(storedCounty + I18n.t('obs_location_gps_suffix'), storedCounty)
+          return
+        }
+        this.hostLocationPort.reverseGeocodeCountyName(latitude, longitude).then((county: string) => {
+          if (county.length > 0) {
+            done(county + I18n.t('obs_location_gps_suffix'), county)
+          } else {
+            localFallback()
+          }
+        }).catch(() => { localFallback() })
+        return
+      }
+      localFallback()
+    }
+    this.callInteractive('getObserverInfo', '', deliver, () => {
+      // 交互式预算耗尽后改用常规就绪轮询（约 6s）；仍失败则用位置面板缓存坐标收口。
+      this.callNativeWhenReady('getObserverInfo', '', deliver, 0, 200, 30, () => {
+        const source = this.locationPickerStore.locationSource.length > 0 ? this.locationPickerStore.locationSource : 'named'
+        onDone({
+          source: source,
+          name: '',
+          countyName: '',
+          latitude: this.locationPickerStore.locationPickerLatitude,
+          longitude: this.locationPickerStore.locationPickerLongitude,
+          altitude: this.locationPickerStore.locationPickerAltitude,
+          planet: 'Earth'
+        })
+      })
+    })
+  }
+
+  private copyObservingList(): void {
+    const records = this.obsListStore.records
+    if (records.length === 0) return
+    this.resolveObservingLocation((location: ObservingLocationSnapshot) => {
+      const text = buildObservingCopyText(records, location, new Date(), I18n.t('obs_unobserved'),
+        (record: ObservingTargetRecord): string => record.displayName.length > 0 ? record.displayName
+          : this.wutStore.observingDisplayName(record.englishName.length > 0 ? record.englishName : record.key),
+        I18n.t('obs_copied_title'), I18n.t('obs_copy_location_label'), I18n.t('obs_location_unknown'))
+      copyTextToClipboard(this.hostPlatformPort, text, I18n.format('obs_copied', [records.length.toString()]),
+        { flashHint: (hint: ResourceStr): void => this.flashHint(hint) })
+    })
+  }
+
+  // 导出 JSON（「另存为」）：完整记录块 + 桌面兼容块。
+  private exportObservingJsonToUser(): void {
+    this.resolveObservingLocation((location: ObservingLocationSnapshot) => {
+      const now = new Date()
+      const json = buildObservingExportJson(this.obsListStore.records, this.obsListStore.heroKey, location, now,
+            I18n.t('obs_copied_title'))
+      this.hostMediaPort.saveTextFileAs(json, observingExportFileName(now), 'JSON|.json', (result: MediaSaveResult) => {
+        if (result === MediaSaveResult.Saved) this.flashHint(I18n.t('obs_exported'))
+        else if (result === MediaSaveResult.Failed) this.flashHint(I18n.t('obs_share_failed'))
+      })
+    })
+  }
+
+  // CLI exportObservingJson 固定缓存路径（不弹 picker）。
+  private writeObservingExportCache(json: string): string {
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext
+    const dir = ctx.cacheDir + '/observing-share'
+    try {
+      fileIo.mkdirSync(dir, true)
+    } catch (_e) {
+      // 目录已存在时 mkdirSync 会抛 EEXIST；继续写入。
+    }
+    const path = dir + '/observing-log.json'
+    const file = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY)
+    try {
+      fileIo.writeSync(file.fd, json)
+    } finally {
+      fileIo.closeSync(file)
+    }
+    return path
+  }
+
+  // 导入 JSON：格式检测与对象逆映射在纯函数，宿主负责 picker/扫码、合并策略与提示。
+  private applyObservingImportText(text: string, mode: string): void {
+    try {
+      const parsed: ObservingImportResult = parseObservingImportText(text)
+      if (!parsed.ok) {
+        this.flashHint(parsed.error === 'newer_version' ? I18n.t('obs_import_newer') : I18n.t('obs_import_failed'))
+        return
+      }
+      const imported = parsed.records
+      if (mode === 'replace') {
+        const heroKey = parsed.heroKey.length > 0 && imported.some((record: ObservingTargetRecord) =>
+          record.key === parsed.heroKey) ? parsed.heroKey : ''
+        this.obsListStore.replaceAll(imported, heroKey)
+      } else {
+        const merged = mergeImportedRecords(this.obsListStore.records, imported)
+        const currentHero = this.obsListStore.heroKey
+        const heroExists = currentHero.length > 0 && merged.some((record: ObservingTargetRecord) =>
+          record.key === currentHero)
+        this.obsListStore.replaceAll(merged, heroExists ? currentHero : parsed.heroKey)
+      }
+      const suffix = parsed.skipped > 0 ? '，' + I18n.format('obs_import_skipped', [parsed.skipped.toString()]) : ''
+      this.flashHint(I18n.format('obs_imported', [imported.length.toString()]) + suffix)
+    } catch (_e) {
+      this.flashHint(I18n.t('obs_import_failed'))
+    }
+  }
+
+  private importObservingJsonFromFile(mode: string): void {
+    this.hostMediaPort.pickDocumentToDir('observing-imports',
+      ['JSON|.json', 'Stellarium 观测列表|.sol', 'Stellarium 观测列表|.ol'], 'observing-log.json')
+      .then((result: MediaImportResult) => {
+        if (result.cancelled) return
+        try {
+          const text = this.hostMediaPort.readTextFile(result.path, 1048576, 'observing list')
+          this.hostMediaPort.deleteFile(result.path)
+          this.applyObservingImportText(text, mode)
+        } catch (_e) {
+          this.flashHint(I18n.t('obs_import_failed'))
+        }
+      })
+  }
+
+  // 扫码导入：系统 ScanKit 默认 UI，扫分享卡二维码后复用同一 JSON 解析/合并管线。
+  private scanObservingImportQr(mode: string): void {
+    this.requestCameraPermission().then((granted: boolean) => {
+      if (!granted) {
+        this.flashHint(I18n.t('obs_import_permission_denied'))
+        return
+      }
+      try {
+        const context = this.getUIContext().getHostContext() as common.UIAbilityContext
+        scanBarcode.startScanForResult(context, { scanTypes: [scanCore.ScanType.QR_CODE] })
+          .then((result: scanBarcode.ScanResult) => {
+            const text = result.originalValue !== undefined && result.originalValue !== null
+              ? String(result.originalValue) : ''
+            if (text.length === 0) {
+              this.flashHint(I18n.t('obs_import_scan_failed'))
+              return
+            }
+            this.applyObservingImportText(text, mode)
+          })
+          .catch((error: BusinessError) => {
+            if (error.code === 1000500002) {
+              this.flashHint(I18n.t('obs_import_scan_cancelled'))
+            } else {
+              this.flashHint(I18n.t('obs_import_scan_failed'))
+            }
+          })
+      } catch (_e) {
+        this.flashHint(I18n.t('obs_import_scan_failed'))
+      }
+    }).catch(() => {
+      this.flashHint(I18n.t('obs_import_scan_failed'))
+    })
+  }
+
+  private async requestCameraPermission(): Promise<boolean> {
+    try {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext
+      const atManager = abilityAccessCtrl.createAtManager()
+      const permissions: Array<Permissions> = ['ohos.permission.CAMERA']
+      const result = await atManager.requestPermissionsFromUser(context, permissions)
+      return result.authResults.length > 0 && result.authResults[0] === 0
+    } catch (_e) {
+      return false
+    }
+  }
+
+  // ---- 观测记录分享图（§8.6–§8.9）----
+
+  private observingShareName(record: ObservingTargetRecord): string {
+    if (record.displayName.length > 0) return record.displayName
+    return this.wutStore.observingDisplayName(record.englishName.length > 0 ? record.englishName : record.key)
+  }
+
+  private observingShareCoordinateText(latitude: number, longitude: number): string {
+    const latDirection = latitude >= 0 ? 'N' : 'S'
+    const lonDirection = longitude >= 0 ? 'E' : 'W'
+    return latDirection + Math.abs(latitude).toFixed(2) + '° ' + lonDirection + Math.abs(longitude).toFixed(2) + '°'
+  }
+
+  private resolveObservingDetailAsset(relativePath: string, onDone: (path: string) => void): void {
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext
+    resolveStellariumDetailMediaAsset(context.getApplicationContext(), relativePath)
+      .then((resolvedPath: string) => {
+        if (resolvedPath.length === 0) {
+          onDone('')
+          return
+        }
+        const absolute = this.stellariumFilesDir() + '/stellarium/' + resolvedPath
+        onDone(this.hostObservingSharePort.fileExists(absolute) ? absolute : '')
+      }).catch(() => { onDone('') })
+  }
+
+  // 主图解析：路径（沙箱文件）与资源名（app.media 预渲染行星图）二选一。
+  private resolveObservingHeroImage(hero: ObservingTargetRecord,
+    onDone: (path: string, artName: string) => void): void {
+    if (hero.heroImagePath.length > 0 && this.hostObservingSharePort.fileExists(hero.heroImagePath)) {
+      onDone(hero.heroImagePath, '')
+      return
+    }
+    if (hero.custom || hero.englishName.length === 0) {
+      onDone('', '')
+      return
+    }
+    // 行星/月球用预渲染艺术图（星球圆面 + 深空底），比等距圆柱贴图全出血更可读。
+    const planetArt = observingHeroPlanetArtName(hero.englishName, hero.displayName)
+    if (planetArt.length > 0) {
+      onDone('', planetArt)
+      return
+    }
+    // 其余太阳系天体（如冥王星/卫星）退回本地天体纹理（textures/*.png）。
+    const planetTexture = objectInspectorPlanetTexturePath(hero.englishName)
+    if (planetTexture.length > 0) {
+      this.resolveObservingDetailAsset(planetTexture, (path: string) => { onDone(path, '') })
+      return
+    }
+    // 深空天体：目录号优先（M 45 → pleiades.png），再按英文名/显示名匹配。
+    const imageName = this.observingHeroDsoImageName(hero, hero.catalogId, hero.objectType)
+    if (imageName.length > 0) {
+      this.resolveObservingDetailAsset('nebulae/default/' + imageName, (path: string) => { onDone(path, '') })
+      return
+    }
+    // WUT 加入的记录可能没有 catalogId；向引擎查一次精确匹配，补齐目录号/类型后重试。
+    const query = hero.englishName.length > 0 ? hero.englishName : hero.displayName
+    if (query.length === 0) {
+      onDone('', '')
+      return
+    }
+    this.callInteractive('listMatchingObjects', query, (r: StellariumBridgeResponse) => {
+      if (r.ok !== true || r.keys === undefined || r.ids === undefined) {
+        onDone('', '')
+        return
+      }
+      const keys = r.keys
+      const ids = r.ids
+      const types = r.typeIds !== undefined ? r.typeIds : r.types
+      let catalogId = ''
+      let objectType = ''
+      for (let index = 0; index < keys.length; index++) {
+        if (keys[index].toLowerCase() !== query.toLowerCase()) continue
+        if (ids[index] !== undefined) catalogId = ids[index]
+        if (types !== undefined && types[index] !== undefined) objectType = types[index]
+        break
+      }
+      if (catalogId.length === 0) {
+        onDone('', '')
+        return
+      }
+      const resolvedName = this.observingHeroDsoImageName(hero, catalogId, objectType)
+      if (resolvedName.length === 0) {
+        onDone('', '')
+        return
+      }
+      this.resolveObservingDetailAsset('nebulae/default/' + resolvedName, (path: string) => { onDone(path, '') })
+    }, () => { onDone('', '') })
+  }
+
+  private observingHeroDsoImageName(hero: ObservingTargetRecord, catalogId: string, objectType: string): string {
+    const fallbackKind = objectInspectorFallbackVisualKind(objectType, objectType)
+    const searchText = (catalogId + ' ' + hero.englishName + ' ' + hero.displayName).toLowerCase()
+    return objectInspectorDeepSkyImageName(fallbackKind, searchText)
+  }
+
+  private fillObservingShareModel(observed: ObservingTargetRecord[], hero: ObservingTargetRecord,
+    location: ObservingLocationSnapshot): void {
+    const model = this.observingShareCard
+    model.titleText = I18n.t('obs_share_title')
+    model.heroDisplayName = this.observingShareName(hero)
+    const heroSimulated = isSimulatedObserved(hero)
+    model.heroDatetimeText = formatObservedRecordFullDateTime(hero) + ' ' +
+      (heroSimulated ? I18n.t('obs_share_simulated_suffix') : I18n.t('obs_share_logged_suffix'))
+    model.summaryText = I18n.format('obs_share_count', [observed.length.toString()])
+    const heroMeta: string[] = []
+    const heroType = hero.objectTypeI18n.length > 0 ? hero.objectTypeI18n : zhType(hero.objectType)
+    if (heroType.length > 0) heroMeta.push(heroType)
+    if (hero.magnitude !== -999) heroMeta.push(I18n.format('obs_share_magnitude', [hero.magnitude.toFixed(1)]))
+    if (hero.constellation.length > 0) heroMeta.push(hero.constellation)
+    // “本次记录 N 条已观测”由卡片单独成行（model.summaryText），
+    // 不再拼进元信息行，避免长语种把类型/星等/星座挤成省略号。
+    model.heroMetaText = heroMeta.join(' · ')
+    const locationParts: string[] = []
+    if (location.name.length > 0) locationParts.push(location.name)
+    // 海拔放在坐标前：坐标串更长，单行省略时优先保留海拔。
+    const altitudeMeters = Math.round(Number.isFinite(location.altitude) ? location.altitude : 0)
+    locationParts.push(I18n.format('obs_share_altitude', [altitudeMeters.toString()]))
+    locationParts.push(this.observingShareCoordinateText(location.latitude, location.longitude))
+    model.locationLine = '📍 ' + locationParts.join(' · ')
+    const others = observed.filter((record: ObservingTargetRecord) => record.key !== hero.key)
+    const rows: ObservingShareRow[] = []
+    for (const record of others.slice(0, 5)) {
+      const meta: string[] = []
+      const type = record.objectTypeI18n.length > 0 ? record.objectTypeI18n : zhType(record.objectType)
+      if (type.length > 0) meta.push(type)
+      if (record.magnitude !== -999) meta.push(I18n.format('obs_share_magnitude', [record.magnitude.toFixed(1)]))
+      const row: ObservingShareRow = {
+        key: record.key,
+        displayName: this.observingShareName(record),
+        metaText: meta.join(' · '),
+        timeText: formatObservedRecordTimeForShare(record),
+        simulated: isSimulatedObserved(record)
+      }
+      rows.push(row)
+    }
+    model.rows = rows
+    model.overflowText = others.length > 5
+      ? I18n.format('obs_share_list_more', [(others.length - 5).toString()])
+      : ''
+  }
+
+  private releaseObservingShareQr(): void {
+    const model = this.observingShareCard
+    this.hostObservingSharePort.releasePixelMap(model.qrPixelMap)
+    model.qrPixelMap = undefined
+    this.hostObservingSharePort.releasePixelMap(model.downloadQrPixelMap)
+    model.downloadQrPixelMap = undefined
+  }
+
+  private releaseObservingShareHero(): void {
+    const model = this.observingShareCard
+    this.hostObservingSharePort.releasePixelMap(model.backgroundPixelMap)
+    model.backgroundPixelMap = undefined
+  }
+
+  // token 只允许当前渲染收口；旧管线（例如看门狗判超时之后才返回的 Promise）
+  // 不得复位新渲染的 flag、模型图片或 CLI 状态。
+  private failObservingShare(fixedPath: boolean, requestId: string, error: string, token: number): void {
+    if (token !== this.observingShareRenderToken) return
+    this.releaseObservingShareQr()
+    this.releaseObservingShareHero()
+    this.observingShareRendering = false
+    hilog.warn(0x0000, 'StellariumArkUI', '[observing-share] render failed: %{public}s', error)
+    if (fixedPath) {
+      AppStorage.setOrCreate('stellariumObservingShareState', JSON.stringify({
+        ok: false, requestId: requestId, error: error
+      }))
+    } else {
+      this.flashHint(I18n.t('obs_share_failed'))
+    }
+  }
+
+  private observingShareFileName(now: Date): string {
+    const pad = (value: number): string => value < 10 ? '0' + value.toString() : value.toString()
+    return 'observing-share-' + now.getFullYear().toString() + pad(now.getMonth() + 1) + pad(now.getDate()) +
+      '-' + pad(now.getHours()) + pad(now.getMinutes()) + '.png'
+  }
+
+  private captureObservingShareCard(saveOnly: boolean, fixedPath: boolean, requestId: string, token: number): void {
+    if (token !== this.observingShareRenderToken) return
+    const model = this.observingShareCard
+    const now = new Date()
+    const dir = this.hostObservingSharePort.cacheDir() + '/observing-share'
+    try {
+      fileIo.mkdirSync(dir, true)
+    } catch (_e) {
+      // 目录已存在。
+    }
+    const fileName = fixedPath ? 'observing-share.png' : this.observingShareFileName(now)
+    const path = dir + '/' + fileName
+    this.hostObservingSharePort.captureCard('observing-share-card').then((pixelMap: image.PixelMap) => {
+      if (token !== this.observingShareRenderToken) {
+        this.hostObservingSharePort.releasePixelMap(pixelMap)
+        return
+      }
+      this.hostObservingSharePort.packPng(pixelMap, path).then(() => {
+        this.hostObservingSharePort.releasePixelMap(pixelMap)
+        if (token !== this.observingShareRenderToken) return
+        this.releaseObservingShareQr()
+        this.releaseObservingShareHero()
+        this.observingShareRendering = false
+        if (fixedPath) {
+          let bytes = 0
+          try {
+            bytes = fileIo.statSync(path).size
+          } catch (_e) {
+            bytes = 0
+          }
+          hilog.info(0x0000, 'StellariumArkUI', '[observing-share] captured %{public}s bytes',
+            bytes.toString())
+          AppStorage.setOrCreate('stellariumObservingShareState', JSON.stringify({
+            ok: true, requestId: requestId, path: path, bytes: bytes
+          }))
+          return
+        }
+        if (saveOnly) {
+          this.hostObservingSharePort.savePngAs(path, fileName, (result: MediaSaveResult) => {
+            if (result === MediaSaveResult.Saved) this.flashHint(I18n.t('obs_share_image_saved'))
+            else if (result === MediaSaveResult.Failed) this.flashHint(I18n.t('obs_share_failed'))
+          })
+        } else {
+          this.hostObservingSharePort.sharePng(path, fileName, (ok: boolean) => {
+            if (!ok) this.flashHint(I18n.t('obs_share_failed'))
+          })
+        }
+      }).catch((error: Error) => {
+        this.hostObservingSharePort.releasePixelMap(pixelMap)
+        this.failObservingShare(fixedPath, requestId, String(error), token)
+      })
+    }).catch((error: Error) => { this.failObservingShare(fixedPath, requestId, String(error), token) })
+  }
+
+  // 分享图管线：已观测记录 → hero → 题图 → 地点快照 → 文本装配 → QR → 快照 → PNG。
+  // fixedPath=true 供 CLI exportObservingShareCard 写固定缓存路径（不弹分享面板）。
+  private renderObservingShareCard(saveOnly: boolean, fixedPath: boolean, requestId: string): void {
+    if (this.observingShareRendering) {
+      if (fixedPath) {
+        AppStorage.setOrCreate('stellariumObservingShareState', JSON.stringify({
+          ok: false, requestId: requestId, error: 'share render already running'
+        }))
+      }
+      return
+    }
+    // 主目标与行序统一走有效时间（模拟记录用 observedJd），与 QR/列表排序同源。
+    const selection = selectObservingShareTargets(this.obsListStore.records, this.obsListStore.heroKey)
+    const observed = selection.observed
+    const hero = selection.hero
+    if (observed.length === 0 || hero === null) {
+      if (fixedPath) {
+        AppStorage.setOrCreate('stellariumObservingShareState', JSON.stringify({
+          ok: false, requestId: requestId, error: 'no observed records'
+        }))
+      } else {
+        this.flashHint(I18n.t('obs_share_need_observed'))
+      }
+      return
+    }
+    const token = ++this.observingShareRenderToken
+    this.observingShareRendering = true
+    // 看门狗：解码/快照/扫码任一环节的 Promise 不 settle 时，35s 后必定复位并回包，
+    // 否则一次异常会让本次进程内所有后续分享都报 "already running"。
+    // 冷启动后立即分享时，引擎就绪轮询 + 2160 高天图渲染可能超过 25s，故留出余量。
+    setTimeout(() => {
+      if (token === this.observingShareRenderToken && this.observingShareRendering) {
+        this.failObservingShare(fixedPath, requestId, 'share render timed out', token)
+      }
+    }, 35000)
+    if (!fixedPath) this.flashHint(I18n.t('obs_share_preparing'))
+    hilog.info(0x0000, 'StellariumArkUI',
+      '[observing-share] render start key=%{public}s catalog=%{public}s fixedPath=%{public}s',
+      hero.key, hero.catalogId, fixedPath.toString())
+    const model = this.observingShareCard
+    model.rows = []
+    model.overflowText = ''
+    model.qrPartialText = ''
+    model.qrFailed = false
+    this.releaseObservingShareQr()
+    this.releaseObservingShareHero()
+    model.useGradient = false
+    model.useFallbackResource = true
+    // 主图优先用引擎按记录时刻离屏渲染的真实天区（含恒星/星云/行星环/卫星轨道线）；
+    // 用户上传图与引擎不可用时再回退到本地素材链。
+    this.captureObservingSkyHero(hero, (skyPath: string) => {
+      if (token !== this.observingShareRenderToken) return
+      if (skyPath.length === 0) {
+        this.renderObservingHeroFromAssets(observed, hero, saveOnly, fixedPath, requestId, token)
+        return
+      }
+      hilog.info(0x0000, 'StellariumArkUI', '[observing-share] sky capture=%{public}s', skyPath)
+      this.hostObservingSharePort.decodeImage(skyPath, 1080, 2160).then((pixelMap: image.PixelMap) => {
+        if (token !== this.observingShareRenderToken) {
+          this.hostObservingSharePort.releasePixelMap(pixelMap)
+          return
+        }
+        model.backgroundPixelMap = pixelMap
+        model.useFallbackResource = false
+        hilog.info(0x0000, 'StellariumArkUI', '[observing-share] sky capture decoded')
+        this.continueObservingShare(observed, hero, saveOnly, fixedPath, requestId, token)
+      }).catch((error: Error) => {
+        if (token !== this.observingShareRenderToken) return
+        hilog.warn(0x0000, 'StellariumArkUI',
+          '[observing-share] sky capture decode failed path=%{public}s error=%{public}s', skyPath, String(error))
+        this.renderObservingHeroFromAssets(observed, hero, saveOnly, fixedPath, requestId, token)
+      })
+    })
+  }
+
+  // 调用原生命令 captureObservingHero：按记录时刻/目标尺寸渲染 1080×2160 天区。
+  // 命令返回 pending 时轮询；对象缺失等终态错误立即回空串，交给素材兜底。
+  private captureObservingSkyHero(hero: ObservingTargetRecord, onDone: (path: string) => void): void {
+    if (hero.heroImagePath.length > 0 && this.hostObservingSharePort.fileExists(hero.heroImagePath)) {
+      // 用户上传配图优先级最高，沿用原路径（由调用方解码）。
+      onDone('')
+      return
+    }
+    const payload: Record<string, Object> = {}
+    payload['width'] = 1080
+    payload['height'] = 2160
+    payload['marginPercent'] = 80
+    // 1080×2160 卡片版式推得的 M 区中心：标题簇到 y≈456，5 行列表顶约 y≈1123，
+    // 3 行时 M 中心约 0.39、5 行约 0.36，取 0.37 作为稳定的视觉锚点。
+    payload['centerYRatio'] = 0.37
+    // 只有模拟记录才用 observedJd；实时记录一律用真实标记时间，避免旧记录里
+    // 隐藏的 JD 把“实时”分享图取景到另一个时刻。
+    const jd = isSimulatedObserved(hero)
+      ? hero.observedJd
+      : (hero.observedAt >= 0 ? hero.observedAt / 86400000 + 2440587.5 : -1)
+    payload['jd'] = jd
+    // 只把“人造卫星”走卫星取景；月球等自然卫星的 objectType 是“卫星”，
+    // 若按“卫星”匹配会被误判为点状目标并叠加准星/轨道线。
+    const satellite = hero.objectType.includes('人造') || hero.objectTypeI18n.includes('人造') ||
+      hero.objectType.toLowerCase().includes('artificial')
+    payload['satellite'] = satellite
+    if (hero.custom || hero.hasManualCoords) {
+      payload['name'] = ''
+      payload['raHours'] = hero.raHours
+      payload['decDegrees'] = hero.decDegrees
+    } else {
+      const name = hero.englishName.length > 0 ? hero.englishName
+        : (hero.displayName.length > 0 ? hero.displayName : hero.key)
+      payload['name'] = name
+    }
+    this.callNativeCommand('captureObservingHero', JSON.stringify(payload), (r: StellariumBridgeResponse) => {
+      const path = r.ok === true && r.path !== undefined && r.path !== null ? String(r.path) : ''
+      hilog.info(0x0000, 'StellariumArkUI',
+        '[observing-share] capture result ok=%{public}s path=%{public}s fov=%{public}s',
+        (r.ok === true).toString(), path, r.fovDegrees !== undefined ? String(r.fovDegrees) : '-')
+      onDone(this.hostObservingSharePort.fileExists(path) ? path : '')
+    })
+  }
+
+  // 原生桥命令的“pending 轮询、终态即回”版本：对象找不到等 ok:false 终态不再重试。
+  private callNativeCommand(name: string, payload: string,
+    onDone: (r: StellariumBridgeResponse) => void, attempt: number = 0): void {
+    const response = this.callNative(name, payload)
+    if (response.pending === true && attempt < 150) {
+      setTimeout(() => { this.callNativeCommand(name, payload, onDone, attempt + 1) }, 80)
+      return
+    }
+    onDone(response)
+  }
+
+  // 素材兜底链：用户上传 > 行星艺术图 > DSO 贴图 > fallback > 渐变。
+  private renderObservingHeroFromAssets(observed: ObservingTargetRecord[], hero: ObservingTargetRecord,
+    saveOnly: boolean, fixedPath: boolean, requestId: string, token: number): void {
+    if (token !== this.observingShareRenderToken) return
+    const model = this.observingShareCard
+    this.resolveObservingHeroImage(hero, (imagePath: string, artName: string) => {
+      if (token !== this.observingShareRenderToken) return
+      hilog.info(0x0000, 'StellariumArkUI', '[observing-share] hero image=%{public}s art=%{public}s',
+        imagePath.length > 0 ? imagePath : '(none)', artName.length > 0 ? artName : '(none)')
+      if (artName.length > 0) {
+        this.hostObservingSharePort.decodeMediaImage(artName, 1080, 2160).then((pixelMap: image.PixelMap) => {
+          if (token !== this.observingShareRenderToken) {
+            this.hostObservingSharePort.releasePixelMap(pixelMap)
+            return
+          }
+          model.backgroundPixelMap = pixelMap
+          model.useFallbackResource = false
+          hilog.info(0x0000, 'StellariumArkUI', '[observing-share] hero art decoded')
+          this.continueObservingShare(observed, hero, saveOnly, fixedPath, requestId, token)
+        }).catch((error: Error) => {
+          if (token !== this.observingShareRenderToken) return
+          hilog.warn(0x0000, 'StellariumArkUI',
+            '[observing-share] hero art decode failed name=%{public}s error=%{public}s', artName, String(error))
+          model.useFallbackResource = true
+          this.continueObservingShare(observed, hero, saveOnly, fixedPath, requestId, token)
+        })
+        return
+      }
+      if (imagePath.length === 0) {
+        model.useFallbackResource = true
+        this.continueObservingShare(observed, hero, saveOnly, fixedPath, requestId, token)
+        return
+      }
+      // 沙箱路径直接交给 Image 在离屏快照中可能静默失败；先解码为 PixelMap。
+      this.hostObservingSharePort.decodeImage(imagePath, 1080, 2160).then((pixelMap: image.PixelMap) => {
+        if (token !== this.observingShareRenderToken) {
+          this.hostObservingSharePort.releasePixelMap(pixelMap)
+          return
+        }
+        model.backgroundPixelMap = pixelMap
+        model.useFallbackResource = false
+        hilog.info(0x0000, 'StellariumArkUI', '[observing-share] hero decoded')
+        this.continueObservingShare(observed, hero, saveOnly, fixedPath, requestId, token)
+      }).catch((error: Error) => {
+        if (token !== this.observingShareRenderToken) return
+        hilog.warn(0x0000, 'StellariumArkUI', '[observing-share] hero decode failed path=%{public}s error=%{public}s',
+          imagePath, String(error))
+        model.useFallbackResource = true
+        this.continueObservingShare(observed, hero, saveOnly, fixedPath, requestId, token)
+      })
+    })
+  }
+
+  // 小二维码：应用市场下载入口（与「关于」面板同源）。失败只隐藏下载行，不影响导入码。
+  private generateObservingDownloadQr(token: number, onDone: () => void): void {
+    if (OFFLINE_APPGALLERY_BUILD || token !== this.observingShareRenderToken) {
+      onDone()
+      return
+    }
+    this.hostObservingSharePort.generateQr(APPGALLERY_APP_URL, 146).then((pixelMap: image.PixelMap) => {
+      if (token !== this.observingShareRenderToken) {
+        this.hostObservingSharePort.releasePixelMap(pixelMap)
+        onDone()
+        return
+      }
+      this.observingShareCard.downloadQrPixelMap = pixelMap
+      onDone()
+    }).catch((error: Error) => {
+      hilog.warn(0x0000, 'StellariumArkUI',
+        '[observing-share] download QR failed: %{public}s', String(error))
+      onDone()
+    })
+  }
+
+  private continueObservingShare(observed: ObservingTargetRecord[], hero: ObservingTargetRecord,
+    saveOnly: boolean, fixedPath: boolean, requestId: string, token: number): void {
+    if (token !== this.observingShareRenderToken) return
+    const model = this.observingShareCard
+    this.resolveObservingLocation((location: ObservingLocationSnapshot) => {
+      if (token !== this.observingShareRenderToken) return
+      hilog.info(0x0000, 'StellariumArkUI', '[observing-share] location=%{public}s',
+        location.name.length > 0 ? location.name : '(unknown)')
+      this.fillObservingShareModel(observed, hero, location)
+      const qr = buildObservingQrContent(observed, hero.key, I18n.t('obs_share_title'))
+      if (qr.truncated) {
+        model.qrPartialText = I18n.format('obs_qr_partial', [
+          qr.included.toString(), qr.total.toString(), QR_MAX_CUSTOM_TARGETS.toString()
+        ])
+      }
+      this.hostObservingSharePort.generateQr(qr.content, 292).then((qrPixelMap: image.PixelMap) => {
+        if (token !== this.observingShareRenderToken) {
+          this.hostObservingSharePort.releasePixelMap(qrPixelMap)
+          return
+        }
+        model.qrPixelMap = qrPixelMap
+        model.qrFailed = false
+        this.generateObservingDownloadQr(token, () => {
+          if (token !== this.observingShareRenderToken) return
+          setTimeout(() => { this.captureObservingShareCard(saveOnly, fixedPath, requestId, token) }, 240)
+        })
+      }).catch((error: Error) => {
+        if (token !== this.observingShareRenderToken) return
+        hilog.warn(0x0000, 'StellariumArkUI', '[observing-share] QR failed: %{public}s', String(error))
+        model.qrFailed = true
+        this.generateObservingDownloadQr(token, () => {
+          if (token !== this.observingShareRenderToken) return
+          setTimeout(() => { this.captureObservingShareCard(saveOnly, fixedPath, requestId, token) }, 240)
+        })
+      })
+    })
+  }
+
+  private pickObservingHeroImage(key: string): void {
+    this.hostObservingSharePort.pickHeroImage().then((path: string) => {
+      if (path.length === 0) return
+      this.obsListStore.setHeroImagePath(key, path)
+      this.obsListStore.setHeroKey(key)
+      this.flashHint(I18n.t('obs_image_picked'))
+    }).catch(() => { this.flashHint(I18n.t('obs_share_failed')) })
+  }
+
+  private removeObservingHeroImage(key: string): void {
+    this.obsListStore.clearHeroImage(key)
+    this.flashHint(I18n.t('obs_image_removed'))
+  }
+
+  // 标记后的 best-effort 元数据补写（getSimulationTime / getObserverInfo）。
+  // 桥不可达（UI-only 模拟器）时保持 -1/''，不阻塞标记；store 会校验 observedAt 未变才写。
+  private enrichObservedRecord(key: string, observedAt: number, detectTimeMode: boolean = true): void {
+    this.callInteractive('getSimulationTime', '', (r: StellariumBridgeResponse) => {
+      if (r.ok !== true) return
+      const jd = Number(r.jd)
+      if (Number.isFinite(jd)) this.obsListStore.setObservedJd(key, observedAt, jd)
+      // 核心判据：isRealtime 容忍启动时钟偏移；字段缺失（旧引擎）按实时处理，
+      // 显式时间戳（CLI/恢复数据）强制实时。
+      this.obsListStore.setObservedTimeMode(key, observedAt,
+        detectTimeMode && r.isRealtime === false ? 'simulated' : 'live')
+    })
+    this.callInteractive('getObserverInfo', '', (r: StellariumBridgeResponse) => {
+      if (r.ok !== true) return
+      const timeZone = r.timeZone !== undefined && r.timeZone !== null ? String(r.timeZone) : ''
+      if (timeZone.length > 0) this.obsListStore.setObservedTimeZone(key, observedAt, timeZone)
+    })
   }
 
   // 精确到角秒：地球自转约 15″/秒，300ms 刷新时用户能直接看到坐标连续变化。
@@ -10332,31 +11688,14 @@ export struct WindowNativeNode {
   // （实测：该路径为桥驱动 pointAtSky，归 CommandPort）。
 
   // Jump to specific RA/Dec coordinates (J2000 equatorial).
+  // 解析提取为 common/derive/coords.ets 纯函数（§6.4），支持十进制/冒号/字母/空格格式。
   private goToCoordinates(): void {
     const raStr: string = this.searchStore.coordInputRA.trim()
     const decStr: string = this.searchStore.coordInputDec.trim()
     if (raStr.length === 0 || decStr.length === 0) { return }
-    // Parse RA: support formats like "5.5", "5h30m", "05:30:00"
-    let raHours: number = 0
-    if (raStr.includes('h')) {
-      const parts: string[] = raStr.replace('m', '').split('h')
-      raHours = parseFloat(parts[0]) + (parts.length > 1 ? parseFloat(parts[1]) / 60 : 0)
-    } else if (raStr.includes(':')) {
-      const parts: string[] = raStr.split(':')
-      raHours = parseFloat(parts[0]) + (parts.length > 1 ? parseFloat(parts[1]) / 60 : 0) + (parts.length > 2 ? parseFloat(parts[2]) / 3600 : 0)
-    } else {
-      raHours = parseFloat(raStr)
-    }
-    // Parse Dec: support formats like "+45.5", "45:30:00", "-45d30m"
-    let decDeg: number = 0
-    const decClean: string = decStr.replace(/[d°′″'"]/g, '')
-    if (decClean.includes(':')) {
-      const parts: string[] = decClean.split(':')
-      decDeg = parseFloat(parts[0]) + (parts.length > 1 ? parseFloat(parts[1]) / 60 : 0) + (parts.length > 2 ? parseFloat(parts[2]) / 3600 : 0)
-    } else {
-      decDeg = parseFloat(decClean)
-    }
-    if (isNaN(raHours) || isNaN(decDeg)) { return }
+    const raHours = parseHoursValue(raStr)
+    const decDeg = parseDegreesValue(decStr)
+    if (!isValidRaHours(raHours) || !isValidDecDegrees(decDeg)) { return }
     this.callInteractive('gotoRADec', `${raHours}|${decDeg}`, (r: StellariumBridgeResponse) => {
       if (!r.ok) {
         this.flashHint(I18n.t('msg_navigation_failed'))
@@ -11890,7 +13229,7 @@ export struct WindowNativeNode {
                 cardHeight: this.detailCardHeight(),
                 viewLock: this.viewSettingsStore.viewLock,
                 speechStatus: this.guideStore.speechStatus,
-                inObservingList: this.obsListStore.observingList.includes(this.objectDetailStore.selectedName),
+                inObservingList: this.selectedInObservingList(),
                 iconName: this.objectDetailStore.objectInspectorIcon(),
                 detailDisplayMode: this.infoWindowStore.detailDisplayMode,
                 observeExpanded: this.infoWindowStore.observeExpanded,
@@ -11997,7 +13336,7 @@ export struct WindowNativeNode {
                 cardHeight: this.detailCardHeight(),
                 viewLock: this.viewSettingsStore.viewLock,
                 speechStatus: this.guideStore.speechStatus,
-                inObservingList: this.obsListStore.observingList.includes(this.objectDetailStore.selectedName),
+                inObservingList: this.selectedInObservingList(),
                 iconName: this.objectDetailStore.objectInspectorIcon(),
                 detailDisplayMode: this.infoWindowStore.detailDisplayMode,
                 observeExpanded: this.infoWindowStore.observeExpanded,
@@ -12129,7 +13468,7 @@ export struct WindowNativeNode {
                 cardHeight: this.detailCardHeight(),
                 viewLock: this.viewSettingsStore.viewLock,
                 speechStatus: this.guideStore.speechStatus,
-                inObservingList: this.obsListStore.observingList.includes(this.objectDetailStore.selectedName),
+                inObservingList: this.selectedInObservingList(),
                 iconName: this.objectDetailStore.objectInspectorIcon(),
                 detailDisplayMode: this.infoWindowStore.detailDisplayMode,
                 observeExpanded: this.infoWindowStore.observeExpanded,
@@ -12774,6 +14113,13 @@ export struct WindowNativeNode {
           .accessibilityText(I18n.t('quick_red_light_hint'))
       }
 
+      // 观测记录分享卡：屏幕外挂载（position 移出可视区，不用 Visibility/opacity，
+      // 避免截出透明图），hitTestBehavior 关闭触摸，仅 componentSnapshot 按 id 取图。
+      ObservingShareCard({ model: this.observingShareCard })
+        .width('1080px').height('2160px')
+        .position({ x: '2000px', y: 0 })
+        .hitTestBehavior(HitTestMode.None)
+        .zIndex(-1)
 
     }
       .width('100%')
@@ -13240,16 +14586,7 @@ export struct WindowNativeNode {
         statusOf: (en: string) => this.selectedStatusZh(en),
         displayValue: (key: string) => this.selectedDisplayValue(key),
         onChip: (id: string) => { this.timeCtl().handleChip(id) },
-        onToggleObserving: () => {
-          if (this.obsListStore.observingList.includes(this.objectDetailStore.selectedName)) {
-            this.obsListStore.observingList = this.obsListStore.observingList.filter((item: string) => item !== this.objectDetailStore.selectedName)
-            this.flashHint(I18n.t('i0079'))
-          } else {
-            this.obsListStore.observingList = this.obsListStore.observingList.concat([this.objectDetailStore.selectedName])
-            this.flashHint(I18n.t('i0080'))
-          }
-          this.obsListStore.persistObservingList()
-        },
+        onToggleObserving: () => { this.toggleSelectedObservingList() },
         onGotoReselect: () => { this.triggerAction('actionGoto_ReSelect_Last_Selected_Object') },
         onSpeak: () => { speakSelectedObject(this.commandPort(), { flashHint: (text: ResourceStr): void => this.flashHint(text), setSpeechStatus: (text: string): void => { this.guideStore.speechStatus = text } }) },
         onOpenMedia: () => { this.objectInspectorMediaCtl().openObjectInspectorMediaPreview() },
@@ -14271,8 +15608,7 @@ export struct WindowNativeNode {
         observingListStore: this.obsListStore,
         onOpenSearch: () => { this.openSubPanel('search') },
         onClearAll: () => {
-          this.obsListStore.observingList = []
-          this.obsListStore.persistObservingList()
+          this.obsListStore.clearAll()
           this.flashHint(I18n.t('i0302'))
         },
         onSelectCategory: (category: string) => {
@@ -14284,8 +15620,30 @@ export struct WindowNativeNode {
         onRefreshTargets: () => { this.wutStore.loadWutTargets() },
         onJumpTarget: (target: WutTarget) => { this.astroCalcCtl().jumpToWutTarget(target) },
         onAddTarget: (target: WutTarget) => { this.addWutTargetToObservingList(target) },
-        onRemoveTarget: (name: string) => { this.removeObservingTarget(name) },
-        onSearchName: (name: string) => { this.searchObject(name) },
+        onRemoveTarget: (key: string) => { this.removeObservingTarget(key) },
+        onCenterRecord: (record: ObservingTargetRecord) => { this.centerObservingRecord(record) },
+        onToggleObserved: (key: string, observed: boolean, timestamp: number) => {
+          this.markObservingTargetObserved(key, observed, timestamp)
+        },
+        onSetNotes: (key: string, notes: string) => { this.obsListStore.setNotes(key, notes) },
+        onClearObservedTimes: () => { this.clearObservingTimestamps() },
+        onCopyList: () => { this.copyObservingList() },
+        onExportJson: () => { this.exportObservingJsonToUser() },
+        onImportJson: (mode: string) => { this.importObservingJsonFromFile(mode) },
+        onScanImport: (mode: string) => { this.scanObservingImportQr(mode) },
+        onSetTab: (tab: string) => { this.obsListStore.setActiveTab(tab) },
+        onSetHero: (key: string) => {
+          this.obsListStore.setHeroKey(key)
+          this.flashHint(I18n.t('obs_set_hero'))
+        },
+        onShareCard: () => { this.renderObservingShareCard(false, false, '') },
+        onSaveShareImage: () => { this.renderObservingShareCard(true, false, '') },
+        onPickHeroImage: (key: string) => { this.pickObservingHeroImage(key) },
+        onRemoveHeroImage: (key: string) => { this.removeObservingHeroImage(key) },
+        onSubmitCustomTarget: (input: ObservingCustomTargetInput,
+          onResult: (ok: boolean, errorCode: string) => void) => {
+          this.submitObservingCustomTarget(input, onResult)
+        },
         targetTitleOf: (target: WutTarget) => this.wutTargetTitle(target),
         targetSubtitleOf: (target: WutTarget) => this.searchStore.wutTargetSubtitle(target),
         typeOf: (type: string) => zhType(type),
@@ -14369,7 +15727,7 @@ export struct WindowNativeNode {
         observingDisplayName: (name: string) => { return this.wutStore.observingDisplayName(name) },
         selectObservingTarget: (name: string) => { this.searchObject(name); this.flashHint(I18n.t('i0082')) },
         removeObservingTarget: (name: string) => { this.removeObservingTarget(name) },
-        clearObservingList: () => { this.obsListStore.observingList = []; this.obsListStore.persistObservingList(); this.flashHint(I18n.t('i0302')) },
+        clearObservingList: () => { this.obsListStore.clearAll(); this.flashHint(I18n.t('i0302')) },
         setLegacyDistanceUnit: (useMetric: boolean) => {
           this.viewSettingsStore.useMetricUnits = useMetric
           this.callInteractive('setConfigString', 'astronomy/flag_use_km_for_distance=' + (useMetric ? 'true' : 'false'), () => {})

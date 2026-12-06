@@ -2558,7 +2558,7 @@ void Satellite::drawOrbit(StelCore *core, StelPainter& painter)
 		const gSatWrapper::Visibility vis = visibilityPoints[i];
 		const bool eclipsed = (vis != gSatWrapper::VISIBLE && vis != gSatWrapper::PENUMBRAL);
 		nodeEclipsed[i] = eclipsed;
-		if (hideInvisibleSatellitesFlag && vis != gSatWrapper::VISIBLE)
+		if (!forceVisibleOrbit && hideInvisibleSatellitesFlag && vis != gSatWrapper::VISIBLE)
 		{
 			nodeAlpha[i] = 0.f;
 			continue;
@@ -2574,7 +2574,7 @@ void Satellite::drawOrbit(StelCore *core, StelPainter& painter)
 			? (0.94f - 0.18f * fracFromCenter)
 			: (0.78f * (1.0f - 0.56f * fracFromCenter));
 		const double dirWidth = isFuture ? 1.0 : 0.90;
-		const float horizonMul = (altSin[i] >= -0.005) ? 1.0f : 0.34f;
+		const float horizonMul = (altSin[i] >= -0.005 || forceVisibleOrbit) ? 1.0f : 0.34f;
 
 		Vec3f rgb = sunlitCol;
 		float visMul = 1.0f;

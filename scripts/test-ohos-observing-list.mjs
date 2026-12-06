@@ -1,0 +1,276 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+
+const root = new URL('../', import.meta.url);
+const read = (file) => readFileSync(new URL('harmonyos/ets-source/' + file, root), 'utf8');
+
+// 这些模块只依赖彼此与纯计算；去掉 import 行后按依赖顺序拼成一个 ESM 模块，
+// 便于在主机上直接断言坐标解析、迁移、导出/导入与二维码截断。
+const modules = [
+  'common/derive/coords.ets',
+  'common/derive/observing.ets',
+  'common/derive/skycult.ets',
+  'common/derive/observingExport.ets',
+];
+const stripImports = (source) => source
+  .replace(/import\s+\{[\s\S]*?\}\s+from\s+'[^']+'/g, '')
+  .replace(/^import\s+.*$/gm, '');
+const combined = modules.map((file) => stripImports(read(file))).join('\n');
+const m = await import('data:text/javascript,' + encodeURIComponent(stripTypeScriptTypes(combined)));
+
+function legacy(name, extra = {}) {
+  return {
+    key: name,
+    englishName: name,
+    displayName: '',
+    custom: false,
+    designation: name,
+    catalogId: '',
+    objectType: '',
+    objectTypeI18n: '',
+    magnitude: -999,
+    constellation: '',
+    raHours: 0,
+    decDegrees: 0,
+    hasManualCoords: false,
+    coordSource: 'none',
+    observedAt: -1,
+    observedAtOffsetMinutes: -1,
+    observedTimeZone: '',
+    observedJd: -1,
+    observedTimeMode: 'live',
+    notes: '',
+    addedAt: 0,
+    heroImagePath: '',
+    ...extra,
+  };
+}
+
+test('coordinate parsing accepts decimal, colon, letter, degree and space formats', () => {
+  assert.equal(m.parseHoursValue('5.588'), 5.588);
+  assert.ok(Math.abs(m.parseHoursValue('5:35:17.3') - (5 + 35 / 60 + 17.3 / 3600)) < 1e-9);
+  assert.ok(Math.abs(m.parseHoursValue('5h35m17.3s') - (5 + 35 / 60 + 17.3 / 3600)) < 1e-9);
+  assert.ok(Math.abs(m.parseHoursValue('5 35 17') - (5 + 35 / 60 + 17 / 3600)) < 1e-9);
+  assert.equal(m.parseDegreesValue('+41.27'), 41.27);
+  assert.ok(Math.abs(m.parseDegreesValue('41:16:09') - (41 + 16 / 60 + 9 / 3600)) < 1e-9);
+  assert.ok(Math.abs(m.parseDegreesValue('41d16m09s') - (41 + 16 / 60 + 9 / 3600)) < 1e-9);
+  assert.ok(Math.abs(m.parseDegreesValue('41°16′09″') - (41 + 16 / 60 + 9 / 3600)) < 1e-9);
+  assert.ok(Math.abs(m.parseDegreesValue('-41 16 9') + (41 + 16 / 60 + 9 / 3600)) < 1e-9);
+  assert.equal(m.parseDegreesValue('41d61m00s'), NaN);
+  assert.equal(m.parseHoursValue('abc'), NaN);
+});
+
+test('range validation matches the observing-list contract', () => {
+  assert.equal(m.isValidRaHours(0), true);
+  assert.equal(m.isValidRaHours(23.999), true);
+  assert.equal(m.isValidRaHours(24), false);
+  assert.equal(m.isValidHourAngleHours(-12), false);
+  assert.equal(m.isValidHourAngleHours(12), true);
+  assert.equal(m.isValidDecDegrees(-90), true);
+  assert.equal(m.isValidDecDegrees(90.1), false);
+});
+
+test('desktop-compatible HMS/DMS strings round-trip through the parser', () => {
+  const hms = m.raHoursToHms(5 + 35 / 60 + 17 / 3600);
+  assert.equal(hms, '5h35m17s');
+  assert.ok(Math.abs(m.parseHoursValue(hms) - (5 + 35 / 60 + 17 / 3600)) < 0.5 / 3600);
+  const dms = m.decDegreesToDms(-(5 + 23 / 60 + 28 / 3600));
+  assert.equal(dms, '-5d23m28s');
+  assert.ok(Math.abs(m.parseDegreesValue(dms) + (5 + 23 / 60 + 28 / 3600)) < 0.5 / 3600);
+});
+
+test('old string[] observing lists migrate to full records', () => {
+  const parsed = m.parseObservingRecords(JSON.stringify(['M 31', 'Saturn']));
+  assert.equal(parsed.oldFormat, true);
+  assert.equal(parsed.records.length, 2);
+  assert.equal(parsed.records[0].key, 'M 31');
+  assert.equal(parsed.records[0].magnitude, -999);
+  assert.equal(parsed.records[0].observedAt, -1);
+  assert.equal(parsed.records[0].hasManualCoords, false);
+});
+
+test('new payload keeps timestamps, coordinates and hero key', () => {
+  const record = legacy('M 31', {
+    displayName: '仙女座星系',
+    catalogId: 'M 31',
+    objectType: 'Galaxy',
+    observedAt: 1761304020000,
+    observedAtOffsetMinutes: 480,
+    hasManualCoords: true,
+    coordSource: 'j2000',
+    raHours: 0.712,
+    decDegrees: 41.269,
+    heroImagePath: '/sandbox/hero.png',
+  });
+  const parsed = m.parseObservingRecords(JSON.stringify({ version: 1, records: [record], heroKey: 'M 31' }));
+  assert.equal(parsed.oldFormat, false);
+  assert.equal(parsed.heroKey, 'M 31');
+  assert.equal(parsed.records[0].observedAt, 1761304020000);
+  assert.equal(parsed.records[0].observedAtOffsetMinutes, 480);
+  assert.equal(parsed.records[0].decDegrees, 41.269);
+});
+
+test('export JSON carries the desktop 2.1 block and strips sandbox paths', () => {
+  const known = legacy('M 31', {
+    displayName: '仙女座星系', catalogId: 'M 31', objectType: 'Galaxy',
+    objectTypeI18n: '星系', magnitude: 3.4, constellation: 'Andromeda',
+    observedAt: 1761304020000, observedAtOffsetMinutes: 480,
+  });
+  const custom = legacy('custom:abc', {
+    displayName: '我的目标', custom: true, designation: '我的目标',
+    hasManualCoords: true, coordSource: 'j2000', raHours: 5.588, decDegrees: -5.39,
+    observedAt: 1761305000000, observedAtOffsetMinutes: 480,
+  });
+  const location = {
+    source: 'named', name: '南京', countyName: '', latitude: 32.06, longitude: 118.78,
+    altitude: 12, planet: 'Earth',
+  };
+  const json = JSON.parse(m.buildObservingExportJson([known, custom], 'M 31', location, new Date('2026-12-05T12:00:00+08:00')));
+  assert.equal(json.format, 'stellarium-ohos-observing-log');
+  assert.equal(json.formatVersion, 2);
+  assert.equal(json.heroKey, 'M 31');
+  assert.equal(json.records[0].heroImagePath, '');
+  const desktop = json.stellariumCompatible;
+  assert.equal(desktop.version, '2.1');
+  assert.equal(desktop.shortName, 'Observing list for Stellarium');
+  assert.equal(desktop.defaultListOlud, 'ohos-observing');
+  const list = desktop.observingLists['ohos-observing'];
+  assert.equal(list.sorting, '');
+  assert.ok(list['creation date'].length > 0);
+  assert.equal(list.objects[0].designation, 'M 31');
+  assert.equal(list.objects[0].ra, '');
+  assert.equal(list.objects[0].magnitude, '3.4');
+  assert.equal(list.objects[1].type, 'CustomObject');
+  assert.equal(list.objects[1].designation, '我的目标');
+  assert.equal(list.objects[1].ra, '5h35m17s');
+  assert.equal(list.objects[1].dec, '-5d23m24s');
+});
+
+test('notes survive export and import for known and custom records', () => {
+  const known = legacy('M 31', { notes: 'seeing 3/5', observedAt: 1761304020000, observedAtOffsetMinutes: 480 })
+  const custom = legacy('custom:abc', {
+    displayName: '我的目标', custom: true, designation: '我的目标',
+    hasManualCoords: true, coordSource: 'j2000', raHours: 5.588, decDegrees: -5.39,
+    notes: 'manual note', observedAt: 1761305000000, observedAtOffsetMinutes: 480,
+  })
+  const location = {
+    source: 'named', name: '南京', countyName: '', latitude: 32.06, longitude: 118.78,
+    altitude: 12, planet: 'Earth',
+  }
+  const json = JSON.parse(m.buildObservingExportJson([known, custom], 'M 31', location, new Date('2026-12-05T12:00:00+08:00')))
+  assert.equal(json.records[0].notes, 'seeing 3/5')
+  assert.equal(json.records[1].notes, 'manual note')
+  const parsed = m.parseObservingImportText(JSON.stringify(json))
+  assert.equal(parsed.ok, true)
+  const byDesignation = new Map(parsed.records.map((record) => [record.designation, record.notes]))
+  assert.equal(byDesignation.get('M 31'), 'seeing 3/5')
+  assert.equal(byDesignation.get('我的目标'), 'manual note')
+})
+
+test('desktop observing lists import known and custom objects', () => {
+  const text = JSON.stringify({
+    shortName: 'Observing list for Stellarium',
+    version: '2.1',
+    defaultListOlud: 'x',
+    observingLists: {
+      x: {
+        name: 'test', sorting: '', objects: [
+          { designation: 'M 31', name: 'M 31', nameI18n: '仙女座星系', type: 'Galaxy', objtype: '星系', magnitude: '3.4', constellation: 'Andromeda' },
+          { designation: '我的目标', name: '我的目标', nameI18n: '我的目标', type: 'CustomObject', ra: '5h35m17s', dec: '-5d23m28s' },
+          { designation: '', name: '', type: 'CustomObject', ra: 'bad', dec: 'bad' }
+        ]
+      }
+    }
+  });
+  const parsed = m.parseObservingImportText(text);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.records.length, 2);
+  assert.equal(parsed.skipped, 1);
+  assert.equal(parsed.records[0].englishName, 'M 31');
+  assert.equal(parsed.records[0].objectType, 'Galaxy');
+  assert.equal(parsed.records[1].custom, true);
+  assert.ok(parsed.records[1].key.startsWith('custom:'));
+});
+
+test('our own export imports back with records and hero key', () => {
+  const record = legacy('M 31', { observedAt: 1761304020000, observedAtOffsetMinutes: 480 });
+  const location = {
+    source: 'named', name: '南京', countyName: '', latitude: 32.06, longitude: 118.78,
+    altitude: 12, planet: 'Earth',
+  };
+  const json = m.buildObservingExportJson([record], 'M 31', location, new Date('2026-12-05T12:00:00+08:00'));
+  const parsed = m.parseObservingImportText(json);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.heroKey, 'M 31');
+  assert.equal(parsed.records.length, 1);
+  assert.equal(parsed.records[0].observedAt, 1761304020000);
+});
+
+test('observed records sort by effective observation time', () => {
+  const earlyMarkLateSky = legacy('A', {
+    observedAt: 1000, observedJd: 2461001.5, observedTimeMode: 'simulated',
+  })
+  const lateMarkEarlySky = legacy('B', {
+    observedAt: 2000, observedJd: 2461000.5, observedTimeMode: 'simulated',
+  })
+  const sorted = m.observedRecordsSorted([earlyMarkLateSky, lateMarkEarlySky])
+  assert.equal(sorted[0].key, 'B')
+  assert.equal(sorted[1].key, 'A')
+})
+
+test('share selection uses effective time for auto hero and row order', () => {
+  const simulatedEarly = legacy('Sim', {
+    observedAt: 1761304020000, observedAtOffsetMinutes: 480,
+    observedJd: 2460970.5, observedTimeMode: 'simulated',
+  })
+  const liveLate = legacy('Live', {
+    observedAt: 1761304100000, observedAtOffsetMinutes: 480,
+    observedTimeMode: 'live',
+  })
+  const auto = m.selectObservingShareTargets([liveLate, simulatedEarly], '')
+  assert.equal(auto.hero.key, 'Sim')
+  assert.equal(auto.observed[0].key, 'Sim')
+  assert.equal(auto.observed[1].key, 'Live')
+  const pinned = m.selectObservingShareTargets([liveLate, simulatedEarly], 'Live')
+  assert.equal(pinned.hero.key, 'Live')
+  assert.equal(pinned.observed[0].key, 'Sim')
+})
+
+test('QR keeps recorded manual coordinates for known targets', () => {
+  const knownManual = legacy('Andromeda Galaxy', {
+    englishName: 'Andromeda Galaxy', displayName: '仙女座星系', catalogId: 'M 31',
+    custom: false, hasManualCoords: true, coordSource: 'j2000',
+    raHours: 0.7125, decDegrees: 41.27,
+    observedAt: 1761304000000, observedAtOffsetMinutes: 480,
+  })
+  const qr = m.buildObservingQrContent([knownManual], knownManual.key, '观测记录')
+  const objects = JSON.parse(qr.content).observingLists['ohos-observing'].objects
+  assert.equal(objects[0].type, 'CustomObject')
+  assert.equal(objects[0].designation, '仙女座星系')
+  assert.equal(objects[0].ra, m.raHoursToHms(0.7125))
+  assert.equal(objects[0].dec, m.decDegreesToDms(41.27))
+})
+
+test('QR content keeps known targets minimal and caps custom targets at 3', () => {
+  const observed = [];
+  for (let i = 0; i < 12; i++) {
+    observed.push(legacy('M ' + (i + 1), { observedAt: 1761304000000 + i * 1000, observedAtOffsetMinutes: 480 }));
+  }
+  for (let i = 0; i < 4; i++) {
+    observed.push(legacy('custom:' + i, {
+      custom: true, displayName: 'C' + i, designation: 'C' + i, hasManualCoords: true,
+      raHours: 5.5 + i, decDegrees: -5 + i, observedAt: 1761305000000 + i * 1000, observedAtOffsetMinutes: 480,
+    }));
+  }
+  const qr = m.buildObservingQrContent(observed, 'M 1', '观测记录');
+  assert.ok(qr.truncated);
+  assert.ok(qr.included <= qr.total);
+  const payload = JSON.parse(qr.content);
+  const objects = payload.observingLists['ohos-observing'].objects;
+  const customCount = objects.filter((item) => item.type === 'CustomObject').length;
+  assert.ok(customCount <= 3);
+  assert.equal(objects[0].designation, 'M 1');
+  assert.equal(m.utf8Length(qr.content) <= 700, true);
+});

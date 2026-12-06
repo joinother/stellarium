@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1200">
+<title>观测记录分享图 · 构图版型契约 v2.3.1（observing-list-share-template）</title>
+<!--
+  ============================================================================
+  观测记录分享图 · 构图版型契约（v2.3.1 · 无边界 / 题图全出血 / 1080×2160）
+  ============================================================================
+  配套设计：OBSERVING-LIST-RECORD-SHARE.md §8.6–§8.9（本文件是 §8.9 的「版型契约」）
+  状态：第 2.3.1 版（2026-12-06 代码走查；2026-12-05 已实施，画布拉长到 1080×2160，字号整体上调）。
+        2026-10-10 按用户反馈重构：弃用 v1 的 A–F 六区卡片，改为「无边界设计」——
+        主目标题图作整卡底图全出血铺满，文字直接叠图。
+        2026-12-05：T1 竖排标签改 App 图标；summary 独立成行；地点行固定含海拔；
+        二维码区改为玻璃外框 + 冷白衬底，并新增应用市场下载小码。
+  画布：1080 × 2160 物理像素（px）。ArkTS 侧所有尺寸/字号一律用 px 字符串
+        （如 .width('1080px') / .fontSize('76px')），**不换算 vp**——componentSnapshot
+        按组件布局像素出图，px 即最终产物像素。
+  二维码：大码 360×360 玻璃框 + 320×320 冷白衬底 + 292×292 符号（单边 14px）；
+        小码 184×184 玻璃框 + 160×160 衬底 + 146×146 符号（单边 7px）。
+        ScanKit 位图先识别模块包围盒、剔除可能画在静区上的模块色框，再重建为深蓝黑模块 + 纯白底，
+        避免 QR 与白底之间出现黑框，也避免白边时大时小。
+        GenerateBarcode 使用 scanType: scanCore.ScanType.QR_CODE、level: LEVEL_M、字节预算 700。
+        本 HTML 的 .qr-corner/棋盘纹只是占位，ArkTS 只放真实 PixelMap。
+        静区固定 14/7px 不等于 4 个模块，低版本 QR 的扫码可靠性风险与优化方向见
+        OBSERVING-LIST-RECORD-SHARE.md §16.2.2。
+  可读性：题图之上叠两层固定 scrim（顶部 / 底部深空渐变压暗，token 见下），
+        保证任意亮度题图上的白字对比；scrim 与文字色不随夜间模式红移。
+  分层：L0 底图（题图 cover）→ L1 顶部 scrim → L2 底部 scrim → L3 内容层
+        （T 顶部信息簇 / M 中部留白 / B 底部信息栈，右上叠 App 图标）。
+  本文件自包含：无外部字体/图片依赖；题图以渐变+星点占位。示例数据
+        （南京 / M 31 等）与设计文档 §8.4 复制列表示例同源，仅作演示。
+  data-bind 属性 = ObservingListController.buildShareCardModel() 产出的
+        ShareCardModel 字段绑定点（S4 实施时定义的模型契约，见绑定表）。
+  ============================================================================
+-->
+<style>
+  /* ========== 文档页（非卡片）样式 ========== */
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #06090F; color: #C7D2E4;
+    font-family: "HarmonyOS Sans", "MiSans", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    padding: 40px 48px 96px;
+  }
+  .doc-header { max-width: 1080px; margin: 0 auto 32px; }
+  .doc-header h1 { font-size: 28px; color: #EAF1FB; letter-spacing: 1px; }
+  .doc-header p { font-size: 14px; line-height: 1.8; color: #8FA0BC; margin-top: 10px; }
+  .doc-header code { color: #8FC1E9; font-size: 13px; }
+  .doc-section { max-width: 1080px; margin: 0 auto 36px; }
+  .doc-section h2 {
+    font-size: 17px; color: #EAF1FB; letter-spacing: 2px;
+    border-left: 3px solid #5B93BF; padding-left: 10px; margin-bottom: 14px;
+  }
+  table.doc { border-collapse: collapse; width: 100%; font-size: 13px; }
+  table.doc th, table.doc td {
+    border: 1px solid rgba(255,255,255,0.10); padding: 7px 10px; text-align: left;
+    line-height: 1.5; vertical-align: top;
+  }
+  table.doc th { background: rgba(91,147,191,0.14); color: #EAF1FB; font-weight: 600; white-space: nowrap; }
+  table.doc td code { color: #8FC1E9; font-size: 12px; }
+  .swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px;
+    vertical-align: -2px; margin-right: 6px; border: 1px solid rgba(255,255,255,0.25); }
+  .stage { display: flex; justify-content: center; margin: 8px auto 12px; }
+  .stage-note { max-width: 1080px; margin: 0 auto 40px; text-align: center;
+    font-size: 13px; color: #8FA0BC; }
+  .snippets { display: flex; flex-wrap: wrap; gap: 28px; }
+  .snippet-card {
+    background: linear-gradient(180deg, #0C1220 0%, #101A2B 100%);
+    border: 1px solid rgba(255,255,255,0.10); border-radius: 16px;
+    padding: 20px 24px 24px; min-width: 680px;
+  }
+  .snippet-card h3 { font-size: 15px; color: #EAF1FB; margin-bottom: 4px; }
+  .snippet-card p.desc { font-size: 12.5px; color: #8FA0BC; line-height: 1.7; margin-bottom: 16px; }
+  .snippet-card .demo { width: 640px; }
+  .snippet-card .demo .t-loc { width: 640px; }
+  .snippet-card .demo .b-only-hero { width: 640px; }
+  .snippet-card .demo .qr-row { width: 640px; }
+
+  /* ============================================================
+     ↓↓↓ 分享卡本体（版型契约核心 · v2.2 无边界 · 1080×2160 px）↓↓↓
+     ============================================================ */
+
+  .share-card {
+    position: relative;
+    width: 1080px; height: 2160px;
+    overflow: hidden;
+    color: rgba(255,255,255,0.92);
+    font-family: "HarmonyOS Sans", "MiSans", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  }
+
+  /* —— L0 底图：题图全出血 cover（契约）——
+     ArkTS: Image(model.hero.imagePath).objectFit(ImageFit.Cover)，1080×2160 全幅，
+     无圆角无描边（无边界）。来源优先级 §8.7：用户上传 > DSO 贴图 >
+     observing_share_fallback > 深空渐变（最终回退，即本占位的渐变部分）。
+     本 HTML 以「渐变 + 星点」占位模拟题图。 */
+  .photo-bg {
+    background:
+      radial-gradient(2px 2px at 18% 12%, rgba(255,255,255,0.90) 50%, rgba(255,255,255,0) 51%),
+      radial-gradient(2px 2px at 33% 8%,  rgba(255,255,255,0.70) 50%, rgba(255,255,255,0) 51%),
+      radial-gradient(3px 3px at 55% 14%, rgba(255,255,255,0.95) 50%, rgba(255,255,255,0) 51%),
+      radial-gradient(2px 2px at 72% 9%,  rgba(255,255,255,0.75) 50%, rgba(255,255,255,0) 51%),
+      radial-gradient(2px 2px at 88% 18%, rgba(255,255,255,0.85) 50%, rgba(255,255,255,0) 51%),
+      radial-gradient(2px 2px at 9% 30%,  rgba(255,255,255,0.60) 50%, rgba(255,255,255,0) 51%),
+      radial-gradient(2px 2px at 80% 34%, rgba(255,255,255,0.65) 50%, rgba(255,255,255,0) 51%),
+      radial-gradient(3px 3px at 26% 44%, rgba(255,255,255,0.80) 50%, rgba(255,255,255,0) 51%),
+      radial-gradient(560px 400px at 52% 42%, rgba(143,193,233,0.50) 0%, rgba(91,147,191,0.20) 46%, rgba(12,18,32,0) 72%),
+      radial-gradient(900px 560px at 16% 22%, rgba(232,184,75,0.13) 0%, rgba(12,18,32,0) 58%),
+      radial-gradient(760px 520px at 86% 76%, rgba(91,147,191,0.16) 0%, rgba(12,18,32,0) 64%),
+      linear-gradient(165deg, #0C1220 0%, #101A2B 48%, #0A0F1C 100%);
+  }
+  .bg-photo { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+  .photo-note {
+    position: absolute; left: 0; right: 0; top: 46%; text-align: center;
+    font-size: 22px; color: rgba(255,255,255,0.45); letter-spacing: 3px;
+  }
+
+  /* —— L1 顶部 scrim（契约：SC_SCRIM_TOP）—— */
+  .bg-scrim-top {
+    position: absolute; left: 0; top: 0; right: 0; bottom: 0;
+    background: linear-gradient(180deg, rgba(6,9,15,0.78) 0%, rgba(6,9,15,0.38) 18%, rgba(6,9,15,0) 36%);
+  }
+
+  /* —— L2 底部 scrim（契约：SC_SCRIM_BOTTOM）—— */
+  .bg-scrim-bottom {
+    position: absolute; left: 0; top: 0; right: 0; bottom: 0;
+    background: linear-gradient(0deg, rgba(6,9,15,0.97) 0%, rgba(6,9,15,0.92) 26%, rgba(6,9,15,0.60) 48%, rgba(6,9,15,0) 72%);
+  }
+
+  /* —— L3 内容层（内边距契约：上 56 / 右 64 / 下 48 / 左 64）—— */
+  .content {
+    position: absolute; left: 0; top: 0; right: 0; bottom: 0;
+    padding: 56px 64px 48px;
+    display: flex; flex-direction: column;
+  }
+
+  /* —— T1 · 右上品牌图标（104×104，替代原竖排「观测记录」）——
+     ArkTS: Image($r('app.media.app_icon'))，圆角 24，x=912 / y=56。 */
+  .zone-brand {
+    position: absolute; top: 56px; right: 64px;
+    width: 104px; height: 104px; border-radius: 24px;
+    background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(143,193,233,0.28);
+  }
+
+  /* —— T · 顶部信息簇（右上让位 150px 给品牌图标）—— */
+  .zone-t { flex: none; padding-right: 150px; display: flex; flex-direction: column; }
+  .t-title {
+    font-size: 76px; font-weight: 700; line-height: 1.2; color: #FFFFFF; letter-spacing: 1px;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden; word-break: break-word;
+  }
+  .t-time {
+    margin-top: 12px; font-size: 32px; font-weight: 600; line-height: 1.35; color: #8FC1E9;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .t-meta {
+    margin-top: 8px; font-size: 32px; font-weight: 400; line-height: 1.35;
+    color: rgba(255,255,255,0.72);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .t-summary {
+    margin-top: 8px; font-size: 32px; font-weight: 600; line-height: 1.35; color: #8FC1E9;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .t-loc {
+    margin-top: 20px; font-size: 30px; line-height: 1.35; color: rgba(255,255,255,0.72);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .t-loc .loc-city { color: rgba(255,255,255,0.95); }
+
+  /* —— M · 中部留白（题图展示区；ArkTS: Blank() + constraintSize minHeight 320px）—— */
+  .flex-gap { flex: 1 1 auto; min-height: 320px; }
+
+  /* —— B · 底部信息栈 —— */
+  .zone-b { flex: none; display: flex; flex-direction: column; }
+  .b-header {
+    height: 44px; display: flex; align-items: center; justify-content: space-between;
+    font-size: 32px; font-weight: 600; letter-spacing: 4px; color: rgba(255,255,255,0.72);
+  }
+  .b-row {
+    height: 96px; display: flex; align-items: center; gap: 20px;
+    border-bottom: 1px solid rgba(255,255,255,0.10);
+  }
+  .b-row .b-name { font-size: 40px; font-weight: 500; color: rgba(255,255,255,0.92);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .b-row .b-meta { font-size: 30px; color: rgba(255,255,255,0.58); flex: none;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .b-row .b-time { margin-left: auto; flex: none; font-size: 34px; font-weight: 600; color: #8FC1E9; }
+  .b-row .b-sim { flex: none; font-size: 24px; font-weight: 500; color: #8FC1E9; }
+  .b-tail {
+    height: 44px; display: flex; align-items: center;
+    font-size: 30px; color: rgba(255,255,255,0.58);
+  }
+  .b-only-hero {
+    height: 80px; display: flex; align-items: center; justify-content: center;
+    font-size: 28px; color: rgba(255,255,255,0.72);
+  }
+
+  /* B 列表 → QR 间隔 28px */
+  .gap-b-qr { height: 28px; flex: none; }
+
+  /* —— B3 · 二维码主行（360 玻璃框 + 320 冷白衬底 + 292 符号；右列底部 184 下载小码）——
+     .qr-img / .qr-mini-img 的棋盘纹仅为 HTML 占位，不是版型契约；
+     ArkTS 只放 ScanKit 产出的真实 PixelMap，不要叠加装饰方块。
+     半透明玻璃框保留；二维码本体与外层冷白衬底之间不得再出现模块色/黑色边框。 */
+  .qr-row { display: flex; align-items: flex-start; gap: 32px; }
+  .qr-shell {
+    width: 360px; height: 360px; flex: none; border-radius: 28px;
+    background: linear-gradient(150deg, rgba(255,255,255,0.14), rgba(210,230,250,0.04));
+    border: 1px solid rgba(143,193,233,0.32);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .qr-tile {
+    width: 320px; height: 320px; flex: none; border-radius: 20px;
+    background: #F4F8FD; position: relative; overflow: hidden;
+  }
+  .qr-tile .qr-img {
+    position: absolute; left: 14px; top: 14px; width: 292px; height: 292px;
+    /* ScanKit 产物裁到符号后的占位（HTML 用棋盘纹模拟） */
+    background: repeating-conic-gradient(#101A2B 0% 25%, #F4F8FD 0% 50%) 0 0 / 24px 24px;
+  }
+  .qr-tile .qr-corner { position: absolute; width: 56px; height: 56px;
+    border: 9px solid #101A2B; border-radius: 6px; background: #F4F8FD; }
+  .qr-tile .qr-corner.tl { left: 8px; top: 8px; }
+  .qr-tile .qr-corner.tr { right: 8px; top: 8px; }
+  .qr-tile .qr-corner.bl { left: 8px; bottom: 8px; }
+  .qr-text { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .qr-app { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .qr-app-icon { width: 52px; height: 52px; flex: none; border-radius: 12px;
+    background: rgba(255,255,255,0.12); }
+  .qr-app-name { font-size: 34px; font-weight: 600; color: #FFFFFF;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .f-l1 { font-size: 38px; font-weight: 600; color: #FFFFFF; line-height: 1.3; }
+  .f-l2 { font-size: 28px; color: rgba(255,255,255,0.72); line-height: 1.4; }
+  .f-l3 { font-size: 28px; color: #E8B84B; line-height: 1.4; }
+  .qr-download-row { display: flex; align-items: center; gap: 20px; height: 184px; }
+  .qr-mini-shell {
+    width: 184px; height: 184px; flex: none; border-radius: 20px;
+    background: linear-gradient(150deg, rgba(255,255,255,0.12), rgba(210,230,250,0.04));
+    border: 1px solid rgba(143,193,233,0.26);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .qr-mini-tile {
+    width: 160px; height: 160px; flex: none; border-radius: 14px;
+    background: #F4F8FD; position: relative; overflow: hidden;
+  }
+  .qr-mini-img {
+    position: absolute; left: 7px; top: 7px; width: 146px; height: 146px;
+    background: repeating-conic-gradient(#101A2B 0% 25%, #F4F8FD 0% 50%) 0 0 / 12px 12px;
+  }
+  .qr-download-title { font-size: 28px; font-weight: 600; color: rgba(255,255,255,0.92);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .qr-download-sub { font-size: 24px; color: #8FC1E9;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* —— B4 · 基线行（发丝线 + about_app_name 生成行；无版本号）—— */
+  .f-baseline { margin-top: 20px; }
+  .f-divider { display: block; height: 1px; background: rgba(143,193,233,0.18); }
+  .f-bottom-row { margin-top: 14px; display: flex; align-items: center; }
+  .f-generated { font-size: 28px; font-weight: 500; color: rgba(255,255,255,0.85); letter-spacing: 2px; }
+
+  /* ============================================================
+     ↑↑↑ 分享卡本体结束 ↑↑↑
+     ============================================================ */
+
+  /* 降级形态演示用的变体（不属版型契约，仅演示状态） */
+  .qr-failed-tile {
+    width: 320px; height: 320px; flex: none; border-radius: 20px;
+    background: rgba(6,9,15,0.55); border: 1px solid rgba(143,193,233,0.18);
+    display: flex; align-items: center; justify-content: center; text-align: center;
+    font-size: 28px; color: rgba(255,255,255,0.72); line-height: 1.6; padding: 28px;
+  }
+  .demo-photo { position: relative; width: 420px; height: 220px; overflow: hidden; border-radius: 12px; }
+</style>
+</head>
+<body>
+
+<header class="doc-header">
+  <h1>观测记录分享图 · 构图版型契约 v2.2（无边界 · 题图全出血 · 1080×2160）</h1>
+  <p>
+    配套设计：<code>OBSERVING-LIST-RECORD-SHARE.md</code> §8.6–§8.9。本文件为 §8.9 所指「版型契约」：
+    ArkTS <code>ObservingShareCard</code>（S4）的分层/分区结构、尺寸、字号、配色以本文件为准，
+    仅字体渲染允许 ±2% 视觉偏差。v2.2 要点：<b>主目标题图作整卡底图全出血</b>（cover 中心裁切，无画框），
+    文字直接叠图，顶部/底部双 scrim 压暗；左上主标题 = 天体名，副标题 = 记录时间 + 类型/星等/星座，
+    “本次记录 N 条已观测”独立成行；下接地点行（城市/县名 · 海拔 · GPS 坐标）；右上角 App 图标；
+    中部留白展示题图；底部信息栈 = 其他观测目标（≤5 行 + 尾行）+ 双二维码（导入 + 应用市场下载）+ 基线（页脚）。
+    画布 <code>1080 × 2160 px</code>（componentSnapshot 产物尺寸）；ArkTS 侧尺寸一律 px 字符串。
+    全部文案走 i18n（键名见实施说明），示例数据仅作演示。
+  </p>
+</header>
+
+<!-- ======================= v1 → v2 映射 ======================= -->
+<section class="doc-section">
+  <h2>v1（A–F 六区卡片）→ v2（无边界全出血）映射</h2>
+  <table class="doc">
+    <tr><th>v1</th><th>v2</th></tr>
+    <tr><td>A 品牌头（mark + wordmark + 版本）</td><td>拆解：wordmark + 版本 → <b>B4 基线行</b>；「观测记录」主标题 → <b>T1 右上 App 图标</b></td></tr>
+    <tr><td>B 标题块（观测记录 / 日期 · N 条）</td><td>T2 主标题改为<b>天体显示名</b>；日期并入 T3 时间行；「本次记录 N 条已观测」→ <b>T4b 独立行</b></td></tr>
+    <tr><td>C 地点药丸（描边圆角条）</td><td>T5 地点行（<b>去药丸底</b>，纯文字叠图；海拔在坐标前）</td></tr>
+    <tr><td>D hero 图框（520 圆角卡）+ D2 信息行</td><td>图 → <b>L0 整卡底图</b>（全出血 cover）；信息 → T3/T4；时间徽章取消</td></tr>
+    <tr><td>E 记录列表（表头 + ≤5 行 + 尾行）</td><td>B1/B2（结构不变，行分隔发丝线保留；字号上调、行高 96）</td></tr>
+    <tr><td>F 二维码底栏（QR 主行 + 基线）</td><td>B3/B4（QR 玻璃框 + 冷白衬底；右列底部加应用市场下载小码；基线只保留生成行）</td></tr>
+  </table>
+</section>
+
+<!-- ======================= Token 表（配色/字号契约） ======================= -->
+<section class="doc-section">
+  <h2>配色 Token（固定 · 不随夜间模式）</h2>
+  <table class="doc">
+    <tr><th>Token</th><th>ArkTS 值（#AARRGGBB / rgba）</th><th>CSS 等价</th><th>用途</th></tr>
+    <tr><td><code>SC_TITLE</code></td><td><span class="swatch" style="background:#FFFFFF"></span><code>#FFFFFFFF</code></td><td><code>#FFFFFF</code></td><td>T2 主标题（题图上取纯白，最大对比）</td></tr>
+    <tr><td><code>SC_TEXT</code></td><td><code>#EBFFFFFF</code></td><td><code>rgba(255,255,255,0.92)</code></td><td>主文字（行名称、QR 行 1、下载行 1）</td></tr>
+    <tr><td><code>SC_SUB</code></td><td><code>#B8FFFFFF</code></td><td><code>rgba(255,255,255,0.72)</code></td><td>次文字（时间/元信息/地点行、表头、QR 行 2）</td></tr>
+    <tr><td><code>SC_SUB_DIM</code></td><td><code>#94FFFFFF</code></td><td><code>rgba(255,255,255,0.58)</code></td><td>弱文字（行元信息、尾行、基线 caption）</td></tr>
+    <tr><td><code>SC_ACCENT_BRIGHT</code></td><td><span class="swatch" style="background:#8FC1E9"></span><code>#FF8FC1E9</code></td><td><code>#8FC1E9</code></td><td>时间文字、summary 行、下载行 2（与 <code>nmAccent()</code> 日间值同源）</td></tr>
+    <tr><td><code>SC_WARN</code></td><td><span class="swatch" style="background:#E8B84B"></span><code>#FFE8B84B</code></td><td><code>#E8B84B</code></td><td>截断提示文字（QR 行 3）</td></tr>
+    <tr><td><code>SC_QR_PAD</code></td><td><span class="swatch" style="background:#F4F8FD"></span><code>#FFF4F8FD</code></td><td><code>#F4F8FD</code></td><td>二维码冷白衬底（保证静区对比度；必须不透明）</td></tr>
+    <tr><td><code>SC_QR_SHELL</code></td><td><code>rgba(255,255,255,0.14)</code> → <code>rgba(210,230,250,0.04)</code></td><td>150° 线性渐变</td><td>二维码外层玻璃卡片（半透明；星空可透出，但不覆盖 QR 模块）</td></tr>
+    <tr><td><code>SC_QR_SHELL_BORDER</code></td><td><code>rgba(143,193,233,0.32)</code> / <code>0.26</code></td><td>同左</td><td>大 / 小二维码玻璃框 1px 描边</td></tr>
+    <tr><td><code>SC_SURFACE</code></td><td><code>rgba(6,9,15,0.55)</code></td><td>同左</td><td>QR 失败占位底</td></tr>
+    <tr><td><code>SC_HAIRLINE</code></td><td><code>rgba(255,255,255,0.10)</code></td><td>同左</td><td>记录行分隔线</td></tr>
+    <tr><td><code>SC_HAIRLINE_ACCENT</code></td><td><code>rgba(143,193,233,0.18)</code></td><td>同左</td><td>基线分隔线（冷蓝，和二维码玻璃框同色系）</td></tr>
+    <tr><td><code>SC_SCRIM_BASE</code></td><td><span class="swatch" style="background:#06090F"></span><code>#FF06090F</code></td><td><code>#06090F</code></td><td>scrim 基色（深空黑蓝，非纯黑，品牌同源）</td></tr>
+    <tr><td><code>SC_SCRIM_TOP</code></td><td>—</td><td><code>linear-gradient(180deg, rgba(6,9,15,0.78) 0%, rgba(6,9,15,0.38) 18%, rgba(6,9,15,0) 36%)</code></td><td>L1 顶部压暗（ArkTS 写法见实施说明）</td></tr>
+    <tr><td><code>SC_SCRIM_BOTTOM</code></td><td>—</td><td><code>linear-gradient(0deg, rgba(6,9,15,0.97) 0%, rgba(6,9,15,0.92) 26%, rgba(6,9,15,0.60) 48%, rgba(6,9,15,0) 72%)</code></td><td>L2 底部压暗</td></tr>
+    <tr><td><code>SC_BG_TOP / MID / BOTTOM</code></td><td><span class="swatch" style="background:#0C1220"></span><code>#FF0C1220</code> / <span class="swatch" style="background:#101A2B"></span><code>#FF101A2B</code> / <span class="swatch" style="background:#0A0F1C"></span><code>#FF0A0F1C</code></td><td>同左</td><td><b>最终回退底图</b>渐变（题图与 fallback 资源均不可用时）</td></tr>
+    <tr><td><code>SC_NEBULA_BLUE / GOLD</code></td><td><code>rgba(143,193,233,0.50)</code> / <code>rgba(232,184,75,0.13)</code></td><td>同左</td><td>题图占位/默认插画的星云辉光（仅 placeholder/fallback 插画；纯渐变回退不含）</td></tr>
+  </table>
+
+  <h2 style="margin-top:26px">字号阶（px · HarmonyOS Sans）</h2>
+  <table class="doc">
+    <tr><th>元素</th><th>字号/字重</th><th>行高</th><th>附加</th></tr>
+    <tr><td>T1 品牌图标</td><td>104×104</td><td>—</td><td>圆角 24；替代原竖排「观测记录」，无文字</td></tr>
+    <tr><td>T2 主标题</td><td>76 / 700</td><td>1.2</td><td>SC_TITLE 纯白；最多 2 行，第 3 行省略（区宽 802 = 1080 − 64×2 − 150）</td></tr>
+    <tr><td>T3 时间行</td><td>32 / 600</td><td>1.35</td><td>SC_ACCENT_BRIGHT；单行省略</td></tr>
+    <tr><td>T4 元信息行</td><td>32 / 400</td><td>1.35</td><td>SC_SUB；仅类型 · 星等 · 星座；单行省略</td></tr>
+    <tr><td>T4b summary 行</td><td>32 / 600</td><td>1.35</td><td>SC_ACCENT_BRIGHT；最多 2 行；独立成行</td></tr>
+    <tr><td>T5 地点行</td><td>30 / 400</td><td>1.35</td><td>SC_SUB；城市/县名 rgba(255,255,255,0.95)；顺序 地点 · 海拔 · 坐标；单行省略</td></tr>
+    <tr><td>B1 表头</td><td>32 / 600</td><td>—</td><td>letter-spacing 4，SC_SUB；行高 44</td></tr>
+    <tr><td>B2 行名称</td><td>40 / 500</td><td>—</td><td>SC_TEXT；超宽省略；行高 96</td></tr>
+    <tr><td>B2 行元信息</td><td>30 / 400</td><td>—</td><td>SC_SUB_DIM；超宽省略</td></tr>
+    <tr><td>B2 行时间</td><td>34 / 600</td><td>—</td><td>SC_ACCENT_BRIGHT</td></tr>
+    <tr><td>B2t 尾行</td><td>30 / 400</td><td>—</td><td>SC_SUB_DIM；行高 44</td></tr>
+    <tr><td>S2 空形态行</td><td>28 / 400</td><td>—</td><td>SC_SUB，居中；行高 80</td></tr>
+    <tr><td>B3 行 1</td><td>38 / 600</td><td>1.3</td><td>SC_TITLE</td></tr>
+    <tr><td>B3 行 2 / 行 3</td><td>28 / 400</td><td>1.4</td><td>行 2 = SC_SUB；行 3 = SC_WARN（仅截断时）</td></tr>
+    <tr><td>B3 下载行 1 / 行 2</td><td>28 / 600 · 24 / 400</td><td>1.35</td><td>行 1 = SC_TEXT；行 2 = SC_ACCENT_BRIGHT</td></tr>
+    <tr><td>B4 生成行</td><td>28 / 500</td><td>—</td><td>SC_TEXT，letter-spacing 2；无版本号</td></tr>
+  </table>
+</section>
+
+<!-- ======================= 分层与分区契约 ======================= -->
+<section class="doc-section">
+  <h2>分层与分区契约（自上而下；内容层内边距 56 / 64 / 64 / 48）</h2>
+  <table class="doc">
+    <tr><th>层/区</th><th>内容</th><th>高度（px）</th><th>绑定（ShareCardModel）</th></tr>
+    <tr><td>L0</td><td>题图全出血 cover 中心裁切（优先级 §8.7；HTML 以渐变+星点占位）</td><td>2160 全幅</td><td><code>hero.imagePath / imageKind</code></td></tr>
+    <tr><td>L1</td><td>顶部 scrim（SC_SCRIM_TOP）</td><td>全幅</td><td>—（固定）</td></tr>
+    <tr><td>L2</td><td>底部 scrim（SC_SCRIM_BOTTOM）</td><td>全幅</td><td>—（固定）</td></tr>
+    <tr><td>T1</td><td>右上 App 图标（104×104，替代竖排「观测记录」）</td><td>104（浮层）</td><td><code>$r('app.media.app_icon')</code></td></tr>
+    <tr><td>T2</td><td>主标题 = 天体显示名（最多 2 行，第 3 行省略）</td><td>≤183</td><td><code>hero.displayName</code></td></tr>
+    <tr><td>T3</td><td>副标题 · 时间：全格式记录时间</td><td>43</td><td><code>hero.datetimeText</code>（yyyy年M月d日 HH:mm + 已记录后缀；模拟记录改为「模拟时间」后缀，时间取 observedJd）</td></tr>
+    <tr><td>T4</td><td>副标题 · 信息：类型 · 星等 · 星座</td><td>43</td><td><code>hero.metaText</code></td></tr>
+    <tr><td>T4b</td><td>summary：本次记录 N 条已观测（独立成行）</td><td>43</td><td><code>summaryText</code>（obs_share_count）</td></tr>
+    <tr><td>T5</td><td>地点行：📍 城市/县（GPS）· 海拔 N m · 坐标</td><td>40</td><td><code>locationLine</code>（§7 来源分派 / §7.1 GPS 县名）</td></tr>
+    <tr><td>M</td><td>中部留白（题图展示区，flex 吸收剩余）</td><td>≥320（满载≈540–630）</td><td>ArkTS：<code>Blank()</code> + <code>constraintSize({ minHeight: '320px' })</code></td></tr>
+    <tr><td>B1</td><td>表头：其他观测目标 | 记录时间</td><td>44</td><td>i18n <code>obs_share_list_header</code> / <code>obs_share_list_col_time</code></td></tr>
+    <tr><td>B2</td><td>其他观测目标行：名称 + 元信息 + 时间（hero 除外，时间升序，≤5 行；模拟记录在时间前加 24px「模拟」徽标）</td><td>≤480</td><td><code>records[]</code>（<code>displayName / metaText / timeText / simulated</code>）</td></tr>
+    <tr><td>B2t</td><td>尾行「…另有 N 条未展示」</td><td>44</td><td><code>recordOverflowCount</code>（<code>obs_share_list_more</code>）</td></tr>
+    <tr><td>—</td><td>间隔 B2t → B3</td><td>28</td><td>—</td></tr>
+    <tr><td>B3</td><td>二维码主行：360 玻璃框 + 320 冷白衬底（符号 292，单边 14px）+ 右侧导入文案；右列底部 184 玻璃框 + 160 衬底（下载符号 146，单边 7px）</td><td>360（含截断提示约 448）</td><td><code>qr.pixelMap / qrPartialText / downloadQrPixelMap</code>（§8.8）</td></tr>
+    <tr><td>B4</td><td>基线：发丝线 + 生成行（无 wordmark/版本）</td><td>≈73</td><td>i18n <code>obs_share_generated_by</code>（%1 = about_app_name）</td></tr>
+  </table>
+  <p style="font-size:13px; color:#8FA0BC; margin-top:12px; line-height:1.8">
+    高度预算：T 簇合计 ≈308（单行标题）/ ≈399（两行标题）；B 满载（表头 + 5 行 + 尾行 + 间隔 + QR + 基线）≈1029（无截断提示）/ ≈1117（有截断提示）；
+    M = 2160 − 56 − 48 − T − B ≈ <b>540–720</b>（题图呼吸区；两行标题 + 截断提示取下限，一行标题 + 无提示取上限）。B 空态（S2）时 M 相应增大，B3/B4 仍锚底。<br>
+    行数规则：hero 以外的已观测目标（时间升序）最多展示 <b>5 行</b>；更多时展示 5 行 + 尾行。
+    时间格式 = <code>formatObservedTime</code>（§5.2：同日 HH:mm / 同年 MM-dd HH:mm / 跨年 yyyy-MM-dd HH:mm）；
+    T3 时间行为全格式（分享图脱离会话语境，必须含日期）。
+  </p>
+</section>
+
+<!-- ======================= 主形态演示（1080×2160 原尺寸） ======================= -->
+<section class="doc-section">
+  <h2>主形态演示（1:1 原尺寸 · 题图有贴图 · 5 行 + 截断尾行 = B 满载状态）</h2>
+</section>
+<div class="stage">
+  <div class="share-card" id="observing-share-card">
+
+    <!-- L0 · 底图（题图全出血；ArkTS: Image(hero.imagePath).objectFit(Cover)） -->
+    <div class="bg-photo photo-bg" data-bind="model.hero">
+      <!-- imageKind: 'upload' 用户上传 | 'texture' DSO 贴图 | 'fallback' 默认插画 | 'gradient' 最终回退。
+           来源优先级 §8.7；布局不随来源变化。 -->
+      <div class="photo-note">题图全出血底图 · cover 中心裁切（§8.7）</div>
+    </div>
+
+    <!-- L1 / L2 · 双 scrim（固定，无绑定） -->
+    <div class="bg-scrim-top"></div>
+    <div class="bg-scrim-bottom"></div>
+
+    <!-- L3 · 内容层 -->
+    <div class="content">
+
+      <!-- T1 · 右上品牌图标（替代原竖排「观测记录」） -->
+      <div class="zone-brand" data-bind="i18n:about_app_name" title="Stellarium·星象仪"></div>
+
+      <!-- T · 顶部信息簇 -->
+      <section class="zone-t">
+        <h1 class="t-title" data-bind="model.hero.displayName">仙女座星系 M 31</h1>
+        <p class="t-time" data-bind="model.hero.datetimeText">2026年10月24日 21:47 已记录</p>
+        <p class="t-meta" data-bind="model.hero.metaText">星系 · 星等 3.4 · 英仙座</p>
+        <p class="t-summary" data-bind="model.summaryText">本次记录 8 条已观测</p>
+        <p class="t-loc" data-bind="model.locationLine">
+          📍&nbsp;<span class="loc-city">南京</span>&nbsp;·&nbsp;海拔 12 m&nbsp;·&nbsp;N32.06° E118.78°
+        </p>
+      </section>
+
+      <!-- M · 中部留白（题图展示区） -->
+      <div class="flex-gap"></div>
+
+      <!-- B · 底部信息栈 -->
+      <section class="zone-b" data-bind="model.records">
+        <div class="b-header">
+          <span data-bind="i18n:obs_share_list_header">其他观测目标</span>
+          <span data-bind="i18n:obs_share_list_col_time">记录时间</span>
+        </div>
+        <div class="b-row">
+          <span class="b-name">土星</span><span class="b-meta">行星 · 星等 0.7</span>
+          <span class="b-time">10-24 21:58</span>
+        </div>
+        <div class="b-row">
+          <span class="b-name">猎户座大星云 M 42</span><span class="b-meta">星云 · 星等 4.0</span>
+          <span class="b-sim">模拟</span>
+          <span class="b-time">10-24 22:15</span>
+        </div>
+        <div class="b-row">
+          <span class="b-name">昴星团 M 45</span><span class="b-meta">疏散星团 · 星等 1.6</span>
+          <span class="b-time">10-24 22:31</span>
+        </div>
+        <div class="b-row">
+          <span class="b-name">彗星 C/2026 X1</span><span class="b-meta">自定义 · J2000 01h12m +07°34′</span>
+          <span class="b-time">10-24 23:02</span>
+        </div>
+        <div class="b-row">
+          <span class="b-name">双子座 ε</span><span class="b-meta">恒星 · 星等 3.0</span>
+          <span class="b-time">10-24 23:18</span>
+        </div>
+        <div class="b-tail" data-bind="model.recordOverflowCount">…另有 2 条未展示</div>
+
+        <div class="gap-b-qr"></div>
+
+        <!-- B3 · 二维码主行（玻璃外框 + 冷白衬底；右侧底部为应用市场下载小码） -->
+        <div class="qr-row" data-bind="model.qr">
+          <div class="qr-shell" data-bind="model.qr.pixelMap">
+            <div class="qr-tile">
+              <!-- ScanKit 产物裁到符号后置于 320 冷白衬底，单边 14px。HTML 以棋盘纹占位，不要实现装饰角 -->
+              <div class="qr-img"></div>
+              <div class="qr-corner tl"></div><div class="qr-corner tr"></div><div class="qr-corner bl"></div>
+            </div>
+          </div>
+          <div class="qr-text">
+            <div class="qr-app">
+              <span class="qr-app-icon"></span>
+              <span class="qr-app-name" data-bind="i18n:about_app_name">Stellarium·星象仪</span>
+            </div>
+            <p class="f-l1" data-bind="i18n:obs_share_qr_hint">扫码导入观测列表</p>
+            <p class="f-l2" data-bind="i18n:obs_share_qr_sub">Stellarium 桌面版 · 观测列表兼容</p>
+            <!-- f-l3 仅在 QR 截断时出现（obs_qr_partial），主演示为全量，不显示 -->
+            <div class="qr-download-row" data-bind="model.downloadQrPixelMap">
+              <div class="qr-mini-shell">
+                <div class="qr-mini-tile"><div class="qr-mini-img"></div></div>
+              </div>
+              <div class="qr-download-text">
+                <span class="qr-download-title" data-bind="i18n:obs_share_download_title">扫码下载 App</span>
+                <span class="qr-download-sub" data-bind="i18n:obs_share_download_sub">华为应用市场</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- B4 · 基线行 -->
+        <div class="f-baseline">
+          <span class="f-divider"></span>
+          <div class="f-bottom-row">
+            <span class="f-generated" data-bind="i18n:obs_share_generated_by">Stellarium·星象仪 生成</span>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</div>
+<p class="stage-note">↑ 1:1 原尺寸（浏览器窗口不足时可缩放查看；快照产物即此 1080×2160 布局）。示例 = 「本次记录 8 条已观测」：hero（M 31，题图即底图）+ 5 行 + 尾行 2 条 + 导入码 + 应用市场下载小码。</p>
+
+<!-- ======================= 降级 / 变体形态 ======================= -->
+<section class="doc-section">
+  <h2>降级与变体形态（版型契约的合法状态）</h2>
+  <div class="snippets">
+
+    <div class="snippet-card">
+      <h3>S0 · T5 GPS 县一级名称（§7.1）</h3>
+      <p class="desc">观测点来源为 GPS（用户主动定位）时，逆地理编码取「县一级行政区划名」
+        （<code>subLocality</code>，空则 <code>locality</code> 市名），名称后标注「（GPS）」；
+        失败 / 离线 / 不支持则回退本地城市库，再回退仅坐标（静默，不弹错）。字级与行高不变。</p>
+      <div class="demo">
+        <div class="t-loc">📍&nbsp;<span class="loc-city">栖霞区</span>（GPS）&nbsp;·&nbsp;N32.06° E118.78°&nbsp;·&nbsp;海拔 12 m</div>
+      </div>
+    </div>
+
+    <div class="snippet-card">
+      <h3>S1 · T5 无城市名</h3>
+      <p class="desc">城市名缺失（引擎 name 空 + 城市库反查未命中 ≤0.5°）时仅显示坐标与海拔；
+        非地球地点只显示引擎名，不做城市反查（§7）。字级与行高不变。</p>
+      <div class="demo">
+        <div class="t-loc">📍&nbsp;N32.06° E118.78°&nbsp;·&nbsp;海拔 12 m</div>
+      </div>
+    </div>
+
+    <div class="snippet-card">
+      <h3>S2 · B 区空形态（仅主目标已观测）</h3>
+      <p class="desc">hero 是本次唯一已观测目标时，B1 表头与 B2 行隐藏，代之以居中提示行（高 72），
+        M 留白相应增大，B3/B4 仍锚底。</p>
+      <div class="demo">
+        <div class="b-only-hero">— 本次仅记录主目标 —</div>
+      </div>
+    </div>
+
+    <div class="snippet-card">
+      <h3>S3 · B3 QR 截断（obs_qr_partial）</h3>
+      <p class="desc">已知目标只写 designation（约 25 B/条）；自定义目标写 designation/name/type/ra/dec
+        （约 115 B/条，3 条+固定开销约 504 B）且最多 3 条。超过 700 UTF-8 字节预算时按「主目标 → 自定义（≤3）→ 已知」
+        对象级截断，行 3 以 SC_WARN 显示（§8.8）。QR 瓦片与行 1 / 行 2 不变；不要截断 JSON 字符串。</p>
+      <div class="demo">
+        <div class="qr-row">
+          <div class="qr-tile"><div class="qr-img"></div>
+            <div class="qr-corner tl"></div><div class="qr-corner tr"></div><div class="qr-corner bl"></div>
+          </div>
+          <div class="qr-text">
+            <p class="f-l1">扫码导入观测列表</p>
+            <p class="f-l2">Stellarium 桌面版 · 观测列表兼容</p>
+            <p class="f-l3">二维码含 8 / 共 12 条（自定义目标 ≤3）· 完整请导出 JSON</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="snippet-card">
+      <h3>S4 · B3 QR 生成失败</h3>
+      <p class="desc">ScanKit 生成失败时白瓦片整块替换为 SC_SURFACE 占位 + 提示文案，
+        不阻塞整图导出（§8.6 第 7 条）。行 1 / 行 2 保留。</p>
+      <div class="demo">
+        <div class="qr-row">
+          <div class="qr-failed-tile">二维码生成失败<br>请使用 JSON 导出</div>
+          <div class="qr-text">
+            <p class="f-l1">扫码导入观测列表</p>
+            <p class="f-l2">Stellarium 桌面版 · 观测列表兼容</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="snippet-card">
+      <h3>S5 · L0 底图降级（四级链）</h3>
+      <p class="desc">底图来源链（§8.7）：用户上传图 &gt; 本地 DSO 贴图 &gt;
+        <code>app.media.observing_share_fallback</code> 深空插画（1280×720）&gt;
+        <b>深空渐变</b>（贴图与资源均解码失败时的最终回退，纯渐变无图片）。
+        <b>布局、分区、文字在任何一级都不变</b>——降级只换 L0 图源；cover 中心裁切保证任意横竖比素材可用。</p>
+      <div class="demo">
+        <div class="demo-photo photo-bg">
+          <div class="photo-note" style="top:44%">observing_share_fallback / 深空渐变 · cover 全出血</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ======================= 实施说明 ======================= -->
+<section class="doc-section">
+  <h2>实施说明（ArkTS 映射）</h2>
+  <table class="doc">
+    <tr><th>项</th><th>契约</th></tr>
+    <tr><td>组件</td><td><code>ObservingShareCard</code>（<code>panels/object/ObservingShareCard.ets</code>，纯展示 <code>@Component</code>，V1 <code>@Prop</code> 接 ShareCardModel；宿主根 Stack 屏幕外挂载，<code>.id('observing-share-card')</code>，§8.6）</td></tr>
+    <tr><td>结构</td><td>根 <code>Stack</code> 四层：L0 <code>Image</code>（cover 全幅）→ L1/L2 两个全幅 <code>Column</code>（linearGradient scrim，无内容）→ L3 内容 <code>Column</code>（padding 56/64/48；T 簇 → <code>Blank</code> → B 栈）。T1 品牌图标以 <code>position</code> 叠于 L3 右上（x=912 / y=56）</td></tr>
+    <tr><td>尺寸单位</td><td>全部 px 字符串：<code>.width('1080px')</code> / <code>.fontSize('76px')</code> / <code>.borderRadius('20px')</code>；不用 vp，不做 px2vp 换算（快照按布局像素出图）</td></tr>
+    <tr><td>底图</td><td><code>Image(model.hero.imagePath).objectFit(ImageFit.Cover)</code>，1080×2160 全幅，<b>无圆角无描边</b>（无边界）；<code>onError</code> 按 §8.7 四级链换源（upload → texture → fallback → 渐变），布局不变</td></tr>
+    <tr><td>scrim</td><td>顶部：<code>linearGradient({ angle: 180, colors: [['#C706090F', 0], ['#6106090F', 0.18], ['#0006090F', 0.36]] })</code>；底部：<code>linearGradient({ angle: 180, colors: [['#0006090F', 0.28], ['#9906090F', 0.52], ['#EB06090F', 0.74], ['#F706090F', 1]] })</code>（angle 180 为 top→bottom；底部 stop 是 CSS 0deg 的镜像，逐 stop 与 token 表对齐，S0 截图核对）</td></tr>
+    <tr><td>品牌图标</td><td><code>Image($r('app.media.app_icon'))</code> 104×104、圆角 24、<code>objectFit(Cover)</code>、<code>syncLoad(true)</code>；贴内容右边缘（x=912 / y=56），不显示「观测记录」文字</td></tr>
+    <tr><td>二维码区</td><td>大码：玻璃 360 / 冷白衬底 320 / 符号 292（单边 14px）；小码：玻璃 184 / 衬底 160 / 符号 146（单边 7px）。玻璃外框保留；宿主先识别 ScanKit 模块包围盒、剔除可能画在静区上的模块色框，再重建深蓝黑模块 + 纯白底，禁止 QR 与白底之间出现黑框。下载小码内容 <code>APPGALLERY_APP_URL</code>；生成失败或 <code>OFFLINE_APPGALLERY_BUILD</code> 时隐藏该行</td></tr>
+    <tr><td>弹性间隔</td><td>T 簇与 B 栈之间 <code>Blank()</code>，<code>.constraintSize({ minHeight: '320px' })</code>（M 中部留白 = 题图呼吸区）</td></tr>
+    <tr><td>超宽省略</td><td>T2/T3/T4/T5 与 B2 行名称/元信息全部 <code>.textOverflow({ overflow: TextOverflow.Ellipsis })</code> + <code>.maxLines(1)</code>（高度预算恒定的前提）</td></tr>
+    <tr><td>QR</td><td>ScanKit <code>generateBarcode.createBarcode(content, { scanType: scanCore.ScanType.QR_CODE, width: 584, height: 584, margin: 1, level: LEVEL_M })</code>（小码 292）产物先识别模块包围盒，重建为深蓝黑模块 + 纯白底的 PixelMap 并缩放到 292/146，置于 320/160 冷白衬底（SC_QR_PAD）内居中，单边 14/7px；白衬底为扫码对比度功能件，保留圆角 20/14。已知目标只写 <code>designation</code>；自定义目标写 <code>designation/name/type/ra/dec</code> 且最多 3 条。字节预算 700（UTF-8），超限按对象级截断；HTML 的棋盘纹/角块仅占位，ArkTS 不实现</td></tr>
+    <tr><td>i18n 键（本版型新增，已登记设计文档 §10）</td><td><code>obs_share_list_header</code>（B1 左）/ <code>obs_share_list_col_time</code>（B1 右）/ <code>obs_share_list_more</code>（B2t 尾行）/ <code>obs_share_count</code>（T4b 独立行）/ <code>obs_share_qr_hint</code>（行 1）/ <code>obs_share_qr_sub</code>（行 2）/ <code>obs_share_download_title</code> / <code>obs_share_download_sub</code>（下载小码）/ <code>obs_share_only_hero</code>（S2）/ <code>obs_share_qr_failed</code>（S4）/ <code>obs_share_generated_by</code>（B4）/ <code>obs_time_simulated_short</code>（B2 模拟徽标）/ <code>obs_share_simulated_suffix</code>（T3 模拟后缀）；截断行 3 复用 <code>obs_qr_partial</code>；<code>obs_share_title</code> 仅为旧版兼容保留</td></tr>
+    <tr><td>数据装配</td><td><code>ObservingListController.buildShareCardModel()</code>：已观测（时间升序）→ hero（heroKey 或最早 observedAt，§8.7）+ <code>datetimeText</code>（全格式）+ <code>summaryText</code>（本次记录 N 条已观测）+ 其余 ≤5 行 + overflow 计数；地点快照 §7/§7.1；QR 先行生成 §8.8。图片先解码为 PixelMap；快照走 <code>getUIContext().getComponentSnapshot().get(id,{waitUntilRenderFinished:true})</code>，完成后释放 PixelMap/Packer</td></tr>
+    <tr><td>验证</td><td>设计文档 §13 验证项 9：产物 1080×2160、题图全出血 + T/M/B 齐全、summary 独立行 + 海拔行、双二维码可解码（含 JPEG 80% 压缩后）、与本 HTML 对照走查（±2% 字体渲染容差）；降级形态逐一对 S0–S5；极端亮图 scrim 可读性随项 9 回归</td></tr>
+  </table>
+</section>
+
+</body>
+</html>

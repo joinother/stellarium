@@ -10379,6 +10379,46 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			return result;
 		}
 
+		// Observing-list share hero: render the sky around a target into a
+		// fixed-size offscreen PNG at the recorded Julian Day. JSON payload:
+		// {name, raHours, decDegrees, jd, marginPercent, width, height, satellite}
+		if (commandName == "captureObservingHero")
+		{
+			QJsonParseError parseError;
+			const QJsonDocument payloadDoc = QJsonDocument::fromJson(arg.toUtf8(), &parseError);
+			if (parseError.error != QJsonParseError::NoError || !payloadDoc.isObject())
+			{
+				result["ok"] = false;
+				result["error"] = "invalid JSON payload";
+				return result;
+			}
+			const QJsonObject options = payloadDoc.object();
+			const int width = options.value("width").toInt(1080);
+			const int height = options.value("height").toInt(1920);
+			const double jd = options.value("jd").toDouble(qQNaN());
+			const QString targetName = options.value("name").toString();
+			const double raHours = options.value("raHours").toDouble(qQNaN());
+			const double decDegrees = options.value("decDegrees").toDouble(qQNaN());
+			const double marginPercent = options.value("marginPercent").toDouble(80.0);
+			const double centerYRatio = options.value("centerYRatio").toDouble(0.37);
+			const bool satellite = options.value("satellite").toBool(false);
+
+			const QString exportDir = StelFileMgr::getUserDir() + "/screenshot-export";
+			if (!QDir().mkpath(exportDir))
+			{
+				result["ok"] = false;
+				result["error"] = "could not create capture directory";
+				return result;
+			}
+			const QString outputPath = QDir(exportDir).filePath("observing-hero.png");
+			QJsonObject captureResult;
+			StelMainView::getInstance().captureOhosSkyHero(width, height, outputPath, jd,
+				targetName, raHours, decDegrees, marginPercent, centerYRatio, satellite, captureResult);
+			for (auto it = captureResult.constBegin(); it != captureResult.constEnd(); ++it)
+				result[it.key()] = it.value();
+			return result;
+		}
+
 		if (commandName == "searchObject")
 		{
 			if (!objectMgr)
@@ -13150,6 +13190,63 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			return result;
 		}
 
+		// convertCoords - convert of-date equatorial or hour-angle coordinates to J2000.
+		// arg: "<mode>|<value1>|<value2>"; mode = "date" (RA hours of date) or
+		// "hourangle" (hour angle hours, west-positive); value2 = Dec degrees of date.
+		if (commandName == "convertCoords")
+		{
+			StelCore* core = StelApp::getInstance().getCore();
+			if (!core)
+			{
+				result["error"] = "core not ready";
+				return result;
+			}
+			const QStringList parts = arg.split('|');
+			if (parts.size() < 3)
+			{
+				result["error"] = "convertCoords expects mode|value1|value2";
+				return result;
+			}
+			const QString mode = parts[0].trimmed().toLower();
+			bool okValue1 = false, okValue2 = false;
+			const double value1 = parts[1].toDouble(&okValue1);
+			const double value2 = parts[2].toDouble(&okValue2);
+			if (!okValue1 || !okValue2 || !std::isfinite(value1) || !std::isfinite(value2))
+			{
+				result["error"] = "convertCoords values are not finite numbers";
+				return result;
+			}
+			double raDateHours = 0.0;
+			if (mode == QStringLiteral("date"))
+			{
+				raDateHours = value1;
+			}
+			else if (mode == QStringLiteral("hourangle"))
+			{
+				// getLocalSiderealTime() returns radians: 2*pi rad = 24 h.
+				const double lstHours = core->getLocalSiderealTime() * 12.0 / M_PI;
+				raDateHours = std::fmod(lstHours - value1 + 24.0, 24.0);
+			}
+			else
+			{
+				result["error"] = "convertCoords mode must be date or hourangle";
+				return result;
+			}
+			const double raRad = raDateHours * M_PI / 12.0;
+			const double decRad = value2 * M_PI / 180.0;
+			Vec3d equOfDate;
+			StelUtils::spheToRect(raRad, decRad, equOfDate);
+			const Vec3d j2000 = core->equinoxEquToJ2000(equOfDate, StelCore::RefractionOff);
+			double raJ2000Rad = 0.0, decJ2000Rad = 0.0;
+			StelUtils::rectToSphe(&raJ2000Rad, &decJ2000Rad, j2000);
+			double raJ2000Hours = raJ2000Rad * 12.0 / M_PI;
+			if (raJ2000Hours < 0.0)
+				raJ2000Hours += 24.0;
+			result["ok"] = true;
+			result["raJ2000Hours"] = raJ2000Hours;
+			result["decJ2000Degrees"] = decJ2000Rad * 180.0 / M_PI;
+			return result;
+		}
 
 	// getScriptList
 		if (commandName == "getScriptList")
@@ -15632,6 +15729,14 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			result["jdOfToday"] = jd;
 			result["formattedTime"] = formattedSimulationTime(jd);
 			result["timeRate"] = core->getTimeRate();
+			result["isTimeNow"] = core->getIsTimeNow();
+			// Upstream getIsTimeNow() uses a 1-second tolerance, but the OHOS
+			// render loop can start with a fixed ~1 s offset, which would label
+			// a 1x clock permanently as "simulated". Treat the clock as live
+			// when it is within one minute of system time and running at 1x.
+			const double systemJd = StelUtils::getJDFromSystem();
+			result["isRealtime"] = std::fabs(core->getJD() - systemJd) < 60.0 / 86400.0 &&
+				core->getRealTimeSpeed();
 			result["year"] = year;
 			return result;
 		}
@@ -19333,6 +19438,9 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			result["jde"] = core->getJDE();
 			result["timeRate"] = core->getTimeRate();
 			result["isTimeNow"] = core->getIsTimeNow();
+			const double systemJd = StelUtils::getJDFromSystem();
+			result["isRealtime"] = std::fabs(core->getJD() - systemJd) < 60.0 / 86400.0 &&
+				core->getRealTimeSpeed();
 			result["iso"] = StelUtils::julianDayToISO8601String(core->getJD());
 			result["utcOffset"] = core->getCurrentLocation().getLongitude();
 			return result;
@@ -28749,6 +28857,552 @@ void StelMainView::doScreenshot(void)
 		qCritical() << "Failed to write screenshot to:" << QDir::toNativeSeparators(shotPath.filePath());
 	}
 }
+
+#if defined(__OHOS__)
+// Offscreen sky capture for the observing-list share card. The standard
+// doScreenshot() writes through QGraphicsScene::render(), which is black on the
+// OHOS port because the sky is drawn by renderOhosFrameNow() calling
+// StelApp::draw() straight into the GL framebuffer. This helper therefore binds
+// its own FBO, applies a temporary sky state, calls StelApp::draw() and restores
+// the complete state before returning, so the visible view never flashes.
+bool StelMainView::captureOhosSkyHero(int width, int height, const QString& outputPath,
+	double jd, const QString& targetName, double raHours, double decDegrees,
+	double marginPercent, double centerYRatio, bool satellite, QJsonObject& result)
+{
+	result = QJsonObject();
+	if (!StelApp::isInitialized() || !stelApp || !glWidget || !glWidget->context())
+	{
+		result["ok"] = false;
+		result["error"] = "engine not ready";
+		return false;
+	}
+	if (!std::isfinite(jd))
+	{
+		result["ok"] = false;
+		result["error"] = "invalid jd";
+		return false;
+	}
+	width = qBound(512, width, 2160);
+	height = qBound(512, height, 2160);
+	centerYRatio = qBound(0.2, centerYRatio, 0.8);
+
+	StelCore* core = StelApp::getInstance().getCore();
+	StelMovementMgr* movementMgr = GETSTELMODULE(StelMovementMgr);
+	if (!core || !movementMgr)
+	{
+		result["ok"] = false;
+		result["error"] = "core not ready";
+		return false;
+	}
+	StelObjectMgr& objectMgr = StelApp::getInstance().getStelObjectMgr();
+	StelActionMgr* actionMgr = StelApp::getInstance().getStelActionManager();
+
+	const QString query = targetName.trimmed();
+	StelObjectP target;
+	if (!query.isEmpty())
+	{
+		target = objectMgr.searchByNameI18n(query);
+		if (!target)
+			target = objectMgr.searchByName(query);
+	}
+	const bool hasRaDec = std::isfinite(raHours) && std::isfinite(decDegrees) &&
+		qAbs(raHours) <= 24.0 && qAbs(decDegrees) <= 90.0 && (raHours != 0.0 || decDegrees != 0.0);
+	if (!target && !hasRaDec)
+	{
+		result["ok"] = false;
+		result["error"] = "object not found";
+		result["objectFound"] = false;
+		return false;
+	}
+
+	const QList<StelObjectP> savedSelection = objectMgr.getSelectedObject();
+	const double savedJD = core->getJD();
+	const double savedTimeRate = core->getTimeRate();
+	const Vec3d savedViewDir = movementMgr->getViewDirectionJ2000();
+	const Vec3d savedViewUp = movementMgr->getViewUpVectorJ2000();
+	const double savedFov = movementMgr->getCurrentFov();
+	const bool savedTracking = movementMgr->getFlagTracking();
+	const StelCore::ProjectionType savedProjection = core->getCurrentProjectionType();
+	const StelProjector::StelProjectorParams savedParams = core->getCurrentStelProjectorParams();
+	const qreal savedDpr = StelApp::getInstance().getDevicePixelsPerPixel();
+	const bool savedNightMode = nightModeEffect && nightModeEffect->isEnabled();
+	const bool savedClearSky = core->getFlagClearSky();
+
+	QVector<QPair<QString, bool>> savedActions;
+	auto setActionState = [&](const char* actionId, bool enabled)
+	{
+		if (!actionMgr)
+			return;
+		StelAction* action = actionMgr->findAction(QString::fromLatin1(actionId));
+		if (!action || !action->isCheckable())
+			return;
+		for (const auto& saved : savedActions)
+			if (saved.first == action->getId())
+				return;
+		savedActions.append(qMakePair(action->getId(), action->isChecked()));
+		if (action->isChecked() != enabled)
+			action->setChecked(enabled);
+	};
+
+	Satellites* satellites = static_cast<Satellites*>(
+		StelApp::getInstance().getModuleMgr().getModule(QStringLiteral("Satellites"), true));
+	bool savedSatOrbitLines = false;
+	bool savedSatLabels = false;
+	bool savedSatHints = false;
+	bool savedSatHideInvisible = false;
+	if (satellites)
+	{
+		savedSatOrbitLines = satellites->getFlagOrbitLines();
+		savedSatLabels = satellites->getFlagLabelsVisible();
+		savedSatHints = satellites->getFlagHintsVisible();
+		savedSatHideInvisible = satellites->getFlagHideInvisible();
+	}
+	// Preview orbits expand over ~240 ms; a capture renders the very next frame,
+	// so temporarily force the per-object orbit flag to get the complete
+	// solid-past/dashed-future orbit from Satellite::drawOrbit() immediately.
+	Satellite* satTarget = satellite ? dynamic_cast<Satellite*>(target.data()) : nullptr;
+	const SatFlags savedSatTargetFlags = satTarget ? satTarget->getFlags() : SatFlags();
+
+	// Actions drive the UI and faders, but a capture must switch layers off
+	// immediately (a fade-out would still be visible in the very next frame).
+	// Save/restore the module flags directly as well.
+	LandscapeMgr* landscapeMgr = GETSTELMODULE(LandscapeMgr);
+	StarMgr* starMgr = GETSTELMODULE(StarMgr);
+	NebulaMgr* nebulaMgr = GETSTELMODULE(NebulaMgr);
+	SolarSystem* solarSystem = GETSTELMODULE(SolarSystem);
+	ConstellationMgr* constellationMgr = GETSTELMODULE(ConstellationMgr);
+	const bool savedAtmosphere = landscapeMgr && landscapeMgr->getFlagAtmosphere();
+	const bool savedFog = landscapeMgr && landscapeMgr->getFlagFog();
+	const bool savedLandscape = landscapeMgr && landscapeMgr->getFlagLandscape();
+	const bool savedStarLabels = starMgr && starMgr->getFlagLabels();
+	const bool savedNebulaHints = nebulaMgr && nebulaMgr->getFlagHints();
+	const bool savedNebulaOutlines = nebulaMgr && nebulaMgr->getFlagOutlines();
+	const bool savedSolarLabels = solarSystem && solarSystem->getFlagLabels();
+	const bool savedSolarHints = solarSystem && solarSystem->getFlagHints();
+	const bool savedConstArt = constellationMgr && constellationMgr->getFlagArt();
+	const bool savedConstLines = constellationMgr && constellationMgr->getFlagLines();
+	const bool savedConstLabels = constellationMgr && constellationMgr->getFlagLabels();
+	const bool savedConstBoundaries = constellationMgr && constellationMgr->getFlagBoundaries();
+	const double savedStarLabelsAmount = starMgr ? starMgr->getLabelsAmount() : 0.0;
+	const double savedNebulaLabelsAmount = nebulaMgr ? nebulaMgr->getLabelsAmount() : 0.0;
+	const double savedNebulaHintsAmount = nebulaMgr ? nebulaMgr->getHintsAmount() : 0.0;
+	const double savedSolarLabelsAmount = solarSystem ? solarSystem->getLabelsAmount() : 0.0;
+
+	const auto restoreState = [&]()
+	{
+		for (const auto& saved : savedActions)
+		{
+			if (!actionMgr)
+				break;
+			StelAction* action = actionMgr->findAction(saved.first);
+			if (action && action->isCheckable() && action->isChecked() != saved.second)
+				action->setChecked(saved.second);
+		}
+		if (satellites)
+		{
+			satellites->setFlagOrbitLines(savedSatOrbitLines);
+			satellites->setFlagLabelsVisible(savedSatLabels);
+			satellites->setFlagHintsVisible(savedSatHints);
+			satellites->setFlagHideInvisible(savedSatHideInvisible);
+		}
+		if (landscapeMgr)
+		{
+			landscapeMgr->setFlagAtmosphere(savedAtmosphere);
+			landscapeMgr->setFlagFog(savedFog);
+			landscapeMgr->setFlagLandscape(savedLandscape);
+		}
+		if (starMgr)
+		{
+			starMgr->setFlagLabels(savedStarLabels);
+			starMgr->setLabelsAmount(savedStarLabelsAmount);
+		}
+		if (nebulaMgr)
+		{
+			nebulaMgr->setFlagHints(savedNebulaHints);
+			nebulaMgr->setFlagOutlines(savedNebulaOutlines);
+			nebulaMgr->setLabelsAmount(savedNebulaLabelsAmount);
+			nebulaMgr->setHintsAmount(savedNebulaHintsAmount);
+		}
+		if (solarSystem)
+		{
+			solarSystem->setFlagLabels(savedSolarLabels);
+			solarSystem->setFlagHints(savedSolarHints);
+			solarSystem->setLabelsAmount(savedSolarLabelsAmount);
+		}
+		if (constellationMgr)
+		{
+			constellationMgr->setFlagArt(savedConstArt);
+			constellationMgr->setFlagLines(savedConstLines);
+			constellationMgr->setFlagLabels(savedConstLabels);
+			constellationMgr->setFlagBoundaries(savedConstBoundaries);
+		}
+		if (satTarget)
+		{
+			satTarget->setForceVisibleOrbit(false);
+			satTarget->setFlags(savedSatTargetFlags);
+		}
+		if (savedSelection.isEmpty())
+			objectMgr.setSelectedObject(StelObjectP());
+		else
+			objectMgr.setSelectedObject(savedSelection);
+		if (nightModeEffect)
+			nightModeEffect->setEnabled(savedNightMode);
+		core->setFlagClearSky(savedClearSky);
+		core->setCurrentProjectionType(savedProjection);
+		core->setTimeRate(savedTimeRate);
+		core->setJD(savedJD);
+		core->setCurrentStelProjectorParams(savedParams);
+		StelApp::getInstance().setDevicePixelsPerPixel(savedDpr);
+		movementMgr->setFlagTracking(savedTracking);
+		movementMgr->setFov(savedFov);
+		movementMgr->setViewDirectionJ2000(savedViewDir);
+		movementMgr->setViewUpVectorJ2000(savedViewUp);
+		StelApp::getInstance().update(0.0);
+		requestOhosSceneRepaint();
+	};
+	struct RestoreGuard
+	{
+		std::function<void()> fn;
+		~RestoreGuard()
+		{
+			if (fn)
+				fn();
+		}
+	} restoreGuard{restoreState};
+
+	// Time first: positions/visibility in the capture use the recorded moment.
+	core->setTimeRate(0.0);
+	core->setJD(jd);
+	StelApp::getInstance().update(0.0);
+	// Satellite orbit lines are drawn only for satellites whose per-object
+	// orbitDisplayed/orbitPreview flag is set; selecting the target temporarily
+	// makes the Satellites module raise its preview orbit. Restored afterwards.
+	if (satellite && target)
+	{
+		objectMgr.setSelectedObject(target);
+		if (satTarget)
+		{
+			satTarget->setForceVisibleOrbit(true);
+			SatFlags flags = satTarget->getFlags();
+			flags |= SatOrbit;
+			satTarget->setFlags(flags);
+		}
+		StelApp::getInstance().update(0.0);
+	}
+
+	Vec3d viewDir;
+	double objectDiameterDeg = 0.0;
+	if (target)
+	{
+		viewDir = target->getJ2000EquatorialPos(core);
+		objectDiameterDeg = target->getAngularRadius(core) * 2.0;
+	}
+	else
+	{
+		const double raRad = raHours * M_PI / 12.0;
+		const double decRad = decDegrees * M_PI / 180.0;
+		StelUtils::spheToRect(raRad, decRad, viewDir);
+	}
+	if (!std::isfinite(viewDir[0]) || !std::isfinite(viewDir[1]) || !std::isfinite(viewDir[2]) ||
+		viewDir.normSquared() < 1e-12)
+	{
+		result["ok"] = false;
+		result["error"] = "invalid view direction";
+		return false;
+	}
+	viewDir.normalize();
+
+	// Object size + margin. Planet::getAngularRadius() already uses the ring
+	// outer radius, so Saturn/Uranus rings are never cropped by this framing.
+	const double margin = qBound(0.0, marginPercent, 300.0) / 100.0;
+	double fovDeg = 0.0;
+	if (satellite)
+		fovDeg = 30.0;
+	else if (std::isfinite(objectDiameterDeg) && objectDiameterDeg >= 0.01)
+		fovDeg = objectDiameterDeg * (1.0 + margin);
+	else if (target)
+		fovDeg = target->getCloseViewFov(core);
+	else
+		fovDeg = 20.0;
+	if (!std::isfinite(fovDeg) || fovDeg <= 0.0)
+		fovDeg = 20.0;
+	fovDeg = qBound(0.01, fovDeg, 140.0);
+	// Match the live star chart's night adaptation instead of forcing a fully
+	// dark-adapted eye. LandscapeMgr reports 3.75 + atmosphere luminance while
+	// drawing the normal sky; disabling the atmosphere during the capture would
+	// otherwise leave only 0.001 here and make every star bloom into a white blob.
+	// Satellites keep a slightly brighter field for the 30-degree view.
+	const float captureLuminance = satellite ? 0.05f : 3.75f;
+	// Point-like objects (satellites, stars, small minor bodies) get a selected
+	// reticle in the capture. The 12 px threshold is evaluated at the capture
+	// FOV so planets/DSOs that fill the frame keep a clean astrophoto look.
+	const double pixelPerRad = qMin(width, height) / (fovDeg * M_PI / 180.0);
+	const double objectRadiusPx = (std::isfinite(objectDiameterDeg) ? objectDiameterDeg * 0.5 : 0.0)
+		* M_PI / 180.0 * pixelPerRad;
+	const bool pointLike = target && (satellite || objectRadiusPx < 12.0);
+
+	// Clean "astrophoto" layers: keep stars, Milky Way, DSO textures and the
+	// target itself; hide labels, grids, landscape, atmosphere and hints.
+	setActionState("actionShow_Stars_Labels", false);
+	setActionState("actionShow_Planets_Labels", false);
+	setActionState("actionShow_DSO_Labels", false);
+	setActionState("actionShow_Constellation_Labels", false);
+	setActionState("actionShow_Asterism_Labels", false);
+	setActionState("actionShow_Constellation_Lines", false);
+	setActionState("actionShow_Constellation_Boundaries", false);
+	setActionState("actionShow_Equatorial_Grid", false);
+	setActionState("actionShow_Azimuthal_Grid", false);
+	setActionState("actionShow_Ecliptic_Grid", false);
+	setActionState("actionShow_Gridlines", false);
+	setActionState("actionShow_Cardinal_Points", false);
+	setActionState("actionShow_Intercardinal_Points", false);
+	setActionState("actionShow_Secondary_Intercardinal_Points", false);
+	setActionState("actionShow_Tertiary_Intercardinal_Points", false);
+	setActionState("actionShow_Atmosphere", false);
+	setActionState("actionShow_Ground", false);
+	setActionState("actionShow_LandscapeIllumination", false);
+	setActionState("actionShow_LandscapeLabels", false);
+	setActionState("actionShow_Planets_Hints", false);
+	setActionState("actionShow_Nebulas", false);
+	setActionState("actionShow_DSO_Textures", true);
+	setActionState("actionShow_Stars", true);
+	setActionState("actionShow_MilkyWay", true);
+	setActionState("actionShow_Planets", true);
+
+	if (landscapeMgr)
+	{
+		landscapeMgr->setFlagAtmosphere(false);
+		landscapeMgr->setFlagFog(false);
+		landscapeMgr->setFlagLandscape(false);
+	}
+	if (starMgr)
+	{
+		starMgr->setFlagLabels(false);
+		starMgr->setLabelsAmount(-99.0);
+	}
+	if (nebulaMgr)
+	{
+		nebulaMgr->setFlagHints(false);
+		nebulaMgr->setFlagOutlines(false);
+		nebulaMgr->setLabelsAmount(-99.0);
+		nebulaMgr->setHintsAmount(0.0);
+	}
+	if (solarSystem)
+	{
+		solarSystem->setFlagLabels(false);
+		solarSystem->setFlagHints(false);
+		solarSystem->setLabelsAmount(-99.0);
+	}
+	if (constellationMgr)
+	{
+		constellationMgr->setFlagArt(false);
+		constellationMgr->setFlagLines(false);
+		constellationMgr->setFlagLabels(false);
+		constellationMgr->setFlagBoundaries(false);
+	}
+
+	if (nightModeEffect)
+		nightModeEffect->setEnabled(false);
+	// Satellite orbit lines and other ground-occluded geometry are drawn only in
+	// "clear sky" mode; the capture is a groundless astrophotograph anyway.
+	core->setFlagClearSky(true);
+	if (satellites)
+	{
+		satellites->setFlagOrbitLines(satellite ? true : savedSatOrbitLines);
+		// The share card must show the full orbit even when the satellite is
+		// below the horizon at the recorded/simulated instant; otherwise
+		// hide-invisible clears every orbit node's alpha and the card has no line.
+		if (satellite)
+			satellites->setFlagHideInvisible(false);
+		// Satellites::update() early-returns when hintFader is off, which also
+		// stops orbitPreview from being raised for the selected satellite. Keep
+		// hints on during the capture (labels stay off) so the orbit line draws.
+		satellites->setFlagHintsVisible(true);
+		satellites->setFlagLabelsVisible(false);
+	}
+
+	core->setCurrentProjectionType(fovDeg > 60.0 ? StelCore::ProjectionStereographic
+		: StelCore::ProjectionPerspective);
+	movementMgr->cancelAutoMove();
+	movementMgr->setFlagTracking(false);
+	movementMgr->setFov(fovDeg);
+	movementMgr->setViewDirectionJ2000(viewDir);
+	Vec3d northPole(0.0, 0.0, 1.0);
+	Vec3d up = northPole - viewDir * viewDir.dot(northPole);
+	if (up.normSquared() < 1e-8)
+		up = savedViewUp;
+	else
+		up.normalize();
+	movementMgr->setViewUpVectorJ2000(up);
+
+	StelApp::getInstance().setDevicePixelsPerPixel(1.0);
+	StelProjector::StelProjectorParams captureParams = core->getCurrentStelProjectorParams();
+	captureParams.viewportXywh[0] = 0;
+	captureParams.viewportXywh[1] = 0;
+	captureParams.viewportXywh[2] = width;
+	captureParams.viewportXywh[3] = height;
+	// The share card reserves the upper/middle open area for the hero; keep the
+	// target at that area's center instead of the geometric image center.
+	// viewportCenter uses the OpenGL bottom-left origin, while centerYRatio is
+	// measured from the top of the card, so flip the ratio here.
+	captureParams.viewportCenter.set(width * 0.5, height * (1.0 - centerYRatio));
+	captureParams.viewportFovDiameter = qMin(width, height);
+	captureParams.fov = static_cast<float>(fovDeg);
+	captureParams.devicePixelsPerPixel = 1.0;
+	core->setCurrentStelProjectorParams(captureParams);
+	// Advance fader/update time so label/hint fade-outs finish before the
+	// capture (time rate is 0, so the simulated JD does not move).
+	StelApp::getInstance().update(1.0);
+	core->setCurrentStelProjectorParams(captureParams);
+
+	glWidget->makeCurrent();
+	QOpenGLContext* context = QOpenGLContext::currentContext();
+	if (!context)
+	{
+		result["ok"] = false;
+		result["error"] = "no GL context";
+		return false;
+	}
+	QOpenGLFunctions* gl = context->functions();
+	const bool isGLES = context->format().renderableType() == QSurfaceFormat::OpenGLES;
+	QOpenGLFramebufferObjectFormat fbFormat;
+	fbFormat.setAttachment(QOpenGLFramebufferObject::CombinedDepthStencil);
+	fbFormat.setInternalTextureFormat(isGLES ? GL_RGBA : GL_RGB);
+	QOpenGLFramebufferObject frameBuffer(width, height, fbFormat);
+	if (!frameBuffer.isValid())
+	{
+		result["ok"] = false;
+		result["error"] = "framebuffer invalid";
+		return false;
+	}
+	frameBuffer.bind();
+	gl->glViewport(0, 0, width, height);
+	gl->glDisable(GL_SCISSOR_TEST);
+	gl->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	gl->glClearColor(0.f, 0.f, 0.f, 1.f);
+	gl->glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+	// Star chunks and DSO sky-layer tiles stream in asynchronously for the new
+	// view. Render a few warm-up frames (resetting the per-frame texture upload
+	// budget like the normal pump does) so the final capture contains the same
+	// stars/nebulosity the user sees after the view settles. The temporary view
+	// stays off-screen: only this FBO is touched.
+	for (int warmup = 0; warmup < 24; ++warmup)
+	{
+		StelApp::getInstance().update(0.0);
+		core->setCurrentStelProjectorParams(captureParams);
+		frameBuffer.bind();
+		gl->glViewport(0, 0, width, height);
+		gl->glClearColor(0.f, 0.f, 0.f, 1.f);
+		gl->glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+		// With atmosphere/landscape off nothing reports luminance, and
+		// StelSkyDrawer::preDraw() would adapt the eye to 0 (star radius 0).
+		// Feed a fixed night-sky luminance before every draw.
+		if (StelSkyDrawer* drawer = core->getSkyDrawer())
+			drawer->reportLuminanceInFov(captureLuminance, true);
+		StelApp::getInstance().draw();
+		Q_EMIT frameFinished();
+		QThread::msleep(40);
+	}
+	core->setCurrentStelProjectorParams(captureParams);
+	frameBuffer.bind();
+	gl->glViewport(0, 0, width, height);
+	gl->glClearColor(0.f, 0.f, 0.f, 1.f);
+	gl->glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+	if (StelSkyDrawer* drawer = core->getSkyDrawer())
+		drawer->reportLuminanceInFov(captureLuminance, true);
+	StelApp::getInstance().draw();
+
+	// StelApp::draw() may leave another FBO bound (planet shadow passes etc.).
+	// Re-bind the capture target and restore the viewport before adding the
+	// share-card overlays so they land in the exported image.
+	frameBuffer.bind();
+	gl->glViewport(0, 0, width, height);
+
+	// Share-card overlay for point-like targets. Satellite orbit lines are drawn
+	// by the Satellites module itself (Satellite::drawOrbit()), which already
+	// renders the past as a solid line and the future as a dashed line.
+	{
+		const StelProjectorP overlayProjector = core->getProjection(StelCore::FrameJ2000);
+		if (overlayProjector)
+		{
+			StelPainter painter(overlayProjector);
+			painter.setLineWidth(2.0f);
+			if (pointLike && target)
+			{
+				Vec3d screen;
+				if (overlayProjector->project(target->getJ2000EquatorialPos(core), screen))
+				{
+					const double radius = 26.0;
+					const int segments = 48;
+					painter.setColor(Vec3f(0.54f, 0.84f, 1.0f), 0.92f);
+					Vec3d previous;
+					for (int i = 0; i <= segments; ++i)
+					{
+						const double angle = 2.0 * M_PI * static_cast<double>(i) / segments;
+						const Vec3d point(screen[0] + radius * std::cos(angle),
+							screen[1] + radius * std::sin(angle), 0.0);
+						if (i > 0)
+							painter.drawLine2d(static_cast<float>(previous[0]), static_cast<float>(previous[1]),
+								static_cast<float>(point[0]), static_cast<float>(point[1]));
+						previous = point;
+					}
+					const double tickInner = radius + 5.0;
+					const double tickOuter = radius + 16.0;
+					painter.drawLine2d(static_cast<float>(screen[0] - tickOuter), static_cast<float>(screen[1]),
+						static_cast<float>(screen[0] - tickInner), static_cast<float>(screen[1]));
+					painter.drawLine2d(static_cast<float>(screen[0] + tickInner), static_cast<float>(screen[1]),
+						static_cast<float>(screen[0] + tickOuter), static_cast<float>(screen[1]));
+					painter.drawLine2d(static_cast<float>(screen[0]), static_cast<float>(screen[1] - tickOuter),
+						static_cast<float>(screen[0]), static_cast<float>(screen[1] - tickInner));
+					painter.drawLine2d(static_cast<float>(screen[0]), static_cast<float>(screen[1] + tickInner),
+						static_cast<float>(screen[0]), static_cast<float>(screen[1] + tickOuter));
+					painter.drawLine2d(static_cast<float>(screen[0] - 3.0), static_cast<float>(screen[1]),
+						static_cast<float>(screen[0] + 3.0), static_cast<float>(screen[1]));
+					painter.drawLine2d(static_cast<float>(screen[0]), static_cast<float>(screen[1] - 3.0),
+						static_cast<float>(screen[0]), static_cast<float>(screen[1] + 3.0));
+				}
+			}
+		}
+	}
+
+	QImage fboImage = frameBuffer.toImage();
+	frameBuffer.release();
+
+	QImage image;
+	if (isGLES)
+	{
+		QImage wrapper(fboImage.constBits(), fboImage.width(), fboImage.height(), QImage::Format_RGBX8888);
+		image = wrapper.copy();
+	}
+	else
+		image = fboImage;
+	if (image.isNull())
+	{
+		result["ok"] = false;
+		result["error"] = "empty capture";
+		return false;
+	}
+	QDir().mkpath(QFileInfo(outputPath).absolutePath());
+	QFile::remove(outputPath);
+	if (!image.save(outputPath, "PNG"))
+	{
+		result["ok"] = false;
+		result["error"] = "png write failed";
+		return false;
+	}
+	const QFileInfo info(outputPath);
+	result["ok"] = true;
+	result["path"] = info.absoluteFilePath();
+	result["bytes"] = static_cast<double>(info.size());
+	result["width"] = width;
+	result["height"] = height;
+	result["fovDegrees"] = fovDeg;
+	result["captureLuminance"] = captureLuminance;
+	result["objectFound"] = target != nullptr;
+	result["targetName"] = target ? target->getEnglishName() : QString();
+	return true;
+}
+#endif
 
 QPoint StelMainView::getMousePos() const
 {

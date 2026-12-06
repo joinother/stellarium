@@ -13,6 +13,10 @@
       "value": "星象儀"
     },
     {
+      "name": "stellarium_permission_reason_camera",
+      "value": "用於 AR 實景觀星畫面合成，以及掃描觀測列表二維碼匯入（均僅本機處理，不儲存或上傳影像）。"
+    },
+    {
       "name": "form_sky_window_name",
       "value": "天穹之窗"
     },

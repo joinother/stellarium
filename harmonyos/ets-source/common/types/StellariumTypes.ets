@@ -415,6 +415,9 @@ export interface StellariumBridgeResponse {
   id?: string
   format?: string
   isTimeNow?: boolean
+  // 核心实用判据：与系统时钟相差 <60s 且时间速率为 1×。isTimeNow 的 1s 容差
+  // 会被 OHOS 渲染循环的启动偏移误判为模拟时间。
+  isRealtime?: boolean
   pending?: boolean
   progress?: number
   totalDays?: number
@@ -430,6 +433,9 @@ export interface StellariumBridgeResponse {
   englishName?: string
   catalogId?: string
   type?: string
+  // convertCoords：当年/时角 → J2000 的换算结果。
+  raJ2000Hours?: number
+  decJ2000Degrees?: number
   detailMediaPath?: string
   detailMediaKind?: string
   detailMediaLabel?: string
@@ -452,6 +458,13 @@ export interface StellariumBridgeResponse {
   retried?: number
   info?: string
   query?: string
+  // captureObservingHero / 导出命令：固定缓存文件与天区渲染元数据。
+  path?: string
+  bytes?: number
+  width?: number
+  height?: number
+  fovDegrees?: number
+  objectFound?: boolean
   timeRate?: number
   scale?: number
   value?: string
@@ -1397,4 +1410,73 @@ export interface MoonPhaseItem {
   rise?: string
   transit?: string
   set?: string
+}
+
+// ---- 观测列表（observing list）记录模型 ----
+// 已知目标以 englishName 为引擎查找键；自定义目标以 J2000 坐标查找。
+// observedAt 是真实世界时间戳（epoch ms）；observedJd 是标记时刻的模拟时间（可缺省）。
+export interface ObservingTargetRecord {
+  key: string
+  englishName: string
+  displayName: string
+  custom: boolean
+  designation: string
+  catalogId: string
+  objectType: string
+  objectTypeI18n: string
+  magnitude: number
+  constellation: string
+  raHours: number
+  decDegrees: number
+  hasManualCoords: boolean
+  coordSource: string
+  observedAt: number
+  observedAtOffsetMinutes: number
+  observedTimeZone: string
+  observedJd: number
+  // 'live' = 核心 getIsTimeNow() 为真；'simulated' = 星图处于模拟时间。
+  observedTimeMode: string
+  notes: string
+  addedAt: number
+  heroImagePath: string
+}
+
+// 加入已知目标时可一并写入的元数据快照；拿不到的字段保留安全哨兵。
+export interface ObservingTargetMeta {
+  catalogId?: string
+  objectType?: string
+  objectTypeI18n?: string
+  magnitude?: number
+  constellation?: string
+}
+
+// Preferences / AppStorage 的观测列表负载（version 1）。
+export interface ObservingListPayload {
+  version: number
+  records: ObservingTargetRecord[]
+  heroKey: string
+}
+
+// 自定义目标表单 / CLI 的提交载荷。mode ∈ j2000|date|hourangle；
+// overrideKey 非空时把换算后的 J2000 坐标写回该已知目标（记录实际坐标）。
+export interface ObservingCustomTargetInput {
+  name: string
+  raText: string
+  decText: string
+  mode: string
+  notes: string
+  centerAfter: boolean
+  overrideKey: string
+}
+
+// 观测记录导出/分享时的一次性地点快照（§7）：source ∈ gps|map|named；
+// name 为引擎/城市名，countyName 仅 GPS 来源的县一级行政区名。
+export interface ObservingLocationSnapshot {
+  source: string
+  name: string
+  countyName: string
+  latitude: number
+  longitude: number
+  altitude: number
+  planet: string
 }

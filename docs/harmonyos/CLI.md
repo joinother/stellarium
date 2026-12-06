@@ -1,5 +1,26 @@
 # Stellarium 鸿蒙 CLI
 
+## 观测列表记录与分享（2026-12-05）
+
+观测列表面板升级为双页签与记录模型。以下为 UI 语义命令（`QAbility.isUiCliCommand` 白名单 + 宿主张开/更新面板状态）；状态由宿主发布到 AppStorage `stellariumObservingListState`。
+
+- `setObservingTab list|tonight`：切换「观测列表 / 今晚推荐」页签；面板未打开时先打开。
+- `setObservingTargetObserved key|0|1|<epochMs>`：撤销 / 标记为已观测 / 以指定时间戳标记。标记后宿主 best-effort 补写模拟时间 `observedJd`、模式 `observedTimeMode`（由 `getSimulationTime.isTimeNow` 判定 `live`/`simulated`）与地点时区 `observedTimeZone`；桥不可达时保持 `-1`/`live`/`''`，不阻塞标记。key 含 `|` 时按最后一个 `|` 分割。
+- `clearObservingTimestamps`：清空全部记录时间（列表、备注、配图保留；`heroKey` 保留，分享时回退自动主目标）。
+- `addObservingCustomTarget name|ra|dec[|mode]`：新增自定义目标；`mode` ∈ `j2000`（默认）/`date`/`hourangle`，`ra`/`dec` 支持十进制、冒号、`5h35m17s`/`-5d23m28s`、空格分隔。名称中的 `|` 不受支持（按分隔符拒绝）。`date`/`hourangle` 由桥命令 `convertCoords` 换算为 J2000；桥不可达时新增失败并提示。
+- `setObservingHero key`：指定分享图主目标；空字符串 = 自动（最早有效观测时间）。
+- `setObservingNotes key|notes`：为任意记录（已知/自定义、已观测/未观测）设置观测备注；按**第一个** `|` 分割，备注可含 `|`。复杂文本可用 JSON：`--payload-json '{"key":"M 31","notes":"..."}'`。空备注表示清除。
+- `getObservingListState` 的 records 摘要新增 `notes`，可直接断言备注是否落地。
+- `exportObservingShareCard`：渲染 1080×2160 PNG 到 `cacheDir/observing-share/observing-share.png`（不弹分享面板），回包 `{ok, requestId, path, bytes}`；无已观测记录或渲染失败返回 `ok:false/error`。冷启动后立即导出可能等待引擎/天图，建议 `--timeout 60000`；宿主 35s 看门狗，QAbility 轮询 40s。
+- `getObservingListState`：只读回读 `{ok, activeTab, total, observedCount, heroKey, records:[{key,displayName,notes,observedAt,observedAtOffsetMinutes,observedJd,observedTimeMode,coordSource,magnitude,constellation}]}`。
+- 导入入口：`···` 菜单「导入观测列表」与列表页可见的「导入」按钮均先弹出来源单（文件 / 扫码 / 取消）。扫码使用 `@kit.ScanKit` 的 `scanBarcode.startScanForResult` 读取 QR，再与文件导入共用解析/合并逻辑；首次使用时申请 `ohos.permission.CAMERA`，拒绝或取消不会修改现有列表。
+- 观测列表持久化负载由 `string[]` 升级为 `{version:1, records:[...], heroKey:''}`，Preferences 键仍为 `observingList`；旧数组首次读取时自动迁移并写回。记录字段与迁移规则见 `specs/OBSERVING-LIST-RECORD-SHARE.md` §3。
+
+桥命令：
+
+- `convertCoords mode|value1|value2`：`mode=date` 时 `value1` 为当年赤经（小时）、`value2` 为当年赤纬（度）；`mode=hourangle` 时 `value1` 为时角（小时，西正，子午圈以西为正）。返回 `{ok, raJ2000Hours, decJ2000Degrees}`；输入非有限数、参数不足或未知 mode 返回 `ok:false/error`。实现使用 `getLocalSiderealTime()` 的**弧度**值乘 `12/π` 换算为小时（§6.3 风险项）。
+- `captureObservingHero`（JSON payload）：按记录时刻离屏渲染目标天区为 PNG（`<userDir>/screenshot-export/observing-hero.png`），回包 `{ok,path,bytes,width,height,fovDegrees,objectFound,targetName,captureLuminance}`。字段 `name/raHours/decDegrees/jd/marginPercent/width/height/centerYRatio/satellite`；分享卡固定 `width=1080,height=2160,centerYRatio=0.37`（距图片顶部的比例，native 内部换算为 OpenGL 底左原点），已知目标按名称查找，自定义目标传 J2000 赤经/赤纬。FOV = 目标角径（行星含环外径）×(1+margin)，恒星等零尺寸目标用 `getCloseViewFov`，卫星固定 30° 并强制轨道线。渲染前关闭标签/网格/地景/大气/DSO 轮廓、开启 `flagClearSky`、保持恒星/银河/DSO 贴图/行星；卫星临时选中目标并保持 hints 开启（否则 `Satellites::update()` 提前返回，`orbitPreview` 不生效），同时临时置 `SatOrbit` 位以跳过预览轨道展开动画，并临时关闭 `hideInvisible`，再为该卫星打开 capture-only 的 `forceVisibleOrbit`（卫星在地平线下时按可见卫星的既有 alpha 绘制，不额外加粗/改色），夜间适应 DSO/行星 3.75、卫星 0.05（`3.75` 与实时星图亮度基线一致，避免大 FOV 恒星过曝；旧值 0.001 已废弃）；预热 24 帧加载恒星分块与 DSO 贴图。最终帧在离屏 FBO 内叠加点状目标冰蓝准星；卫星轨迹由现有 `Satellite::drawOrbit()` 绘制（已划过实线、未划过虚线，贯通全图，无 ±2 分钟窗口），然后恢复时间、视角、FOV、投影、夜间模式、`flagClearSky`、选中对象和全部显示开关。对象找不到且无 RA/Dec 时返回 `object not found`。
+
 ## 绚丽渲染门控与彗尾独立开关（2026-11-24）
 
 - `getVividRenderingState` 返回 `{ok, vivid, vividGeneration, starTrails, meteorAtmosphereGate, cometAnalytical}`。`vivid` 来自 `landscape/flag_vivid_atmosphere`；`starTrails` 是独立拖尾开关的实际值，不受绚丽模式门控；`cometAnalytical` 来自 `astro/flag_analytical_comet_tail`。
@@ -472,7 +493,7 @@ node scripts/stellarium-cli.mjs --command setJulianDate --payload 'jd|2451545.00
 node scripts/stellarium-cli.mjs --command setJulianDate --payload 'mjd|51544.50000'
 ```
 
-两种输入表示同一时刻，`MJD = JD - 2400000.5`。`getSimulationTime` 返回 `jd`、`mjd` 及 `calendarSystem`；当 JD 小于 `2299161.0` 时，日期面板按儒略历提示，否则按格里历提示。
+两种输入表示同一时刻，`MJD = JD - 2400000.5`。`getSimulationTime` 返回 `jd`、`mjd`、`calendarSystem`、`isTimeNow`（`StelCore::getIsTimeNow()` 原始值，容差 1 秒）及 `isRealtime`（观测列表实际使用的核心判据：与系统 JD 相差 <60 秒且 `getRealTimeSpeed()` 为真，即 1× 时间速率；1 秒容差会被 OHOS 渲染循环的固定启动偏移误判）。当 JD 小于 `2299161.0` 时，日期面板按儒略历提示，否则按格里历提示。
 
 `stellarium-cli.mjs` 是开发机和自动化使用的本地 CLI；应用不监听 HTTP 端口、不开放公网控制，也不把 `hdc` 当作普通用户权限。应用抽屉中已增加“命令”入口，直接读取同一目录并执行同一命令桥，支持筛选、payload、JSON 结果和高风险命令确认。这样普通用户、AI 和 ArkUI 点击操作最终走同一套命令实现，不会产生三套行为。
 
