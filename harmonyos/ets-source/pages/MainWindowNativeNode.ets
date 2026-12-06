@@ -941,8 +941,17 @@ class HostPlatformPort implements PlatformPort {
           description: description
         })
         const controller = new systemShare.ShareController(data)
-        const options: systemShare.ShareControllerOptions = expanded ? { anchor: anchorId } : {}
-        await controller.show(context, options)
+        if (expanded && anchorId.length > 0) {
+          try {
+            await controller.show(context, { anchor: anchorId })
+            onDone(true)
+            return
+          } catch (anchorErr) {
+            hilog.warn(0x0000, 'StellariumArkUI', 'Share anchor=%{public}s failed, retrying without anchor: %{public}s',
+              anchorId, String(anchorErr))
+          }
+        }
+        await controller.show(context, {})
         onDone(true)
       } catch (error) {
         hilog.error(0x0000, 'StellariumArkUI', 'Share failed: %{public}s', String(error))
@@ -1431,7 +1440,7 @@ class HostObservingSharePort implements ObservingSharePort {
   sharePng(path: string, fileName: string, onDone: (ok: boolean) => void): void {
     const expanded = this.expandedFactory !== null ? this.expandedFactory() : true
     this.platformPort.shareFile(path, utd.UniformDataType.PNG, fileName,
-      I18n.t('obs_share_system_title'), 'observing-share', expanded, onDone)
+      I18n.t('obs_share_system_title'), 'obs-share', expanded, onDone)
   }
 
   savePngAs(path: string, fileName: string, onDone: (result: MediaSaveResult) => void): void {
@@ -13989,6 +13998,7 @@ export struct WindowNativeNode {
       }
         .width('100%')
         .height('100%')
+        .align(Alignment.TopStart)
         .scrollable(ScrollDirection.Vertical)
         .id('panel-scroll-' + this.i18nLang)
         .scrollBar(BarState.Off)
@@ -14111,6 +14121,7 @@ export struct WindowNativeNode {
       }
         .width('100%')
         .height('100%')
+        .align(Alignment.TopStart)
         .id('panel-scroll-' + this.i18nLang)
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring)
