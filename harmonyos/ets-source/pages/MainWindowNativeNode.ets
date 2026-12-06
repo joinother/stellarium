@@ -11435,6 +11435,8 @@ export struct WindowNativeNode {
       }
       hilog.info(0x0000, 'StellariumArkUI', '[observing-share] sky capture=%{public}s', skyPath)
       this.hostObservingSharePort.decodeImage(skyPath, 1080, 2160).then((pixelMap: image.PixelMap) => {
+        // 独立捕获文件只在本次解码后使用一次，及时清理避免 cache 累积。
+        this.hostObservingSharePort.deleteFile(skyPath)
         if (token !== this.observingShareRenderToken) {
           this.hostObservingSharePort.releasePixelMap(pixelMap)
           return
@@ -11444,6 +11446,7 @@ export struct WindowNativeNode {
         hilog.info(0x0000, 'StellariumArkUI', '[observing-share] sky capture decoded')
         this.continueObservingShare(observed, hero, saveOnly, fixedPath, requestId, token)
       }).catch((error: Error) => {
+        this.hostObservingSharePort.deleteFile(skyPath)
         if (token !== this.observingShareRenderToken) return
         hilog.warn(0x0000, 'StellariumArkUI',
           '[observing-share] sky capture decode failed path=%{public}s error=%{public}s', skyPath, String(error))
@@ -11461,6 +11464,9 @@ export struct WindowNativeNode {
       return
     }
     const payload: Record<string, Object> = {}
+    // 每次捕获独立输出文件；超时后的旧 native 捕获不会覆盖新请求的 PNG。
+    payload['requestId'] = 'obs-' + Date.now().toString(36) + '-' +
+      Math.floor(Math.random() * 1679616).toString(36)
     payload['width'] = 1080
     payload['height'] = 2160
     payload['marginPercent'] = 80
@@ -11497,10 +11503,11 @@ export struct WindowNativeNode {
   }
 
   // 原生桥命令的“pending 轮询、终态即回”版本：对象找不到等 ok:false 终态不再重试。
+  // 350×80ms≈28s：尽量让 native 捕获在宿主 35s 看门狗前收口，减少旧捕获仍在运行时的重试竞态。
   private callNativeCommand(name: string, payload: string,
     onDone: (r: StellariumBridgeResponse) => void, attempt: number = 0): void {
     const response = this.callNative(name, payload)
-    if (response.pending === true && attempt < 150) {
+    if (response.pending === true && attempt < 350) {
       setTimeout(() => { this.callNativeCommand(name, payload, onDone, attempt + 1) }, 80)
       return
     }

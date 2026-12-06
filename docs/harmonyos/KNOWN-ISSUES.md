@@ -1,5 +1,16 @@
 # 已知问题列表
 
+## 冷启动完成瞬间被 AppFreeze 杀死（2026-12-06，未修复，根因定位中）
+
+- **现象：** 冷启动约 20s 后、`sky-revealed` 刚完成时，界面“闪退下去”，进程被 AMS 以 `BUSSINESS_THREAD_BLOCK_6S` 杀死；部分启动只报 `BUSSINESS_THREAD_BLOCK_3S` 并存活。与启动动画、分享图预热无关。
+- **证据（真机 192.168.3.95:36717）：**
+  - 2026-12-06 17:18:55.365 AMS 对 pid 29744 记录 `BUSSINESS_THREAD_BLOCK_6S` 并杀进程，`FOREGROUND=1`；应用在 17:18:54.946 刚打印 `[startup] sky-revealed`。更早 17:18:52 已生成 freeze watchpoint（`foreGround=No`）。
+  - 被杀进程的 QtMainThread 日志在 17:18:47.272（卫星目录 `sgp4_error` 警告）到 17:18:53.097（QPainter 警告）之间无任何输出，约 5.8s；同时段 ArkTS 线程仍在解码星文化缩略图。
+  - 17:16 的另一次冷启动同段约 5.7s，只触发 3S 事件并存活，说明当前处于 6s 阈值边缘，是否被杀取决于加载时长抖动。
+  - `BUSSINESS_THREAD_BLOCK` 监控的 “business thread” 实测为 QtMainThread（`ps -T` 确认）。
+- **初步定位：** 冷启动原生初始化在 QtMainThread 上同步执行；卫星目录加载（3,100+ 条，含 SGP4 初始化）尾段出现 5.7–5.8s 连续占用。需插桩确认具体函数（`Satellites::init/loadCatalog` 或其他同步初始化），再改为分片/延后加载或缩短单次阻塞。
+- **关联：** `docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md` A4 已将分享图捕获移出业务线程；冷启动期间并发 CLI 导出会与启动阻塞叠加，不能用于验收启动稳定性。
+
 ## 选星快速调时滚转、绚丽夜空及高速调时卡顿（2026-11-19，已修复并装机验证）
 
 - 改为当前 mount 系规范向上锚点求解，修正时间命令/跟踪的相机写入；Pad49次恒星、月球、ISS调时采样不再180°倒置。近极点无法同时满足精确屏幕位置时优先稳定向上，捏合保持原冻结滚转路径。

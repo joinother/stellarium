@@ -1,5 +1,20 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-06] 观测分享卡 A4：原生捕获异步化、请求级输出文件与并发互斥
+
+- **修改文件：** `src/StelMainView.cpp`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. `StellariumOhos_command("captureObservingHero")` 不再在 ArkTS 业务线程同步执行离屏捕获：首次请求把捕获 lambda 排入既有 Qt 命令泵（`s_ohosCmdQueue`），立即返回 `{ok:false,pending:true,requestId}`；后续轮询从 `s_observingCaptureResults` 取终态。结果表与运行集合由 `s_observingCaptureMutex` 保护，重复请求在完成前只返回 pending。
+  2. 每次捕获写独立文件 `screenshot-export/observing-hero-<requestId>.png`，超时后仍在运行的旧捕获不会覆盖新请求；ArkTS 每次生成 `obs-<time36>-<rand36>` 请求号，并在解码完成后 `deleteFile` 清理临时 PNG。
+  3. `captureOhosSkyHero()` 增加进程内原子互斥（并发调用返回 `busy`），预热由 24×40ms 降为 8×20ms，单次捕获不再达到 3s 业务线程看门狗；非卫星目标捕获期间强制隐藏卫星轨道线，捕获结束由 `restoreState` 恢复。
+  4. ArkTS pending 轮询由 150 次（≈12s）提高到 350 次（≈28s），给冷启动/低端机留余量并在宿主 35s 看门狗前收口。
+- **修改原因：** 观测分享卡走查 §16.1.4/§16.2.10：真机同步捕获耗时 4.16s，触发 `BUSSINESS_THREAD_BLOCK_3S/6S`，导出期间进程被 AMS 杀死；固定输出文件在超时重试时还会串图。
+- **构建结果：** BUILD SUCCESSFUL（引擎 + ArkTS，A4c 增量 `hvigor assembleHap` 41s 后装机）。
+- **验证结果（真机 192.168.3.95:36717）：**
+  - 启动完成后执行 `exportObservingShareCard`：`render start 17:18:10.390` → `capture result 17:18:12.412`（约 2.0s，含请求准备），返回 `path=.../observing-share.png`、`bytes=1763459`；进程 PID 不变，日志无新增 `BUSSINESS_THREAD_BLOCK`/`PROCESS_KILL`。
+  - 输出文件名为请求级 `observing-hero-obs-mxbmpdcn-dy7a.png`，不再与旧请求共享 `observing-hero.png`。
+- **备注：** 另发现冷启动期 QtMainThread 在卫星目录加载尾段出现约 5.7–5.8s 连续阻塞，AMS 在启动完成时以 `BUSSINESS_THREAD_BLOCK_6S` 杀进程（与启动动画、本次预热改动无关）；已登记 `docs/harmonyos/KNOWN-ISSUES.md`，另行修复。冷启动进行中并发 CLI 导出会与启动阻塞叠加，暂不建议用于真机自动化。
+
 ## [2026-12-06] 观测列表导入：桌面 designation 回引擎解析
 
 - **修改文件：** `harmonyos/ets-source/capability/ObservingListController.ets`、`pages/MainWindowNativeNode.ets`、`capability/I18n.ets`、`scripts/test-ohos-observing-list.mjs`、`docs/harmonyos/CHANGELOG.md`。

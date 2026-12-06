@@ -2658,6 +2658,12 @@ static constexpr double OHOS_WUT_STAR_MAGNITUDE_CUTOFF = 3.0;
 // guaranteed to be pumped; we hand commands to the pump instead.
 static QMutex s_ohosCmdQueueMutex;
 static QList<std::function<void()>> s_ohosCmdQueue;
+// captureObservingHero runs a multi-second offscreen render. Keep it out of the
+// ArkTS business thread (appfreeze BUSSINESS_THREAD_BLOCK_3S/6S) by queuing the
+// work to the Qt render pump and returning pending until the result is ready.
+static QMutex s_observingCaptureMutex;
+static QHash<QString, QJsonObject> s_observingCaptureResults;
+static QSet<QString> s_observingCaptureRunning;
 static int s_ohosCommandQueueLogCooldown = 0;
 static std::atomic_bool s_ohosScriptStartPending{false};
 static std::atomic_uint64_t s_ohosScriptStartGeneration{0};
@@ -10402,20 +10408,61 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			const double marginPercent = options.value("marginPercent").toDouble(80.0);
 			const double centerYRatio = options.value("centerYRatio").toDouble(0.37);
 			const bool satellite = options.value("satellite").toBool(false);
+			const QString requestId = options.value("requestId").toString().trimmed();
+			const QString requestKey = requestId.isEmpty() ? QString::number(qHash(arg)) : requestId;
+
+			{
+				QMutexLocker lock(&s_observingCaptureMutex);
+				auto ready = s_observingCaptureResults.find(requestKey);
+				if (ready != s_observingCaptureResults.end())
+				{
+					const QJsonObject captureResult = ready.value();
+					s_observingCaptureResults.erase(ready);
+					return captureResult;
+				}
+				if (s_observingCaptureRunning.contains(requestKey))
+				{
+					result["ok"] = false;
+					result["pending"] = true;
+					result["requestId"] = requestKey;
+					return result;
+				}
+				s_observingCaptureRunning.insert(requestKey);
+			}
 
 			const QString exportDir = StelFileMgr::getUserDir() + "/screenshot-export";
 			if (!QDir().mkpath(exportDir))
 			{
+				{
+					QMutexLocker lock(&s_observingCaptureMutex);
+					s_observingCaptureRunning.remove(requestKey);
+				}
 				result["ok"] = false;
 				result["error"] = "could not create capture directory";
 				return result;
 			}
-			const QString outputPath = QDir(exportDir).filePath("observing-hero.png");
-			QJsonObject captureResult;
-			StelMainView::getInstance().captureOhosSkyHero(width, height, outputPath, jd,
-				targetName, raHours, decDegrees, marginPercent, centerYRatio, satellite, captureResult);
-			for (auto it = captureResult.constBegin(); it != captureResult.constEnd(); ++it)
-				result[it.key()] = it.value();
+			// 每次请求独立输出文件：超时后的旧捕获不得覆盖/复用新请求的 PNG。
+			QString safeRequestId = requestKey;
+			safeRequestId.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]")), QStringLiteral("_"));
+			if (safeRequestId.isEmpty())
+				safeRequestId = QString::number(QDateTime::currentMSecsSinceEpoch());
+			const QString outputPath = QDir(exportDir).filePath("observing-hero-" + safeRequestId + ".png");
+			{
+				QMutexLocker queueLock(&s_ohosCmdQueueMutex);
+				s_ohosCmdQueue.append([requestKey, width, height, outputPath, jd, targetName, raHours,
+					decDegrees, marginPercent, centerYRatio, satellite]()
+				{
+					QJsonObject captureResult;
+					StelMainView::getInstance().captureOhosSkyHero(width, height, outputPath, jd,
+						targetName, raHours, decDegrees, marginPercent, centerYRatio, satellite, captureResult);
+					QMutexLocker lock(&s_observingCaptureMutex);
+					s_observingCaptureResults.insert(requestKey, captureResult);
+					s_observingCaptureRunning.remove(requestKey);
+				});
+			}
+			result["ok"] = false;
+			result["pending"] = true;
+			result["requestId"] = requestKey;
 			return result;
 		}
 
@@ -28876,6 +28923,20 @@ bool StelMainView::captureOhosSkyHero(int width, int height, const QString& outp
 		result["error"] = "engine not ready";
 		return false;
 	}
+	// 同一进程内只允许一个离屏捕获：捕获会临时改时间/视角/图层/选中对象，
+	// 并发执行时 RestoreGuard 的恢复顺序会互相覆盖；固定/复用输出文件也会串图。
+	static std::atomic<int> s_observingHeroCaptureBusy{0};
+	if (s_observingHeroCaptureBusy.exchange(1) != 0)
+	{
+		result["ok"] = false;
+		result["error"] = "busy";
+		return false;
+	}
+	struct CaptureBusyGuard
+	{
+		std::atomic<int>& flag;
+		~CaptureBusyGuard() { flag.store(0); }
+	} captureBusyGuard{s_observingHeroCaptureBusy};
 	if (!std::isfinite(jd))
 	{
 		result["ok"] = false;
@@ -29208,7 +29269,9 @@ bool StelMainView::captureOhosSkyHero(int width, int height, const QString& outp
 	core->setFlagClearSky(true);
 	if (satellites)
 	{
-		satellites->setFlagOrbitLines(satellite ? true : savedSatOrbitLines);
+		// 非卫星目标固定隐藏卫星轨道线，避免用户平时开启的轨道路径混入深空分享图；
+		// 捕获结束由 restoreState 恢复 savedSatOrbitLines。
+		satellites->setFlagOrbitLines(satellite ? true : false);
 		// The share card must show the full orbit even when the satellite is
 		// below the horizon at the recorded/simulated instant; otherwise
 		// hide-invisible clears every orbit node's alpha and the card has no line.
@@ -29286,7 +29349,11 @@ bool StelMainView::captureOhosSkyHero(int width, int height, const QString& outp
 	// budget like the normal pump does) so the final capture contains the same
 	// stars/nebulosity the user sees after the view settles. The temporary view
 	// stays off-screen: only this FBO is touched.
-	for (int warmup = 0; warmup < 24; ++warmup)
+	// Warm-up budget: the capture runs synchronously on the app/business thread,
+	// and the system raises BUSSINESS_THREAD_BLOCK_3S when this exceeds ~3 s
+	// (observed 4.16 s with 24 frames on a phone). Keep the texture-streaming
+	// warm-up but cap it well below the watchdog threshold.
+	for (int warmup = 0; warmup < 8; ++warmup)
 	{
 		StelApp::getInstance().update(0.0);
 		core->setCurrentStelProjectorParams(captureParams);
@@ -29301,7 +29368,7 @@ bool StelMainView::captureOhosSkyHero(int width, int height, const QString& outp
 			drawer->reportLuminanceInFov(captureLuminance, true);
 		StelApp::getInstance().draw();
 		Q_EMIT frameFinished();
-		QThread::msleep(40);
+		QThread::msleep(20);
 	}
 	core->setCurrentStelProjectorParams(captureParams);
 	frameBuffer.bind();
