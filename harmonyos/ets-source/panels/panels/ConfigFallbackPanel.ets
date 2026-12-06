@@ -7,6 +7,7 @@ import { LayerStore } from '../../state/LayerStore'
 import { NightModeStore } from '../../state/NightModeStore'
 import { TelescopeStore } from '../../state/TelescopeStore'
 import { ObservingListStore } from '../../state/ObservingListStore'
+import { ObservingTargetRecord } from '../../pages/StellariumTypes'
 import { SkyCultureViewStore } from '../../state/SkyCultureViewStore'
 import { ViewSettingsStore } from '../../state/ViewSettingsStore'
 import { UI_RADIUS_CONTROL, UI_RADIUS_PILL } from '../../common/ui/UiTokens'
@@ -88,9 +89,9 @@ export struct ConfigFallbackPanel {
       }
         .height(40)
         .width('100%')
-      if (this.observingListStore.observingList.length > 0) {
+      if (this.observingListStore.records.length > 0) {
         Row() {
-          Text(I18n.t('i0022') + ' (' + this.observingListStore.observingList.length + ')')
+          Text(I18n.t('i0022') + ' (' + this.observingListStore.records.length + ')')
             .fontSize(12).fontColor(this.c.sub)
           Text('').layoutWeight(1)
           Button(I18n.t('i0301'))
@@ -103,23 +104,23 @@ export struct ConfigFallbackPanel {
         .height(34).width("100%").padding({ left: 10, right: 10 }).backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).margin({ bottom: 4 })
         Scroll() {
           Row({ space: 6 }) {
-            ForEach(this.observingListStore.observingList, (name: string) => {
+            ForEach(this.observingListStore.records, (record: ObservingTargetRecord) => {
               Row({ space: 4 }) {
-                Text(this.observingDisplayName(name))
+                Text(record.displayName.length > 0 ? record.displayName : this.observingDisplayName(record.englishName.length > 0 ? record.englishName : record.key))
                   .fontSize(11).fontColor(this.c.text)
                 Text('x')
                   .fontSize(10).fontColor(this.c.sub)
                   .onClick(() => {
-                    this.removeObservingTarget(name)
+                    this.removeObservingTarget(record.key)
                   })
               }
               .padding({ left: 10, right: 6, top: 3, bottom: 3 })
               .backgroundColor(this.c.softStrong)
               .borderRadius(UI_RADIUS_CONTROL)
               .onClick(() => {
-                this.selectObservingTarget(name)
+                this.selectObservingTarget(record.englishName.length > 0 ? record.englishName : record.key)
               })
-            }, (name: string) => name)
+            }, (record: ObservingTargetRecord) => record.key)
           }.padding({ left: 4, right: 4 })
         }.width("100%").height(32).scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
       }

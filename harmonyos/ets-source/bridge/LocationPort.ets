@@ -34,6 +34,10 @@ export interface LocationPort {
   // GPS 定位成功后反查最小行政区名称（Map Kit site.reverseGeocode；失败返回空串）。
   // 仅在 METERED_MAP_APIS_ENABLED 为真时由控制器调用。
   reverseGeocodePlaceName(latitude: number, longitude: number): Promise<string>
+  // 系统位置服务逆地理编码（geoLocationManager.getAddressesFromLocation）：
+  // 返回县一级行政区名（subLocality，空则 locality），用于观测记录地点快照。
+  // 需 isGeocoderAvailable() 为真；离线/不支持/失败返回空串，不抛错。
+  reverseGeocodeCountyName?(latitude: number, longitude: number): Promise<string>
   // 读持久化观测点 JSON（@ohos.data.preferences，store 名 LOCATION_STORE，key 'location'；失败返回 ''）。
   readObserverLocation(): Promise<string>
   // 写持久化观测点 JSON（同上；失败只记一条 warn，不抛）。

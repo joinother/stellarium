@@ -5,6 +5,7 @@
 
 import { I18n } from '../../pages/I18n'
 import { AR_FEATURE_ENABLED, DEV_TOOLS_ENABLED, WIDGETS_FEATURE_ENABLED } from '../config/OhosFeatureFlags'
+import { ObservingTargetRecord } from '../types/StellariumTypes'
 
 // CLI 允许的面板名白名单（openUiPanel 命令用）。
 // devTools / ar / widgets 均受编译开关门控。
@@ -32,6 +33,137 @@ export function parseObservingList(value: string): string[] {
       .filter((item: string, index: number, items: string[]) => items.indexOf(item) === index)
   } catch (e) {
     return []
+  }
+}
+
+// 观测列表解析结果：records/heroKey 为归一后的记录；oldFormat 表示输入还是
+// 旧版 string[]，调用方应把结果立即写回新版负载。
+export interface ParsedObservingRecords {
+  records: ObservingTargetRecord[]
+  heroKey: string
+  oldFormat: boolean
+}
+
+function observingRawString(raw: Record<string, Object>, field: string, fallback: string): string {
+  const value = raw[field]
+  return typeof value === 'string' ? value : fallback
+}
+
+function observingRawNumber(raw: Record<string, Object>, field: string, fallback: number): number {
+  const value = raw[field]
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+function observingRawBoolean(raw: Record<string, Object>, field: string, fallback: boolean): boolean {
+  const value = raw[field]
+  return typeof value === 'boolean' ? value : fallback
+}
+
+// 旧版 string[] 元素 → 完整记录（字段缺省见 OBSERVING-LIST-RECORD-SHARE.md §3.2）。
+export function observingRecordFromLegacyName(name: string): ObservingTargetRecord {
+  return {
+    key: name,
+    englishName: name,
+    displayName: '',
+    custom: false,
+    designation: name,
+    catalogId: '',
+    objectType: '',
+    objectTypeI18n: '',
+    magnitude: -999,
+    constellation: '',
+    raHours: 0,
+    decDegrees: 0,
+    hasManualCoords: false,
+    coordSource: 'none',
+    observedAt: -1,
+    observedAtOffsetMinutes: -1,
+    observedTimeZone: '',
+    observedJd: -1,
+    observedTimeMode: 'live',
+    notes: '',
+    addedAt: 0,
+    heroImagePath: ''
+  }
+}
+
+// 新格式对象逐字段校验后归一；缺失字段用安全默认值。
+export function observingRecordFromRaw(raw: Record<string, Object>): ObservingTargetRecord | null {
+  const englishName = observingRawString(raw, 'englishName', '').trim()
+  const displayName = observingRawString(raw, 'displayName', '')
+  let key = observingRawString(raw, 'key', '').trim()
+  if (key.length === 0) key = englishName.length > 0 ? englishName : displayName.trim()
+  if (key.length === 0) return null
+  const catalogId = observingRawString(raw, 'catalogId', '')
+  const custom = observingRawBoolean(raw, 'custom', key.startsWith('custom:'))
+  const magnitude = observingRawNumber(raw, 'magnitude', -999)
+  const observedAtRaw = observingRawNumber(raw, 'observedAt', -1)
+  const coordSourceRaw = observingRawString(raw, 'coordSource', 'none')
+  const coordSource = coordSourceRaw === 'j2000' || coordSourceRaw === 'date' || coordSourceRaw === 'hourangle'
+    ? coordSourceRaw : 'none'
+  const designation = observingRawString(raw, 'designation', '')
+  return {
+    key: key,
+    englishName: englishName,
+    displayName: displayName,
+    custom: custom,
+    designation: designation.length > 0 ? designation : (catalogId.length > 0 ? catalogId : (englishName.length > 0 ? englishName : displayName)),
+    catalogId: catalogId,
+    objectType: observingRawString(raw, 'objectType', ''),
+    objectTypeI18n: observingRawString(raw, 'objectTypeI18n', ''),
+    magnitude: magnitude,
+    constellation: observingRawString(raw, 'constellation', ''),
+    raHours: observingRawNumber(raw, 'raHours', 0),
+    decDegrees: observingRawNumber(raw, 'decDegrees', 0),
+    hasManualCoords: observingRawBoolean(raw, 'hasManualCoords', false),
+    coordSource: coordSource,
+    observedAt: observedAtRaw >= 0 ? observedAtRaw : -1,
+    observedAtOffsetMinutes: observingRawNumber(raw, 'observedAtOffsetMinutes', -1),
+    observedTimeZone: observingRawString(raw, 'observedTimeZone', ''),
+    observedJd: observingRawNumber(raw, 'observedJd', -1),
+    observedTimeMode: observingRawString(raw, 'observedTimeMode', '') === 'simulated' ? 'simulated' : 'live',
+    notes: observingRawString(raw, 'notes', ''),
+    addedAt: observingRawNumber(raw, 'addedAt', 0),
+    heroImagePath: observingRawString(raw, 'heroImagePath', '')
+  }
+}
+
+// 解析观测列表持久化负载：同时接受旧版 string[] 与新版
+// { version: 1, records: [...], heroKey: '' }。无法识别的元素跳过而不抛错。
+export function parseObservingRecords(value: string): ParsedObservingRecords {
+  try {
+    const parsed = JSON.parse(value) as Object
+    if (Array.isArray(parsed)) {
+      const names = parseObservingList(value)
+      return {
+        records: names.map((name: string) => observingRecordFromLegacyName(name)),
+        heroKey: '',
+        oldFormat: true
+      }
+    }
+    if (parsed === null || typeof parsed !== 'object') {
+      return { records: [], heroKey: '', oldFormat: false }
+    }
+    const payload = parsed as Record<string, Object>
+    const rawRecords = payload['records']
+    const records: ObservingTargetRecord[] = []
+    if (Array.isArray(rawRecords)) {
+      for (const item of rawRecords as Object[]) {
+        if (item === null || typeof item !== 'object') continue
+        const record = observingRecordFromRaw(item as Record<string, Object>)
+        if (record === null) continue
+        if (records.some((existing: ObservingTargetRecord) => existing.key === record.key)) continue
+        records.push(record)
+      }
+    }
+    const heroKeyRaw = payload['heroKey']
+    return {
+      records: records,
+      heroKey: typeof heroKeyRaw === 'string' ? heroKeyRaw : '',
+      oldFormat: false
+    }
+  } catch (e) {
+    return { records: [], heroKey: '', oldFormat: false }
   }
 }
 

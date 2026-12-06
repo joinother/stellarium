@@ -10,7 +10,7 @@ namespace StellariumOhosCommandCatalog
 inline QStringList names()
 {
 	return QStringLiteral(
-		"copyTextToClipboard,getAppFilingInfo,getNotificationStatus,requestNotificationAuthorization,publishAstronomyNotification,cancelAstronomyNotification,getAstronomyReminderStatus,getAstronomyReminders,scheduleAstronomyReminder,scheduleNextSolarTermReminder,cancelAstronomyReminder,clearAstronomyReminders,getGuideState,startGuide,guideAction,beginGuidedSession,endGuidedSession,setGuideOverlayLines,"
+		"convertCoords,copyTextToClipboard,getAppFilingInfo,getNotificationStatus,requestNotificationAuthorization,publishAstronomyNotification,cancelAstronomyNotification,getAstronomyReminderStatus,getAstronomyReminders,scheduleAstronomyReminder,scheduleNextSolarTermReminder,cancelAstronomyReminder,clearAstronomyReminders,getGuideState,startGuide,guideAction,beginGuidedSession,endGuidedSession,setGuideOverlayLines,"
 		"getHapticState,setHapticEnabled,playHapticFeedback,getAstronomyCalendarEvents,getEclipseAtLocation,getMeteorShowerForecast,getCalendarState,setCalendarMonth,selectCalendarDay,selectCalendarEvent,remindCalendarEvent,viewCalendarEvent,loadMoreCalendarEvents,closeCalendarEvent,getNotificationSubscriptionState,setNotificationSubscription,setNotificationQuietHours,"
 		"setAstroTab,setAstroGroup,setAstroFilter,setAstroScroll,getAstroPanelState,getUiPanelState,getFormSnapshot,refreshFormSnapshot,"
 		"addBookmark,addDay,addHour,addMinute,addMonth,addYear,advanceTime,angleMeasurePoint,applyCollaborationSession,applySessionState,"
@@ -38,7 +38,7 @@ inline QStringList names()
 		"getTracking,getTrailDisplaySettings,getVMagnitude,getVideoRecordingState,getViewCenterCoordinates,getViewDirection,getViewportOffset,getNavigationSettings,getKeyboardShortcuts,getInformationSettings,getTimeSettings,getEphemerisSettings,getVividRenderingState,getCometAnalyticalTail,"
 		"getViewportSize,getUiLayout,getWutTargets,gotoBookmark,gotoNebulaTexture,gotoRADec,gyroDiagnostic,importCollaborationSession,importConfig,importNebulaTexture,importScript,readScript,saveScript,deleteScript,importStarCatalog,listMatchingObjects,listNebulaTextures,listObjects,"
 		"listRecordings,loadPlugin,loadRecording,moveToAltAz,moveToSelected,moveToSelectedAt,panBy,pauseScript,playScript,"
-		"pointAtSky,pointAtSkyStop,refreshNebulaTextures,reloadSkyCulture,removeNebulaTexture,resetAngleMeasure,retryDeepSkyImages,resumeScript,saveRecording,saveScreenShot,searchObject,"
+		"pointAtSky,pointAtSkyStop,refreshNebulaTextures,reloadSkyCulture,removeNebulaTexture,resetAngleMeasure,retryDeepSkyImages,resumeScript,saveRecording,saveScreenShot,captureObservingHero,searchObject,"
 		"selectAt,probeSelectAt,getObjectScreenPosition,getTouchPickRadius,setTouchPickRadius,setPointerPosition,selftestActions,setAbsoluteStarScale,setActionChecked,setActionStates,setApplicationForeground,setRemoteControl,getRemoteControlState,"
 		"setARMode,setARRevealProgress,setAtmosphereFlag,setAtmosphereParams,setAutoMoveDuration,setAutoZoom,setAutoZoomResets,setBortleScale,setCCD,"
 		"setCometAnalyticalTail,setConfigString,setConstellationFlag,setCrosshairs,setDate,setDateFormat,setDecimalDegrees,setDitheringMode,setDsoLabels,setFOV,"
@@ -145,6 +145,11 @@ inline QJsonObject item(const QString& name)
 		value["category"] = QStringLiteral("ArkUI 面板");
 		value["executionLayer"] = QStringLiteral("ArkUI");
 		value["description"] = QStringLiteral("鸿蒙 UI 命令：回读主窗口当前面板状态（panel/visible/expanded/navigationDepth/editable）。openUiPanel 与 closeUiPanel 只返回 accepted，断言面板是否真的打开/关闭需要读这一条。");
+	}
+	else if (name == "captureObservingHero")
+	{
+		value["description"] = QStringLiteral("按记录时刻离屏渲染目标天区为 PNG（观测列表分享主图）。JSON: name/raHours/decDegrees/jd/marginPercent/width/height/satellite；行星按含环角径加留白取景，卫星使用宽视野并保留轨道线；渲染后恢复时间、视角、FOV 与显示开关。");
+		value["examplePayload"] = R"({"name":"Pleiades","jd":2461045.123,"marginPercent":80,"width":1080,"height":1920,"satellite":false})";
 	}
 	else if (name == "searchObject") value["examplePayload"] = "M31";
 	else if (name == "setFOV" || name == "setFieldOfView") value["examplePayload"] = "45";

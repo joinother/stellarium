@@ -22,7 +22,7 @@
     },
     {
       "name": "stellarium_permission_reason_camera",
-      "value": "Used for AR sky-camera overlay while AR mode is active."
+      "value": "Used for the AR sky-camera overlay and for scanning observing-list QR codes (processed locally, not stored or uploaded)."
     },
     {
       "name": "i0001",

@@ -100,6 +100,9 @@ export struct LocationFullScreenMap {
   @Prop mapAllowed: boolean = false
   @Prop localGlobeAllowed: boolean = false
   @Prop expandedLayout: boolean = false
+  // 平板/折叠屏双边布局：以面板尺寸的浮动弹窗显示，右侧星空保持可见，
+  // 选定地点后不自动关闭，便于即时预览星图变化。
+  @Prop dialogMode: boolean = false
   @Prop skyWidth: number = 0
   @Prop skyHeight: number = 0
   @Prop altitude: number = 0
@@ -121,6 +124,9 @@ export struct LocationFullScreenMap {
   @State private mapReady: boolean = false
   @State private mapFailed: boolean = false
   @State private mapErrorText: string = ''
+  // 弹窗模式下实际画布尺寸（vp），用于地名标签投影与省略边界判断。
+  @State private measuredWidth: number = 0
+  @State private measuredHeight: number = 0
   @State private loading: boolean = false
   @State private localGlobe: boolean = false
   private localGlobePending: boolean = false
@@ -136,6 +142,20 @@ export struct LocationFullScreenMap {
   @State private layerMenuOpen: boolean = false
   @State private mapLayerType: string = 'standard'
   @State private searchQuery: string = ''
+  // 经纬度直接定位（WGS84）：支持十进制度与度分秒两种输入。
+  @State private coordOpen: boolean = false
+  @State private coordMode: string = 'decimal'
+  @State private coordLatText: string = ''
+  @State private coordLonText: string = ''
+  @State private coordLatDeg: string = ''
+  @State private coordLatMin: string = ''
+  @State private coordLatSec: string = ''
+  @State private coordLonDeg: string = ''
+  @State private coordLonMin: string = ''
+  @State private coordLonSec: string = ''
+  @State private coordLatSouth: boolean = false
+  @State private coordLonWest: boolean = false
+  @State private coordError: string = ''
   @State private petalResults: Array<MapApiSearchResult> = []
   @State private petalState: string = 'idle'
   @State private resultsOpen: boolean = false
@@ -867,7 +887,7 @@ export struct LocationFullScreenMap {
     this.gpsMessage = msg
     const point = await this.toMapCoordinate(latitude, longitude)
     if (moveCamera) {
-      this.focusMap(point)
+      this.focusMap(point, this.locateZoom())
     }
     void this.enableMyLocationLayer()
     await this.ensureGpsHitMarker()
@@ -1247,8 +1267,10 @@ export struct LocationFullScreenMap {
     } catch (_error) {
       return
     }
-    const widthPx = this.getUIContext().vp2px(this.skyWidth > 0 ? this.skyWidth : 1)
-    const heightPx = this.getUIContext().vp2px(this.skyHeight > 0 ? this.skyHeight : 1)
+    const viewWidth = this.dialogMode && this.measuredWidth > 0 ? this.measuredWidth : this.skyWidth
+    const viewHeight = this.dialogMode && this.measuredHeight > 0 ? this.measuredHeight : this.skyHeight
+    const widthPx = this.getUIContext().vp2px(viewWidth > 0 ? viewWidth : 1)
+    const heightPx = this.getUIContext().vp2px(viewHeight > 0 ? viewHeight : 1)
     const globeMode = this.labelGlobeMode(camera.zoom)
     const labelHeight = PLACE_LABEL_FONT_SIZE + PLACE_LABEL_PADDING_PX
     const accepted: Array<PlaceLabelRect> = []
@@ -1367,7 +1389,7 @@ export struct LocationFullScreenMap {
     // navigation/location scale (15). Tapping again returns to the overview.
     // Other bodies keep a single global-view recenter.
     const earth = this.observerPlanet === 'Earth'
-    const zoom = earth && this.recenterZoomed ? 15 : this.initialZoomValue
+    const zoom = earth && this.recenterZoomed ? this.locateZoom() : this.initialZoomValue
     if (earth) this.recenterZoomed = !this.recenterZoomed
     const point: mapCommon.LatLng = { latitude: this.mapLat, longitude: this.mapLon }
     try {
@@ -1414,16 +1436,26 @@ export struct LocationFullScreenMap {
     }
   }
 
-  private focusMap(point: mapCommon.LatLng): void {
+  // 统一“定位/聚焦到当前点”的放大级别入口：与“当前位置”栏大/小切换的大级别一致。
+  // 搜索结果仍用 focusMap 的默认区域级别，避免每次搜索都贴到街道。
+  private locateZoom(): number {
+    if (this.observerPlanet === 'Earth') return 15
+    return supports2DMap(this.observerPlanet) ? 5 : 3
+  }
+
+  private focusMap(point: mapCommon.LatLng, zoomOverride?: number): void {
     const controller = this.controller
     if (!controller) return
-    const target = this.observerPlanet === 'Earth'
-      ? 6 : (supports2DMap(this.observerPlanet) ? 5 : 3)
+    const target = zoomOverride ?? (this.observerPlanet === 'Earth'
+      ? 6 : (supports2DMap(this.observerPlanet) ? 5 : 3))
+    const effectiveZoom = Math.min(target, this.maxZoom())
     try {
       controller.moveCamera(map.newCameraPosition({
         target: point,
-        zoom: Math.min(target, this.maxZoom())
+        zoom: effectiveZoom
       }))
+      hilog.info(0x0000, 'StellariumArkUI', '[full-map] focus zoom=%{public}s target=%{public}s,%{public}s',
+        effectiveZoom.toString(), point.latitude.toString(), point.longitude.toString())
     } catch (_error) {
       // Keep the current camera if the SDK rejects the update.
     }
@@ -1564,6 +1596,67 @@ export struct LocationFullScreenMap {
     this.clearResultLists()
   }
 
+  private toggleCoordinateInput(): void {
+    this.coordOpen = !this.coordOpen
+    if (!this.coordOpen) {
+      this.coordError = ''
+      this.hideKeyboard()
+    }
+  }
+
+  // 十进制度输入：输入框只填度数，半球由末尾 N/S、E/W 按钮切换。
+  private parseDecimalCoordinate(raw: string, negative: boolean): number {
+    let text = raw.trim().split('°').join('').split(' ').join('')
+    if (text.length === 0) return Number.NaN
+    const value = Number(text)
+    if (!Number.isFinite(value)) return Number.NaN
+    return negative ? -Math.abs(value) : Math.abs(value)
+  }
+
+  private setCoordMode(mode: string): void {
+    if (mode !== 'decimal' && mode !== 'dms') return
+    this.coordMode = mode
+    this.coordError = ''
+  }
+
+  // 度分秒输入：度、分、秒分开输入，单位由 UI 标注；半球由 N/S、E/W 按钮切换。
+  private parseDmsCoordinate(degText: string, minText: string, secText: string, negative: boolean): number {
+    if (degText.trim().length === 0) return Number.NaN
+    const deg = Number(degText.trim())
+    const min = minText.trim().length > 0 ? Number(minText.trim()) : 0
+    const sec = secText.trim().length > 0 ? Number(secText.trim()) : 0
+    if (!Number.isFinite(deg) || !Number.isFinite(min) || !Number.isFinite(sec)) return Number.NaN
+    if (!Number.isInteger(deg) || deg < 0 || min < 0 || min >= 60 || sec < 0 || sec >= 60) return Number.NaN
+    const magnitude = deg + min / 60 + sec / 3600
+    return negative ? -magnitude : magnitude
+  }
+
+  private async applyCoordinateInput(): Promise<void> {
+    let latitude: number
+    let longitude: number
+    if (this.coordMode === 'dms') {
+      latitude = this.parseDmsCoordinate(this.coordLatDeg, this.coordLatMin, this.coordLatSec, this.coordLatSouth)
+      longitude = this.parseDmsCoordinate(this.coordLonDeg, this.coordLonMin, this.coordLonSec, this.coordLonWest)
+    } else {
+      latitude = this.parseDecimalCoordinate(this.coordLatText, this.coordLatSouth)
+      longitude = this.parseDecimalCoordinate(this.coordLonText, this.coordLonWest)
+    }
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+      latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+      this.coordError = I18n.t('map_coord_invalid')
+      return
+    }
+    this.coordError = ''
+    const point = await this.toMapCoordinate(latitude, longitude)
+    this.selectedPointSource = 'map'
+    await this.setDraft(latitude, longitude, point, undefined, undefined, undefined, undefined, true)
+    this.focusMap(point, this.locateZoom())
+    this.coordOpen = false
+    this.resultsOpen = false
+    this.clearResultLists()
+    this.hideKeyboard()
+  }
+
   private searchBusy(): boolean {
     return this.petalState === 'loading' || this.locationStore.locSearching
   }
@@ -1606,7 +1699,8 @@ export struct LocationFullScreenMap {
       }
     }
     this.onPick(this.draftLat, this.draftLon, altitude, name, this.selectedPointSource)
-    this.onClose()
+    // 平板/折叠屏弹窗保持打开，让用户直接预览右侧星图变化。
+    if (!this.dialogMode) this.onClose()
   }
 
   private hideKeyboard(): void {
@@ -1628,6 +1722,8 @@ export struct LocationFullScreenMap {
   }
 
   private safeTop(): number {
+    // The floating dialog already sits inside the window safe area.
+    if (this.dialogMode) return 12
     const inset = this.getUIContext().px2vp(Math.max(0, this.screenSafeTopPixels))
     // The app is immersive and the emulator reports a 0 top inset; keep a
     // status-bar-height margin so the title never sits under the status bar.
@@ -1635,6 +1731,7 @@ export struct LocationFullScreenMap {
   }
 
   private safeBottom(): number {
+    if (this.dialogMode) return 12
     const inset = this.getUIContext().px2vp(Math.max(0, this.screenSafeBottomPixels))
     // Reserve the bottom gesture / Xiaoyi bar even when the system bar is
     // hidden and the reported inset is 0.
@@ -1653,10 +1750,10 @@ export struct LocationFullScreenMap {
     // full-height curtain, so keep balanced padding to center the 3D globe cleanly.
     const left = Math.round(this.getUIContext().vp2px(16))
     const top = Math.round(this.getUIContext().vp2px(
-      this.safeTop() + (this.expandedLayout ? 16 : 116)))
+      this.safeTop() + (this.expandedLayout && !this.dialogMode ? 16 : 116)))
     const right = Math.round(this.getUIContext().vp2px(16))
     const bottom = Math.round(this.getUIContext().vp2px(
-      this.safeBottom() + (this.expandedLayout ? 16 : 140)))
+      this.safeBottom() + (this.expandedLayout && !this.dialogMode ? 16 : 140)))
     const key = left + ',' + top + ',' + right + ',' + bottom
     if (key === this.lastMapPadding) return
     this.lastMapPadding = key
@@ -1749,6 +1846,72 @@ export struct LocationFullScreenMap {
     }
   }
 
+  @Builder
+  coordModeChip(mode: string, label: string) {
+    Text(label)
+      .fontSize(10)
+      .fontColor(this.coordMode === mode ? this.c.onAccent : this.c.sub)
+      .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+      .backgroundColor(this.coordMode === mode ? this.c.accent : this.c.soft)
+      .borderRadius(UI_RADIUS_PILL)
+      .id(mode === 'decimal' ? 'location-coord-mode-decimal' : 'location-coord-mode-dms')
+      .accessibilityText(label)
+      .onClick(() => { this.setCoordMode(mode) })
+  }
+
+  // 度分秒行：度/分/秒分开输入，单位 °′″ 固定在输入框之间，用户只填数字；
+  // 半球由末尾 N/S 或 E/W 按钮切换。
+  @Builder
+  dmsRow(isLatitude: boolean) {
+    Row({ space: 4 }) {
+      Text(isLatitude ? I18n.t('map_coord_lat_short') : I18n.t('map_coord_lon_short'))
+        .fontSize(9).fontColor(this.c.tertiary).width(26)
+      TextInput({ text: isLatitude ? this.coordLatDeg : this.coordLonDeg, placeholder: '0' })
+        .layoutWeight(1).height(32).fontSize(12).type(InputType.NUMBER_DECIMAL)
+        .backgroundColor(this.c.input).fontColor(this.c.text).placeholderColor(this.c.tertiary)
+        .border({ width: 0.5, color: this.c.inputBorder }).borderRadius(UI_RADIUS_CONTROL)
+        .id(isLatitude ? 'location-coord-lat-deg' : 'location-coord-lon-deg')
+        .onChange((value: string) => {
+          if (isLatitude) this.coordLatDeg = value
+          else this.coordLonDeg = value
+          this.coordError = ''
+        })
+      Text('°').fontSize(12).fontColor(this.c.sub)
+      TextInput({ text: isLatitude ? this.coordLatMin : this.coordLonMin, placeholder: '0' })
+        .layoutWeight(1).height(32).fontSize(12).type(InputType.NUMBER_DECIMAL)
+        .backgroundColor(this.c.input).fontColor(this.c.text).placeholderColor(this.c.tertiary)
+        .border({ width: 0.5, color: this.c.inputBorder }).borderRadius(UI_RADIUS_CONTROL)
+        .id(isLatitude ? 'location-coord-lat-min' : 'location-coord-lon-min')
+        .onChange((value: string) => {
+          if (isLatitude) this.coordLatMin = value
+          else this.coordLonMin = value
+          this.coordError = ''
+        })
+      Text('′').fontSize(12).fontColor(this.c.sub)
+      TextInput({ text: isLatitude ? this.coordLatSec : this.coordLonSec, placeholder: '0' })
+        .layoutWeight(1).height(32).fontSize(12).type(InputType.NUMBER_DECIMAL)
+        .backgroundColor(this.c.input).fontColor(this.c.text).placeholderColor(this.c.tertiary)
+        .border({ width: 0.5, color: this.c.inputBorder }).borderRadius(UI_RADIUS_CONTROL)
+        .id(isLatitude ? 'location-coord-lat-sec' : 'location-coord-lon-sec')
+        .onChange((value: string) => {
+          if (isLatitude) this.coordLatSec = value
+          else this.coordLonSec = value
+          this.coordError = ''
+        })
+      Text('″').fontSize(12).fontColor(this.c.sub)
+      Text(isLatitude ? (this.coordLatSouth ? 'S' : 'N') : (this.coordLonWest ? 'W' : 'E'))
+        .fontSize(10).fontColor(this.c.text).width(26).height(32).textAlign(TextAlign.Center)
+        .backgroundColor(this.c.soft).borderRadius(UI_RADIUS_CONTROL)
+        .id(isLatitude ? 'location-coord-lat-hemi' : 'location-coord-lon-hemi')
+        .onClick(() => {
+          if (isLatitude) this.coordLatSouth = !this.coordLatSouth
+          else this.coordLonWest = !this.coordLonWest
+          this.coordError = ''
+        })
+    }
+      .width('100%')
+  }
+
   // Unified floating header + search card (single clean frosted glass surface,
   // zero nested borders; search results expand smoothly underneath only while typing).
   @Builder
@@ -1806,11 +1969,90 @@ export struct LocationFullScreenMap {
         if (this.searchBusy()) {
           LoadingProgress().width(15).height(15).color(this.c.accent)
         }
+        // 小型经纬度入口：紧跟在搜索输入框后，不额外占用一整行。
+        Row() {
+          Text(I18n.t('map_coord_toggle')).fontSize(10)
+            .fontColor(this.coordOpen ? this.c.onAccent : this.c.sub)
+        }
+          .height(28).padding({ left: 7, right: 7 })
+          .backgroundColor(this.coordOpen ? this.c.accent : this.c.soft)
+          .borderRadius(UI_RADIUS_CONTROL)
+          .id('location-coord-toggle')
+          .accessibilityText(I18n.t('map_coord_toggle'))
+          .onClick(() => { this.toggleCoordinateInput() })
       }
         .width('100%').height(38).padding({ left: 10, right: 6 })
         .backgroundColor(this.c.input)
         .border({ width: 0.5, color: this.c.inputBorder })
         .borderRadius(UI_RADIUS_CONTROL)
+
+      if (this.coordOpen) {
+        Column({ space: 6 }) {
+          Row({ space: 6 }) {
+            Text(I18n.t('map_coord_wgs84')).fontSize(9).fontColor(this.c.tertiary)
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .backgroundColor(this.c.soft)
+              .borderRadius(3)
+            Blank()
+            this.coordModeChip('decimal', I18n.t('map_coord_decimal'))
+            this.coordModeChip('dms', I18n.t('map_coord_dms'))
+          }
+            .width('100%')
+          if (this.coordMode === 'dms') {
+            this.dmsRow(true)
+            this.dmsRow(false)
+          } else {
+            Row({ space: 4 }) {
+              Text(I18n.t('map_coord_lat_short')).fontSize(9).fontColor(this.c.tertiary).width(26)
+              TextInput({ text: this.coordLatText, placeholder: '0' })
+                .layoutWeight(1).height(32).fontSize(12).type(InputType.NUMBER_DECIMAL)
+                .backgroundColor(this.c.input).fontColor(this.c.text).placeholderColor(this.c.tertiary)
+                .border({ width: 0.5, color: this.c.inputBorder }).borderRadius(UI_RADIUS_CONTROL)
+                .id('location-coord-lat')
+                .onChange((value: string) => { this.coordLatText = value; this.coordError = '' })
+              Text('°').fontSize(12).fontColor(this.c.sub)
+              Text(this.coordLatSouth ? 'S' : 'N')
+                .fontSize(10).fontColor(this.c.text).width(26).height(32).textAlign(TextAlign.Center)
+                .backgroundColor(this.c.soft).borderRadius(UI_RADIUS_CONTROL)
+                .id('location-coord-lat-hemi')
+                .onClick(() => { this.coordLatSouth = !this.coordLatSouth; this.coordError = '' })
+            }
+              .width('100%')
+            Row({ space: 4 }) {
+              Text(I18n.t('map_coord_lon_short')).fontSize(9).fontColor(this.c.tertiary).width(26)
+              TextInput({ text: this.coordLonText, placeholder: '0' })
+                .layoutWeight(1).height(32).fontSize(12).type(InputType.NUMBER_DECIMAL)
+                .backgroundColor(this.c.input).fontColor(this.c.text).placeholderColor(this.c.tertiary)
+                .border({ width: 0.5, color: this.c.inputBorder }).borderRadius(UI_RADIUS_CONTROL)
+                .id('location-coord-lon')
+                .onChange((value: string) => { this.coordLonText = value; this.coordError = '' })
+              Text('°').fontSize(12).fontColor(this.c.sub)
+              Text(this.coordLonWest ? 'W' : 'E')
+                .fontSize(10).fontColor(this.c.text).width(26).height(32).textAlign(TextAlign.Center)
+                .backgroundColor(this.c.soft).borderRadius(UI_RADIUS_CONTROL)
+                .id('location-coord-lon-hemi')
+                .onClick(() => { this.coordLonWest = !this.coordLonWest; this.coordError = '' })
+            }
+              .width('100%')
+          }
+          Row({ space: 8 }) {
+            Text(this.coordError.length > 0 ? this.coordError :
+              (this.coordMode === 'dms' ? I18n.t('map_coord_dms_hint') : I18n.t('map_coord_hint')))
+              .fontSize(9).fontColor(this.coordError.length > 0 ? this.c.accent : this.c.tertiary)
+              .layoutWeight(1).maxLines(3)
+            Button(I18n.t('map_coord_apply'))
+              .height(30).fontSize(12)
+              .padding({ left: 14, right: 14 })
+              .backgroundColor(this.c.accent).fontColor(this.c.onAccent)
+              .borderRadius(UI_RADIUS_CONTROL)
+              .id('location-coord-apply')
+              .onClick(() => { void this.applyCoordinateInput() })
+          }
+            .width('100%')
+        }
+          .width('100%')
+          .padding({ top: 2 })
+      }
 
       if (this.resultsOpen && this.searchQuery.trim().length > 0) {
         this.resultsPanel()
@@ -1928,7 +2170,7 @@ export struct LocationFullScreenMap {
         .width('100%').padding({ top: 4, bottom: 4 })
     }
       .width('100%')
-      .constraintSize({ maxHeight: this.expandedLayout ? 360 : 236 })
+      .constraintSize({ maxHeight: this.expandedLayout && !this.dialogMode ? 360 : 236 })
       .scrollBar(BarState.Off)
   }
 
@@ -2190,7 +2432,7 @@ export struct LocationFullScreenMap {
       if (this.mapFailed) {
         this.mapUnavailableLayer()
       } else {
-        if (this.expandedLayout) {
+        if (this.expandedLayout && !this.dialogMode) {
           this.tabletOverlay()
         } else {
           this.phoneOverlay()
@@ -2202,7 +2444,13 @@ export struct LocationFullScreenMap {
     }
       .width('100%').height('100%')
       .backgroundColor(this.c.mediaCard)
-      .onAreaChange(() => { this.applyMapPadding() })
+      .onAreaChange((_oldArea: Area, newArea: Area) => {
+        const width = Number(newArea.width)
+        const height = Number(newArea.height)
+        if (width > 0) this.measuredWidth = width
+        if (height > 0) this.measuredHeight = height
+        this.applyMapPadding()
+      })
       .onAxisEvent((event: AxisEvent) => {
         if (!this.mapReady || !this.controller) return
         if (event.action === AxisAction.CANCEL || event.action === AxisAction.END) return

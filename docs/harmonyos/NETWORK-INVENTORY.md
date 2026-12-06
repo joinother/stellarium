@@ -1,5 +1,13 @@
 # HarmonyOS 联网功能台账
 
+## 2026-12-05 观测记录地点快照：GPS 系统逆地理编码（仅回退路径）
+
+- **触发方式：** 仅在用户主动 GPS 定位（`ObserverLocationRecord.source === 'gps'`）后，用户执行「复制列表 / 导出 JSON / 分享图」时装配地点快照。若 GPS 定位成功后已由现有 Map Kit 流程取得并持久化县区名（`gpsPlaceDetail`），直接复用，不发起任何新请求；只有旧记录/此前失败导致该字段为空时，才调用一次系统 `geoLocationManager.getAddressesFromLocation` 补查县一级行政区名。
+- **外发字段：** 仅观测点经纬度（WGS84）与界面语言；不发送 SN、UDID、账号、设备标识、观测记录列表或图片。联网由系统位置服务代理完成，应用侧不新增 `ohos.permission.INTERNET`；`module.json5` 仅沿用已有 `ohos.permission.LOCATION`。设备离线、`isGeocoderAvailable() === false` 或调用失败时静默返回空串，回退 `common/derive/location.ets` 的本地城市库（`LOCATION_HIERARCHY`，0.5° 内最近城市）。
+- **非 GPS 来源：** `named` / `map` 来源与所有非地球观测点完全离线，只使用引擎名称或本地城市库，不调用系统逆地理编码。
+- **地区限制：** 非穿戴设备系统逆地理编码仅支持中国境内（不含港澳台）；境外坐标会失败并走本地城市库回退。
+- **验证：** 主机 ArkTS 编译通过；真机断网/离线/Geocoder 不可用回退待接机验证。设计依据见 `specs/OBSERVING-LIST-RECORD-SHARE.md` §7.1。
+
 ## 2026-11-22 地点出站：分享标 + 系统路线 / geo 查看
 
 - **统一入口：** 位置面板当前观测点、已保存地点管理行和全屏选点卡片不再有一级下拉；点击分享标/按钮直接打开宿主级大弹窗（全屏遮罩 + 底部面板、两个能力卡片和取消）。所有动作均由用户点按触发。

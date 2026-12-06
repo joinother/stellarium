@@ -6,6 +6,10 @@ import { TelescopeStore } from '../../state/TelescopeStore'
 import { TabItem } from '../../pages/StellariumTypes'
 import { OcularInstrumentItem } from '../../pages/MainWindowModels'
 import { UI_RADIUS_CONTROL } from '../../common/ui/UiTokens'
+import {
+  MODAL_BUTTON_HEIGHT, MODAL_CARD_PADDING, MODAL_WIDTH_COMPACT,
+  ModalCardModifier, ModalDialogHeader, ModalScrim, modalButtonBackground, modalButtonTextColor
+} from '../../common/ui/ModalDialog'
 import { MediaSaveResult } from '../../bridge/MediaPort'
 import { OcularSummaryCard } from '../telescope/OcularSummaryCard'
 import { OcularsTabs } from '../telescope/OcularsTabs'
@@ -301,13 +305,12 @@ export struct OcularsPanel {
   @Builder
   private importSheet() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%').height('100%')
-        .backgroundColor('rgba(0,0,0,0.55)')
-        .onClick(() => { this.importChoiceOpen = false })
+      ModalScrim({ onDismiss: () => { this.importChoiceOpen = false } })
       Column({ space: 10 }) {
-        Text(I18n.t('ocular_equipment_import_title')).fontSize(panelFontSize(15, this.readableUi))
-          .fontColor(this.c.text).fontWeight(FontWeight.Medium).width('100%')
+        ModalDialogHeader({
+          title: I18n.t('ocular_equipment_import_title'),
+          showClose: false
+        })
         Text(this.importSummaryText).fontSize(panelFontSize(12, this.readableUi)).fontColor(this.c.sub)
           .width('100%').maxLines(3)
         Text(I18n.t('ocular_equipment_import_replace_warning')).fontSize(panelFontSize(11, this.readableUi))
@@ -315,27 +318,28 @@ export struct OcularsPanel {
         Row({ space: 8 }) {
           Button(I18n.t('ocular_equipment_import_replace'))
             .id('ocular-equipment-import-replace')
-            .fontSize(panelFontSize(12, this.readableUi)).fontColor(this.c.errorText)
-            .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL).height(38).layoutWeight(1)
+            .fontSize(panelFontSize(12, this.readableUi)).fontColor(modalButtonTextColor(this.c, 'danger'))
+            .backgroundColor(modalButtonBackground(this.c, 'danger')).borderRadius(UI_RADIUS_CONTROL)
+            .height(MODAL_BUTTON_HEIGHT).layoutWeight(1)
             .enabled(this.importValid)
             .onClick(() => { this.applyImport(false) })
           Button(I18n.t('ocular_equipment_import_append'))
             .id('ocular-equipment-import-append')
-            .fontSize(panelFontSize(12, this.readableUi)).fontColor(this.c.onAccent)
-            .backgroundColor(this.c.accent).borderRadius(UI_RADIUS_CONTROL).height(38).layoutWeight(1)
+            .fontSize(panelFontSize(12, this.readableUi)).fontColor(modalButtonTextColor(this.c, 'primary'))
+            .backgroundColor(modalButtonBackground(this.c, 'primary')).borderRadius(UI_RADIUS_CONTROL)
+            .height(MODAL_BUTTON_HEIGHT).layoutWeight(1)
             .enabled(this.importValid)
             .onClick(() => { this.applyImport(true) })
         }.width('100%')
         Button(I18n.t('loc_cancel'))
-          .fontSize(panelFontSize(12, this.readableUi)).fontColor(this.c.text)
-          .backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).height(36).width('100%')
+          .fontSize(panelFontSize(12, this.readableUi)).fontColor(modalButtonTextColor(this.c, 'secondary'))
+          .backgroundColor(modalButtonBackground(this.c, 'secondary')).borderRadius(UI_RADIUS_CONTROL)
+          .height(MODAL_BUTTON_HEIGHT).width('100%')
           .onClick(() => { this.importChoiceOpen = false })
       }
-      .width('88%').padding(16)
-      .backgroundColor(this.c.isNight ? '#150505' : '#101E2C')
-      .border({ width: 1, color: this.c.border })
-      .borderRadius(18)
-      .shadow({ radius: 24, color: 'rgba(0,0,0,0.45)' })
+      .attributeModifier(new ModalCardModifier(this.c.isNight, MODAL_WIDTH_COMPACT, MODAL_CARD_PADDING,
+        0, '', this.c.border))
+      .onClick(() => {})
     }.width('100%').height('100%')
   }
 

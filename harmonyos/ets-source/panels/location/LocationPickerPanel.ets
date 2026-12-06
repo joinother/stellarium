@@ -76,23 +76,12 @@ export struct LocationPickerPanel {
   onSelectRegion: (r: string) => void = () => {}
   onSelectCity: (c: string) => void = () => {}
   onOpenFullMap: () => void = () => {}
-  onMapDragPreview: (latitude: number, longitude: number, altitude: number, rawName: string, displayLabel: string) => void = () => {}
-  onMapDragCommit: (latitude: number, longitude: number, altitude: number, rawName: string, displayLabel: string,
-    onRefinedLabel: (refined: string) => void) => void = () => {}
-  onMapInteracting: (interacting: boolean) => void = () => {}
 
   private columnScrollers: Array<Scroller> = [new Scroller(), new Scroller(), new Scroller(), new Scroller()]
 
   private columnScroller(kind: string): Scroller {
     const index = kind === 'continent' ? 0 : (kind === 'country' ? 1 : (kind === 'region' ? 2 : 3))
     return this.columnScrollers[index]
-  }
-
-  private locationMapHeight(): number {
-    if (this.expandedLayout) {
-      return 250
-    }
-    return Math.round(clamp(this.skyWidth * 0.56, 204, 260))
   }
 
   private isEarth(): boolean {
@@ -146,9 +135,8 @@ export struct LocationPickerPanel {
           onPickItem: (item: LocSearchItem) => { this.onPickSearchItem(item) }
         })
       } else if (this.pickerStore.locationPickMode === 'map') {
-        // Interactive inline terrain map: drag to move the live sky & resolve
-        // place names in real time; release to drop the center pin; top-right
-        // button opens the full-screen 3D globe picker.
+        // Read-only full-width local preview. Precision picking lives in the
+        // full-screen map; tapping the card opens it.
         LocationOverviewCard({
           planet: this.observerPlanet,
           latitude: this.pickerStore.locationPickerLatitude,
@@ -157,17 +145,7 @@ export struct LocationPickerPanel {
           onlineAllowed: this.onlineAllowed,
           suspended: this.mapSuspended,
           source: this.pickerStore.locationSource,
-          previewHeight: this.locationMapHeight(),
-          onOpen: () => { this.onOpenFullMap() },
-          describePoint: (lat: number, lon: number, planet: string) => this.locationStore.describePointFast(lat, lon, planet),
-          onDragPreview: (lat: number, lon: number, alt: number, rawName: string, displayLabel: string) => {
-            this.onMapDragPreview(lat, lon, alt, rawName, displayLabel)
-          },
-          onDragCommit: (lat: number, lon: number, alt: number, rawName: string, displayLabel: string,
-            onRefinedLabel: (refined: string) => void) => {
-            this.onMapDragCommit(lat, lon, alt, rawName, displayLabel, onRefinedLabel)
-          },
-          onMapInteracting: (interacting: boolean) => { this.onMapInteracting(interacting) }
+          onOpen: () => { this.onOpenFullMap() }
         })
       } else {
         Column() {

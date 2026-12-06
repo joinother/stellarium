@@ -387,6 +387,9 @@ export default class QAbility extends UIAbility {
     if (commandName === 'setSatellitePanelGroup' || commandName === 'setSatellitePanelScroll' || commandName === 'setSatellitePanelSection') return true;
     if (commandName === 'setObjectDetailTab') return true;
     if (commandName === 'setObjectModelView') return true;
+    if (commandName === 'setObservingTab' || commandName === 'setObservingTargetObserved' ||
+      commandName === 'clearObservingTimestamps' || commandName === 'addObservingCustomTarget' ||
+      commandName === 'setObservingHero' || commandName === 'setObservingNotes') return true;
     if (commandName === 'setOcularsTab' || commandName === 'setOcularsScroll' ||
       commandName === 'openOcularEquipmentEditor' || commandName === 'closeOcularEquipmentEditor') return true;
     return commandName === 'openUiPanel' || commandName === 'openPluginFeature' || commandName === 'closeUiPanel' || commandName === 'backUiPanel' ||
@@ -676,6 +679,11 @@ export default class QAbility extends UIAbility {
         JSON.stringify({ ok: false, error: 'astronomy panel has not loaded' }));
       return;
     }
+    if (request.commandName === 'getObservingListState') {
+      this.finishCliRequest(request, AppStorage.get<string>('stellariumObservingListState') ??
+        JSON.stringify({ ok: false, error: 'observing list has not loaded' }));
+      return;
+    }
     // 「当前面板」只读回读：openUiPanel / closeUiPanel 只回 accepted，断言需要读这一条。
     if (request.commandName === 'getUiPanelState') {
       this.finishCliRequest(request, AppStorage.get<string>('stellariumUiPanelState') ??
@@ -692,6 +700,63 @@ export default class QAbility extends UIAbility {
         JSON.stringify({ ok: false, error: 'model has not rendered' })) as Record<string, Object>;
       model['detailScrollY'] = AppStorage.get<number>('stellariumObjectDetailScrollY') ?? 0;
       this.finishCliRequest(request, JSON.stringify(model));
+      return;
+    }
+    // 观测记录导出：宿主张开面板/装配地点快照并写固定缓存路径，回包带 path+bytes。
+    if (request.commandName === 'exportObservingJson') {
+      if (request.attempts === 1) {
+        AppStorage.setOrCreate('stellariumObservingExportState', '');
+        AppStorage.setOrCreate('stellariumCliUiEvent', JSON.stringify({
+          requestId: request.requestId, commandName: request.commandName, payload: request.payload
+        }));
+      }
+      const state = AppStorage.get<string>('stellariumObservingExportState') ?? '';
+      if (state.length > 0) {
+        try {
+          const parsed = JSON.parse(state) as Record<string, Object>;
+          if (parsed['requestId'] === request.requestId) {
+            this.finishCliRequest(request, state);
+            return;
+          }
+        } catch (_error) {
+          this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'invalid export state' }));
+          return;
+        }
+      }
+      if (request.attempts >= 400) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'export timed out' }));
+      } else {
+        setTimeout(() => this.drainCliRequests(), 80);
+      }
+      return;
+    }
+    // 观测记录分享图导出：宿主渲染 PNG 到固定缓存路径，回包带 path+bytes（不弹分享面板）。
+    if (request.commandName === 'exportObservingShareCard') {
+      if (request.attempts === 1) {
+        AppStorage.setOrCreate('stellariumObservingShareState', '');
+        AppStorage.setOrCreate('stellariumCliUiEvent', JSON.stringify({
+          requestId: request.requestId, commandName: request.commandName, payload: request.payload
+        }));
+      }
+      const state = AppStorage.get<string>('stellariumObservingShareState') ?? '';
+      if (state.length > 0) {
+        try {
+          const parsed = JSON.parse(state) as Record<string, Object>;
+          if (parsed['requestId'] === request.requestId) {
+            this.finishCliRequest(request, state);
+            return;
+          }
+        } catch (_error) {
+          this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'invalid share state' }));
+          return;
+        }
+      }
+      if (request.attempts >= 500) {
+        // 500 × 80 ms = 40 s，比宿主 35 s 分享看门狗多留 5 s，避免 CLI 先于宿主收口。
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'share render timed out' }));
+      } else {
+        setTimeout(() => this.drainCliRequests(), 80);
+      }
       return;
     }
     if (this.isUiCliCommand(request.commandName)) {
@@ -756,6 +821,30 @@ export default class QAbility extends UIAbility {
         this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected tab index 0..3' }));
         return;
       }
+      if (request.commandName === 'setObservingTab' && !['list', 'tonight'].includes(value)) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected list or tonight' }));
+        return;
+      }
+      if (request.commandName === 'setObservingTargetObserved') {
+        const separator = value.lastIndexOf('|');
+        if (separator <= 0 || !/^(0|1|[1-9][0-9]*)$/.test(value.substring(separator + 1).trim())) {
+          this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected key|0, key|1, or key|<epochMs>' }));
+          return;
+        }
+      }
+      if (request.commandName === 'setObservingNotes' &&
+        value.indexOf('|') <= 0 && !value.trim().startsWith('{')) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected key|notes or {"key":"...","notes":"..."}' }));
+        return;
+      }
+      if (request.commandName === 'addObservingCustomTarget') {
+        const parts = value.split('|');
+        if (parts.length < 3 || parts.length > 4 || parts[0].trim().length === 0 ||
+          (parts.length === 4 && !['j2000', 'date', 'hourangle'].includes(parts[3].trim()))) {
+          this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected name|ra|dec[|j2000|date|hourangle]' }));
+          return;
+        }
+      }
       if (request.commandName === 'setObjectModelView' && !['reset', 'open', 'immersive', 'close'].includes(value)) {
         const parts = value.split('|');
         if (parts.length !== 2 || parts.some((part: string) => part.trim().length === 0 ||
@@ -793,7 +882,10 @@ export default class QAbility extends UIAbility {
         this.finishCliRequest(request, JSON.stringify({ ok: true, accepted: true, pending: true }));
         return;
       }
-      if (request.attempts < 120) {
+      // The sky-hero capture renders warm-up frames so star chunks / DSO tiles
+      // can load; allow the same longer budget as the observing exports.
+      const maxAttempts = request.commandName === 'captureObservingHero' ? 400 : 120;
+      if (request.attempts < maxAttempts) {
         setTimeout(() => this.drainCliRequests(), 80);
         return;
       }

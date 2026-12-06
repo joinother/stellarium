@@ -63,7 +63,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
+#include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QDebug>
 #include <QFileInfo>
 #include <QFile>
@@ -839,19 +841,25 @@ void Satellites::init()
 		qWarning() << "[Satellites] init error: " << e.what();
 		return;
 	}
-	// If the json file does not already exist, create it from the resource in the Qt resource
+	// If the json file does not already exist, create it from the resource in the Qt resource.
+	// Parse the catalogue once here and reuse the map below: the installed file can hold tens
+	// of thousands of TLE records, and the previous code re-parsed it up to five times during
+	// startup (format check, version check, offline-snapshot checks and loadCatalog()).
+	QVariantMap catalogMap;
 	if(QFileInfo::exists(catalogPath))
 	{
-		if (!checkJsonFileFormat() || readCatalogVersion() != SatellitesCatalogVersion)
+		if (!parseCatalogFile(catalogPath, catalogMap) || catalogVersionOf(catalogMap) != SatellitesCatalogVersion)
 		{
 			displayMessage(q_("The old satellites.json file is no longer compatible - using default file"), "#bb0000");
 			restoreDefaultCatalog();
+			parseCatalogFile(catalogPath, catalogMap);
 		}
 	}
 	else
 	{
 		qInfo().noquote() << "[Satellites] satellites.json does not exist - copying default file to " << QDir::toNativeSeparators(catalogPath);
 		restoreDefaultCatalog();
+		parseCatalogFile(catalogPath, catalogMap);
 	}
 
 #ifdef STELLARIUM_OHOS_OFFLINE
@@ -862,18 +870,19 @@ void Satellites::init()
 		{
 			const QVariantMap bundledMap = StelJsonParser::parse(&bundledCatalog).toMap();
 			const QString bundledSnapshot = bundledMap.value("offlineSnapshot").toString();
-			const QString installedSnapshot = loadDataMap(catalogPath).value("offlineSnapshot").toString();
+			const QString installedSnapshot = catalogMap.value("offlineSnapshot").toString();
 			if (!bundledSnapshot.isEmpty() && bundledSnapshot != installedSnapshot)
 			{
 				qInfo().noquote() << "[Satellites] installing bundled offline snapshot" << bundledSnapshot
 				                    << "over" << (installedSnapshot.isEmpty() ? QStringLiteral("legacy catalogue") : installedSnapshot);
-				if (!saveDataMap(bundledMap, catalogPath))
+				if (saveDataMap(bundledMap, catalogPath))
+					catalogMap = bundledMap;
+				else
 					qWarning() << "[Satellites] failed to install bundled offline snapshot";
 			}
-			if (!bundledSnapshot.isEmpty() && loadDataMap(catalogPath).value("offlineSnapshot").toString() == bundledSnapshot)
+			if (!bundledSnapshot.isEmpty() && catalogMap.value("offlineSnapshot").toString() == bundledSnapshot)
 				setLastUpdate(QDateTime::fromString(bundledSnapshot, Qt::ISODate));
-			QVariantMap installedMap = loadDataMap(catalogPath);
-			QVariantMap installedRecords = installedMap.value("satellites").toMap();
+			QVariantMap installedRecords = catalogMap.value("satellites").toMap();
 			const QVariantMap bundledRecords = bundledMap.value("satellites").toMap();
 			const auto epoch = [](const QVariantMap& record) {
 				const QString line = record.value("tle1").toString();
@@ -900,9 +909,9 @@ void Satellites::init()
 			}
 			if (refreshed > 0)
 			{
-				installedMap["satellites"] = installedRecords;
+				catalogMap["satellites"] = installedRecords;
 				qInfo() << "[Satellites] merging newer bundled TLE records:" << refreshed;
-				if (!saveDataMap(installedMap, catalogPath)) qWarning() << "[Satellites] TLE merge failed";
+				if (!saveDataMap(catalogMap, catalogPath)) qWarning() << "[Satellites] TLE merge failed";
 			}
 		}
 		catch (std::runtime_error &e)
@@ -914,8 +923,9 @@ void Satellites::init()
 
 	qInfo().noquote() << "[Satellites] loading catalogue file:" << QDir::toNativeSeparators(catalogPath);
 
-	// create satellites according to content of satellites.json file
-	loadCatalog();
+	// create satellites according to content of satellites.json file. The map was parsed
+	// once above and kept in sync with every rewrite, so no second file read is needed.
+	setDataMap(catalogMap);
 	// If no online update has ever succeeded yet (fresh install or upgrading from a broken
 	// empty-source install where lastUpdate fell back to 2001/2015), seed lastUpdate from
 	// the catalog's offlineSnapshot timestamp so isValidRangeDates(core) is immediately true
@@ -2092,26 +2102,15 @@ void Satellites::loadCatalog()
 
 const QString Satellites::readCatalogVersion()
 {
-	QString jsonVersion("unknown");
-	QFile satelliteJsonFile(catalogPath);
-	if (!satelliteJsonFile.open(QIODevice::ReadOnly))
-	{
-		qWarning() << "[Satellites] cannot open " << QDir::toNativeSeparators(catalogPath);
-		return jsonVersion;
-	}
-
 	QVariantMap map;
-	try
-	{
-		map = StelJsonParser::parse(&satelliteJsonFile).toMap();
-		satelliteJsonFile.close();
-	}
-	catch (std::runtime_error &e)
-	{
-		qDebug() << "[Satellites] File format is wrong! Error: " << e.what();
-		return jsonVersion;
-	}
+	if (!parseCatalogFile(catalogPath, map))
+		return QStringLiteral("unknown");
+	return catalogVersionOf(map);
+}
 
+QString Satellites::catalogVersionOf(const QVariantMap& map)
+{
+	QString jsonVersion("unknown");
 	if (map.contains("version"))
 	{
 		QString version = map.value("version").toString();
@@ -2176,23 +2175,30 @@ QVariantMap Satellites::loadDataMap(QString path)
 		path = catalogPath;
 
 	QVariantMap map;
+	parseCatalogFile(path, map);
+	return map;
+}
+
+bool Satellites::parseCatalogFile(const QString& path, QVariantMap& map)
+{
+	map.clear();
 	QFile jsonFile(path);
 	if (!jsonFile.open(QIODevice::ReadOnly))
-		qWarning() << "[Satellites] cannot open " << QDir::toNativeSeparators(path);
-	else
 	{
-		try
-		{
-			map = StelJsonParser::parse(&jsonFile).toMap();
-			jsonFile.close();
-		}
-		catch (std::runtime_error &e)
-		{
-			qDebug() << "[Satellites] File format is wrong! Error: " << e.what();
-			return QVariantMap();
-		}
+		qWarning() << "[Satellites] cannot open " << QDir::toNativeSeparators(path);
+		return false;
 	}
-	return map;
+	try
+	{
+		map = StelJsonParser::parse(&jsonFile).toMap();
+		jsonFile.close();
+	}
+	catch (std::runtime_error &e)
+	{
+		qDebug() << "[Satellites] File format is wrong! Error: " << e.what();
+		return false;
+	}
+	return true;
 }
 
 void Satellites::setDataMap(const QVariantMap& map)
@@ -2213,6 +2219,7 @@ void Satellites::setDataMap(const QVariantMap& map)
 	groups.clear();
 	QVariantMap satMap = map.value("satellites").toMap();
 	QMap<QString, QVariant>::const_iterator smit=satMap.constBegin();
+	int yielded = 0;
 	while (smit != satMap.constEnd())
 	{
 		QVariantMap satData = smit.value().toMap();
@@ -2251,6 +2258,10 @@ void Satellites::setDataMap(const QVariantMap& map)
 			groups.unite(sat->groups);			
 		}
 		smit++;
+		// 协作式让出（方案 1）：启动期同步构造 1.8 万颗卫星时，周期性处理事件
+		// 可让 OHOS 业务线程判活任务得到执行；加载内容、顺序与结果完全不变。
+		if ((++yielded % 512) == 0)
+			QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
 	}
 	std::sort(satellites.begin(), satellites.end());
 	refreshStationComplexes();
@@ -6008,26 +6019,8 @@ void Satellites::drawCircles(StelCore* core, StelPainter &painter)
 
 bool Satellites::checkJsonFileFormat()
 {
-	QFile jsonFile(catalogPath);
-	if (!jsonFile.open(QIODevice::ReadOnly))
-	{
-		qWarning() << "[Satellites] cannot open " << QDir::toNativeSeparators(catalogPath);
-		return false;
-	}
-
 	QVariantMap map;
-	try
-	{
-		map = StelJsonParser::parse(&jsonFile).toMap();
-		jsonFile.close();
-	}
-	catch (std::runtime_error& e)
-	{
-		qDebug() << "[Satellites] File format is wrong! Error:" << e.what();
-		return false;
-	}
-
-	return true;
+	return parseCatalogFile(catalogPath, map);
 }
 
 bool Satellites::isValidRangeDates(const StelCore *core) const

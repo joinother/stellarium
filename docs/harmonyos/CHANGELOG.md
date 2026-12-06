@@ -1,5 +1,388 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-06] 位置面板只读地图宽度对齐面板内容区
+
+- **修改文件：** `harmonyos/ets-source/panels/location/LocationOverviewCard.ets`、`harmonyos/ets-source/panels/location/LocationPickerPanel.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 只读概览地图不再接收固定的 `previewWidth/previewHeight`，改为 `width('100%')` 跟随面板内容区宽度；高度由 `onAreaChange` 回读的实际宽度的一半得出，保持 2:1（缩放等级仍为 12）。
+  2. 地图上的经纬网标注、南北极标签、图钉、加载圈与全屏按钮的位置计算改用实测宽高；`LocationPickerPanel` 删除对应的尺寸计算与传参。
+- **修改原因：** 用户反馈概览地图比上下排版（搜索/地图/地区标签行、观测星球选择框）略窄，两侧留白更多。此前用 `aspectRatio(2.0)` 时卡片会被缩窄：真机实测 980 px 内容宽下卡片仅 910 px；改为实测宽度后卡片与标签行同宽。
+- **构建结果：** ArkTS-only `BUILD SUCCESSFUL`（`-SkipEngine -SkipDeploy -SkipResources`），signed HAP 818.8 MB，已覆盖安装到 192.168.3.95:36717。
+- **验证结果（192.168.3.95:36717）：**
+  1. 手机紧凑布局：面板滚动到卡片完整可见时，卡片 `[140,1179][1139,1679]`（999×500 px，宽高比 1.998），标签行同为 x 140..1139；左右留白与上下排版一致。
+  2. `setUiLayoutMode expanded` 强制展开布局：卡片 `[267,1200][1020,1577]`（753×377 px，宽高比 1.998），标签按钮 `[267,1065][1020,1167]`，左右边界完全重合；截图确认与观测星球选择框对齐。
+  3. 验证后已 `setUiLayoutMode auto` 恢复手机布局。
+- **备注：** 位置面板刚打开时面板整体处于入场动画中，`uitest` 此时读到的卡片绝对宽度会随动画中的面板宽度变化（如 776 px），待动画结束后与标签行一致；这不是布局溢出。不要改回 `aspectRatio(2.0)`，它在本面板的 Column 内会缩窄卡片。
+
+## [2026-12-06] 平板/折叠屏位置地图改为面板尺寸弹窗，选点后保持打开
+
+- **修改文件：** `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`harmonyos/ets-source/panels/location/LocationFullScreenMap.ets`、`docs/harmonyos/json/ui-contract-baseline.json`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 展开布局（平板/折叠屏双边显示）下，`LocationFullScreenMap` 不再铺满全屏，而是与最大面板同尺寸的浮动弹窗：宽 `panelWidth`、高 `expandedPanelUsableHeight()`，定位在 `expandedMainPanelLeft/EDGE_MARGIN`，圆角裁剪，右侧星空保持可见。
+  2. 弹窗内部改用手机式上下卡片布局（顶部搜索/经纬度，底部选点卡片），安全区缩为 12vp；地名标签投影使用弹窗实测尺寸。
+  3. 弹窗模式点「选此点」只应用观测点，不关闭弹窗、不返回位置面板；手机紧凑布局仍为全屏，并保持原来的自动关闭行为。
+  4. 新增 UI 契约锚点 `location-map-overlay`。
+- **修改原因：** 平板/折叠屏双边布局下，全屏地图会完全遮住星空；改为面板尺寸弹窗后，用户选点即可在弹窗周围即时看到星图变化，无需返回位置面板。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`，signed HAP 804.1 MB，已覆盖安装到 192.168.3.95:36717。
+- **验证结果：**
+  1. `setUiLayoutMode expanded` 强制展开布局：`location-map-overlay` 实测 `[154,154][1134,2440]`（当前手机画布下 280×653 vp；真实平板会按 `panelWidth` 340–420+ 计算），不再是 1280×2832 全屏；截图确认弹窗左右均为可见星空。
+  2. 弹窗内输入 35 / 135 并「选此点」：`getObserverInfo` 更新为 35/135、西胁市，弹窗仍保持打开；随后用同一入口恢复 Aberdeen 21.697687/114.24807/19，弹窗仍保持。
+  3. `setUiLayoutMode auto` 回到紧凑布局后，同一地图恢复全屏 `[0,0][1280,2832]`，手机行为未变。
+  4. UI 契约（123 静态 id / 177 锚点）、i18n、观测记录单测 25/25 通过。
+- **备注：** 开发期通过 `setUiLayoutMode expanded` 在手机上模拟平板展开布局；真实平板/折叠屏由现有 `isExpandedLayout` 判定进入弹窗模式。
+
+## [2026-12-06] 位置面板内嵌地图恢复 bd1460 只读设计 + 全屏地图 WGS84 经纬度定位
+
+- **修改文件：** `harmonyos/ets-source/panels/location/LocationOverviewCard.ets`、`LocationPickerPanel.ets`、`panels/panels/PlacePanel.ets`、`LocationFullScreenMap.ets`、`capability/LocationController.ets`、`pages/MainWindowNativeNode.ets`、`capability/I18n.ets`、`resources/base/element/string.json`、`docs/harmonyos/json/ui-contract-baseline.json`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 面板内嵌地图恢复到 bd1460 之前的只读设计：12 级地形图、2:1 比例（宽度取面板可用宽度，高度为宽度一半，便于外星底图/经纬网展示）、禁用拖动/缩放、整卡点击打开全屏；固定观测点底图预览同样恢复 2:1，缩放等级沿用既定 12 级。
+  2. 移除为实时拖动新增的链路：`LocationController.previewMapDragLocation/commitMapDragLocation/resolveDragPlaceName` 及拖动状态、`LocationPickerPanel`/`PlacePanel`/`MainWindowNativeNode` 的拖动回调与 `inlineMapInteracting` 面板滚动暂停；`LocationStore.describePointFast` 因全屏/日历仍在使用而保留。
+  3. 全屏地图搜索输入框右侧新增小型「经纬度」入口按钮（不再单独占一行）；展开面板使用 WGS84，支持十进制与度分秒两种格式，二者使用同一套两行排版：每行 = 纬度/经度短标签 + 输入 + 末尾 N/S 或 E/W 半球按钮。十进制只填度数（°），度分秒按度/分/秒分栏（°、′、″ 固定标注）；两种方式都不需要用户输入单位或半球字母。
+  4. 新增 UI 契约锚点：`location-coord-toggle`、`location-coord-mode-decimal/dms`、`location-coord-lat/lon`、`location-coord-lat-deg/min/sec`、`location-coord-lon-deg/min/sec`、`location-coord-lat-hemi/lon-hemi`、`location-coord-apply`，更新契约基线。
+  5. 新增统一入口 `locateZoom()`：全屏“当前位置”栏大/小切换的大级别、GPS 定位、经纬度定位共用同一放大级别（地球 15 级；非地球沿用原 5/3 级）；搜索结果仍用 6 级区域概览。`focusMap()` 输出 `[full-map] focus zoom=...` 日志便于核对。
+- **修改原因：** 内嵌地图拖动会直接改变观测点，容易被面板滚动/误触触发；回退为只读并保持既定 2:1 预览比例与缩放等级，既防止定位意外偏移，又保留外星底图与局部细节展示。全屏地图是唯一可改点入口，补充 WGS84 经纬度定位并统一“定位/大缩放”的放大级别。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`，signed HAP 804.1 MB，已覆盖安装到 192.168.3.95:36717。
+- **验证结果：**
+  1. 真机布局确认内嵌地图恢复 2:1（实际 1046×533 px，面板视口内可见部分被裁剪）；在其上执行 `uitest uiInput swipe` 后 `getObserverInfo` 的坐标/海拔/名称均未变化。
+  2. 十进制两行输入（末尾 N/S、E/W 按钮）：22.5431 / 114.0579（默认 N/E）→ 草稿显示「莲花街道」与 22.5404°N / 114.0630°E（地图 GCJ02）；切换为 S/W 后输入 33.45 / 70.6667 → 草稿 33.4500°S / 70.6667°W、556 m。
+  3. 度分秒输入 22°32′35.2″N / 114°3′28.9″E（只填数字）→ 草稿 22.5404°N / 114.0631°E，与十进制结果一致。
+  4. 度分秒南/西半球 33°27′S / 70°40′W → 草稿 33.4500°S / 70.6667°W、556 m，半球按钮生效。
+  5. 输入 200 / 300 显示「请输入有效纬度（-90～90）与经度（-180～180）」错误，观测点不变。
+  6. GPS 定位日志 `[full-map] focus zoom=15`，与“当前位置”栏大级别一致；经纬度定位等同。
+  7. 用同一坐标输入恢复原 Aberdeen 21.697687/114.24807、alt 19；强制停止并重启后 `getObserverInfo` 仍返回该坐标/海拔/名称，启动 `sky-revealed`，无冻结事件。
+  8. `test-ohos-observing-*` 25/25、i18n、UI 契约（122 静态 id / 176 锚点）、隐私产物检查通过。
+- **备注：** 度分秒输入不要求用户输入 °′″ 或半球字母；全屏地图仍保留搜索/GPS/蓝点/3D 地球等既有入口。
+
+## [2026-12-06] 观测分享卡真机验收（§16 收官）+ 自定义类型标签修复
+
+- **修改文件：** `harmonyos/ets-source/capability/ObservingShareController.ets`、`scripts/test-ohos-observing-share-controller.mjs`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。
+- **真机验收结果（192.168.3.95:36717，配合上一提交的启动让出修复）：**
+  1. **启动：** 连续 3 次冷启动均存活，无 `BUSSINESS_THREAD_BLOCK`/`PROCESS_KILL`；整轮验收期间进程（pid 57694）始终存活。
+  2. **CLI 导出：** `exportObservingShareCard` 两次成功——太阳主目标 1,763,117 B；自定义目标 772,401 B（`fov=20`，`capture result ok=true`、天图解码、地点快照均正常）。
+  3. **系统分享（16.3.5）：** 分享面板显示文件名 `observing-share-20261206-191708.png` 与标题「Stellarium 观测记录」；通过系统「保存到图库」后用 `mediatool query/recv` 取回 PNG 做校验。
+  4. **QR（16.2.2）：** 大码解码得到桌面兼容 JSON：太阳为 `objects:[{"designation":"Sun"}]`；自定义目标为 `{"designation":"验收目标","name":"验收目标","type":"CustomObject","ra":"5h35m17s","dec":"-5d23m28s"}` + `Sun`。两张图的大码在 **JPEG 80%** 重压缩后仍可解码；小码（应用市场 URL）原图与 JPEG 80% 均可解码。
+  5. **自定义准星（16.2.4）：** 自定义目标分享图在取景中心出现与点状目标一致的圆环+十字准星。
+  6. **隐藏卡（16.2.9）：** 分享完成后 `observing-share-card` 不在 UI 树中；空闲时不再常驻。
+  7. **地点行：** 「清水河街道（GPS）· 海拔 0 m · N22.58° E114.10°」。
+- **验收中发现并修复：** 自定义目标分享卡类型显示为英文 `custom`。`ObservingShareController` 的 `typeLabel` 现对 `record.custom` 返回 `I18n.t('obs_custom_type')`（10 语言，中文「自定义」）；新增 fake port 单测。
+- **验证：** `test-ohos-observing-share-controller.mjs` 8/8、`test-ohos-observing-list.mjs` 17/17；修复后 ArkTS-only 构建/安装成功，重新导出并确认类型行显示「自定义」。
+- **测试数据清理：** 验收添加的自定义目标已从列表移除，heroKey 恢复自动；用户原有 8 条记录、1 条已观测保持不变。
+- **备注：** 扫码验收使用 jsQR 从导出的 PNG/JPEG 解码，未使用实体相机；平板/折叠屏/低端机矩阵与分享缓存清理的外部可观测性仍待补充。
+
+## [2026-12-06] 卫星目录启动解析优化（方案 2）
+
+- **修改文件：** `plugins/Satellites/src/Satellites.cpp`、`plugins/Satellites/src/Satellites.hpp`、`docs/harmonyos/KNOWN-ISSUES.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. `Satellites::init()` 启动时把安装目录 JSON 只解析一次为 `catalogMap`，格式检查、版本检查、OHOS 离线快照比较/合并和 `setDataMap()` 共用该 map；写盘分支（快照安装、TLE 合并）同步更新内存 map，不再回读文件。
+  2. 新增 `parseCatalogFile()` 与 `catalogVersionOf()` 解析助手；`checkJsonFileFormat()`、`readCatalogVersion()`、`loadDataMap()` 改为复用同一实现，日志与返回语义保持原样。
+- **修改原因：** 安装目录已达 18,050 条；旧启动路径对同一文件整份解析——在线构建 3 次（格式检查、版本检查、`loadCatalog()`），离线构建 6 次（额外 3 次离线快照比较）。重复 I/O 与 JSON 构建拉长同步启动窗口，属于纯浪费。
+- **行为等价：** 文件缺失/格式错误/版本不兼容仍先 `restoreDefaultCatalog()` 再解析；离线快照写入失败保留旧 map、成功则采用内置 map；TLE 合并保存后 map 与写盘内容一致。卫星数量、分组、快照时间与更新状态均未变化。
+- **构建结果：** 引擎 `BUILD SUCCESSFUL`；资源清单刷新后 `hvigor assembleHap` `BUILD SUCCESSFUL`（signed HAP 803.9 MB），已覆盖安装到 192.168.3.95:36717。离线编译路径用同一编译命令追加 `-DSTELLARIUM_OHOS_OFFLINE -fsyntax-only` 校验通过。
+- **验证结果（192.168.3.95:36717）：**
+  1. `getSatellites` 与改动前基线完全一致：总数 18,050、匹配 18,030、55 个分组、快照 `2026-11-02T17:57:10.799Z`、`newestUpdate=2026-12-05T14:17:18Z`、`dateInRange=true`；`catalogSource` 仍为 el2 沙箱内的 `satellites.json`，未被重写。
+  2. 连续 3 次 `aa force-stop` + 冷启动均存活（pid 4364/5029/5696），均打印 `[startup] sky-revealed`；日志无 `BUSSINESS_THREAD_BLOCK`/`PROCESS_KILL`，无 `File format is wrong`。
+- **备注：** 本轮构建触发了 rawfile 资源同步（`skycultures/modern/models/manifest.json` 落后于仓库，已刷新），并使用 `LRELEASE=E:/Qt/6.12.0/mingw_64/bin/lrelease.exe` 补齐翻译产物；HAP 体积 803.9 MB 与上一版 821.8 MB 不同，来自资源树更新，未单独归因。
+
+## [2026-12-06] 修复冷启动 AppFreeze：长初始化循环协作式让出事件循环
+
+- **修改文件：** `plugins/Satellites/src/Satellites.cpp`、`plugins/SolarSystemEditor/src/SolarSystemEditor.cpp`、`docs/harmonyos/KNOWN-ISSUES.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. `Satellites::setDataMap()` 同步构造卫星目录时，每 512 条调用 `QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents)`。
+  2. `SolarSystemEditor::initMinorPlanetData()` 解析 89.6 万条发现记录时，每 10 万条同样让出一次。
+  3. 加载内容、顺序、同步语义与数据结果完全不变；未分片、未延迟、未改启动动画。
+- **修改原因：** 安装的卫星目录 18,050 条 + 发现记录 89.6 万条使 QtMainThread 在启动期连续 6s 不服务事件循环，AMS 以 `BUSSINESS_THREAD_BLOCK_6S` 在 `sky-revealed` 后杀进程。协作式让出可让系统判活任务得到执行，重置 3s/6s 计时。
+- **构建结果：** 引擎 + ArkTS BUILD SUCCESSFUL，签名 HAP 821.8 MB；已覆盖安装到 192.168.3.95:36717。
+- **验证结果：** 连续 3 次 `aa force-stop` + 冷启动均存活（pid 50192/51112/51775），日志无 `BUSSINESS_THREAD_BLOCK_3S/6S`、无 `PROCESS_KILL`；随后完整分享卡真机验收期间进程始终存活；重装后的首次启动（pid 57694）亦通过。
+- **备注：** 修复依赖系统判活任务经 Qt 事件循环被泵到；若未来新增更大的同步启动块或系统判活机制变化，需复测。
+
+## [2026-12-06] 观测分享卡：QR 模块静区与自定义目标准星（§16.2.2 / §16.2.4）
+
+- **修改文件：** `harmonyos/ets-source/common/derive/qrLayout.ets`（新增）、`pages/MainWindowNativeNode.ets`、`src/StelMainView.cpp`、`scripts/test-ohos-observing-share-controller.mjs`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. **16.2.2 QR 静区**：`normalizeQrToSymbol()` 从左上角定位图案（7 模块实心 run）估算模块数，按 `ceil(4 × target / modules)` 把静区直接烘焙进 292/146 的归一化位图；检测失败按 v1（21 模块）保守留白。新增纯函数 `qrModuleCount()` / `qrQuietZonePx()` 与单测。
+  2. **16.2.4 自定义目标准星**：`captureOhosSkyHero()` 的 `pointLike` 不再要求 `target` 非空；无 StelObject 的自定义/手动坐标记录用取景方向 `viewDir` 投影到 J2000 overlay 后绘制同一准星。
+- **修改原因：** 走查 §16.2.2（固定 14/7px 静区在低版本 QR 上不足 4 模块）与 §16.2.4（自定义目标分享图只有天区、没有目标位置提示）。
+- **构建结果：** 引擎 + ArkTS `BUILD SUCCESSFUL`，签名 HAP 821.8 MB；已覆盖安装到 192.168.3.95:36717。
+- **验证结果：** `test-ohos-observing-list.mjs` 17/17、`test-ohos-observing-share-controller.mjs` 7/7（含模块数/静区像素用例）；UI 契约（116 静态 id / 45 动态前缀 / 165 锚点 / 378 文件）、i18n、隐私检查通过。真机扫码率与准星视觉受冷启动 `BUSSINESS_THREAD_BLOCK_6S` 阻塞，待启动问题解决后补做。
+- **备注：** 至此 §16 的 22 项代码修改全部完成，剩余仅为真机验收矩阵。
+
+## [2026-12-06] 观测分享卡：卫星类型引擎兜底（§16.2.5）
+
+- **修改文件：** `harmonyos/ets-source/capability/ObservingShareController.ets`、`scripts/test-ohos-observing-share-controller.mjs`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 主图捕获前，若记录的 `objectType/objectTypeI18n` 快照没有“人造”标记，且目标不是自定义/手动坐标记录，则用 `listMatchingObjects` 按名称查询一次引擎；只在该名称**精确命中**且其 `typeIds` 含 `satellite`/`artificial` 时把 `satellite=true` 传给 `captureObservingHero`。查询失败或未命中保持 `false`，不阻塞素材兜底。
+- **修改原因：** §16.2.5：导入/旧记录可能缺少类型快照，卫星会被按普通目标取景（没有 30° FOV、轨道线和 `forceVisibleOrbit`）。
+- **构建结果：** ArkTS-only `assembleHap` BUILD SUCCESSFUL（47s，签名 HAP 821.8 MB）。
+- **验证结果：** `node --test scripts/test-ohos-observing-share-controller.mjs` 6/6（新增“快照无类型 + 引擎返回 satellite → payload.satellite=true”用例）；17/17 观测列表单测、UI 契约、i18n、隐私检查通过。真机分享冒烟仍受冷启动 AppFreeze 阻塞。
+- **备注：** §16 剩余 2 项：16.2.2 QR 静区模块数、16.2.4 自定义目标准星，均需真机扫码/视觉验收。
+
+## [2026-12-06] 观测分享控制器抽取（§15.4 切片 3 / §16.3.6）
+
+- **修改文件：** `harmonyos/ets-source/capability/ObservingShareController.ets`（新增）、`bridge/ObservingSharePort.ets`、`pages/MainWindowNativeNode.ets`、`scripts/test-ohos-observing-share-controller.mjs`（新增）、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 新增 `ObservingShareController`：持有 render token、`rendering` 标志、35s 看门狗（`watchdogMs` 可注入），编排“hero 捕获/素材回退 → 地点快照 → 视图模型 → QR → 隐藏卡快照 → PNG → 分享/保存”。只依赖 `ObservingSharePort`、`CommandPort` 与 `common/derive` 纯函数。
+  2. 宿主 `MainWindowNativeNode` 删除约 450 行编排（capture/render/asset/QR/capture-card），只保留 `HostObservingSharePort`、`ObservingShareHostHooks`（显示名/地点/toast/CLI 状态/卡片挂载）与 `onReady` 快照卡；原生捕获改用 `CommandPort.requestLongRunning()`（300×100ms）。
+  3. `ObservingSharePort` 增加 `resolveDetailAsset` / `ensureDir` / `fileSize` / `pruneShareCache`，把 fileIo 与资源解析留在宿主适配器，控制器不再 import fileIo/UI 上下文。
+  4. 新增 fake port 单测 5 项：固定路径导出与卡片挂载/卸载、重入拒绝、无记录、原生捕获失败后的素材兜底、QR 失败仍导出。
+- **修改原因：** §15.4 切片 3 与 §16.3.6：分享编排长期集中在宿主单体，难以单测与复用；本次把流程与状态机下沉，宿主只做接线。
+- **构建结果：** ArkTS-only `assembleHap` BUILD SUCCESSFUL（49s，签名 HAP 821.8 MB）；已覆盖安装到 192.168.3.95:36717。
+- **验证结果：** `node --test scripts/test-ohos-observing-share-controller.mjs` 5/5；`test-ohos-observing-list.mjs` 17/17；UI 契约（116 静态 id / 45 动态前缀 / 165 锚点 / 377 文件）、i18n、隐私产物检查通过。真机分享冒烟仍受冷启动 `BUSSINESS_THREAD_BLOCK_6S` 阻塞（KNOWN-ISSUES），待启动问题解决后补测完整分享/保存/CLI 导出。
+- **备注：** §16 剩余 3 项均需真机验收：16.2.2 QR 静区模块数、16.2.4 自定义目标准星（C++ 离屏绘制）、16.2.5 卫星判定兜底。
+
+## [2026-12-06] 观测分享卡：隐藏卡按需挂载
+
+- **修改文件：** `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`panels/share/ObservingShareCard.ets`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. `ObservingShareCard` 增加 `onReady` 回调（`aboutToAppear` 触发）；宿主新增 `@State observingShareCardMounted`，只在 `renderObservingShareCard()` 开始时置 true，分享成功/失败后置 false。
+  2. 常驻的 1080×2160 隐藏卡不再参与每次布局/合成；`componentSnapshot` 前通过 `onReady` 就绪标志，未就绪时 100ms×5 重试，仍失败才走既有失败收口。
+- **修改原因：** §16.2.9：隐藏分享卡常驻根 Stack，含两层全屏渐变、文本与图标，低端机启动/常驻渲染有额外开销；宽屏设备还存在被看到的旧风险（§16.1.5 已先把位置改为 `100000px`）。
+- **构建结果：** ArkTS-only `assembleHap` BUILD SUCCESSFUL（49s，签名 HAP 821.8 MB）；已覆盖安装到 192.168.3.95:36717，屏幕常亮已开启。
+- **验证结果：** `node --test scripts/test-ohos-observing-list.mjs` 17/17；UI 契约、i18n、隐私产物检查通过。真机分享冒烟仍受冷启动 `BUSSINESS_THREAD_BLOCK_6S`（KNOWN-ISSUES）阻塞，待启动问题解决后补测挂载/卸载与快照时序。
+- **备注：** §16 剩余 4 项：16.2.2 QR 静区模块数、16.2.4 自定义目标准星、16.2.5 卫星判定、16.3.6/§15.4 切片 3 的 `ObservingShareController` 抽取。
+
+## [2026-12-06] 观测分享卡：纯视图模型抽取 + P1/P3 清单收敛
+
+- **修改文件：** `harmonyos/ets-source/common/derive/observingShare.ets`（新增）、`common/derive/observingExport.ets`、`pages/MainWindowNativeNode.ets`、`panels/share/ObservingShareCard.ets`、`state/ObservingShareStore.ets`、`capability/I18n.ets`、`scripts/test-ohos-observing-list.mjs`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. **§15.4 切片 2（纯视图模型）**：新增 `buildObservingShareViewModel()`，把 hero 元信息、摘要、地点行、行列表（≤5）与溢出文案装配成纯数据；文案/显示名/类型本地化由宿主以 labels 注入。宿主 `fillObservingShareModel()` 只做赋值，`ObservingShareRow` 类型移到 derive 层。
+  2. **16.2.1 逆地理超时**：`reverseGeocodeCountyName()` 增加 4s `Promise.race`，超时回退本地城市库并按失败处理，避免首次 GPS 分享等到 35s 看门狗。
+  3. **16.2.3/16.2.7 QR 失败语义**：`normalizeQrToSymbol()` 归一化失败不再回退原始位图（ScanKit 可能返回蓝模块+黑底），而是释放原图并抛错，由调用方显示 `qrFailed` 占位；失败时不再同时显示“二维码含 N 条”的部分提示。
+  4. **16.2.6 QR 超预算兜底**：仅 hero 也超 700B 时返回空 objects 的合法桌面 JSON 并置 `truncated=true`，保证二维码仍可生成/扫描。
+  5. **16.2.8 类型本地化**：分享卡类型按当前界面语言 `I18n.objectType()` 渲染，仅引擎类型缺失时回退记录快照。
+  6. **16.3.2/16.3.3**：分享行名称加 `flexShrink(1)`；删除从未渲染的 `ObservingShareCardModel.titleText` 字段及其赋值。
+  7. **16.3.4 分享缓存**：文件名精确到秒，写入前只保留最近 10 个 `observing-share-*.png`；CLI 固定路径 `observing-share.png` 不受影响。
+  8. **16.3.5 系统分享文案**：新增 `obs_share_system_title` / `obs_save_png_filter`（10 语言），替换硬编码的 `'Stellarium observing log'` 与 `'PNG 图片|.png'`。
+  9. **16.1.5 隐藏卡位置**：从 `x:'2000px'` 改为与屏幕宽度无关的 `x:'100000px'`，宽屏/折叠屏不再可能露出隐藏卡。
+- **修改原因：** 观测分享卡走查 §16 的 P1/P3 清单；同时按 §15.4 切片 2 把宿主文本装配抽成可单测的纯视图模型，为后续 Controller 抽取铺路。
+- **构建结果：** ArkTS-only `assembleHap` BUILD SUCCESSFUL（57–62s，签名 HAP 821.8 MB）；引擎未改动。
+- **验证结果：** `node --test scripts/test-ohos-observing-list.mjs` 17/17（新增视图模型 hero/行/地点/溢出、QR 超预算兜底用例）；`check-ohos-ui-contract.mjs`（116 静态 id / 45 动态前缀 / 165 锚点 / 376 文件）、`check-ohos-i18n.mjs`、`check-ohos-privacy-artifact.mjs` 均通过。真机已安装成功，但当前 18,050 条卫星目录的冷启动会触发系统 `BUSSINESS_THREAD_BLOCK_6S` 杀进程（KNOWN-ISSUES 已登记，本轮按“保留原有逻辑”未改），分享图真机冒烟被阻塞，待启动问题解决后补做；视图模型/QR 内容已由主机单测覆盖。
+- **备注：** §16 剩余 5 项：16.2.2 QR 静区模块数、16.2.4 自定义目标准星、16.2.5 卫星判定、16.2.9 隐藏卡按需挂载、16.3.6/§15.4 切片 3 的 `ObservingShareController` 抽取。
+
+## [2026-12-06] 观测分享卡 A4：原生捕获异步化、请求级输出文件与并发互斥
+
+- **修改文件：** `src/StelMainView.cpp`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. `StellariumOhos_command("captureObservingHero")` 不再在 ArkTS 业务线程同步执行离屏捕获：首次请求把捕获 lambda 排入既有 Qt 命令泵（`s_ohosCmdQueue`），立即返回 `{ok:false,pending:true,requestId}`；后续轮询从 `s_observingCaptureResults` 取终态。结果表与运行集合由 `s_observingCaptureMutex` 保护，重复请求在完成前只返回 pending。
+  2. 每次捕获写独立文件 `screenshot-export/observing-hero-<requestId>.png`，超时后仍在运行的旧捕获不会覆盖新请求；ArkTS 每次生成 `obs-<time36>-<rand36>` 请求号，并在解码完成后 `deleteFile` 清理临时 PNG。
+  3. `captureOhosSkyHero()` 增加进程内原子互斥（并发调用返回 `busy`），预热由 24×40ms 降为 8×20ms，单次捕获不再达到 3s 业务线程看门狗；非卫星目标捕获期间强制隐藏卫星轨道线，捕获结束由 `restoreState` 恢复。
+  4. ArkTS pending 轮询由 150 次（≈12s）提高到 350 次（≈28s），给冷启动/低端机留余量并在宿主 35s 看门狗前收口。
+- **修改原因：** 观测分享卡走查 §16.1.4/§16.2.10：真机同步捕获耗时 4.16s，触发 `BUSSINESS_THREAD_BLOCK_3S/6S`，导出期间进程被 AMS 杀死；固定输出文件在超时重试时还会串图。
+- **构建结果：** BUILD SUCCESSFUL（引擎 + ArkTS，A4c 增量 `hvigor assembleHap` 41s 后装机）。
+- **验证结果（真机 192.168.3.95:36717）：**
+  - 启动完成后执行 `exportObservingShareCard`：`render start 17:18:10.390` → `capture result 17:18:12.412`（约 2.0s，含请求准备），返回 `path=.../observing-share.png`、`bytes=1763459`；进程 PID 不变，日志无新增 `BUSSINESS_THREAD_BLOCK`/`PROCESS_KILL`。
+  - 输出文件名为请求级 `observing-hero-obs-mxbmpdcn-dy7a.png`，不再与旧请求共享 `observing-hero.png`。
+- **备注：** 另发现冷启动期 QtMainThread 在卫星目录加载尾段出现约 5.7–5.8s 连续阻塞，AMS 在启动完成时以 `BUSSINESS_THREAD_BLOCK_6S` 杀进程（与启动动画、本次预热改动无关）；已登记 `docs/harmonyos/KNOWN-ISSUES.md`，另行修复。冷启动进行中并发 CLI 导出会与启动阻塞叠加，暂不建议用于真机自动化。
+
+## [2026-12-06] 观测列表导入：桌面 designation 回引擎解析
+
+- **修改文件：** `harmonyos/ets-source/capability/ObservingListController.ets`、`pages/MainWindowNativeNode.ets`、`capability/I18n.ets`、`scripts/test-ohos-observing-list.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. `ObservingListController.resolveImportedRecords()`：逐条用 `listMatchingObjects` 解析桌面 `designation`，精确命中（catalogId / 英文名 / 本地化名）时改写为引擎规范英文名、`catalogId`、`objectType/objectTypeI18n` 与本地化显示名；解析失败保留原 designation，不阻塞导入。
+  2. 解析后按 `key` 去重，重复项计入 `obs_import_skipped`；桥不可达时原样返回。
+  3. 宿主 `applyObservingImportText()` 改为异步：先显示 `obs_import_resolving`，再执行合并/替换；新增 10 语言文案。
+  4. 单测新增“M 31 → Andromeda Galaxy + 去重 + 未命中保留”用例。
+- **修改原因：** 2026-12-06 分享卡走查 16.1.3：桌面 `designation` 直接作为 key，导致本地已有 `Andromeda Galaxy` 时导入 `M 31` 产生重复记录、元数据与分享名称不完整。
+- **构建结果：** BUILD SUCCESSFUL（ArkTS-only，hvigor `assembleHap` 1 min 1 s，装机启动成功）。
+- **验证结果：** `node --test scripts/test-ohos-observing-list.mjs` 14/14；解析映射、去重与未命中保留由单测覆盖。真机完成构建/安装/启动；系统文件选择器导入的端到端走查未完成（测试文件未在 picker 中定位），后续补做。
+- **备注：** 解析为逐条异步查询，长列表会分片让出主线程；桥不可达时保持旧行为（不解析）。
+
+## [2026-12-06] 弹窗模板抽取（目镜样式）+ 观测弹窗不透明化 + 自定义目标备注多行
+
+- **修改文件：** `harmonyos/ets-source/common/ui/ModalDialog.ets`（新增）、`panels/panels/ObservingPanel.ets`、`panels/telescope/OcularEquipmentForm.ets`、`panels/panels/OcularsPanel.ets`、`panels/panels/SatellitesPanel.ets`、`panels/layers/LayerPresetTab.ets`、`panels/layers/ObservationAidBlock.ets`、`docs/harmonyos/specs/MODAL-DIALOG-TEMPLATE.md`（新增）、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 新增弹窗模板 `common/ui/ModalDialog.ets`：以目镜器材编辑浮层（Commit `9f2129405fe`）为基准，导出遮罩色、卡片尺寸/圆角/阴影/内边距常量、`modalCardSurface(isNight)`、`ModalCardModifier implements AttributeModifier<ColumnAttribute>`、`ModalScrim`、`ModalDialogHeader`，以及按钮配色助手 `modalButtonBackground/TextColor`。按钮保留调用方 `.id()`，避免 UI 契约锚点丢失；模板不使用 `@BuilderParam`（规则 9）。
+  2. 观测备注/自定义目标弹窗改为模板卡片：不透明 `#101E2C`（日间）/ `#150505`（夜间）、1vp 边框、18vp 圆角、24 阴影、16vp 内边距；标题区使用 `ModalDialogHeader`（标题 + 目标名副标题 + `✕`）。原先 `c.bg`（`rgba(255,255,255,0.04)`）导致的底层列表透出问题消除。
+  3. 备注弹窗的操作行固定在 `TextArea` 上方：软键盘弹出时 `ModalPage` 只裁剪下半部，保存/清除/取消仍在键盘上方可点；实测键盘打开时保存成功。备注输入保持多行 `TextArea`（500 字）。
+  4. 自定义目标表单的操作行（改为搜索/验证并添加）固定在字段 `Scroll` 上方，`Scroll` 设 `align(Alignment.Top)` 消除内容垂直居中；表单内「备注」由单行 `TextInput` 改为多行 `TextArea`（88vp、500 字、保留 `obs-custom-notes` 锚点）。
+  5. Phase 3 同步迁移：目镜导入方式选择、目镜器材编辑表单（视觉与迁移前一致）、卫星 TLE 来源编辑、图层预设重命名（圆角 12→18vp 统一）、大气参数编辑。日历页图片放大/火箭地球/火箭模拟等全屏图像叠层不迁移。
+  6. 新增规格文档 `docs/harmonyos/specs/MODAL-DIALOG-TEMPLATE.md`，记录模板 API、ArkTS 约束（无 struct 继承、无 `@BuilderParam`、`@Styles` 不跨文件导出）、迁移清单与验证清单。
+- **修改原因：** 用户反馈观测弹窗底层透明度过高，要求参照目镜编辑弹窗样式并抽出弹窗模板供后续开发；同时要求观测备注使用多行输入框。
+- **构建结果：** BUILD SUCCESSFUL（ArkTS-only，hvigor `assembleHap` 1 min 3 s，装机启动成功）。
+- **验证结果：** 真机通过。`ohos-ui-dump` 读观测备注/坐标弹窗、目镜器材表单、卫星来源编辑卡片背景均为 `#FF101E2C`（日间不透明）；备注弹窗标题/副标题/`✕` 与「保存/清除/取消」位于 `TextArea` 上方，键盘打开时输入 `multi note` 并保存成功，`getObservingListState` 返回 `notes="multi note"`、行内即时显示，清除后归空；自定义目标表单 `obs-custom-notes` 为 `TextArea`，键盘打开时「验证并添加」仍位于可见区；目镜表单 `ocular-equipment-form`、标题「编辑器材」、`✕`、取消/保存按钮与迁移前布局一致；卫星来源编辑保留 `satellite-source-editor` 全屏锚点与输入/取消/保存锚点。`node --test scripts/test-ohos-observing-list.mjs` 11/11；`check-ohos-ui-contract.mjs`（116 静态 id / 45 动态前缀 / 165 锚点）、`check-ohos-i18n.mjs`、`check-ohos-privacy-artifact.mjs` 均通过。
+- **备注：** `ModalPage` 在软键盘弹出时会裁剪卡片下半部且不重新居中；表单类弹窗底部操作行在键盘打开时可能不可见，需先收起键盘。观测弹窗已将关键操作移到输入区上方规避。模板按钮未做成组件，是为了保留调用方 `.id()` 字面量、避免 UI 契约锚点被判定删除。
+
+## [2026-12-06] 观测备注对所有记录类型开放 + 行菜单编辑器
+
+- **修改文件：** `harmonyos/ets-source/panels/panels/ObservingPanel.ets`、`pages/MainWindowNativeNode.ets`、`state/ObservingListStore.ets`、`qability/QAbility.ets`、`capability/I18n.ets`、`scripts/test-ohos-observing-list.mjs`、`docs/harmonyos/CLI.md`、`specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 每个记录行的 `···` 菜单新增「观测备注」入口，适用于已知目标、自定义目标、已观测/未观测记录；备注编辑器与原有坐标编辑器统一改为 `bindContentCover` 全屏弹窗面板（半透明 scrim + 居中卡片），不再在列表行内或面板顶部内联展开，避免底部滚动裁剪。备注 `TextArea` 上限 500 字，提供保存/清除/取消。
+  2. 行内在坐标下方显示备注前两行，未设置时不占行高。
+  3. store `setNotes(key, notes)` 增加存在性守卫并持久化；`getObservingListState` 摘要新增 `notes`。
+  4. 新增 UI 语义命令 `setObservingNotes key|notes`（按第一个 `|` 分割）或 JSON `{"key","notes"}`，便于自动化断言。
+  5. 新增 4 个 i18n 键（10 语言）：`obs_menu_notes`、`obs_notes_title`、`obs_notes_save`、`obs_notes_clear`；新增静态锚点 `obs-notes-input/-save/-clear/-cancel`。
+  6. 单测新增 known/custom 记录的备注导出→导入往返断言。
+- **修改原因：** 用户反馈备注只在自定义目标表单里，要求所有类型观测目标都能在 `···` 展开菜单中单独编辑备注。
+- **构建结果：** BUILD SUCCESSFUL（ArkTS-only，hvigor `assembleHap` 57s，装机启动成功）。
+- **验证结果：** 真机通过。天王星设置备注后行内显示 `UI note` 并刷新行高；`···` →「观测备注」打开 `bindContentCover` 全屏弹窗（`root > ModalPage > Stack > Column`，`obs-notes-input` 预填备注，保存/清除/取消按钮在输入框上方），点「清除备注」后 `getObservingListState` 中 `notes=""`、ModalPage 关闭、行内备注行消失；「添加目标」坐标编辑器仍以同一弹窗形式打开（`obs-custom-form` 位于 `ModalPage`），Back 关闭且面板状态保持。`node --test scripts/test-ohos-observing-list.mjs` 11/11；`check-ohos-ui-contract.mjs`、`check-ohos-i18n.mjs`、`check-ohos-privacy-artifact.mjs` 均通过。
+- **备注：** 备注仍随 JSON 导出/导入；分享卡不新增备注区。
+
+## [2026-12-06] 观测分享卡 v2.3.1：二维码内黑框、自然卫星误判与地平线下卫星轨迹
+
+- **修改文件：** `harmonyos/ets-source/panels/share/ObservingShareCard.ets`、`pages/MainWindowNativeNode.ets`、`src/StelMainView.cpp`、`plugins/Satellites/src/Satellite.hpp`、`plugins/Satellites/src/Satellite.cpp`、`docs/harmonyos/CLI.md`、`specs/OBSERVING-LIST-RECORD-SHARE.md`、`specs/observing-list-share-template.html`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. **二维码去内黑框**：真机 ScanKit 会把静区也画成模块色（蓝/黑），`normalizeQrToSymbol` 现在逐行/逐列剔除“整行/整列均为模块色”的外框（两行/两列起判），再重建深蓝黑模块 + 纯白底的 PixelMap；玻璃外框保持原设计，符号 292/146、白边 14/7px 不变。另把 `backgroundColor` 改为 6 位 `0xFFFFFF` 并显式 `pixelMapColor: 0x000000`，避免透明背景被当成黑底。
+  2. **自然卫星误判**：分享主图卫星判定由 `objectType.includes('卫星')` 收窄为 `includes('人造')` / `includes('artificial')`；月球不再走 30° 卫星取景、不再叠加点状准星。
+  3. **地平线下卫星轨迹**：`captureObservingHero` 捕获期间临时关闭 Satellites 的 `hideInvisible`，并为目标卫星打开 capture-only 的 `Satellite::forceVisibleOrbit`：卫星在地平线下时仍按可见卫星的既有 alpha 绘制（不再乘 0.34 地平线衰减，也不清零），线色/线宽不变；结束后恢复用户设置。轨道仍由 `Satellite::drawOrbit()` 绘制实线/虚线。
+  4. **代码走查（2026-12-06）**：`specs/OBSERVING-LIST-RECORD-SHARE.md` 新增 §15 实现架构与 §16 风险/优化清单，版型 HTML 同步 v2.3.1。走查发现：宿主分享卡仍按真实 `observedAt` 排序（与 v2.3 声称的有效时间排序不一致）、QR 对已知目标的手动坐标只写 `designation`、桌面 `designation` 导入未回引擎解析、native 捕获固定输出路径且无互斥；其余见 §16 的 P0–P3 清单。
+- **修改原因：** 用户真机验收反馈：二维码外框出现不可接受的黑边；月球分享图被误识别为点状天体并加准星；ISS 在模拟夜间时刻（卫星地平线下）分享图没有轨道线；用户要求对分享卡做代码走查、架构分析与设计文档更新。
+- **构建结果：** 引擎（`Satellite.cpp` + `StelMainView.cpp`）与 `assembleHap` BUILD SUCCESSFUL，签名 HAP 821.7 MB；构建脚本安装阶段设备断连（`E001005`），重连 `hdc tconn` 后手动 `install -r` 并启动成功。
+- **验证结果（真机 192.168.3.95:36717）：**
+  - **ISS 轨道**：模拟 2026-12-06 23:25（卫星地平线下）导出分享图，轨道线清晰可见并贯通全图；蓝通道掩膜确认左侧虚线（未来）、右侧实线（已划过）。`forceVisibleOrbit` 仅用于本次离屏捕获，线宽/线色未改。
+  - **月球**：分享图不再出现点状准星，按 0.9° FOV 取景，月相/月面正常；`captureLuminance` 仍为 3.75。
+  - **二维码**：大码 292×292/单边 14px、小码 146×146/单边 7px；QR 与白底之间不再有模块色内框，玻璃外框保留；jsQR 实解大码（桌面兼容 JSON，7 条记录 364 字符）与小码（应用市场 URL）均通过。
+  - 测试后 heroKey 已恢复 `ISS (ZARYA)`；用户已有的 7 条观测记录保留，未清空。
+- **备注：** 本轮不新增强调系数；`forceVisibleOrbit` 只绕过“地平线下/隐藏不可见”造成的透明度清零，轨道线宽、颜色、实虚线规则仍由 `Satellite::drawOrbit()` 决定。
+
+## [2026-12-06] 观测分享卡 v2.3：恒星曝光对齐、固定 QR 静区、实时/模拟时间、卫星整轨虚线与扫码导入
+
+- **修改文件：** `src/StelMainView.cpp`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`panels/share/ObservingShareCard.ets`、`panels/panels/ObservingPanel.ets`、`state/ObservingListStore.ets`、`state/ObservingShareStore.ets`、`common/derive/observing.ets`、`common/derive/observingExport.ets`、`common/derive/skycult.ets`、`common/types/StellariumTypes.ets`、`capability/I18n.ets`、`qability/QAbility.ets`、`harmonyos/module.json5`、资源 `string.json`（6 + 5 套）、`docs/PRIVACY-POLICY.md`、`deploy/site/app-privacy.html`、`docs/privacy/index.html`、`docs/harmonyos/CLI.md`、`specs/OBSERVING-LIST-RECORD-SHARE.md`、`specs/observing-list-share-template.html`、`scripts/test-ohos-observing-list.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. **恒星曝光**：`captureObservingHero` 的夜空适应基线由 DSO/行星 `0.001` 改为 `3.75`（与 `LandscapeMgr` 实时基线 `3.75 + effectiveAtmoLum*3.5` 的常数部分一致），卫星保持 `0.05`；大 FOV 截图不再出现星点过曝，与星图观感对齐。回包新增 `captureLuminance` 便于诊断。
+  2. **固定 QR 静区**：`generateQr` 先按 2× 生成（`rawSize=max(256,size*2)`，`margin:1`），再用 `normalizeQrToSymbol` 读像素。真机 ScanKit 返回的是「蓝模块 + 黑色/透明背景」，直接裁剪会把黑底一起留下、灰度相机无法识别；现按 alpha/模块色识别符号包围盒，重建深蓝黑模块 + 纯白底的 PixelMap，并外包固定 4.4% 静区。大码 292×292（单边 14px）、下载小码 146×146（单边 7px），符号占比不再随 QR 版本漂移。
+  3. **实时/模拟观测时间**：原生 `getSimulationTime` / `getSimTime` 新增 `isTimeNow`（上游值）与 `isRealtime`（实用核心判据：与系统 JD 相差 <60s 且时间速率 1×）；标记时按 `isRealtime` 写 `observedTimeMode='live'|'simulated'`，桥不可达/旧记录默认 `live`。详见下方「真机验证」中启动偏移的修正。模拟记录展示 `observedJd` 对应的模拟时间，列表与分享卡加「模拟」徽标/后缀，不显示差值；已观测组/分享卡行按有效时间升序，自动主目标取有效时间最早者；旧数据不迁移。
+  4. **卫星轨迹**：删除自定义 64 点采样绘制，改为捕获期间临时选中目标卫星、开启 `flagOrbitLines` 并置 `SatOrbit` 位（跳过预览轨道 240ms 展开动画），由现有 `Satellite::drawOrbit()` 绘制贯通全图的已划过实线/未划过虚线；不设 ±2 分钟窗口、不加强调系数，结束后恢复卫星 flags。
+  5. **扫码导入**：观测列表新增可见「导入」按钮与 `···` 菜单入口，先选来源（文件/扫码/取消）；扫码走 `@kit.ScanKit.scanBarcode.startScanForResult`，与文件导入共用 `parseObservingImportText` + `mergeImportedRecords`；运行时申请 `ohos.permission.CAMERA`，取消码 `1000500002` 静默处理。
+  6. **合规与文档**：`module.json5` 登记 CAMERA 及用途说明；隐私政策升 v2.4（2026-12-06）补充相机扫码条款；CLI/规格/版型 HTML 同步 `isTimeNow`、`observedTimeMode/observedJd`、3.75、292/146 与 4.4% 静区、扫码导入。
+- **修改原因：** 用户反馈大 FOV 星图恒星过曝、二维码周边留白随版本变化、需要区分实时与模拟观测时间、卫星轨迹应与星图同为“过去实线/未来虚线”、导入入口不可发现。
+- **构建结果：** 引擎交叉编译 + `assembleHap` BUILD SUCCESSFUL（签名 HAP 821.7 MB）；随后两次 `-SkipEngine -SkipDeploy` 的 ArkTS 增量打包分别修复二维码背景与通道顺序/排序，均 BUILD SUCCESSFUL。Windows 构建使用 `OHOS_SYNC_RESOURCES=0` + `-SkipResources` + `LRELEASE=E:\Qt\6.12.0\mingw_64\bin\lrelease.exe`。
+- **验证结果（真机 192.168.3.95:36717，已覆盖安装）：**
+  - 实时/模拟：`getSimulationTime` 在实时状态返回 `isRealtime:true`；`setJD 2461000.5` 后返回 `false`。实时标记 Saturn → `live`；模拟状态标记 Uranus → `simulated`、`observedJd=2461000.50005`，列表/分享图显示「模拟」与模拟时间。测试后撤销标记并恢复系统时间。
+  - 二维码：最终分享图 1,314,270 B；大码 292×292、单边 14px，小码 146×146、单边 7px；jsQR 实解大码得到桌面兼容 JSON（249 字符），小码得到 `https://appgallery.huawei.com/app/detail?id=com.joinother.skyinstrument`（71 字符）。修复前 ScanKit 产物为蓝模块+黑底，灰度解码失败；现重建为深蓝黑模块（#0B1220）+纯白底。
+  - 曝光：M31 `captureObservingHero` 回包 `captureLuminance=3.75`、FOV 5.673°，星点锐利无过曝，与星图观感一致。
+  - 卫星：ISS 30° 截图 `captureLuminance=0.05`，轨道线贯通全图，左侧虚线（未来）、右侧实线（已划过），无强调系数。
+  - 导入：`obs-import` 按钮可见可点，来源单包含文件/扫码/取消；`obs-import-source-scan` 命中。
+  - 测试后状态恢复：3 条已观测、heroKey=`NGC 1097`，观测时间未改动。
+- **备注：** 模拟时间用于预期观测效果展示与科普交流，不改变真实记录时间戳；扫码导入仅在用户主动触发时调用系统扫码界面，不保存图像、不新增上传。二维码视觉由蓝底改为深蓝黑/白底以保证扫码。
+
+## [2026-12-05] 观测分享卡 v2.2：1080×2160、字号上调、双二维码、海拔行与取景修复
+
+- **修改文件：** `harmonyos/ets-source/panels/share/ObservingShareCard.ets`、`state/ObservingShareStore.ets`、`pages/MainWindowNativeNode.ets`、`capability/I18n.ets`、`qability/QAbility.ets`、`src/StelMainView.cpp`、`docs/harmonyos/CLI.md`、`specs/OBSERVING-LIST-RECORD-SHARE.md`、`specs/observing-list-share-template.html`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 画布 1080×1920 → 1080×2160；天图/素材解码同步 2160；`centerYRatio=0.37`（距图片顶部）。关键修复：`viewportCenter` 使用 OpenGL 底左原点，native 改为 `height×(1−centerYRatio)`，目标不再落在 63% 高度。
+  2. 字号整体上调：主标题 76、时间/元信息/summary 32、地点 30、记录名 40 / 元信息 30 / 时间 34（行高 96）、QR 提示 38、页脚 28。
+  3. “本次记录 N 条已观测”从元信息行拆出独立成行；地点行固定显示“地点 · 海拔 N m · 坐标”（海拔前置，单行省略优先保留）；右上竖排「观测记录」改为 104×104 App 图标。
+  4. 二维码区：大码 360×360 半透明玻璃框 + 320×320 冷白（#F4F8FD）衬底 + 304×304 QR；右列底部新增 184/168/152 应用市场下载小码，内容复用 `APPGALLERY_APP_URL`，生成失败或 `OFFLINE_APPGALLERY_BUILD=true` 时隐藏；玻璃框冰蓝描边、页脚冷蓝分隔线统一配色。
+  5. 原生最终帧在重新绑定捕获 FBO 后叠加点状目标冰蓝准星与卫星 ±2 分钟渐隐过境轨迹；分享看门狗 25s→35s，QAbility CLI 轮询 400→500×80ms（40s）。
+  6. 文档/模板升级 v2.2：画布、字号表、双 QR、海拔行、玻璃框 token 与验证项同步。
+- **修改原因：** 用户要求字号统一加大、画布适当拉长、summary 换行、右上文字改图标、增加应用商店下载小码、研究大码半透明背景配色，并补上海拔显示；同时修复分享图目标未落在 M 区中心、卫星/恒星缺少选中标识与过境轨迹。
+- **构建结果：** 引擎交叉编译 + `assembleHap` BUILD SUCCESSFUL（exit 0）；debug 签名 HAP 860,293,061 B（23:43:51）。Windows 构建仍以 `OHOS_SYNC_RESOURCES=0` + `LRELEASE=E:\Qt\6.12.0\mingw_64\bin\lrelease.exe` + `-SkipResources` 跳过 rawfile 重灌。
+- **验证结果（真机 192.168.3.95:36717，已覆盖安装）：**
+  - 产物 1080×2160（2,240,437 B）；标题 76px、summary 独立行、右上 104px App 图标、地点行“清水河街道（GPS）· 海拔 0 m · N22.58° E114.10°”。
+  - 大二维码（观测列表精简 JSON）与小二维码（`https://appgallery.huawei.com/app/detail?id=com.joinother.skyinstrument`）在 PNG 与 JPEG 80% 压缩后均可解码。
+  - M31 天图目标中心约 y=799（0.37×2160）；ISS 天图 cyan 叠加像素质心 (542.9, 799.1)，选中准星与过境轨迹已写入导出图（cyan bbox y=534–1067）。
+  - 测试后 heroKey 已恢复 `Andromeda Galaxy`；观测时间未改动。
+  - 冷启动后立即执行 CLI export 仍可能在 35s 看门狗内未完成（应用 UI/引擎就绪后再次导出正常）；应用内正常分享路径不受影响。
+- **备注：** 下载小码仅本机生成，不新增联网；当前地点海拔为 0 m 源于引擎观测点 `altitude=0`，有非零海拔时按实际值显示。
+
+## [2026-12-05] 观测分享主图改为引擎天空截图（captureObservingHero）+ 版面 v3
+
+- **修改文件：** `src/StelMainView.hpp`、`src/StelMainView.cpp`、`src/StelOhosCommandCatalog.hpp`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`harmonyos/ets-source/qability/QAbility.ets`、`harmonyos/ets-source/panels/share/ObservingShareCard.ets`、`harmonyos/ets-source/state/ObservingShareStore.ets`、`harmonyos/ets-source/common/types/StellariumTypes.ets`、`harmonyos/ets-source/capability/I18n.ets`、`docs/harmonyos/CLI.md`、`specs/OBSERVING-LIST-RECORD-SHARE.md`、`specs/observing-list-share-template.html`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 新增原生命令 `captureObservingHero`（JSON payload）：保存时间/视角/FOV/投影/夜间模式/显示开关/选中对象，设到记录时刻，按目标角径（行星含环外径）×(1+margin) 取景（零尺寸用 `getCloseViewFov`，卫星固定 30° 并强制轨道线），关闭标签/网格/地景/大气/DSO 轮廓与选中圈、保持恒星/银河/DSO 贴图/行星，开启 `flagClearSky`，绑定独立 FBO 调 `StelApp::draw()` 渲染 1080×1920 PNG，最后完整恢复状态并请求重绘。命令写 `userDir/screenshot-export/observing-hero.png`，回 `path/bytes/fovDegrees/objectFound`。
+  2. 关键发现：现有 `saveScreenShot` 在 OHOS 上截出全黑（两次 PNG 字节完全一致）；OHOS 实际渲染走 `renderOhosFrameNow()` 直接 `app.draw()`，不走 `QGraphicsScene::render()`。新命令复用 `app.draw()` 路径，并在渲染前用 `reportLuminanceInFov()` 固定夜空适应（DSO/行星 0.001，避免全黑；卫星 0.05，避免 30° 星场变成灰噪点）、预热 24 帧加载恒星分块与 DSO 贴图（每帧 `Q_EMIT frameFinished()` 重置纹理上传预算）。
+  3. 卫星轨道线：`Satellites::update()` 在 hints 关闭时会提前返回，导致 `orbitPreview` 不生效；截图期间临时选中目标卫星、保持 hints 开启（标签关闭）、开启 `flagClearSky`，轨道线即随目标出现在画面中；结束后恢复原选中对象与 hints/标签状态。
+  4. ArkTS 分享管线主图顺序改为：用户上传配图 → `captureObservingHero` 天空截图 → 行星艺术图/DSO 贴图/天体纹理兜底 → fallback/渐变。新增 `callNativeCommand`（pending 轮询、终态即回），CLI 侧 `captureObservingHero` 轮询预算放宽到 400×80ms。
+  5. 版面 v3：主标题最多两行；页脚删除版本号，改为 `about_app_name + 生成`（`obs_share_generated_by`，与「关于」面板同源）；二维码区首行 app 图标 44px + `about_app_name`，扫码提示 34px；「其他观测目标」表头 28 / 行名 36 / 元信息 26 / 时间 30 / 行高 84 / 尾行 26。
+  6. 更新 `CLI.md`、规格 §8.7/§8.7.1/§10、版型 HTML 的 B1/B3/B4 与标题两行契约。
+- **修改原因：** 用户反馈行星艺术图占比过大且裁掉光环、昴星团贴图无星点，要求直接从星图按目标尺寸 + 留白在指定时刻截取；卫星需保留轨道线；标题两行；页脚使用「关于」面板的软件名。
+- **构建结果：** 引擎交叉编译 + `assembleHap` BUILD SUCCESSFUL（含 ArkTS 改动）；最新 debug 签名 HAP 821.6 MB。Windows 资源同步仍缺 `rsync`/默认 `lrelease`，构建时以 `OHOS_SYNC_RESOURCES=0` + `$env:LRELEASE=E:\Qt\6.12.0\mingw_64\bin\lrelease.exe` 跳过 rawfile 重灌。
+- **验证结果（真机 192.168.3.95:36717，最终 HAP 已安装）：**
+  - 昴星团分享图 1,634,678 B：真实星场 + 云气主图，标题/QR/页脚/5 行列表正常。
+  - 土星分享图 383,020 B：行星环完整、占比适中，无裁切。
+  - ISS 在过境峰值（maxAlt 26°）截图：30° 视野、轨道虚线穿过卫星、星场干净；分享卡显示「国际空间站（曙光号）」+ 武仙座。
+  - CSS「天宫空间站（天和核心舱）」长标题按两行显示；二维码区 app 图标 + `Stellarium·星象仪`、扫码提示 34px、页脚 `Stellarium·星象仪 生成` 均正确。
+  - 测试后已恢复：heroKey=Uranus、ISS observedAt=1796462783189、卫星 orbitLines=0、模拟时间回到当前。
+- **备注：** `captureObservingHero` 属本地离屏渲染，不新增联网；无对象且无 RA/Dec 时返回 `object not found`，由 ArkTS 回退素材链。卫星轨道线使用应用自身的预览虚线样式（深海背景下偏细，但可见）。
+
+## [2026-12-05] 观测列表分享图：主图空白修复（fd 解码 + 行星艺术图）+ 渲染看门狗
+
+- **修改文件：** `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`common/derive/observing.ets`、`bridge/ObservingSharePort.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 主图空白根因：隐藏分享卡中的 `Image(沙箱路径)` 在离屏快照里静默加载失败。改为宿主先用 fd 解码（`fileIo.openSync` + `image.createImageSource(fd)`）成 `PixelMap` 再交给 `Image`；尺寸改用 `getImageInfoSync()`，避免异步 `getImageInfo()` 在个别真机/图片上不 settle。
+  2. WUT 加入的记录可能没有 `catalogId`（如 Pleiades）：主图解析新增 `listMatchingObjects` 精确匹配补齐目录号/类型后重查 DSO 贴图，命中 `nebulae/default/pleiades.png`。
+  3. 行星/月球主图改用预渲染艺术图 `app.media.calendar_*_detail`：新增纯函数 `observingHeroPlanetArtName` 与宿主 `decodeMediaImage`（天王星 = `calendar_uranus_detail`，木星 = `calendar_planet_detail`，月球 = 满月图），避免等距圆柱贴图全出血被裁成一条云带；无专用图的天体仍回退本地贴图。
+  4. 管线健壮性：`resolveObservingLocation` 交互式轮询耗尽后交回 `callNativeWhenReady`（约 6s），仍失败则用位置面板缓存坐标收口，不再因 `getObserverInfo` 未及时返回而静默悬挂；新增 25s 渲染看门狗 + 渲染令牌，任何环节 Promise 不 settle 时必定复位 `observingShareRendering` 并回包，迟到回调不得覆盖新渲染或释放新渲染的 QR/题图。
+  5. 版型单位修正：`ObservingShareCard` 中 `Column/Row({space})` 与 `letterSpacing()` 的裸数字按 vp 解析，真机上被放大 ~3 倍（wordmark/表头过宽、页脚版本被挤出）。全部改为 px 字符串（`'6px'`/`'4px'`/`'1px'`/`'12px'` 等），页脚可完整显示「由 Stellarium for HarmonyOS 生成 · HarmonyOS v1.0.12」。
+- **修改原因：** 用户真机反馈天王星/昴星团作主图时分享图主图区一片空白；修复后首次 CLI 验证又出现 `share render timed out` 且后续一直报 `already running`，定位为上述静默悬挂（渲染 flag 永不复位）。
+- **构建结果：** `default@CompileArkTS` BUILD SUCCESSFUL；`assembleHap` BUILD SUCCESSFUL，最终 debug 签名 HAP 861,513,290 字节；`DT_NEEDED` 均为裸库名。
+- **验证结果：** 真机 `192.168.3.95:36717` 覆盖安装并重启。`exportObservingShareCard`：天王星 843,737 B（预渲染星球主图 + 环弧）、昴星团 1,739,637 B（Pleiades 星云全出血），两者页脚版本均完整显示；连续两次导出均成功（flag/令牌正常复位）；`exportObservingJson` 仍正常（3,993 B）。主机检查：`node --test scripts/test-ohos-observing-list.mjs` 9/9，UI 契约 108 静态 id / 156 锚点。
+- **备注：** 分享仍为本地渲染 + 系统分享，未新增联网。
+
+## [2026-12-05] 版本号 1.0.12（1000056）+ 重建 debug HAP
+
+- **修改文件：** `harmonyos/AppScope/app.json5`、`build/libstellarium-harmonyos/AppScope/app.json5`（生成工程，不入库）、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** `versionName` 1.0.11 → 1.0.12，`versionCode` 1000055 → 1000056；生成工程同步为 1.0.12 后重新 `CompileArkTS` + `assembleHap`。
+- **修改原因：** 用户要求以 1.0.12 版本重新构建、稍后安装。
+- **构建结果：** `default@CompileArkTS` BUILD SUCCESSFUL（43.9s）；`assembleHap` BUILD SUCCESSFUL（17.8s），debug 签名 HAP 861,493,298 字节；`pack.info` 已核对 `bundleName=com.joinother.skyinstrument`、`versionName=1.0.12`、`versionCode=1000056`。
+- **验证结果：** 版本信息以产物 `pack.info` 为准；未安装（用户要求回头再装）。
+- **备注：** 设备当前安装的是发布签名（AppGallery）1.0.11 / 1000055，`appProvisionType=release`；本地 debug 包直接覆盖仍会报 `install provision type not same`。后续安装需先卸载（可保留数据）或改用发布签名材料。1.0.12 的版本号本身已高于设备现有版本，可排除 downgrade 错误。
+
+## [2026-12-05] 观测列表 S4：分享图管线（题图全出血 + 二维码 + 系统分享）+ 主目标/配图
+
+- **修改文件：** `harmonyos/ets-source/panels/share/ObservingShareCard.ets`（新）、`state/ObservingShareStore.ets`（新）、`bridge/ObservingSharePort.ets`（新）、`panels/panels/ObservingPanel.ets`、`pages/MainWindowNativeNode.ets`、`qability/QAbility.ets`、`capability/I18n.ets`、`common/derive/observingExport.ets`、`harmonyos/resources/base/media/observing_share_fallback.png`（新）、`scripts/test-ohos-observing-list.mjs`（新）、`scripts/sync-ohos-build-sources.sh`、`docs/harmonyos/CLI.md`、`docs/harmonyos/json/ui-contract-baseline.json`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容（按 §12 S4）：**
+  1. 新增 `ObservingShareCard` 纯展示组件：1080×1920 px、v2 无边界版型（题图 cover 全出血 + 顶部/底部双固定 scrim + T/M/B 内容层 + 右上竖排「观测记录」标签），尺寸/字号/配色按 `observing-list-share-template.html`；CJK 标题用 Column 逐字竖排，拉丁标题右对齐横排。
+  2. 新增 `ObservingSharePort` 与宿主 `HostObservingSharePort`：`PhotoViewPicker` 选图并拷贝 `filesDir/observing-hero/<hash>.<ext>`、图片按 1080×1920 内等比解码、ScanKit `generateBarcode`（`QR_CODE`/`LEVEL_M`/304px）、`componentSnapshot.get(id,{waitUntilRenderFinished:true})`、`ImagePacker` PNG 编码、`release` 清理、系统分享/另存为。
+  3. 分享卡屏幕外挂载在宿主根 Stack（`position x=2000px`、`hitTestBehavior(None)`、`zIndex(-1)`），不使用 `Visibility`/`opacity(0)`，避免截出透明图。
+  4. 数据装配：已观测记录按时间升序 → hero（`heroKey` 或最早 `observedAt`）→ 其余 ≤5 行 + 溢出尾行；T3 全格式时间、T4 类型/星等/星座 + 「本次记录 N 条已观测」、T5 地点快照（GPS 优先复用已持久化县区名，缺失才调用系统逆地理编码，其余走本地城市库）。
+  5. 二维码：精简桌面 schema（已知目标只写 `designation`；自定义写 `designation/name/type/ra/dec`），自定义目标上限 3（含 hero），700 UTF-8 字节预算，按 hero → 自定义 → 已知顺序对象级截断，截断时显示 `obs_qr_partial`；QR 失败降级为 `SC_SURFACE` 占位，不阻塞整图。
+  6. 题图四级链：用户上传 > 本地 DSO 贴图（`objectInspectorDeepSkyImageName` + `resolveStellariumDetailMediaAsset('nebulae/default/...')`）> `app.media.observing_share_fallback`（新 1280×720 深空插画）> 纯渐变；`onError` 逐级降级，布局不变。
+  7. 面板：工具行新增 `[分享]`（`obs-share`，无已观测置灰）、`···` 菜单新增「保存分享图」（`obs-menu-save-image`）、行菜单新增「更换配图/移除配图」；`setHeroKey` 与配图清理已接通。
+  8. CLI：`setObservingHero`、`exportObservingShareCard`（固定缓存路径 `cacheDir/observing-share/observing-share.png`，回 path+bytes）；`CLI.md` 已登记。
+- **修改原因：** 用户 2026-10-09 需求 R3/R4/R5（截图分享、主目标配图、地点坐标、二维码导入）的落地；设计文档 §12 S4。
+- **构建结果：** `default@CompileArkTS` BUILD SUCCESSFUL；`assembleHap` BUILD SUCCESSFUL（PowerShell 环境，15.4s），debug 签名 HAP 861,493,349 字节（`entry-default-signed.hap`）。新增 `observing_share_fallback.png` 已确认打入 HAP（`resources/base/media/observing_share_fallback.png`）。
+  - 顺带修复 `scripts/sync-ohos-build-sources.sh` 的既有镜像遗漏：`harmonyos/cpp-source/AetherisAudioNative.cpp/.h` 未被复制到生成工程，导致 `assembleHap` 的 `BuildNativeWithCmake` 报 “Cannot find source file / file not found”。补齐后原生 entry 模块可正常编译打包。
+  - 原生重建后按 `build-ohos-hap-windows.ps1` 的既有规则，对 `build/src/libstellarium.so` 中 3 条路径式 `DT_NEEDED`（md4c/md4c-html/nlopt）做了裸库名替换，再随 sync 拷入生成工程的 `entry/libs/arm64-v8a`。
+  - 本机 `sync-ohos-build-sources.sh` 末尾的 Qt 翻译同步因 `lrelease` 仍指向 macOS 路径返回 1；不影响本轮 ArkTS/HAP 产物，但 Windows 上需设置 `LRELEASE` 才能完整刷新翻译资源。
+- **验证结果：** 主机检查通过：UI 契约（41 面板 / 108 静态 id / 44 动态前缀 / 156 锚点）、命令目录（461 命令）、i18n；`node --test scripts/test-ohos-observing-list.mjs` 9/9 通过（坐标解析/范围、旧数据迁移、导出桌面 2.1 块、桌面/自有 JSON 回导、QR 自定义上限与 700B 截断）。真机未验证（当前无设备连接）：1080×1920 产物、QR 扫码、分享面板、极端亮图 scrim、GPS 县名回退待接机。
+- **备注：** `exportObservingShareCard`/`setObservingHero` 依赖已重建的 `libstellarium.so`（本次 `convertCoords` 同批原生构建通过）；分享图仍遵循“本地渲染、系统分享、不新增联网”。
+
+## [2026-12-05] 观测列表 S3：JSON 导出/导入（桌面 2.1 兼容）+ 地点快照 + 城市库反查
+
+- **修改文件：** `common/derive/observingExport.ets`（新）、`common/derive/location.ets`（新）、`common/types/StellariumTypes.ets`、`state/ObservingListStore.ets`、`panels/panels/ObservingPanel.ets`、`pages/MainWindowNativeNode.ets`、`bridge/LocationPort.ets`、`qability/QAbility.ets`、`capability/I18n.ets`、`docs/harmonyos/CLI.md`、`docs/harmonyos/NETWORK-INVENTORY.md`、`docs/harmonyos/json/ui-contract-baseline.json`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容（按 §12 S3）：**
+  1. 新增 `buildObservingExportJson`：完整 `records` 块 + 桌面 `stellariumCompatible` 块（`version:"2.1"`、`defaultListOlud`、`sorting:""`、`creation date`/`last edit`、`designation` 查找键、CustomObject 坐标覆盖、`magnitude`/`constellation` 字符串、不导出沙箱路径）；文件名 `observing-log-YYYYMMDD-HHmm.json`。
+  2. 新增 `parseObservingImportText`：按 ① 我们的 format ② `stellariumCompatible` ③ 顶层 `observingLists` ④ 报错 的顺序检测；桌面对象按 `designation` 落为已知目标，`CustomObject`/带 ra/dec 的对象解析为本地自定义目标；未知/越界元素跳过计数；`formatVersion` 大于当前版本返回 `newer_version`。
+  3. 导入策略：面板内「合并（保留本地记录）/替换全部/取消」三选一；store 新增 `replaceAll`，合并时保留本地已观测时间戳、notes、配图，并清理被移除记录的沙箱配图。
+  4. 地点快照：`getObserverInfo` + 持久化 `source`；GPS 复用已持久化县区名，缺失时调用系统 `geoLocationManager.getAddressesFromLocation`（县一级 `subLocality`，空则 `locality`），失败/离线/不可用回退 `nearestCityName`（`LOCATION_HIERARCHY` 0.5° 内最近城市，0.01° 缓存）；`named`/`map` 与非地球完全离线。
+  5. 复制列表改用 `buildObservingCopyText`（标题、地点、未观测/已观测时间、`formatObservedTimeForShare`）。
+  6. CLI `exportObservingJson` 写固定缓存路径 `cacheDir/observing-share/observing-log.json`（不弹 picker），回 `path`/`bytes`。
+  7. `NETWORK-INVENTORY.md` 登记 GPS 逆地理编码：仅 GPS 来源、仅回退路径、外发经纬度+语言、不新增 INTERNET 权限、失败回退本地库。
+- **修改原因：** 用户需求 R3（JSON 记录文件）、R4（地点经纬度/城市名）、R5（桌面可导入）的落地；设计文档 §12 S3。
+- **构建结果：** `default@CompileArkTS` BUILD SUCCESSFUL（82.1s）。
+- **验证结果：** 主机检查通过：UI 契约、命令目录（461）、i18n。真机未验证：桌面 ObsList 导入、GPS 断网回退、全表扫描耗时待接机。
+
+## [2026-12-05] 观测列表 S2：自定义目标 + 赤道/时角坐标 + convertCoords 桥
+
+- **修改文件：** `common/derive/coords.ets`（新）、`capability/ObservingListController.ets`（新）、`panels/panels/ObservingPanel.ets`、`pages/MainWindowNativeNode.ets`、`qability/QAbility.ets`、`common/types/StellariumTypes.ets`、`src/StelMainView.cpp`、`src/StelOhosCommandCatalog.hpp`、`capability/I18n.ets`、`docs/harmonyos/CLI.md`、`docs/harmonyos/json/ui-contract-baseline.json`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容（按 §12 S2）：**
+  1. 新增 `parseHoursValue`/`parseDegreesValue`（十进制、冒号、`5h35m17s`/`41d16m09s`、`41°16′09″`、空格分隔、N/S/E/W 后缀）与 `raHoursToHms`/`decDegreesToDms`（桌面 `getDecAngle` 可解析格式）；宿主原 `goToCoordinates` 内联解析改为复用。
+  2. 新原生桥命令 `convertCoords mode|v1|v2`：`date` 当年赤经/赤纬，`hourangle` 时角（西正）+ 当年赤纬；`getLocalSiderealTime()` **弧度 × 12/π** 换算小时后 `LST − HA`，再 `equinoxEquToJ2000`；非有限数/未知 mode 返回 `ok:false`。已加入 `StelOhosCommandCatalog.hpp`。
+  3. 新增 `ObservingListController`（持 `CommandPort`，不 import UI/NAPI）负责 `convertCoords`；面板只做纯语法校验，当年/时角换算经宿主控制器异步完成。
+  4. 面板新增自定义目标表单：名称、J2000/当年/时角三模式、赤经/时角、赤纬、备注、添加后居中；字段级红字错误；`j2000` 无桥可用；`date`/`hourangle` 桥不可达时提示 `obs_convert_unavailable`。行菜单新增「记录实际坐标」（名称只读，提交 `setManualCoords`）。
+  5. 自定义目标/坐标覆盖行显示 `J2000 hhmm / ±dd°mm′`；居中走 `gotoRADec|0` 并先 `clearSelection`，避免旧目标仍高亮。
+  6. CLI `addObservingCustomTarget`；`convertCoords` 登记 `CLI.md`。
+- **修改原因：** 用户需求 R7（新增未知目标）、R8（赤道/时角坐标输入，不接受地平坐标）的落地；设计文档 §12 S2。
+- **构建结果：** ArkTS `default@CompileArkTS` BUILD SUCCESSFUL（80.4s）；原生 `ninja -C build src/libstellarium.so` 增量构建成功（612 步，含 `convertCoords`）。
+- **验证结果：** 主机检查通过：UI 契约、命令目录（461）、i18n。真机未验证：三种坐标格式、`date`/`hourangle` 与已知天体 J2000 一致性、HA=0 过中天、桥不可达降级待接机。
+
+## [2026-12-05] 观测列表 S1：记录模型迁移 + 双页签 + 已观测标记 + 复制/清空时间 + CLI
+
+- **修改文件：** `harmonyos/ets-source/common/types/StellariumTypes.ets`、`common/derive/skycult.ets`、`common/derive/observing.ets`（新）、`state/ObservingListStore.ets`、`panels/panels/ObservingPanel.ets`、`panels/panels/ObjectPanel.ets`、`panels/panels/ConfigFallbackPanel.ets`、`pages/MainWindowNativeNode.ets`、`qability/QAbility.ets`、`capability/I18n.ets`、`docs/harmonyos/CLI.md`、`docs/harmonyos/json/ui-contract-baseline.json`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容（按 `specs/OBSERVING-LIST-RECORD-SHARE.md` §12 S1）：**
+  1. 新增 `ObservingTargetRecord` / `ObservingTargetMeta` / `ObservingListPayload`；记录的 `key/designation/catalogId/objectType/objectTypeI18n/magnitude/constellation/observedAt/observedAtOffsetMinutes/observedTimeZone/observedJd/hasManualCoords/coordSource/notes/heroImagePath` 均按 §3.1 落地，未知星等用 `-999`、未观测用 `observedAt=-1`，不用 `dec=-1` 哨兵。
+  2. `parseObservingRecords` 同时接受旧版 `string[]` 与新版 `{version:1, records, heroKey}`，逐字段 `typeof` 归一、重复 key 跳过；旧数组首次读取自动迁移写回。Preferences 键仍为 `observingList`。
+  3. `ObservingListStore` 由 `observingList: string[]` 升级为 `records` + `heroKey` + `activeTab`，提供 `hasTarget/targetNames/observedCount/recordByName` 兼容只读 API 与 `addKnownTarget/addCustomTarget/removeTarget/setObserved/clearObservedTimestamps/clearAll/setNotes/setHeroKey/setManualCoords` 等写入方法；所有写入换新数组/新对象并持久化，`persistObservingList` 同时发布 `stellariumObservingListState`。
+  4. `ObservingPanel` 重构为「观测列表 / 今晚推荐」双页签（默认观测列表）；列表页按「未观测（添加序）→ 已观测（时间升序）」分组，行内提供标记/撤销、居中、删除；`···` 菜单提供复制列表、清空观测时间、清空列表（确认弹窗）。
+  5. 标记已观测写入 `observedAt` 与记录时区偏移（东正），toast 显示 `MM-dd HH:mm`；随后异步 `getSimulationTime`/`getObserverInfo` 补写 `observedJd`/`observedTimeZone`，并携带 `(key, observedAt)` 校验，撤销/清空后不回写。撤销前弹确认框显示原时间。
+  6. `ObjectPanel`、`ConfigFallbackPanel`、宿主详情卡/搜索/WUT 写入点全部改走记录模型：key 优先 `englishName`，显示名/类型/星等/星座/目录号一并快照；详情卡 `onToggleObserving` 与面板共用宿主方法。
+  7. 新纯函数模块 `common/derive/observing.ets`：`formatObservedTime` / `formatObservedTimeForShare` / `formatObservedFullDateTime`（按记录时区偏移计算墙上时间）、分组排序、显示名回退、`obs-row-*` 锚点后缀清洗。
+  8. 语义 CLI：`setObservingTab`、`setObservingTargetObserved`、`clearObservingTimestamps` 加入 UI 白名单并由宿主处理；`getObservingListState` 只读回读 AppStorage；`CLI.md` 已登记。
+  9. 新增 `obs_*` i18n 键（en/zh_CN/zh_HK/zh_TW，S2–S4 文案一并预置）；UI 契约基线重建。
+- **修改原因：** 用户 2026-10-09 需求 R1（页签分离）、R2（已观测时间戳）、R6（复制/清空时间）的落地；设计文档 §12 S1。
+- **构建结果：** `default@CompileArkTS` BUILD SUCCESSFUL（57.7s）。为消除生成工程中 2026-11-25 遗留的 `calendar_*.svg` 与同名 jpg 资源冲突，仅删除了 `build/libstellarium-harmonyos/entry/src/main/resources/base/media` 下不在源码树中的重复 svg；未改签名/工程配置。
+- **验证结果：** 主机检查通过：UI 契约（41 面板 / 87 静态 id / 39 动态前缀 / 130 锚点）、命令目录（460 命令）、`check-ohos-i18n.mjs`（en/zh 键齐全，其余语言回退 en）。真机未验证（当前无设备连接）：迁移/标记/撤销/CLI 断言待接机。
+- **备注：** `heroKey`、`observedJd`、`heroImagePath` 字段已就位但 S1 只做数据与标记；分享主图、配图、JSON/二维码、自定义目标等按 §12 S2–S4 继续。`scripts/check-ohos-refactor-slice.mjs` 另报若干 location/settings 面板的既有疑似引用，与本次改动无关。
+
 ## [2026-11-26] 校准 4K AI 银河底图 J2000 银道对齐 + 放大镜去顶置胶囊极简化
 
 - **修改文件：** `textures/milkyway.png`、`harmonyos/ets-source/qability/StellariumResourceBootstrap.ets`、`harmonyos/ets-source/panels/overlay/SpectralLensOverlay.ets`、`docs/harmonyos/json/ui-contract-baseline.json`、`docs/harmonyos/CHANGELOG.md`。
