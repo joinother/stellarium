@@ -897,11 +897,12 @@ void Meteor::buildColorVectors(const QList<ColorPair> colors)
 			}
 		}
 
-		// Incandescent white-hot core: spectral plasma color along the trailing wake,
-		// warming monotonically into a blazing white-hot leading head at u -> 1.0.
-		const float headHeat = std::pow(u, 1.45f);
-		const float flareWhite = m_hasTerminalFlare ? (0.28f * std::pow(u, 3.0f)) : 0.f;
-		const float whiteMix = qBound(0.16f, 0.16f + 0.74f * headHeat + flareWhite, 0.98f);
+		// Incandescent white-hot core: crisp colored needle at entry, blazing white at terminal flare,
+		// then cooling slightly into the delicate violet/white extinguishing tip
+		const float dFlare = (u - m_flarePos) / 0.14f;
+		const float flareWhite = m_hasTerminalFlare ? (0.58f * std::exp(-dFlare * dFlare)) : 0.f;
+		const float tipCool = (u > 0.86f) ? (0.28f * ((u - 0.86f) / 0.14f)) : 0.f;
+		const float whiteMix = qBound(0.18f, 0.20f + 0.34f * std::pow(u, 1.15f) + flareWhite - tipCool, 0.97f);
 		const Vec3f coreRgb(
 			outerRgb[0] * (1.f - whiteMix) + 1.0f * whiteMix,
 			outerRgb[1] * (1.f - whiteMix) + 1.0f * whiteMix,
@@ -1505,35 +1506,36 @@ void Meteor::drawTrain(const StelCore* core, StelPainter& sPainter, const double
 
 	// Compute ultra-sharp needle profile (razor-thin hairline entry -> compact ablation flare -> crisp needle tip)
 	const double screenScale = qBound(1.0, static_cast<double>(StelApp::getInstance().getScreenScale()), 3.5);
-	const double basePx = qBound(0.42, 0.48 * screenScale * static_cast<double>(m_widthScale), 2.6);
+	const double basePx = qBound(0.32, 0.36 * screenScale * static_cast<double>(m_widthScale), 2.1);
 
 	QVector<double> halfWidthPx(m_segments);
 	QVector<float> lumProfile(m_segments);
 	for (int i = 0; i < m_segments; ++i)
 	{
 		const float u = static_cast<float>(i) / static_cast<float>(m_segments - 1);
-		// Live moving comet/teardrop profile: gossamer hairline tail (u=0) building
-		// monotonically into the blazing leading head (u=0.96..1.00) so NO dim needle
-		// ever protrudes ahead of the bright head.
-		const float wedge = 0.14f + 0.86f * std::pow(u, 1.45f);
-		// Subtle rounded front cap on the final 4% so the ribbon merges cleanly into drawBolide
-		const float headCap = (u > 0.96f)
-			? (1.0f - 0.24f * std::pow((u - 0.96f) / 0.04f, 2.0f))
+		// Fine razor-sharp entry hairline that builds gracefully and tapers swiftly to a fine pointed tip
+		const float entryLine = 0.16f + 0.52f * std::pow(u, 1.35f);
+		const float tipTaper = (u > 0.84f)
+			? qMax(0.10f, 1.0f - 0.88f * std::pow((u - 0.84f) / 0.16f, 1.15f))
 			: 1.0f;
+		const float spindle = entryLine * tipTaper;
 
 		float flareBoost = 0.f;
 		if (m_hasTerminalFlare)
 		{
-			// Ablation swell anchored directly at the leading head (u = 0.96)
-			const float d = (u - 0.96f) / 0.14f;
-			flareBoost = m_flareStrength * 0.55f * std::exp(-d * d);
+			// Tight Gaussian terminal ablation burst peaking at m_flarePos (~0.75-0.84)
+			const float d = (u - m_flarePos) / 0.082f;
+			flareBoost = m_flareStrength * std::exp(-d * d);
 		}
 
-		halfWidthPx[i] = basePx * static_cast<double>(qMax(0.14f, wedge * headCap * (1.0f + 0.72f * flareBoost)));
+		halfWidthPx[i] = basePx * static_cast<double>(qMax(0.14f, spindle * (1.0f + 0.92f * flareBoost)));
 
-		// Monotonic tail-to-head luminance ramp peaking cleanly at the leading head
-		const float onset = std::pow(u, 1.25f);
-		float lum = m_aptMag * (0.08f + 0.92f * onset) * (1.0f + 0.75f * flareBoost);
+		// Crisp entry luminance ramping smoothly into blazing flare burst, then sharp dimming at tip
+		const float onset = std::pow(u, 0.85f);
+		const float tipDim = (u > 0.88f)
+			? qMax(0.18f, 1.0f - 0.78f * ((u - 0.88f) / 0.12f))
+			: 1.0f;
+		float lum = m_aptMag * (0.28f + 0.72f * onset) * tipDim * (1.0f + 1.05f * flareBoost);
 		if (i == 0)
 			lum = 0.f;
 		lumProfile[i] = qBound(0.f, lum, 1.25f);
@@ -1594,16 +1596,7 @@ void Meteor::drawTrain(const StelCore* core, StelPainter& sPainter, const double
 					lastNy = ny;
 				}
 
-				const double hwGeo = qMin(halfWidthPx[i] * widthMul, 14.0);
-				// Analytical sub-pixel coverage anti-aliasing:
-				// Never rasterize triangle sub-strips narrower than ~1.05 px on non-MSAA GL ES,
-				// otherwise pixel-center misses break diagonal tails into dashed/striped bands.
-				// Clamp raster half-width to minRasterHw and attenuate alpha by (hwGeo / hw)^0.85
-				// so ultra-fine hairlines stay visually needle-thin yet 100% smooth and continuous.
-				const bool useTwoStrip = (colorMode == 2);
-				const double minRasterHw = useTwoStrip ? 1.35 : (colorMode == 1 ? 2.50 : 3.20);
-				const double hw = qMax(hwGeo, minRasterHw);
-				const float covScale = static_cast<float>(qBound(0.0, std::pow(hwGeo / hw, 0.85), 1.0));
+				const double hw = qMin(halfWidthPx[i] * widthMul, 14.0);
 				const float cx = static_cast<float>(winPts[i][0]);
 				const float cy = static_cast<float>(winPts[i][1]);
 				const float ox = static_cast<float>(nx * hw);
@@ -1631,46 +1624,34 @@ void Meteor::drawTrain(const StelCore* core, StelPainter& sPainter, const double
 					const float u = static_cast<float>(i) / static_cast<float>(m_segments - 1);
 					const float env = std::sin(u * M_PIf);
 					col = Vec4f(m_afterglowColor[0], m_afterglowColor[1], m_afterglowColor[2],
-						    qBound(0.f, env * env * alphaMul * covScale, 0.48f));
+						    qBound(0.f, env * env * alphaMul, 0.48f));
 				}
 
 				if (colorMode != 3)
 				{
 					const float fadeScale = (colorMode == 2) ? m_headFade : 1.0f;
-					col[3] = qBound(0.f, lumProfile[i] * alphaMul * fadeScale * covScale, 1.0f);
+					col[3] = qBound(0.f, lumProfile[i] * alphaMul * fadeScale, 1.0f);
 				}
 
 				const Vec4f colZero(col[0], col[1], col[2], 0.f);
+				const Vec4f colMid(col[0], col[1], col[2], col[3] * 0.42f);
+				const Vec3f pL2(cx - ox, cy - oy, 0.f);
+				const Vec3f pL1(cx - ox * 0.42f, cy - oy * 0.42f, 0.f);
 				const Vec3f pC(cx, cy, 0.f);
-				if (useTwoStrip)
-				{
-					const Vec3f pL(cx - ox, cy - oy, 0.f);
-					const Vec3f pR(cx + ox, cy + oy, 0.f);
-					stripVerts[0].append(pL); stripCols[0].append(colZero);
-					stripVerts[0].append(pC); stripCols[0].append(col);
-					stripVerts[1].append(pC); stripCols[1].append(col);
-					stripVerts[1].append(pR); stripCols[1].append(colZero);
-				}
-				else
-				{
-					const Vec4f colMid(col[0], col[1], col[2], col[3] * 0.42f);
-					const Vec3f pL2(cx - ox, cy - oy, 0.f);
-					const Vec3f pL1(cx - ox * 0.42f, cy - oy * 0.42f, 0.f);
-					const Vec3f pR1(cx + ox * 0.42f, cy + oy * 0.42f, 0.f);
-					const Vec3f pR2(cx + ox, cy + oy, 0.f);
+				const Vec3f pR1(cx + ox * 0.42f, cy + oy * 0.42f, 0.f);
+				const Vec3f pR2(cx + ox, cy + oy, 0.f);
 
-					stripVerts[0].append(pL2); stripCols[0].append(colZero);
-					stripVerts[0].append(pL1); stripCols[0].append(colMid);
+				stripVerts[0].append(pL2); stripCols[0].append(colZero);
+				stripVerts[0].append(pL1); stripCols[0].append(colMid);
 
-					stripVerts[1].append(pL1); stripCols[1].append(colMid);
-					stripVerts[1].append(pC);  stripCols[1].append(col);
+				stripVerts[1].append(pL1); stripCols[1].append(colMid);
+				stripVerts[1].append(pC);  stripCols[1].append(col);
 
-					stripVerts[2].append(pC);  stripCols[2].append(col);
-					stripVerts[2].append(pR1); stripCols[2].append(colMid);
+				stripVerts[2].append(pC);  stripCols[2].append(col);
+				stripVerts[2].append(pR1); stripCols[2].append(colMid);
 
-					stripVerts[3].append(pR1); stripCols[3].append(colMid);
-					stripVerts[3].append(pR2); stripCols[3].append(colZero);
-				}
+				stripVerts[3].append(pR1); stripCols[3].append(colMid);
+				stripVerts[3].append(pR2); stripCols[3].append(colZero);
 			}
 
 			for (int k = 0; k < 4; ++k)
@@ -2129,8 +2110,8 @@ void Meteor::drawAirburstGlare(StelPainter& sPainter, const Vec3d& burstDir, flo
 			return static_cast<float>(h & 0xFFFFu) / 65535.f;
 		};
 
-		const float primaryLen = baseGlareR * (0.78f + 0.52f * spikeVis);
-		const float primaryBaseW = static_cast<float>(qBound(1.0, 1.35 * screenScale * (0.60 + 0.48 * spikeVis), 4.2));
+		const float primaryLen = baseGlareR * (1.20f + 0.85f * spikeVis);
+		const float primaryBaseW = static_cast<float>(qBound(1.0, 1.45 * screenScale * (0.62 + 0.52 * spikeVis), 4.8));
 
 		if (m_glareStyle == 0)
 		{
