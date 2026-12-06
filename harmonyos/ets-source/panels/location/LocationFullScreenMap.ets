@@ -100,6 +100,9 @@ export struct LocationFullScreenMap {
   @Prop mapAllowed: boolean = false
   @Prop localGlobeAllowed: boolean = false
   @Prop expandedLayout: boolean = false
+  // 平板/折叠屏双边布局：以面板尺寸的浮动弹窗显示，右侧星空保持可见，
+  // 选定地点后不自动关闭，便于即时预览星图变化。
+  @Prop dialogMode: boolean = false
   @Prop skyWidth: number = 0
   @Prop skyHeight: number = 0
   @Prop altitude: number = 0
@@ -121,6 +124,9 @@ export struct LocationFullScreenMap {
   @State private mapReady: boolean = false
   @State private mapFailed: boolean = false
   @State private mapErrorText: string = ''
+  // 弹窗模式下实际画布尺寸（vp），用于地名标签投影与省略边界判断。
+  @State private measuredWidth: number = 0
+  @State private measuredHeight: number = 0
   @State private loading: boolean = false
   @State private localGlobe: boolean = false
   private localGlobePending: boolean = false
@@ -1261,8 +1267,10 @@ export struct LocationFullScreenMap {
     } catch (_error) {
       return
     }
-    const widthPx = this.getUIContext().vp2px(this.skyWidth > 0 ? this.skyWidth : 1)
-    const heightPx = this.getUIContext().vp2px(this.skyHeight > 0 ? this.skyHeight : 1)
+    const viewWidth = this.dialogMode && this.measuredWidth > 0 ? this.measuredWidth : this.skyWidth
+    const viewHeight = this.dialogMode && this.measuredHeight > 0 ? this.measuredHeight : this.skyHeight
+    const widthPx = this.getUIContext().vp2px(viewWidth > 0 ? viewWidth : 1)
+    const heightPx = this.getUIContext().vp2px(viewHeight > 0 ? viewHeight : 1)
     const globeMode = this.labelGlobeMode(camera.zoom)
     const labelHeight = PLACE_LABEL_FONT_SIZE + PLACE_LABEL_PADDING_PX
     const accepted: Array<PlaceLabelRect> = []
@@ -1691,7 +1699,8 @@ export struct LocationFullScreenMap {
       }
     }
     this.onPick(this.draftLat, this.draftLon, altitude, name, this.selectedPointSource)
-    this.onClose()
+    // 平板/折叠屏弹窗保持打开，让用户直接预览右侧星图变化。
+    if (!this.dialogMode) this.onClose()
   }
 
   private hideKeyboard(): void {
@@ -1713,6 +1722,8 @@ export struct LocationFullScreenMap {
   }
 
   private safeTop(): number {
+    // The floating dialog already sits inside the window safe area.
+    if (this.dialogMode) return 12
     const inset = this.getUIContext().px2vp(Math.max(0, this.screenSafeTopPixels))
     // The app is immersive and the emulator reports a 0 top inset; keep a
     // status-bar-height margin so the title never sits under the status bar.
@@ -1720,6 +1731,7 @@ export struct LocationFullScreenMap {
   }
 
   private safeBottom(): number {
+    if (this.dialogMode) return 12
     const inset = this.getUIContext().px2vp(Math.max(0, this.screenSafeBottomPixels))
     // Reserve the bottom gesture / Xiaoyi bar even when the system bar is
     // hidden and the reported inset is 0.
@@ -1738,10 +1750,10 @@ export struct LocationFullScreenMap {
     // full-height curtain, so keep balanced padding to center the 3D globe cleanly.
     const left = Math.round(this.getUIContext().vp2px(16))
     const top = Math.round(this.getUIContext().vp2px(
-      this.safeTop() + (this.expandedLayout ? 16 : 116)))
+      this.safeTop() + (this.expandedLayout && !this.dialogMode ? 16 : 116)))
     const right = Math.round(this.getUIContext().vp2px(16))
     const bottom = Math.round(this.getUIContext().vp2px(
-      this.safeBottom() + (this.expandedLayout ? 16 : 140)))
+      this.safeBottom() + (this.expandedLayout && !this.dialogMode ? 16 : 140)))
     const key = left + ',' + top + ',' + right + ',' + bottom
     if (key === this.lastMapPadding) return
     this.lastMapPadding = key
@@ -2158,7 +2170,7 @@ export struct LocationFullScreenMap {
         .width('100%').padding({ top: 4, bottom: 4 })
     }
       .width('100%')
-      .constraintSize({ maxHeight: this.expandedLayout ? 360 : 236 })
+      .constraintSize({ maxHeight: this.expandedLayout && !this.dialogMode ? 360 : 236 })
       .scrollBar(BarState.Off)
   }
 
@@ -2420,7 +2432,7 @@ export struct LocationFullScreenMap {
       if (this.mapFailed) {
         this.mapUnavailableLayer()
       } else {
-        if (this.expandedLayout) {
+        if (this.expandedLayout && !this.dialogMode) {
           this.tabletOverlay()
         } else {
           this.phoneOverlay()
@@ -2432,7 +2444,13 @@ export struct LocationFullScreenMap {
     }
       .width('100%').height('100%')
       .backgroundColor(this.c.mediaCard)
-      .onAreaChange(() => { this.applyMapPadding() })
+      .onAreaChange((_oldArea: Area, newArea: Area) => {
+        const width = Number(newArea.width)
+        const height = Number(newArea.height)
+        if (width > 0) this.measuredWidth = width
+        if (height > 0) this.measuredHeight = height
+        this.applyMapPadding()
+      })
       .onAxisEvent((event: AxisEvent) => {
         if (!this.mapReady || !this.controller) return
         if (event.action === AxisAction.CANCEL || event.action === AxisAction.END) return

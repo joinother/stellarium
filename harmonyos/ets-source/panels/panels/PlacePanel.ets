@@ -74,11 +74,6 @@ export struct PlacePanel {
     }
   }
 
-  private fixedPreviewWidth(): number {
-    if (this.expandedLayout) return 292
-    return Math.max(276, Math.min(620, this.skyWidth * 0.92 - 32))
-  }
-
   // Fixed observer points ("Earth Observer" etc.) keep the overview image
   // (`obs_earth.jpg`, `obs_mars.jpg`, ...) but disable every picking
   // interaction: the preview is inert and the full-screen entry is not mounted.
@@ -106,8 +101,8 @@ export struct PlacePanel {
         .borderRadius(UI_RADIUS_PILL)
         .position({ x: 8, y: 8 })
     }
-      .width(this.fixedPreviewWidth())
-      .height(this.fixedPreviewWidth() / 2)
+      .width('100%')
+      .aspectRatio(2.0)
       .alignSelf(ItemAlign.Center)
       .clip(true)
       .backgroundColor(this.c.mediaCard)

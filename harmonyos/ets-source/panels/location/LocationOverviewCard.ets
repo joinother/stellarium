@@ -32,9 +32,11 @@ export struct LocationOverviewCard {
   // native map surfaces are never alive at the same time.
   @Prop @Watch('onInputChanged') suspended: boolean = false
   @Prop @Watch('onInputChanged') source: string = 'named'
-  @Prop previewWidth: number = 276
-  @Prop previewHeight: number = 138
   @State private c: ThemeSlots = DEFAULT_SLOTS
+  // 实际卡片尺寸（vp）：宽度跟随面板内容区（width('100%')），高度取宽度一半保持 2:1。
+  // 不用 aspectRatio：在本面板的 Column 内它会把卡片缩窄，两侧留白与上下排版对不齐。
+  @State private measuredWidth: number = 320
+  @State private measuredHeight: number = 160
   @State private mapStarted: boolean = false
   @State private mapReady: boolean = false
   @State private mapFailed: boolean = false
@@ -274,13 +276,13 @@ export struct LocationOverviewCard {
   }
 
   private pinLeft(): number {
-    const x = (this.longitude + 180) / 360 * this.previewWidth - 12
-    return Math.max(0, Math.min(this.previewWidth - 24, Math.round(x)))
+    const x = (this.longitude + 180) / 360 * this.measuredWidth - 12
+    return Math.max(0, Math.min(this.measuredWidth - 24, Math.round(x)))
   }
 
   private pinTop(): number {
-    const y = (90 - this.latitude) / 180 * this.previewHeight - 32
-    return Math.max(0, Math.min(this.previewHeight - 32, Math.round(y)))
+    const y = (90 - this.latitude) / 180 * this.measuredHeight - 32
+    return Math.max(0, Math.min(this.measuredHeight - 32, Math.round(y)))
   }
 
   build() {
@@ -320,13 +322,13 @@ export struct LocationOverviewCard {
       if (!this.mapReady) {
         Text('N').fontSize(10).fontColor(this.c.sub).position({ x: 6, y: 4 })
           .hitTestBehavior(HitTestMode.None)
-        Text('S').fontSize(10).fontColor(this.c.sub).position({ x: 6, y: this.previewHeight - 16 })
+        Text('S').fontSize(10).fontColor(this.c.sub).position({ x: 6, y: this.measuredHeight - 16 })
           .hitTestBehavior(HitTestMode.None)
         Text('90°W').fontSize(10).fontColor(this.c.tertiary)
-          .position({ x: 4, y: Math.round(this.previewHeight / 2) - 4 })
+          .position({ x: 4, y: Math.round(this.measuredHeight / 2) - 4 })
           .hitTestBehavior(HitTestMode.None)
         Text('90°E').fontSize(10).fontColor(this.c.tertiary)
-          .position({ x: this.previewWidth - 32, y: Math.round(this.previewHeight / 2) - 4 })
+          .position({ x: this.measuredWidth - 32, y: Math.round(this.measuredHeight / 2) - 4 })
           .hitTestBehavior(HitTestMode.None)
         Image(this.source === 'gps' ? $r('app.media.ic_map_pin_blue') : $r('app.media.ic_map_pin_red'))
           .width(24).height(32)
@@ -347,7 +349,7 @@ export struct LocationOverviewCard {
           .width(24).height(24).justifyContent(FlexAlign.Center)
           .backgroundColor(this.c.panelGlassStrong)
           .borderRadius(UI_RADIUS_PILL)
-          .position({ x: this.previewWidth - 32, y: this.previewHeight - 32 })
+          .position({ x: this.measuredWidth - 32, y: this.measuredHeight - 32 })
           .hitTestBehavior(HitTestMode.None)
       }
       // Transparent full-card tap layer. The map is inert, so this single layer
@@ -365,13 +367,19 @@ export struct LocationOverviewCard {
         .backgroundColor(this.c.panelGlassStrong)
         .border({ width: 1, color: this.c.border })
         .borderRadius(UI_RADIUS_CONTROL)
-        .position({ x: this.previewWidth - 38, y: 8 })
+        .position({ x: this.measuredWidth - 38, y: 8 })
         .zIndex(3)
         .hitTestBehavior(HitTestMode.None)
         .accessibilityText(I18n.t('map_open_fullscreen'))
     }
-      .width(this.previewWidth)
-      .height(this.previewHeight)
+      .width('100%')
+      .height(this.measuredWidth / 2)
+      .onAreaChange((_oldArea: Area, newArea: Area) => {
+        const width = Number(newArea.width)
+        const height = Number(newArea.height)
+        if (width > 0) this.measuredWidth = width
+        if (height > 0) this.measuredHeight = height
+      })
       .alignSelf(ItemAlign.Center)
       .clip(true)
       .backgroundColor(this.c.mediaCard)

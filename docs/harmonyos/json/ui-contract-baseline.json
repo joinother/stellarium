@@ -441,6 +441,7 @@
     "location-coord-lon",
     "location-coord-lon-hemi",
     "location-coord-toggle",
+    "location-map-overlay",
     "map-app-cancel",
     "map-app-close",
     "minor-bodies-import-comets-btn",
@@ -595,11 +596,11 @@
     "satellites-",
     "search-category-"
   ],
-  "totalIdAnchors": 176,
+  "totalIdAnchors": 177,
   "count": {
     "panels": 41,
-    "staticIds": 122,
+    "staticIds": 123,
     "dynamicIdPrefixes": 45,
-    "totalIdAnchors": 176
+    "totalIdAnchors": 177
   }
 }

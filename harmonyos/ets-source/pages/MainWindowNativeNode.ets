@@ -13643,8 +13643,9 @@ export struct WindowNativeNode {
       }
 
       if (this.locationMapFullscreen && !this.sessionToolStore.isObserverOverviewPoint()) {
-        LocationFullScreenMap({
-          locationStore: this.locationStore,
+        Stack() {
+          LocationFullScreenMap({
+            locationStore: this.locationStore,
           observerPlanet: this.sessionToolStore.observerPlanet,
           latitude: this.locationPickerStore.locationPickerLatitude,
           longitude: this.locationPickerStore.locationPickerLongitude,
@@ -13655,6 +13656,7 @@ export struct WindowNativeNode {
           // gate that the online Petal map requires.
           localGlobeAllowed: this.applicationInForeground && this.cachedPrivacyConsent,
           expandedLayout: this.isExpandedLayout,
+          dialogMode: this.isExpandedLayout,
           skyWidth: this.skyWidth,
           skyHeight: this.skyHeight,
           altitude: this.locationPickerStore.locationPickerAltitude,
@@ -13675,7 +13677,8 @@ export struct WindowNativeNode {
             this.locationPickerStore.locationPickerAltitude = Math.round(altitude)
             this.locationPickerStore.locationSource = source
             this.locationPickerStore.applyPickedCoordinates(latitude, longitude)
-            this.locationMapFullscreen = false
+            // 平板/折叠屏弹窗保持打开，右侧星图即时更新；手机全屏仍自动返回。
+            if (!this.isExpandedLayout) this.locationMapFullscreen = false
             // "选此点" now applies the observer immediately; previously it
             // only filled the draft and the user had to press Apply again.
             this.locationCtl().applyPickerLocation()
@@ -13689,7 +13692,17 @@ export struct WindowNativeNode {
           },
           onClose: () => { this.locationMapFullscreen = false }
         })
-          .width('100%').height('100%').zIndex(200)
+          .width('100%').height('100%')
+        }
+          .width(this.isExpandedLayout ? this.panelWidth : '100%')
+          .height(this.isExpandedLayout ? this.expandedPanelUsableHeight() : '100%')
+          .position(this.isExpandedLayout
+            ? { x: expandedMainPanelLeft(this.EDGE_MARGIN, this.panelOffsetX), y: this.EDGE_MARGIN }
+            : { x: 0, y: 0 })
+          .borderRadius(this.isExpandedLayout ? 24 : 0)
+          .clip(true)
+          .id('location-map-overlay')
+          .zIndex(200)
       }
 
       if (this.mapActionPickerOpen) {

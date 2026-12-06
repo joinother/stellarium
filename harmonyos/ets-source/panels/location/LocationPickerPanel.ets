@@ -84,17 +84,6 @@ export struct LocationPickerPanel {
     return this.columnScrollers[index]
   }
 
-  private locationMapWidth(): number {
-    if (this.expandedLayout) {
-      return 292
-    }
-    return clamp(this.skyWidth * 0.92 - 32, 276, 620)
-  }
-
-  private locationMapHeight(): number {
-    return this.locationMapWidth() / 2
-  }
-
   private isEarth(): boolean {
     return this.observerPlanet === 'Earth'
   }
@@ -156,8 +145,6 @@ export struct LocationPickerPanel {
           onlineAllowed: this.onlineAllowed,
           suspended: this.mapSuspended,
           source: this.pickerStore.locationSource,
-          previewWidth: this.locationMapWidth(),
-          previewHeight: this.locationMapHeight(),
           onOpen: () => { this.onOpenFullMap() }
         })
       } else {

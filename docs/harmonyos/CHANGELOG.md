@@ -1,5 +1,36 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-06] 位置面板只读地图宽度对齐面板内容区
+
+- **修改文件：** `harmonyos/ets-source/panels/location/LocationOverviewCard.ets`、`harmonyos/ets-source/panels/location/LocationPickerPanel.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 只读概览地图不再接收固定的 `previewWidth/previewHeight`，改为 `width('100%')` 跟随面板内容区宽度；高度由 `onAreaChange` 回读的实际宽度的一半得出，保持 2:1（缩放等级仍为 12）。
+  2. 地图上的经纬网标注、南北极标签、图钉、加载圈与全屏按钮的位置计算改用实测宽高；`LocationPickerPanel` 删除对应的尺寸计算与传参。
+- **修改原因：** 用户反馈概览地图比上下排版（搜索/地图/地区标签行、观测星球选择框）略窄，两侧留白更多。此前用 `aspectRatio(2.0)` 时卡片会被缩窄：真机实测 980 px 内容宽下卡片仅 910 px；改为实测宽度后卡片与标签行同宽。
+- **构建结果：** ArkTS-only `BUILD SUCCESSFUL`（`-SkipEngine -SkipDeploy -SkipResources`），signed HAP 818.8 MB，已覆盖安装到 192.168.3.95:36717。
+- **验证结果（192.168.3.95:36717）：**
+  1. 手机紧凑布局：面板滚动到卡片完整可见时，卡片 `[140,1179][1139,1679]`（999×500 px，宽高比 1.998），标签行同为 x 140..1139；左右留白与上下排版一致。
+  2. `setUiLayoutMode expanded` 强制展开布局：卡片 `[267,1200][1020,1577]`（753×377 px，宽高比 1.998），标签按钮 `[267,1065][1020,1167]`，左右边界完全重合；截图确认与观测星球选择框对齐。
+  3. 验证后已 `setUiLayoutMode auto` 恢复手机布局。
+- **备注：** 位置面板刚打开时面板整体处于入场动画中，`uitest` 此时读到的卡片绝对宽度会随动画中的面板宽度变化（如 776 px），待动画结束后与标签行一致；这不是布局溢出。不要改回 `aspectRatio(2.0)`，它在本面板的 Column 内会缩窄卡片。
+
+## [2026-12-06] 平板/折叠屏位置地图改为面板尺寸弹窗，选点后保持打开
+
+- **修改文件：** `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`harmonyos/ets-source/panels/location/LocationFullScreenMap.ets`、`docs/harmonyos/json/ui-contract-baseline.json`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 展开布局（平板/折叠屏双边显示）下，`LocationFullScreenMap` 不再铺满全屏，而是与最大面板同尺寸的浮动弹窗：宽 `panelWidth`、高 `expandedPanelUsableHeight()`，定位在 `expandedMainPanelLeft/EDGE_MARGIN`，圆角裁剪，右侧星空保持可见。
+  2. 弹窗内部改用手机式上下卡片布局（顶部搜索/经纬度，底部选点卡片），安全区缩为 12vp；地名标签投影使用弹窗实测尺寸。
+  3. 弹窗模式点「选此点」只应用观测点，不关闭弹窗、不返回位置面板；手机紧凑布局仍为全屏，并保持原来的自动关闭行为。
+  4. 新增 UI 契约锚点 `location-map-overlay`。
+- **修改原因：** 平板/折叠屏双边布局下，全屏地图会完全遮住星空；改为面板尺寸弹窗后，用户选点即可在弹窗周围即时看到星图变化，无需返回位置面板。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`，signed HAP 804.1 MB，已覆盖安装到 192.168.3.95:36717。
+- **验证结果：**
+  1. `setUiLayoutMode expanded` 强制展开布局：`location-map-overlay` 实测 `[154,154][1134,2440]`（当前手机画布下 280×653 vp；真实平板会按 `panelWidth` 340–420+ 计算），不再是 1280×2832 全屏；截图确认弹窗左右均为可见星空。
+  2. 弹窗内输入 35 / 135 并「选此点」：`getObserverInfo` 更新为 35/135、西胁市，弹窗仍保持打开；随后用同一入口恢复 Aberdeen 21.697687/114.24807/19，弹窗仍保持。
+  3. `setUiLayoutMode auto` 回到紧凑布局后，同一地图恢复全屏 `[0,0][1280,2832]`，手机行为未变。
+  4. UI 契约（123 静态 id / 177 锚点）、i18n、观测记录单测 25/25 通过。
+- **备注：** 开发期通过 `setUiLayoutMode expanded` 在手机上模拟平板展开布局；真实平板/折叠屏由现有 `isExpandedLayout` 判定进入弹窗模式。
+
 ## [2026-12-06] 位置面板内嵌地图恢复 bd1460 只读设计 + 全屏地图 WGS84 经纬度定位
 
 - **修改文件：** `harmonyos/ets-source/panels/location/LocationOverviewCard.ets`、`LocationPickerPanel.ets`、`panels/panels/PlacePanel.ets`、`LocationFullScreenMap.ets`、`capability/LocationController.ets`、`pages/MainWindowNativeNode.ets`、`capability/I18n.ets`、`resources/base/element/string.json`、`docs/harmonyos/json/ui-contract-baseline.json`、`docs/harmonyos/CHANGELOG.md`。
