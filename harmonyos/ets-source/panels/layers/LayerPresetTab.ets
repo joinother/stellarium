@@ -4,6 +4,10 @@ import { LayerPresetDefinition, LayerPresetDiffItem, LAYER_PRESET_CUSTOM_LIMIT }
 import { LayerPresetStore } from '../../state/LayerPresetStore'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
 import { UI_RADIUS_CONTROL } from '../../common/ui/UiTokens'
+import {
+  MODAL_BUTTON_HEIGHT, MODAL_CARD_PADDING, MODAL_WIDTH_COMPACT,
+  ModalCardModifier, ModalDialogHeader, ModalScrim, modalButtonBackground, modalButtonTextColor
+} from '../../common/ui/ModalDialog'
 import { panelFontSize } from '../../common/ui/UiTypography'
 
 // 「图层预设」管理页：保存/更新、复制为自定义、改名、排序、启停、详情与还原。
@@ -178,12 +182,12 @@ export struct LayerPresetTab {
   @Builder
   private renameCover() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%').height('100%')
-        .backgroundColor('rgba(0,0,0,0.55)')
-        .onClick(() => { this.cancelRename() })
+      ModalScrim({ onDismiss: () => { this.cancelRename() } })
       Column({ space: 12 }) {
-        Text(I18n.t('preset_rename')).fontSize(16).fontColor(this.c.text).width('100%')
+        ModalDialogHeader({
+          title: I18n.t('preset_rename'),
+          showClose: false
+        })
         TextInput({ text: this.renameDraft, placeholder: I18n.t('preset_name_placeholder') })
           .width('100%').height(40)
           .fontSize(panelFontSize(13, this.readableUi)).fontColor(this.c.text)
@@ -193,22 +197,20 @@ export struct LayerPresetTab {
           .onSubmit(() => { this.commitRename() })
         Row({ space: 10 }) {
           Button(I18n.t('loc_cancel'))
-            .fontSize(13).fontColor(this.c.text)
-            .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL)
-            .height(38).layoutWeight(1)
+            .fontSize(13).fontColor(modalButtonTextColor(this.c, 'secondary'))
+            .backgroundColor(modalButtonBackground(this.c, 'secondary')).borderRadius(UI_RADIUS_CONTROL)
+            .height(MODAL_BUTTON_HEIGHT).layoutWeight(1)
             .onClick(() => { this.cancelRename() })
           Button(I18n.t('loc_confirm'))
-            .fontSize(13).fontColor(this.c.onAccent)
-            .backgroundColor(this.c.accent).borderRadius(UI_RADIUS_CONTROL)
-            .height(38).layoutWeight(1)
+            .fontSize(13).fontColor(modalButtonTextColor(this.c, 'primary'))
+            .backgroundColor(modalButtonBackground(this.c, 'primary')).borderRadius(UI_RADIUS_CONTROL)
+            .height(MODAL_BUTTON_HEIGHT).layoutWeight(1)
             .onClick(() => { this.commitRename() })
         }.width('100%')
       }
-      .width('86%').padding(16)
-      .backgroundColor(this.c.isNight ? '#150505' : '#101E2C')
-      .border({ width: 1, color: this.c.border })
-      .borderRadius(UI_RADIUS_CONTROL)
-      .shadow({ radius: 24, color: 'rgba(0,0,0,0.45)' })
+      .attributeModifier(new ModalCardModifier(this.c.isNight, MODAL_WIDTH_COMPACT, MODAL_CARD_PADDING,
+        0, '', this.c.border))
+      .onClick(() => {})
     }
     .width('100%').height('100%')
   }

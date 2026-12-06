@@ -4,6 +4,10 @@ import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/Stellariu
 import { I18n } from '../../pages/I18n'
 import { UI_RADIUS_CONTROL } from '../../common/ui/UiTokens'
 import {
+  MODAL_CARD_PADDING, MODAL_HEIGHT_FORM, MODAL_WIDTH_FORM,
+  ModalCardModifier, ModalDialogHeader, ModalScrim, modalButtonBackground, modalButtonTextColor
+} from '../../common/ui/ModalDialog'
+import {
   OCULAR_EQUIPMENT_ERROR_NAME,
   OcularEquipmentDraft,
   equipmentKindCode,
@@ -169,25 +173,16 @@ export struct OcularEquipmentForm {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%').height('100%')
-        .backgroundColor('rgba(0,0,0,0.55)')
-        .onClick(() => { if (!this.busy) this.onCancel() })
+      ModalScrim({ onDismiss: () => { if (!this.busy) this.onCancel() } })
       Column({ space: 8 }) {
-        Row({ space: 8 }) {
-          Column({ space: 2 }) {
-            Text(this.editing ? I18n.t('ocular_equipment_edit_title') : I18n.t('ocular_equipment_new_title'))
-              .fontSize(panelFontSize(15, this.readableUi)).fontColor(this.c.text).fontWeight(FontWeight.Medium)
-            Text(I18n.t(this.kind === 'Lens' ? 'ocular_device_lens' :
-              (this.kind === 'CCD' ? 'ocular_device_sensor' :
-                (this.kind === 'Telescope' ? 'ocular_device_telescope' : 'ocular_device_ocular'))))
-              .fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.sub)
-          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          Text('✕')
-            .fontSize(15).fontColor(this.c.sub).width(30).height(30).textAlign(TextAlign.Center)
-            .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL)
-            .onClick(() => { if (!this.busy) this.onCancel() })
-        }.width('100%')
+        ModalDialogHeader({
+          title: this.editing ? I18n.t('ocular_equipment_edit_title') : I18n.t('ocular_equipment_new_title'),
+          subtitle: I18n.t(this.kind === 'Lens' ? 'ocular_device_lens' :
+            (this.kind === 'CCD' ? 'ocular_device_sensor' :
+              (this.kind === 'Telescope' ? 'ocular_device_telescope' : 'ocular_device_ocular'))),
+          busy: this.busy,
+          onClose: () => { if (!this.busy) this.onCancel() }
+        })
 
         Scroll() {
           Column({ space: 8 }) {
@@ -211,26 +206,24 @@ export struct OcularEquipmentForm {
         Row({ space: 10 }) {
           Button(I18n.t('loc_cancel'))
             .id('ocular-equipment-form-cancel')
-            .fontSize(panelFontSize(13, this.readableUi)).fontColor(this.c.text)
-            .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL).height(38).layoutWeight(1)
+            .fontSize(panelFontSize(13, this.readableUi)).fontColor(modalButtonTextColor(this.c, 'secondary'))
+            .backgroundColor(modalButtonBackground(this.c, 'secondary')).borderRadius(UI_RADIUS_CONTROL)
+            .height(38).layoutWeight(1)
             .enabled(!this.busy)
             .onClick(() => { this.onCancel() })
           Button(I18n.t('ocular_equipment_form_save'))
             .id('ocular-equipment-form-save')
-            .fontSize(panelFontSize(13, this.readableUi)).fontColor(this.c.onAccent)
-            .backgroundColor(this.c.accent).borderRadius(UI_RADIUS_CONTROL).height(38).layoutWeight(1)
+            .fontSize(panelFontSize(13, this.readableUi)).fontColor(modalButtonTextColor(this.c, 'primary'))
+            .backgroundColor(modalButtonBackground(this.c, 'primary')).borderRadius(UI_RADIUS_CONTROL)
+            .height(38).layoutWeight(1)
             .enabled(!this.busy)
             .onClick(() => { this.submit() })
         }.width('100%')
       }
       .id('ocular-equipment-form')
-      .width('90%')
-      .height('76%')
-      .padding(16)
-      .backgroundColor(this.c.isNight ? '#150505' : '#101E2C')
-      .border({ width: 1, color: this.c.border })
-      .borderRadius(18)
-      .shadow({ radius: 24, color: 'rgba(0,0,0,0.45)' })
+      .attributeModifier(new ModalCardModifier(this.c.isNight, MODAL_WIDTH_FORM, MODAL_CARD_PADDING,
+        0, MODAL_HEIGHT_FORM, this.c.border))
+      .onClick(() => {})
     }
     .width('100%').height('100%')
   }

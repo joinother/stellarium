@@ -6,6 +6,10 @@ import { StationComplexMember } from '../../pages/StellariumTypes'
 import { SatelliteGroupSelector } from '../satellite/SatelliteGroupSelector'
 import { UI_OPTION_ANIMATION_MS, UI_RADIUS_CARD, UI_RADIUS_CONTROL, UI_RADIUS_MEDIA, UI_RADIUS_PILL } from '../../common/ui/UiTokens'
 import { InfoTipButton } from '../../common/ui/InfoTipButton'
+import {
+  MODAL_BUTTON_HEIGHT, MODAL_CARD_PADDING, MODAL_WIDTH_FORM,
+  ModalCardModifier, ModalDialogHeader, ModalScrim, modalButtonBackground, modalButtonTextColor
+} from '../../common/ui/ModalDialog'
 import { SatelliteStore } from '../../state/SatelliteStore'
 import { isCustomSatelliteSource, satelliteSourceHost, satelliteSourceLabel } from '../../state/SatelliteSourceText'
 import { classifySatelliteArchetype, satelliteVisualProfile } from '../../form/SatelliteVisualRegistry'
@@ -408,18 +412,21 @@ export struct SatellitesPanel {
   // TLE 来源编辑弹窗：多行 TextArea 完整展示网址，避免单行输入框只能看到前缀。
   @Builder
   sourceEditorCover() {
-    Column() {
+    Stack({ alignContent: Alignment.Center }) {
+      ModalScrim({ onDismiss: () => { this.closeSourceEditor(true) } })
       Column({ space: 10 }) {
-        Text(this.satelliteStore.editingSatelliteSourceIndex >= 0
-          ? I18n.t('sat_source_editor_edit') : I18n.t('sat_source_editor_add'))
-          .fontSize(16).fontColor(this.c.text).width('100%')
+        ModalDialogHeader({
+          title: this.satelliteStore.editingSatelliteSourceIndex >= 0
+            ? I18n.t('sat_source_editor_edit') : I18n.t('sat_source_editor_add'),
+          onClose: () => { this.closeSourceEditor(true) }
+        })
         Text(I18n.t('sat_source_url_label')).fontSize(11).fontColor(this.c.sub).width('100%')
         TextArea({ text: this.satelliteStore.satSourceInput, placeholder: I18n.t('sat_source_placeholder') })
           .id('satellite-source-editor-input')
           .height(120).width('100%').fontSize(12)
           .fontColor(this.c.text).placeholderColor(this.c.sub)
-          .backgroundColor(this.c.input)
-          .border({ width: 1, color: this.c.inputBorder })
+          .backgroundColor(this.c.softStrong)
+          .border({ width: 1, color: this.c.border })
           .borderRadius(UI_RADIUS_CONTROL)
           .wordBreak(WordBreak.BREAK_ALL)
           .maxLength(4096)
@@ -430,8 +437,8 @@ export struct SatellitesPanel {
             .id('satellite-source-editor-title')
             .height(38).width('100%').fontSize(12)
             .fontColor(this.c.text).placeholderColor(this.c.sub)
-            .backgroundColor(this.c.input)
-            .border({ width: 1, color: this.c.inputBorder })
+            .backgroundColor(this.c.softStrong)
+            .border({ width: 1, color: this.c.border })
             .borderRadius(UI_RADIUS_CONTROL)
             .maxLength(60)
             .onChange((value: string) => { this.onSourceTitleInput(value) })
@@ -444,28 +451,26 @@ export struct SatellitesPanel {
         Row({ space: 10 }) {
           Button(I18n.t('sat_source_cancel'), { type: ButtonType.Normal })
             .id('satellite-source-editor-cancel')
-            .fontSize(13).fontColor(this.c.text).backgroundColor(this.c.softStrong)
-            .borderRadius(UI_RADIUS_CONTROL).height(36).layoutWeight(1)
+            .fontSize(13).fontColor(modalButtonTextColor(this.c, 'secondary'))
+            .backgroundColor(modalButtonBackground(this.c, 'secondary'))
+            .borderRadius(UI_RADIUS_CONTROL).height(MODAL_BUTTON_HEIGHT).layoutWeight(1)
             .onClick(() => { this.closeSourceEditor(true) })
           Button(this.satelliteStore.editingSatelliteSourceIndex >= 0
             ? I18n.t('sat_source_save') : I18n.t('sat_source_add'), { type: ButtonType.Normal })
             .id('satellite-source-editor-save')
-            .fontSize(13).fontColor(this.c.onAccent).backgroundColor(this.c.accent)
-            .borderRadius(UI_RADIUS_CONTROL).height(36).layoutWeight(1)
+            .fontSize(13).fontColor(modalButtonTextColor(this.c, 'primary'))
+            .backgroundColor(modalButtonBackground(this.c, 'primary'))
+            .borderRadius(UI_RADIUS_CONTROL).height(MODAL_BUTTON_HEIGHT).layoutWeight(1)
             .enabled(this.satelliteStore.satSourceInput.trim().length > 0)
             .opacity(this.satelliteStore.satSourceInput.trim().length > 0 ? 1 : 0.45)
             .onClick(() => { this.onAddSource(); this.sourceEditorOpen = false })
         }.width('100%')
       }
-        .width('90%').padding(16)
-        .backgroundColor(this.c.isNight ? '#150505' : '#101E2C')
-        .border({ width: 1, color: this.c.border })
-        .borderRadius(18)
-        .shadow({ radius: 24, color: 'rgba(0,0,0,0.45)' })
+      .attributeModifier(new ModalCardModifier(this.c.isNight, MODAL_WIDTH_FORM, MODAL_CARD_PADDING,
+        0, '', this.c.border))
+      .onClick(() => {})
     }
       .width('100%').height('100%')
-      .justifyContent(FlexAlign.Center)
-      .backgroundColor('rgba(0,0,0,0.55)')
       .id('satellite-source-editor')
   }
 

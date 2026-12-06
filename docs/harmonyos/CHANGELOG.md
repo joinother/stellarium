@@ -1,5 +1,17 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-06] 弹窗模板抽取 + 既有功能弹窗统一（不含观测列表）
+
+- **修改文件：** `harmonyos/ets-source/common/ui/ModalDialog.ets`（新增）、`panels/telescope/OcularEquipmentForm.ets`、`panels/panels/OcularsPanel.ets`、`panels/panels/SatellitesPanel.ets`、`panels/layers/LayerPresetTab.ets`、`panels/layers/ObservationAidBlock.ets`、`docs/harmonyos/specs/MODAL-DIALOG-TEMPLATE.md`（新增）、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 新增弹窗模板 `common/ui/ModalDialog.ets`：以目镜器材编辑浮层（Commit `9f2129405fe`）为基准，导出不透明卡片（日间 `#101E2C` / 夜间 `#150505`）、18vp 圆角、24 阴影、16vp 内边距、遮罩 `rgba(0,0,0,0.55)`、`ModalScrim`、`ModalDialogHeader`、`ModalCardModifier` 与按钮配色助手。按钮保留调用方 `.id()` 字面量；不使用 `@BuilderParam`（重构计划 §13.1 规则 9）。
+  2. 迁移目镜导入方式选择、目镜器材编辑表单、卫星 TLE 来源编辑、图层预设重命名（圆角 12→18vp 统一）、大气参数编辑；日历页图片放大/火箭地球/火箭模拟等全屏图像叠层不迁移。
+  3. 新增规格 `docs/harmonyos/specs/MODAL-DIALOG-TEMPLATE.md`，记录模板 API、ArkTS 约束、迁移清单与验证清单。
+- **修改原因：** 用户要求参照目镜编辑弹窗样式抽出统一弹窗模板，供后续功能复用；本提交只包含观测列表之外的既有功能。
+- **构建结果：** BUILD SUCCESSFUL（ArkTS-only，与观测弹窗改动同批 `assembleHap` 构建并装机）。
+- **验证结果：** 真机 `ohos-ui-dump` 读目镜器材表单 `ocular-equipment-form`、卫星来源编辑 `satellite-source-editor` 卡片背景为 `#FF101E2C`；标题/关闭按钮、取消/保存锚点与迁移前一致；`check-ohos-ui-contract.mjs`、`check-ohos-i18n.mjs` 通过。
+- **备注：** 观测备注/坐标弹窗的模板迁移、操作行上移与自定义目标备注多行输入在后续提交中处理。
+
 ## [2026-11-26] 校准 4K AI 银河底图 J2000 银道对齐 + 放大镜去顶置胶囊极简化
 
 - **修改文件：** `textures/milkyway.png`、`harmonyos/ets-source/qability/StellariumResourceBootstrap.ets`、`harmonyos/ets-source/panels/overlay/SpectralLensOverlay.ets`、`docs/harmonyos/json/ui-contract-baseline.json`、`docs/harmonyos/CHANGELOG.md`。

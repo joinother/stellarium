@@ -1,9 +1,13 @@
 ﻿import { Theme } from '@kit.ArkUI'
 import { I18n } from '../../pages/I18n'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
-import { UI_RADIUS_CARD, UI_RADIUS_CONTROL, UI_RADIUS_PANEL } from '../../common/ui/UiTokens'
+import { UI_RADIUS_CARD, UI_RADIUS_CONTROL } from '../../common/ui/UiTokens'
 import { panelFontSize } from '../../common/ui/UiTypography'
 import { InfoTipButton } from '../../common/ui/InfoTipButton'
+import {
+  MODAL_BUTTON_HEIGHT, MODAL_CARD_PADDING, MODAL_WIDTH_COMPACT,
+  ModalCardModifier, ModalDialogHeader, ModalScrim, modalButtonBackground, modalButtonTextColor
+} from '../../common/ui/ModalDialog'
 import { LayerSwitchRow } from './LayerSwitchRow'
 import { PlaceEnvironmentSection } from '../location/PlaceEnvironmentSection'
 
@@ -111,10 +115,6 @@ export struct ObservationAidBlock {
     this.editorOpen = true
   }
 
-  private dialogBackground(): ResourceColor {
-    return this.c.isNight ? '#150505' : '#101E2C'
-  }
-
   private editorTitle(): string {
     if (this.editorTarget === 'pressure') return I18n.t('atmo_pressure')
     if (this.editorTarget === 'temperature') return I18n.t('atmo_temperature')
@@ -172,12 +172,12 @@ export struct ObservationAidBlock {
   @Builder
   editorCover() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%').height('100%')
-        .backgroundColor('rgba(0,0,0,0.55)')
-        .onClick(() => { this.editorOpen = false })
+      ModalScrim({ onDismiss: () => { this.editorOpen = false } })
       Column({ space: 12 }) {
-        Text(this.editorTitle()).fontSize(16).fontColor(this.c.text).width('100%')
+        ModalDialogHeader({
+          title: this.editorTitle(),
+          showClose: false
+        })
         Row({ space: 6 }) {
           if (this.editorTarget === 'pressure') {
             this.wheelColumn(this.pressureWholeRange, this.pressureWholeIndex, 'pressureWhole')
@@ -194,23 +194,21 @@ export struct ObservationAidBlock {
         Text(this.editorPreview()).fontSize(14).fontColor(this.c.text)
           .width('100%').textAlign(TextAlign.Center)
         Row({ space: 10 }) {
-          Button(I18n.t('loc_cancel')).fontSize(14).fontColor(this.c.text)
-            .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL)
-            .height(38).layoutWeight(1)
+          Button(I18n.t('loc_cancel')).fontSize(14).fontColor(modalButtonTextColor(this.c, 'secondary'))
+            .backgroundColor(modalButtonBackground(this.c, 'secondary')).borderRadius(UI_RADIUS_CONTROL)
+            .height(MODAL_BUTTON_HEIGHT).layoutWeight(1)
             .clickEffect({ level: ClickEffectLevel.LIGHT })
             .onClick(() => { this.editorOpen = false })
-          Button(I18n.t('loc_confirm')).fontSize(14).fontColor(this.c.onAccent)
-            .backgroundColor(this.c.accent).borderRadius(UI_RADIUS_CONTROL)
-            .height(38).layoutWeight(1)
+          Button(I18n.t('loc_confirm')).fontSize(14).fontColor(modalButtonTextColor(this.c, 'primary'))
+            .backgroundColor(modalButtonBackground(this.c, 'primary')).borderRadius(UI_RADIUS_CONTROL)
+            .height(MODAL_BUTTON_HEIGHT).layoutWeight(1)
             .clickEffect({ level: ClickEffectLevel.LIGHT })
             .onClick(() => { this.confirmEditor() })
         }.width('100%')
       }
-        .width('86%').padding(16)
-        .backgroundColor(this.dialogBackground())
-        .border({ width: 1, color: this.c.border })
-        .borderRadius(UI_RADIUS_PANEL)
-        .shadow({ radius: 24, color: 'rgba(0,0,0,0.45)' })
+      .attributeModifier(new ModalCardModifier(this.c.isNight, MODAL_WIDTH_COMPACT, MODAL_CARD_PADDING,
+        0, '', this.c.border))
+      .onClick(() => {})
     }
       .width('100%').height('100%')
   }
