@@ -512,6 +512,11 @@ export function buildObservingQrContent(records: ObservingTargetRecord[], heroKe
     customCount -= 1
     content = assemble()
   }
+  // 兜底：hero 自身的名称/坐标已超预算时，逐条删除无法收口。
+  // 返回空 objects 的合法桌面 JSON，保证二维码可生成/可扫描并置 truncated。
+  if (utf8Length(content) > byteBudget) {
+    return { content: qrPayload(listName, []), included: 0, total: total, truncated: true }
+  }
   const included = 1 + customCount + knownCount
   return { content: content, included: included, total: total, truncated: included < total }
 }

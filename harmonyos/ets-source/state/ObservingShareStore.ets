@@ -1,20 +1,10 @@
 import { image } from '@kit.ImageKit'
-
-// 分享图底部「其他观测目标」行（已观测、hero 除外、时间升序、≤5 行）。
-export interface ObservingShareRow {
-  key: string
-  displayName: string
-  metaText: string
-  timeText: string
-  // 模拟记录在分享卡时间旁加一个小号「模拟」标记。
-  simulated: boolean
-}
+import { ObservingShareRow } from '../common/derive/observingShare'
 
 // 观测记录分享卡模型：宿主 @State 持有，ObservingShareCard 以 @ObjectLink 消费。
 // PixelMap 放在 @Observed 类里而不是 @Prop，避免深拷贝图像句柄（§8.6 第 9 条）。
 @Observed
 export class ObservingShareCardModel {
-  titleText: string = ''
   heroDisplayName: string = ''
   heroDatetimeText: string = ''
   heroMetaText: string = ''

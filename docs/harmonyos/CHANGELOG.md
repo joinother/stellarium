@@ -1,5 +1,23 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-06] 观测分享卡：纯视图模型抽取 + P1/P3 清单收敛
+
+- **修改文件：** `harmonyos/ets-source/common/derive/observingShare.ets`（新增）、`common/derive/observingExport.ets`、`pages/MainWindowNativeNode.ets`、`panels/share/ObservingShareCard.ets`、`state/ObservingShareStore.ets`、`capability/I18n.ets`、`scripts/test-ohos-observing-list.mjs`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. **§15.4 切片 2（纯视图模型）**：新增 `buildObservingShareViewModel()`，把 hero 元信息、摘要、地点行、行列表（≤5）与溢出文案装配成纯数据；文案/显示名/类型本地化由宿主以 labels 注入。宿主 `fillObservingShareModel()` 只做赋值，`ObservingShareRow` 类型移到 derive 层。
+  2. **16.2.1 逆地理超时**：`reverseGeocodeCountyName()` 增加 4s `Promise.race`，超时回退本地城市库并按失败处理，避免首次 GPS 分享等到 35s 看门狗。
+  3. **16.2.3/16.2.7 QR 失败语义**：`normalizeQrToSymbol()` 归一化失败不再回退原始位图（ScanKit 可能返回蓝模块+黑底），而是释放原图并抛错，由调用方显示 `qrFailed` 占位；失败时不再同时显示“二维码含 N 条”的部分提示。
+  4. **16.2.6 QR 超预算兜底**：仅 hero 也超 700B 时返回空 objects 的合法桌面 JSON 并置 `truncated=true`，保证二维码仍可生成/扫描。
+  5. **16.2.8 类型本地化**：分享卡类型按当前界面语言 `I18n.objectType()` 渲染，仅引擎类型缺失时回退记录快照。
+  6. **16.3.2/16.3.3**：分享行名称加 `flexShrink(1)`；删除从未渲染的 `ObservingShareCardModel.titleText` 字段及其赋值。
+  7. **16.3.4 分享缓存**：文件名精确到秒，写入前只保留最近 10 个 `observing-share-*.png`；CLI 固定路径 `observing-share.png` 不受影响。
+  8. **16.3.5 系统分享文案**：新增 `obs_share_system_title` / `obs_save_png_filter`（10 语言），替换硬编码的 `'Stellarium observing log'` 与 `'PNG 图片|.png'`。
+  9. **16.1.5 隐藏卡位置**：从 `x:'2000px'` 改为与屏幕宽度无关的 `x:'100000px'`，宽屏/折叠屏不再可能露出隐藏卡。
+- **修改原因：** 观测分享卡走查 §16 的 P1/P3 清单；同时按 §15.4 切片 2 把宿主文本装配抽成可单测的纯视图模型，为后续 Controller 抽取铺路。
+- **构建结果：** ArkTS-only `assembleHap` BUILD SUCCESSFUL（57–62s，签名 HAP 821.8 MB）；引擎未改动。
+- **验证结果：** `node --test scripts/test-ohos-observing-list.mjs` 17/17（新增视图模型 hero/行/地点/溢出、QR 超预算兜底用例）；`check-ohos-ui-contract.mjs`（116 静态 id / 45 动态前缀 / 165 锚点 / 376 文件）、`check-ohos-i18n.mjs`、`check-ohos-privacy-artifact.mjs` 均通过。真机已安装成功，但当前 18,050 条卫星目录的冷启动会触发系统 `BUSSINESS_THREAD_BLOCK_6S` 杀进程（KNOWN-ISSUES 已登记，本轮按“保留原有逻辑”未改），分享图真机冒烟被阻塞，待启动问题解决后补做；视图模型/QR 内容已由主机单测覆盖。
+- **备注：** §16 剩余 5 项：16.2.2 QR 静区模块数、16.2.4 自定义目标准星、16.2.5 卫星判定、16.2.9 隐藏卡按需挂载、16.3.6/§15.4 切片 3 的 `ObservingShareController` 抽取。
+
 ## [2026-12-06] 观测分享卡 A4：原生捕获异步化、请求级输出文件与并发互斥
 
 - **修改文件：** `src/StelMainView.cpp`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。

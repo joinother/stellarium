@@ -70,7 +70,7 @@ import { gyroRotateAboutAxis, gyroMultiplyQuaternions, gyroFilterDeviceVector, g
 import { dateToJD, jdToLocalTimeText, graphModeLabel, graphStartOptionLabel, planetMetricUnit, planetPairBodyName, phenomenonCaption, hecPointColor, hecLayoutPositions, hecPointLeft, hecPointTop, messierNumberOf, minorPlanetNumberOf, fmtDegMin, clamp, distance } from '../common/derive/astro'
 import { resourceText, describeDecodeError, zhNameOf, zhType, planetZh, sensZh, scriptZh, scriptDesc, pluginZh, pluginDesc, pluginHostName, pluginFeatureRoute, approximateTimeZoneDisplay, panelTitleFor, celestialTitle, quickLocationLabel } from '../common/derive/labels'
 import { isSafeSkyCultureArtPath, cleanSkyCultureDescription, cleanSkyCultureNarration, isCliPanelName, formatRate, configDitheringLabel, isRecordable } from '../common/derive/skycult'
-import { formatObservedFullDateTime, formatObservedTime, formatObservedTimeForShare, formatObservedRecordFullDateTime, formatObservedRecordTimeForShare, isSimulatedObserved, observingHeroPlanetArtName, selectObservingShareTargets } from '../common/derive/observing'
+import { formatObservedFullDateTime, formatObservedTime, formatObservedTimeForShare, isSimulatedObserved, observingHeroPlanetArtName, selectObservingShareTargets } from '../common/derive/observing'
 import {
   buildObservingCopyText, buildObservingExportJson, buildObservingQrContent, mergeImportedRecords,
   observingExportFileName, parseObservingImportText, QR_MAX_CUSTOM_TARGETS, ObservingImportResult
@@ -246,7 +246,8 @@ import { ArchaeoStore } from '../state/ArchaeoStore'
 import { NavStarsStore } from '../state/NavStarsStore'
 import { MosaicStore } from '../state/MosaicStore'
 import { ObservingListStore } from '../state/ObservingListStore'
-import { ObservingShareCardModel, ObservingShareRow } from '../state/ObservingShareStore'
+import { ObservingShareCardModel } from '../state/ObservingShareStore'
+import { buildObservingShareViewModel } from '../common/derive/observingShare'
 import { ObservingShareCard } from '../panels/share/ObservingShareCard'
 import { AudioStore } from '../state/AudioStore'
 import { EphemerisStore } from '../state/EphemerisStore'
@@ -1181,10 +1182,10 @@ class HostObservingSharePort implements ObservingSharePort {
       const info = raw.getImageInfoSync()
       const width = info.size.width
       const height = info.size.height
-      if (width <= 0 || height <= 0) return raw
+      if (width <= 0 || height <= 0) throw new Error('QR image has empty bounds')
       if (info.pixelFormat !== image.PixelMapFormat.RGBA_8888 &&
         info.pixelFormat !== image.PixelMapFormat.BGRA_8888) {
-        return raw
+        throw new Error('QR pixel format is not RGBA/BGRA')
       }
       const stride = info.stride > 0 ? info.stride : width * 4
       const buffer = new ArrayBuffer(stride * height)
@@ -1229,7 +1230,7 @@ class HostObservingSharePort implements ObservingSharePort {
           if (y > maxY) maxY = y
         }
       }
-      if (maxX < minX || maxY < minY) return raw
+      if (maxX < minX || maxY < minY) throw new Error('QR symbol bounds not found')
       // ScanKit may paint its quiet zone with the module color when the
       // background option is ignored, leaving a solid foreground frame between
       // the QR and the white tile. Strip full-module border rows/columns
@@ -1270,7 +1271,7 @@ class HostObservingSharePort implements ObservingSharePort {
       }
       const spanX = maxX - minX + 1
       const spanY = maxY - minY + 1
-      if (spanX < width * 0.2 || spanY < height * 0.2) return raw
+      if (spanX < width * 0.2 || spanY < height * 0.2) throw new Error('QR symbol bounds too small')
       const side = Math.max(spanX, spanY)
       let sx = Math.round((minX + maxX + 1) / 2 - side / 2)
       let sy = Math.round((minY + maxY + 1) / 2 - side / 2)
@@ -1280,7 +1281,7 @@ class HostObservingSharePort implements ObservingSharePort {
       if (sy < 0) { sh += sy; sy = 0 }
       if (sx + sw > width) sw = width - sx
       if (sy + sh > height) sh = height - sy
-      if (sw < 2 || sh < 2) return raw
+      if (sw < 2 || sh < 2) throw new Error('QR source crop too small')
       const outBuffer = new ArrayBuffer(target * target * 4)
       const out = new Uint8Array(outBuffer)
       for (let y = 0; y < target; y++) {
@@ -1307,8 +1308,15 @@ class HostObservingSharePort implements ObservingSharePort {
       raw.release()
       return normalized
     } catch (error) {
+      try {
+        raw.release()
+      } catch (_e) {
+        // 已在其他路径释放。
+      }
       hilog.warn(0x0000, 'StellariumArkUI', '[observing-share] QR normalize failed: %{public}s', String(error))
-      return raw
+      // 不回调原始位图：ScanKit 可能返回蓝模块+黑底，直接使用会得到无法扫描的黑框二维码。
+      // 交给调用方置 qrFailed，显示失败占位并引导 JSON 导出（§16.2.3）。
+      throw new Error('QR normalization failed: ' + String(error))
     }
   }
 
@@ -1344,12 +1352,12 @@ class HostObservingSharePort implements ObservingSharePort {
 
   sharePng(path: string, fileName: string, onDone: (ok: boolean) => void): void {
     const expanded = this.expandedFactory !== null ? this.expandedFactory() : true
-    this.platformPort.shareFile(path, utd.UniformDataType.PNG, fileName, 'Stellarium observing log',
-      'observing-share', expanded, onDone)
+    this.platformPort.shareFile(path, utd.UniformDataType.PNG, fileName,
+      I18n.t('obs_share_system_title'), 'observing-share', expanded, onDone)
   }
 
   savePngAs(path: string, fileName: string, onDone: (result: MediaSaveResult) => void): void {
-    this.mediaPort.saveFileAs(path, fileName, 'PNG 图片|.png', onDone)
+    this.mediaPort.saveFileAs(path, fileName, I18n.t('obs_save_png_filter'), onDone)
   }
 
   deleteFile(path: string): void {
@@ -1496,12 +1504,28 @@ class HostLocationPort implements LocationPort {
   async reverseGeocodeCountyName(latitude: number, longitude: number): Promise<string> {
     try {
       if (!geoLocationManager.isGeocoderAvailable()) return ''
-      const addresses = await geoLocationManager.getAddressesFromLocation({
-        latitude: latitude,
-        longitude: longitude,
-        maxItems: 1,
-        locale: I18n.isChineseLanguage() ? 'zh' : 'en'
+      // 逆地理编码由系统位置服务代理网络查询；GPS 首次分享时服务可能长时间不 settle。
+      // 4s 超时后按失败处理，由调用方回退本地城市库（§16.2.1）。
+      let timedOut = false
+      const timeout = new Promise<geoLocationManager.GeoAddress[]>((resolve) => {
+        setTimeout(() => {
+          timedOut = true
+          resolve([])
+        }, 4000)
       })
+      const addresses = await Promise.race([
+        geoLocationManager.getAddressesFromLocation({
+          latitude: latitude,
+          longitude: longitude,
+          maxItems: 1,
+          locale: I18n.isChineseLanguage() ? 'zh' : 'en'
+        }),
+        timeout
+      ])
+      if (timedOut) {
+        hilog.warn(0x0000, 'StellariumArkUI', '[observing] county geocode timed out after 4000ms')
+        return ''
+      }
       if (addresses.length === 0) return ''
       const first = addresses[0]
       const county = first.subLocality !== undefined && first.subLocality !== null ? first.subLocality.trim() : ''
@@ -11151,12 +11175,6 @@ export struct WindowNativeNode {
     return this.wutStore.observingDisplayName(record.englishName.length > 0 ? record.englishName : record.key)
   }
 
-  private observingShareCoordinateText(latitude: number, longitude: number): string {
-    const latDirection = latitude >= 0 ? 'N' : 'S'
-    const lonDirection = longitude >= 0 ? 'E' : 'W'
-    return latDirection + Math.abs(latitude).toFixed(2) + '° ' + lonDirection + Math.abs(longitude).toFixed(2) + '°'
-  }
-
   private resolveObservingDetailAsset(relativePath: string, onDone: (path: string) => void): void {
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext
     resolveStellariumDetailMediaAsset(context.getApplicationContext(), relativePath)
@@ -11243,47 +11261,26 @@ export struct WindowNativeNode {
   private fillObservingShareModel(observed: ObservingTargetRecord[], hero: ObservingTargetRecord,
     location: ObservingLocationSnapshot): void {
     const model = this.observingShareCard
-    model.titleText = I18n.t('obs_share_title')
-    model.heroDisplayName = this.observingShareName(hero)
-    const heroSimulated = isSimulatedObserved(hero)
-    model.heroDatetimeText = formatObservedRecordFullDateTime(hero) + ' ' +
-      (heroSimulated ? I18n.t('obs_share_simulated_suffix') : I18n.t('obs_share_logged_suffix'))
-    model.summaryText = I18n.format('obs_share_count', [observed.length.toString()])
-    const heroMeta: string[] = []
-    const heroType = hero.objectTypeI18n.length > 0 ? hero.objectTypeI18n : zhType(hero.objectType)
-    if (heroType.length > 0) heroMeta.push(heroType)
-    if (hero.magnitude !== -999) heroMeta.push(I18n.format('obs_share_magnitude', [hero.magnitude.toFixed(1)]))
-    if (hero.constellation.length > 0) heroMeta.push(hero.constellation)
-    // “本次记录 N 条已观测”由卡片单独成行（model.summaryText），
-    // 不再拼进元信息行，避免长语种把类型/星等/星座挤成省略号。
-    model.heroMetaText = heroMeta.join(' · ')
-    const locationParts: string[] = []
-    if (location.name.length > 0) locationParts.push(location.name)
-    // 海拔放在坐标前：坐标串更长，单行省略时优先保留海拔。
-    const altitudeMeters = Math.round(Number.isFinite(location.altitude) ? location.altitude : 0)
-    locationParts.push(I18n.format('obs_share_altitude', [altitudeMeters.toString()]))
-    locationParts.push(this.observingShareCoordinateText(location.latitude, location.longitude))
-    model.locationLine = '📍 ' + locationParts.join(' · ')
-    const others = observed.filter((record: ObservingTargetRecord) => record.key !== hero.key)
-    const rows: ObservingShareRow[] = []
-    for (const record of others.slice(0, 5)) {
-      const meta: string[] = []
-      const type = record.objectTypeI18n.length > 0 ? record.objectTypeI18n : zhType(record.objectType)
-      if (type.length > 0) meta.push(type)
-      if (record.magnitude !== -999) meta.push(I18n.format('obs_share_magnitude', [record.magnitude.toFixed(1)]))
-      const row: ObservingShareRow = {
-        key: record.key,
-        displayName: this.observingShareName(record),
-        metaText: meta.join(' · '),
-        timeText: formatObservedRecordTimeForShare(record),
-        simulated: isSimulatedObserved(record)
-      }
-      rows.push(row)
-    }
-    model.rows = rows
-    model.overflowText = others.length > 5
-      ? I18n.format('obs_share_list_more', [(others.length - 5).toString()])
-      : ''
+    const view = buildObservingShareViewModel(observed, hero, location, {
+      simulatedSuffix: I18n.t('obs_share_simulated_suffix'),
+      loggedSuffix: I18n.t('obs_share_logged_suffix'),
+      summary: (count: number): string => I18n.format('obs_share_count', [count.toString()]),
+      magnitude: (value: string): string => I18n.format('obs_share_magnitude', [value]),
+      altitude: (meters: number): string => I18n.format('obs_share_altitude', [meters.toString()]),
+      displayName: (record: ObservingTargetRecord): string => this.observingShareName(record),
+      // 类型按当前界面语言渲染，不使用记录加入时的中文快照（§16.2.8）；
+      // 引擎类型缺失时才回退快照。
+      typeLabel: (record: ObservingTargetRecord): string =>
+        record.objectType.length > 0 ? zhType(record.objectType) : record.objectTypeI18n,
+      moreRows: (count: number): string => I18n.format('obs_share_list_more', [count.toString()])
+    })
+    model.heroDisplayName = view.heroDisplayName
+    model.heroDatetimeText = view.heroDatetimeText
+    model.heroMetaText = view.heroMetaText
+    model.summaryText = view.summaryText
+    model.locationLine = view.locationLine
+    model.rows = view.rows
+    model.overflowText = view.overflowText
   }
 
   private releaseObservingShareQr(): void {
@@ -11319,8 +11316,44 @@ export struct WindowNativeNode {
 
   private observingShareFileName(now: Date): string {
     const pad = (value: number): string => value < 10 ? '0' + value.toString() : value.toString()
+    // 精确到秒：同一分钟内重复分享不再互相覆盖（§16.3.4）。
     return 'observing-share-' + now.getFullYear().toString() + pad(now.getMonth() + 1) + pad(now.getDate()) +
-      '-' + pad(now.getHours()) + pad(now.getMinutes()) + '.png'
+      '-' + pad(now.getHours()) + pad(now.getMinutes()) + pad(now.getSeconds()) + '.png'
+  }
+
+  // 分享缓存只保留最近 10 个 UI 分享文件；CLI 固定路径 observing-share.png 不受影响。
+  private pruneObservingShareCache(dir: string, keepPath: string): void {
+    try {
+      const names = fileIo.listFileSync(dir)
+      const paths: string[] = []
+      const times: number[] = []
+      for (const name of names) {
+        if (!name.startsWith('observing-share-') || !name.endsWith('.png')) continue
+        const path = dir + '/' + name
+        if (path === keepPath) continue
+        try {
+          paths.push(path)
+          times.push(fileIo.statSync(path).mtime)
+        } catch (_e) {
+          // 文件在扫描期间被删除时跳过。
+        }
+      }
+      while (paths.length > 10) {
+        let oldest = 0
+        for (let i = 1; i < paths.length; i++) {
+          if (times[i] < times[oldest]) oldest = i
+        }
+        try {
+          fileIo.unlinkSync(paths[oldest])
+        } catch (_e) {
+          // 删除失败时仅放弃本次清理。
+        }
+        paths.splice(oldest, 1)
+        times.splice(oldest, 1)
+      }
+    } catch (_e) {
+      // 目录不存在或无权限时忽略。
+    }
   }
 
   private captureObservingShareCard(saveOnly: boolean, fixedPath: boolean, requestId: string, token: number): void {
@@ -11335,6 +11368,7 @@ export struct WindowNativeNode {
     }
     const fileName = fixedPath ? 'observing-share.png' : this.observingShareFileName(now)
     const path = dir + '/' + fileName
+    if (!fixedPath) this.pruneObservingShareCache(dir, path)
     this.hostObservingSharePort.captureCard('observing-share-card').then((pixelMap: image.PixelMap) => {
       if (token !== this.observingShareRenderToken) {
         this.hostObservingSharePort.releasePixelMap(pixelMap)
@@ -14134,7 +14168,8 @@ export struct WindowNativeNode {
       // 避免截出透明图），hitTestBehavior 关闭触摸，仅 componentSnapshot 按 id 取图。
       ObservingShareCard({ model: this.observingShareCard })
         .width('1080px').height('2160px')
-        .position({ x: '2000px', y: 0 })
+        // 屏幕外安全位置：不随设备宽度变化，宽屏/折叠屏也不会露出卡片（§16.1.5）。
+        .position({ x: '100000px', y: 0 })
         .hitTestBehavior(HitTestMode.None)
         .zIndex(-1)
 

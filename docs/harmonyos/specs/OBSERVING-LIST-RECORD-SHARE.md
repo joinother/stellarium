@@ -1,8 +1,8 @@
 # 观测列表 · 观测记录与分享设计（OBSERVING-LIST-RECORD-SHARE）
 
-- **状态：** 第 2.3.1 版（2026-12-06 代码走查）。S1–S4 已落地并完成真机验收（1080×2160、双二维码、模拟时间、卫星轨迹、二维码去内黑框）。§15 实现架构与 §16 走查发现/优化清单作为后续维护契约；A1/A3/A4 优化已完成。
+- **状态：** 第 2.3.1 版（2026-12-06 代码走查）。S1–S4 已落地并完成真机验收（1080×2160、双二维码、模拟时间、卫星轨迹、二维码去内黑框）。§15 实现架构与 §16 走查发现/优化清单作为后续维护契约；§16.0 记录执行进度（22 项中 17 项已修，剩 5 项）。
 - **日期：** 2026-10-24（首版）；2026-12-06 走查更新
-- **代码基线：** 2026-12-06 工作区（分享卡 v2.3.1 已提交 `f56b9f7763`，导入解析 `d7cf8b9c5d`；A4 原生捕获异步化已在工作区完成）
+- **代码基线：** 2026-12-06（分享卡 v2.3.1 已提交 `f56b9f7763`，导入解析 `d7cf8b9c5d`，A4 原生捕获异步化 `274ae85482`）
 - **需求来源：** 用户 2026-10-09 口述——观测列表页签分离、已观测时间戳标记、导出本次观测记录（截图分享 + JSON）、分享图片模板（主目标贴图/用户上传图 + 记录列表 + 地点坐标 + 二维码）、复制列表、一键清空观测时间、新增自定义目标、赤道/时角坐标输入（不接受地平坐标）。
 - **配套版型：** [observing-list-share-template.html](observing-list-share-template.html)（同目录，分享图片构图版型的 HTML 描述，本设计的可视化配套）。
 - **关联文档：** `SEARCH-BROWSER-UX.md`（搜索面板加入列表入口）、`OBJECT-DETAIL-OBSERVE-MODE.md`（详情卡「加入观测列表」入口）、`DEEP-SKY-RESOURCE-INVENTORY.md`（主目标贴图资源）、`I18N-ARCHITECTURE.md`（文案键流程）、`CLI.md`（语义命令契约）。
@@ -794,10 +794,10 @@ ObservingListStore.records
 
 **迁移切片（按风险从低到高）：**
 
-1. **纯逻辑统一（不改结构）**：宿主选择 hero/rows 改用 `observedRecordsSorted()`/`observedEffectiveEpoch()`；`qrKnownObject()` 处理手动坐标。补“实时较晚 + 模拟较早”和“已知目标手动坐标 QR 往返”测试。对应 §16.1.1/§16.1.2。
-2. **纯视图模型抽取**：新增 `buildObservingShareViewModel()`，宿主只把结果赋给 `ObservingShareCardModel`；真机分享冒烟。此片为控制器铺路，不改变行为。
-3. **Controller 抽取**：建立 `ObservingShareController` 与 fake port 测试（成功/QR 失败/超时/无观测记录），宿主删除编排代码，只留 hooks；真机 A/B 分享、保存、CLI 导出。
-4. **导入解析**：`ObservingListController.resolveImportedRecords()`；导入改异步 busy 状态；验证 `M 31` 与本地 `Andromeda Galaxy` 合并、元数据补齐。
+1. **纯逻辑统一（不改结构，已完成 2026-12-06）**：宿主选择 hero/rows 改用 `observedRecordsSorted()`/`observedEffectiveEpoch()`；`qrKnownObject()` 处理手动坐标。补“实时较晚 + 模拟较早”和“已知目标手动坐标 QR 往返”测试。对应 §16.1.1/§16.1.2。
+2. **纯视图模型抽取（已完成 2026-12-06）**：新增 `buildObservingShareViewModel()`，宿主只把结果赋给 `ObservingShareCardModel`；真机分享冒烟。此片为控制器铺路，不改变行为。
+3. **Controller 抽取（未开始）**：建立 `ObservingShareController` 与 fake port 测试（成功/QR 失败/超时/无观测记录），宿主删除编排代码，只留 hooks；真机 A/B 分享、保存、CLI 导出。
+4. **导入解析（已完成 2026-12-06）**：`ObservingListController.resolveImportedRecords()`；导入改异步 busy 状态；验证 `M 31` 与本地 `Andromeda Galaxy` 合并、元数据补齐。
 5. **Native/生命周期（A4 部分完成）**：`captureSkyHero` 已增加 `requestId`、独立文件名、native 互斥与 Qt 命令泵异步执行（2026-12-06）；隐藏卡按需挂载（或评估 `createFromBuilder`）与平板/折叠屏、低端机耗时仍待做。冷启动期间并发导出仍应避免与原生启动阻塞叠加（见 KNOWN-ISSUES 启动 AppFreeze 条目）。
 
 **不建议：**
@@ -813,29 +813,44 @@ ObservingListStore.records
 
 > 级别按“用户可见错误/数据丢失 > 稳定性/扫描可靠性 > 清理项”划分。行号以 2026-12-06 工作区为准，后续改动可能漂移，定位以函数名为准。
 
+### 16.0 执行进度（2026-12-06）
+
+> 行前缀 `已修` / `部分` 表示代码与本文档已同步；未加前缀的行仍是开放项。
+
+| 方案切片（§15.4） | 覆盖条目 | 状态 | 提交 / 说明 |
+|---|---|---|---|
+| 1. 纯逻辑统一 | 16.1.1、16.1.2 | 已修 | `f56b9f7763`；宿主统一走 `selectObservingShareTargets()`；QR 已知目标手动坐标走 `qrCustomObject()`；单测覆盖 |
+| 2. 纯视图模型抽取 | §15.4-2 | 已修 | 新增 `common/derive/observingShare.ets`；宿主只赋值视图模型；单测覆盖 |
+| 3. Controller 抽取 | §15.4-3、16.3.6 | 未开始 | 计划新增 `ObservingShareController`，宿主删除约 450 行编排 |
+| 4. 导入解析 | 16.1.3、16.3.1 | 已修 | `d7cf8b9c5d`；逐条 `listMatchingObjects` 解析并按 key 去重 |
+| 5. Native/生命周期 | 16.1.4、16.1.6、16.2.10 | 已修 | `274ae85482`；请求级文件、Qt 命令泵异步、互斥、8×20ms 预热、非卫星隐藏轨道线；隐藏卡按需挂载（16.2.9）仍开放 |
+| 附加：P1/P3 清单 | 16.1.5、16.2.1、16.2.3、16.2.6、16.2.7、16.2.8、16.3.2–16.3.5 | 已修 | 本批；逆地理超时、QR 归一化失败占位、超预算兜底、失败文案、类型本地化、行名收缩、titleText 清理、缓存保留 10 个、分享标题/过滤器 i18n；详见 CHANGELOG |
+
+**统计：** §16 共 22 项，17 项已修、5 项开放。按 §16.4 优先级：P0 5/5，P1 3/4（16.2.2 开放），P2 4/7（16.2.4、16.2.5、16.2.9 开放），P3 5/6（16.3.6 归入切片 3）。
+
 ### 16.1 高风险
 
 | # | 位置 | 问题 | 触发场景/影响 | 建议 |
 |---|---|---|---|---|
-| 16.1.1 | `MainWindowNativeNode.renderObservingShareCard()`（`observed.filter(...).sort((a,b)=>a.observedAt-b.observedAt)`）与 `fillObservingShareModel()` | 分享卡 hero/rows 按真实 `observedAt` 排序，而 QR 与列表使用 `orderedObservingRecords()` 的有效时间（模拟记录用 `observedJd`） | 22:00 实时记录 + 20:00 模拟记录：分享主图/行序选 22:00，QR/列表却把 20:00 排前；与 `CLI.md` “最早有效观测时间”不符 | 宿主改用 `observedRecordsSorted()`/`observedEffectiveEpoch()`；hero 默认取排序后第一条；补“实时较晚 + 模拟较早”的单测 |
-| 16.1.2 | `common/derive/observingExport.ets` `qrKnownObject()` / `buildObservingQrContent()` | 已知目标即使 `hasManualCoords=true`，QR 也只写 `designation`；桌面按目录号解析，丢失用户记录的实际坐标 | 土星/彗星等已知目标记录实际坐标后扫码导入，桌面得到星表坐标而非记录坐标；与 JSON 导出 `CustomObject` 行为不一致（R8） | `hasManualCoords` 时改走 `qrCustomObject()`（带 `type:'CustomObject'`、`ra/dec`、`name`），自定义名额照常计算；补 QR 往返测试 |
-| 16.1.3 | `common/derive/observingExport.ets` `importDesktopObjects()` + `MainWindowNativeNode.applyObservingImportText()` | 桌面 `designation` 直接作为 `key/englishName`，未按 §8.3 调 `searchObject`/`findAndSelect` 解析为引擎对象 | 本地已有 `Andromeda Galaxy` 时导入 `M 31` 会产生两条记录；分享/QR 名称、类型、星等/星座可能为空；捕获依赖引擎按 designation 搜索 | 导入管线增加宿主侧解析（`listMatchingObjects`/`getObjectInfo`），成功时写入 `englishName/catalogId/objectType...`；解析失败再保留 designation |
+| 16.1.1（A1 已修） | `MainWindowNativeNode.renderObservingShareCard()`（`observed.filter(...).sort((a,b)=>a.observedAt-b.observedAt)`）与 `fillObservingShareModel()` | 分享卡 hero/rows 按真实 `observedAt` 排序，而 QR 与列表使用 `orderedObservingRecords()` 的有效时间（模拟记录用 `observedJd`） | 22:00 实时记录 + 20:00 模拟记录：分享主图/行序选 22:00，QR/列表却把 20:00 排前；与 `CLI.md` “最早有效观测时间”不符 | 宿主改用 `observedRecordsSorted()`/`observedEffectiveEpoch()`；hero 默认取排序后第一条；补“实时较晚 + 模拟较早”的单测 |
+| 16.1.2（A1 已修） | `common/derive/observingExport.ets` `qrKnownObject()` / `buildObservingQrContent()` | 已知目标即使 `hasManualCoords=true`，QR 也只写 `designation`；桌面按目录号解析，丢失用户记录的实际坐标 | 土星/彗星等已知目标记录实际坐标后扫码导入，桌面得到星表坐标而非记录坐标；与 JSON 导出 `CustomObject` 行为不一致（R8） | `hasManualCoords` 时改走 `qrCustomObject()`（带 `type:'CustomObject'`、`ra/dec`、`name`），自定义名额照常计算；补 QR 往返测试 |
+| 16.1.3（A3 已修） | `common/derive/observingExport.ets` `importDesktopObjects()` + `MainWindowNativeNode.applyObservingImportText()` | 桌面 `designation` 直接作为 `key/englishName`，未按 §8.3 调 `searchObject`/`findAndSelect` 解析为引擎对象 | 本地已有 `Andromeda Galaxy` 时导入 `M 31` 会产生两条记录；分享/QR 名称、类型、星等/星座可能为空；捕获依赖引擎按 designation 搜索 | 导入管线增加宿主侧解析（`listMatchingObjects`/`getObjectInfo`），成功时写入 `englishName/catalogId/objectType...`；解析失败再保留 designation |
 | 16.1.4（A4 已修） | `src/StelMainView.cpp` `captureObservingHero()` 固定 `screenshot-export/observing-hero.png`；`MainWindowNativeNode.callNativeCommand()`（150×80ms≈12s）与 35s 看门狗 | native 捕获未做进程内互斥；ArkTS 超时放弃轮询后 native 仍可能运行，下一次分享会再次进入 native | 冷启动/低端机捕获 >12s，用户重试：两个捕获共享固定输出文件和引擎全局状态（时间/视角/图层/选中），恢复顺序可能互相覆盖 | 已改为请求级 `requestId` + 独立输出文件、结果表/运行集合互斥、Qt 命令泵异步捕获与 `busy` 终态；详见 §15.3 与 CHANGELOG A4 |
-| 16.1.5 | `MainWindowNativeNode.ets` 约 L13713-13717：`.position({ x: '2000px', y: 0 })` | 隐藏分享卡在 1280px 手机上位于屏外；在 2560px 平板/折叠屏上可能部分进入可视区 | 宽屏设备上卡片可能闪现、被用户看到，或快照区域受父层裁剪影响 | 使用与屏幕宽度无关的安全位置（如 `x:'100000px'`），或仅在 `observingShareRendering` 时挂载并在 `onAppear` 后截图；补平板/折叠屏走查 |
-| 16.1.6 | `StelMainView.cpp` `captureOhosSkyHero()` 中 `satellites->setFlagOrbitLines(satellite ? true : savedSatOrbitLines)` | 非卫星目标捕获保留用户当前的卫星轨道线开关 | 用户平时开启卫星轨道线时，恒星/深空分享图会混入卫星轨迹，破坏“干净星空”构图 | 非卫星捕获强制 `setFlagOrbitLines(false)`，结束后恢复；卫星捕获保持 `true` |
+| 16.1.5（已修） | `MainWindowNativeNode.ets` 约 L13713-13717：`.position({ x: '2000px', y: 0 })` | 隐藏分享卡在 1280px 手机上位于屏外；在 2560px 平板/折叠屏上可能部分进入可视区 | 宽屏设备上卡片可能闪现、被用户看到，或快照区域受父层裁剪影响 | 使用与屏幕宽度无关的安全位置（如 `x:'100000px'`），或仅在 `observingShareRendering` 时挂载并在 `onAppear` 后截图；补平板/折叠屏走查 |
+| 16.1.6（A4 已修） | `StelMainView.cpp` `captureOhosSkyHero()` 中 `satellites->setFlagOrbitLines(satellite ? true : savedSatOrbitLines)` | 非卫星目标捕获保留用户当前的卫星轨道线开关 | 用户平时开启卫星轨道线时，恒星/深空分享图会混入卫星轨迹，破坏“干净星空”构图 | 非卫星捕获强制 `setFlagOrbitLines(false)`，结束后恢复；卫星捕获保持 `true` |
 
 ### 16.2 中风险
 
 | # | 位置 | 问题 | 触发场景/影响 | 建议 |
 |---|---|---|---|---|
-| 16.2.1 | `MainWindowNativeNode.resolveObservingLocation()` 调用 `HostLocationPort.reverseGeocodeCountyName()`（`getAddressesFromLocation`） | 逆地理编码没有超时；Promise 不 settle 时只能等 35s 看门狗 | GPS 来源、首次分享/导出时网络/系统服务卡住，用户等待 35s 后失败，且不回退本地城市库 | `Promise.race` 加 3–5s 超时并回退 `nearestCityName`；与 §7.1 的失败回退一致 |
+| 16.2.1（已修） | `MainWindowNativeNode.resolveObservingLocation()` 调用 `HostLocationPort.reverseGeocodeCountyName()`（`getAddressesFromLocation`） | 逆地理编码没有超时；Promise 不 settle 时只能等 35s 看门狗 | GPS 来源、首次分享/导出时网络/系统服务卡住，用户等待 35s 后失败，且不回退本地城市库 | `Promise.race` 加 3–5s 超时并回退 `nearestCityName`；与 §7.1 的失败回退一致 |
 | 16.2.2 | `ObservingShareCard` QR 衬底（292/320、146/160）与 §8.8 静区 | 14/7px 是固定像素，不保证 4 个模块；低版本 QR（模块大）时静区不足 | 小列表/下载码在低版本 QR 下静区偏窄，社交压缩、屏幕反光或拍摄距离稍大时扫码率下降 | 按符号模块数计算 ≥4 模块静区（或增大衬底、缩小符号）；真机覆盖低/中/高密度 QR 与 JPEG 80% |
-| 16.2.3 | `HostObservingSharePort.normalizeQrToSymbol()` 失败分支 `return raw` | 归一化失败时直接返回 ScanKit 原始位图（可能蓝模块+黑底/黑框） | 特定设备/格式下用户再次看到黑边，且该二维码可能无法被灰度相机识别 | 失败时不要回退原始位图；将 `qrFailed` 置 true 显示占位，或返回明确的白色衬底版本 |
+| 16.2.3（已修） | `HostObservingSharePort.normalizeQrToSymbol()` 失败分支 `return raw` | 归一化失败时直接返回 ScanKit 原始位图（可能蓝模块+黑底/黑框） | 特定设备/格式下用户再次看到黑边，且该二维码可能无法被灰度相机识别 | 失败时不要回退原始位图；将 `qrFailed` 置 true 显示占位，或返回明确的白色衬底版本 |
 | 16.2.4 | `StelMainView.cpp` `pointLike = target && ...`；`captureObservingSkyHero()` 在 `target` 为空时只按 RA/Dec 取景 | 自定义目标/已知目标手动坐标没有引擎对象，`target` 为 null，不画准星 | 分享图只知道天区、不知道具体目标位置；用户难以确认记录点 | 在无 target 但有 RA/Dec 时按 `viewDir` 投影位置绘制同一准星；保留 12px 点状判据 |
 | 16.2.5 | `MainWindowNativeNode.captureObservingSkyHero()` 的 `satellite` 判定仅看 `objectType/objectTypeI18n` 快照 | 导入或旧记录可能没有“人造”类型快照；英文类型可能是 `Satellite` 而非 `Artificial` | 卫星被按普通目标取景（没有 30° FOV、没有轨道线、没有 forceVisibleOrbit） | 先按 `objectType` 判定，再用引擎 `getObjectInfo` 的类型/名称兜底；或把 `satellite` 作为记录元数据在导入/加入时固化 |
-| 16.2.6 | `common/derive/observingExport.ets` `buildObservingQrContent()` 尾部循环 | 若 hero 单条（含长名称/坐标）已超 700B，循环无法再删，函数仍返回超预算内容 | 极端长名称/异常导入数据生成过密 QR，扫码失败且 `truncated` 可能为 false/true 不准确 | 加最终兜底：超预算时返回空 objects 或仅最小 hero 的合法 JSON，并置 `truncated=true`；补边界测试 |
-| 16.2.7 | `ObservingShareCard.qrBlock()` 与 `continueObservingShare()` | `qrFailed=true` 时仍显示 `qrPartialText`（“二维码含 N/共 M 条…”） | 二维码失败占位与“二维码含 N 条”提示同时出现，语义矛盾 | `qrFailed` 时隐藏 `qrPartialText`，只显示失败提示与 JSON 导出建议 |
-| 16.2.8 | `MainWindowNativeNode.fillObservingShareModel()` 优先使用 `objectTypeI18n` 快照 | 记录加入时的语言快照在切换语言后不更新 | 中文加入、英文分享的卡片显示中文类型（名称快照同理，属既有设计） | 类型用 `I18n.objectType(objectType)` 按当前语言渲染；名称保留快照并在文档中说明 |
+| 16.2.6（已修） | `common/derive/observingExport.ets` `buildObservingQrContent()` 尾部循环 | 若 hero 单条（含长名称/坐标）已超 700B，循环无法再删，函数仍返回超预算内容 | 极端长名称/异常导入数据生成过密 QR，扫码失败且 `truncated` 可能为 false/true 不准确 | 加最终兜底：超预算时返回空 objects 或仅最小 hero 的合法 JSON，并置 `truncated=true`；补边界测试 |
+| 16.2.7（已修） | `ObservingShareCard.qrBlock()` 与 `continueObservingShare()` | `qrFailed=true` 时仍显示 `qrPartialText`（“二维码含 N/共 M 条…”） | 二维码失败占位与“二维码含 N 条”提示同时出现，语义矛盾 | `qrFailed` 时隐藏 `qrPartialText`，只显示失败提示与 JSON 导出建议 |
+| 16.2.8（已修） | `MainWindowNativeNode.fillObservingShareModel()` 优先使用 `objectTypeI18n` 快照 | 记录加入时的语言快照在切换语言后不更新 | 中文加入、英文分享的卡片显示中文类型（名称快照同理，属既有设计） | 类型用 `I18n.objectType(objectType)` 按当前语言渲染；名称保留快照并在文档中说明 |
 | 16.2.9 | `MainWindowNativeNode.ets` 根 Stack 常驻 1080×2160 `ObservingShareCard` | 卡片即使不分享也参与布局/合成，含两层全屏渐变、文本与图标 | 低端机启动/常驻渲染开销；宽屏设备还有 §16.1.5 的可见性风险 | 仅在分享渲染期间挂载（渲染前 setState，`onAppear` 后 nextFrame 截图），或评估 `createFromBuilder`；用帧率/内存对比验证 |
 | 16.2.10（A4 已修） | `StelMainView.cpp` `captureOhosSkyHero()` 24 帧预热（每帧 `msleep(40)`） | 至少约 1s 的渲染线程占用，冷启动/低端机更久；期间 UI 可能冻结 | 用户点分享后星图卡住，提示可能来不及显示；与“单次快照 ≤800ms”目标不符 | 已降为 8×20ms 并移到 Qt 命令泵异步执行；真机捕获回包约 2.0s，待低端机/平板复测自适应预热 |
 
@@ -843,18 +858,20 @@ ObservingListStore.records
 
 | # | 位置 | 问题 | 建议 |
 |---|---|---|---|
-| 16.3.1 | `importDesktopObjects()` / `applyObservingImportText()` | 导入列表内部不按 key 去重；`replaceAll` 可暂时写入重复 key（下次启动 `parseObservingRecords` 才去重） | 导入后按 key 去重并计数 `skipped` |
-| 16.3.2 | `ObservingShareCard.recordRow()` | 名称 `Text` 未设 `flexShrink/layoutWeight`，超长名称可能挤压元信息/时间 | 名称设 `layoutWeight(1)` 或 `flexShrink(1)`，时间保持固定 |
-| 16.3.3 | `ObservingShareStore.titleText` / `fillObservingShareModel()` | `titleText` 写入但卡片未渲染（右上角已改 App 图标） | 删除字段或用于无障碍描述 |
-| 16.3.4 | `captureObservingShareCard()` 缓存文件 | UI 分享文件名精确到分钟，重复分享覆盖；旧文件不清理 | 定期清理 `cacheDir/observing-share` 或使用带 requestId 的文件名并保留最近 N 个 |
-| 16.3.5 | `HostObservingSharePort.sharePng()` / `savePngAs()` | 系统分享标题硬编码 `'Stellarium observing log'`；保存过滤器 `'PNG 图片|.png'` 为中文 | 改用 i18n 键，避免英文界面出现中文过滤器 |
+| 16.3.1（A3 已修） | `importDesktopObjects()` / `applyObservingImportText()` | 导入列表内部不按 key 去重；`replaceAll` 可暂时写入重复 key（下次启动 `parseObservingRecords` 才去重） | 导入后按 key 去重并计数 `skipped` |
+| 16.3.2（已修） | `ObservingShareCard.recordRow()` | 名称 `Text` 未设 `flexShrink/layoutWeight`，超长名称可能挤压元信息/时间 | 名称设 `layoutWeight(1)` 或 `flexShrink(1)`，时间保持固定 |
+| 16.3.3（已修） | `ObservingShareStore.titleText` / `fillObservingShareModel()` | `titleText` 写入但卡片未渲染（右上角已改 App 图标） | 删除字段或用于无障碍描述 |
+| 16.3.4（已修） | `captureObservingShareCard()` 缓存文件 | UI 分享文件名精确到分钟，重复分享覆盖；旧文件不清理 | 定期清理 `cacheDir/observing-share` 或使用带 requestId 的文件名并保留最近 N 个 |
+| 16.3.5（已修） | `HostObservingSharePort.sharePng()` / `savePngAs()` | 系统分享标题硬编码 `'Stellarium observing log'`；保存过滤器 `'PNG 图片|.png'` 为中文 | 改用 i18n 键，避免英文界面出现中文过滤器 |
 | 16.3.6 | `ObservingListController` | 目前只有 `convertCoords`，分享装配仍在宿主 | 新建 `ObservingShareController`（依赖 `ObservingSharePort` + 纯函数），宿主只做接线；与 §15.3 的架构债一起处理 |
 
 ### 16.4 建议处理顺序
 
-1. **P0（先修正确性/竞态）**：16.1.1 有效时间排序（A1 已修）、16.1.2 QR 手动坐标（A1 已修）、16.1.3 导入解析（A3 已修）、16.1.4 native 互斥（A4 已修）、16.1.6 非卫星轨道线（A4 已修）。
-2. **P1（扫描/稳定性）**：16.2.1 逆地理编码超时、16.2.2 静区、16.2.3 归一化失败回退、16.1.5 宽屏隐藏卡。
-3. **P2（体验/一致性）**：16.2.4 自定义目标准星、16.2.5 卫星判定、16.2.6 QR 超预算兜底、16.2.7 失败文案、16.2.8 类型本地化、16.2.9/16.2.10 性能。
-4. **P3（清理）**：16.3.x 与分享控制器抽取。
+1. **P0（先修正确性/竞态）——5/5 已完成**：16.1.1 有效时间排序（A1）、16.1.2 QR 手动坐标（A1）、16.1.3 导入解析（A3）、16.1.4 native 互斥（A4）、16.1.6 非卫星轨道线（A4）。
+2. **P1（扫描/稳定性）——3/4 已完成**：16.2.1 逆地理编码超时、16.2.3 归一化失败回退、16.1.5 宽屏隐藏卡已修；16.2.2 静区模块数仍开放。
+3. **P2（体验/一致性）——4/7 已完成**：16.2.10（A4）、16.2.6 QR 超预算兜底、16.2.7 失败文案、16.2.8 类型本地化已修；16.2.4 自定义目标准星、16.2.5 卫星判定、16.2.9 隐藏卡按需挂载仍开放。
+4. **P3（清理）——5/6 已完成**：16.3.1 导入去重（A3）、16.3.2 行名收缩、16.3.3 titleText 清理、16.3.4 分享缓存命名/保留 10 个、16.3.5 分享标题/过滤器 i18n 已修；16.3.6 分享控制器抽取归入 §15.4 切片 3，仍开放。
+
+**下一步建议：** §15.4 切片 2 已完成；继续切片 3（`ObservingShareController` 抽取，覆盖 16.3.6），并处理剩余 16.2.2 静区、16.2.4 目标准星、16.2.5 卫星判定、16.2.9 隐藏卡按需挂载。
 
 新增回归建议：`test-ohos-observing-list.mjs` 增加“实时较晚 + 模拟较早”的分享排序、已知目标手动坐标 QR 往返、桌面 `designation` 导入去重、QR 静区模块数边界；真机增加平板/折叠屏隐藏卡与低密度 QR 压缩扫码。

@@ -11,6 +11,7 @@ const read = (file) => readFileSync(new URL('harmonyos/ets-source/' + file, root
 const modules = [
   'common/derive/coords.ets',
   'common/derive/observing.ets',
+  'common/derive/observingShare.ets',
   'common/derive/skycult.ets',
   'common/derive/observingExport.ets',
   'capability/ObservingListController.ets',
@@ -221,6 +222,77 @@ test('observed records sort by effective observation time', () => {
   assert.equal(sorted[1].key, 'A')
 })
 
+test('share view model builds hero meta, rows and location line', () => {
+  const hero = legacy('Hero', {
+    englishName: 'Hero', displayName: '主角', objectType: 'Galaxy', objectTypeI18n: '星系',
+    magnitude: 3.4, constellation: 'Andromeda',
+    observedAt: 1761304020000, observedAtOffsetMinutes: 480,
+  })
+  const other = legacy('Other', {
+    englishName: 'Other', displayName: '', objectType: 'Planet', objectTypeI18n: '',
+    observedAt: 1761305000000, observedAtOffsetMinutes: 480,
+  })
+  const simulated = legacy('Sim', {
+    englishName: 'Sim', displayName: '', observedTimeMode: 'simulated',
+    observedJd: 2461000.5, observedAt: 1761306000000, observedAtOffsetMinutes: 480,
+  })
+  const location = {
+    source: 'named', name: '南京', countyName: '', latitude: 32.06, longitude: 118.78,
+    altitude: 12.4, planet: 'Earth',
+  }
+  const labels = {
+    simulatedSuffix: '（模拟）',
+    loggedSuffix: '（实时）',
+    summary: (count) => '本次记录 ' + count + ' 条',
+    magnitude: (value) => '星等 ' + value,
+    altitude: (meters) => meters + 'm',
+    displayName: (record) => record.displayName.length > 0 ? record.displayName : record.englishName,
+    typeLabel: (record) => record.objectTypeI18n.length > 0 ? record.objectTypeI18n : record.objectType,
+    moreRows: (count) => '还有 ' + count + ' 条',
+  }
+  const view = m.buildObservingShareViewModel([hero, other, simulated], hero, location, labels)
+  assert.equal(view.heroDisplayName, '主角')
+  assert.equal(view.heroMetaText, '星系 · 星等 3.4 · Andromeda')
+  assert.equal(view.summaryText, '本次记录 3 条')
+  assert.equal(view.locationLine, '📍 南京 · 12m · N32.06° E118.78°')
+  assert.ok(view.heroDatetimeText.endsWith('（实时）'))
+  assert.equal(view.rows.length, 2)
+  assert.equal(view.rows[0].key, 'Other')
+  assert.equal(view.rows[0].displayName, 'Other')
+  assert.equal(view.rows[0].metaText, 'Planet')
+  assert.equal(view.rows[0].simulated, false)
+  assert.equal(view.rows[1].key, 'Sim')
+  assert.equal(view.rows[1].simulated, true)
+  assert.equal(view.overflowText, '')
+})
+
+test('share view model caps rows at five and omits empty location name', () => {
+  const hero = legacy('Hero', { observedAt: 1761304000000, observedAtOffsetMinutes: 480 })
+  const observed = [hero]
+  for (let i = 0; i < 7; i++) {
+    observed.push(legacy('R' + i, {
+      observedTimeMode: 'simulated', observedJd: 2461000.5 + i,
+      observedAt: 1761305000000 + i * 1000, observedAtOffsetMinutes: 480,
+    }))
+  }
+  const location = {
+    source: 'gps', name: '', countyName: '', latitude: -33.87, longitude: -151.21,
+    altitude: NaN, planet: 'Earth',
+  }
+  const labels = {
+    simulatedSuffix: 'sim', loggedSuffix: 'live',
+    summary: (count) => String(count), magnitude: (value) => value,
+    altitude: (meters) => meters + 'm',
+    displayName: (record) => record.key, typeLabel: () => '',
+    moreRows: (count) => '+' + count,
+  }
+  const view = m.buildObservingShareViewModel(observed, hero, location, labels)
+  assert.equal(view.rows.length, 5)
+  assert.equal(view.overflowText, '+2')
+  assert.equal(view.locationLine, '📍 0m · S33.87° W151.21°')
+  assert.ok(view.heroDatetimeText.endsWith('live'))
+})
+
 test('share selection uses effective time for auto hero and row order', () => {
   const simulatedEarly = legacy('Sim', {
     observedAt: 1761304020000, observedAtOffsetMinutes: 480,
@@ -283,6 +355,20 @@ test('import resolver maps desktop designations to engine names and dedupes', as
   assert.equal(result.records[0].displayName, '仙女座星系');
   assert.equal(result.records[1].key, 'NGC 9999');
 });
+
+test('QR falls back to an empty list when the hero alone exceeds the byte budget', () => {
+  const huge = 'A'.repeat(900)
+  const hero = legacy('custom:huge', {
+    custom: true, displayName: huge, designation: huge, hasManualCoords: true,
+    raHours: 5.5, decDegrees: 10, observedAt: 1761304000000, observedAtOffsetMinutes: 480,
+  })
+  const qr = m.buildObservingQrContent([hero], hero.key, '观测记录')
+  assert.equal(qr.included, 0)
+  assert.equal(qr.truncated, true)
+  assert.ok(m.utf8Length(qr.content) <= 700)
+  const objects = JSON.parse(qr.content).observingLists['ohos-observing'].objects
+  assert.equal(objects.length, 0)
+})
 
 test('QR content keeps known targets minimal and caps custom targets at 3', () => {
   const observed = [];
