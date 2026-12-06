@@ -1,5 +1,21 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-06] 观测分享卡真机验收（§16 收官）+ 自定义类型标签修复
+
+- **修改文件：** `harmonyos/ets-source/capability/ObservingShareController.ets`、`scripts/test-ohos-observing-share-controller.mjs`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。
+- **真机验收结果（192.168.3.95:36717，配合上一提交的启动让出修复）：**
+  1. **启动：** 连续 3 次冷启动均存活，无 `BUSSINESS_THREAD_BLOCK`/`PROCESS_KILL`；整轮验收期间进程（pid 57694）始终存活。
+  2. **CLI 导出：** `exportObservingShareCard` 两次成功——太阳主目标 1,763,117 B；自定义目标 772,401 B（`fov=20`，`capture result ok=true`、天图解码、地点快照均正常）。
+  3. **系统分享（16.3.5）：** 分享面板显示文件名 `observing-share-20261206-191708.png` 与标题「Stellarium 观测记录」；通过系统「保存到图库」后用 `mediatool query/recv` 取回 PNG 做校验。
+  4. **QR（16.2.2）：** 大码解码得到桌面兼容 JSON：太阳为 `objects:[{"designation":"Sun"}]`；自定义目标为 `{"designation":"验收目标","name":"验收目标","type":"CustomObject","ra":"5h35m17s","dec":"-5d23m28s"}` + `Sun`。两张图的大码在 **JPEG 80%** 重压缩后仍可解码；小码（应用市场 URL）原图与 JPEG 80% 均可解码。
+  5. **自定义准星（16.2.4）：** 自定义目标分享图在取景中心出现与点状目标一致的圆环+十字准星。
+  6. **隐藏卡（16.2.9）：** 分享完成后 `observing-share-card` 不在 UI 树中；空闲时不再常驻。
+  7. **地点行：** 「清水河街道（GPS）· 海拔 0 m · N22.58° E114.10°」。
+- **验收中发现并修复：** 自定义目标分享卡类型显示为英文 `custom`。`ObservingShareController` 的 `typeLabel` 现对 `record.custom` 返回 `I18n.t('obs_custom_type')`（10 语言，中文「自定义」）；新增 fake port 单测。
+- **验证：** `test-ohos-observing-share-controller.mjs` 8/8、`test-ohos-observing-list.mjs` 17/17；修复后 ArkTS-only 构建/安装成功，重新导出并确认类型行显示「自定义」。
+- **测试数据清理：** 验收添加的自定义目标已从列表移除，heroKey 恢复自动；用户原有 8 条记录、1 条已观测保持不变。
+- **备注：** 扫码验收使用 jsQR 从导出的 PNG/JPEG 解码，未使用实体相机；平板/折叠屏/低端机矩阵与分享缓存清理的外部可观测性仍待补充。
+
 ## [2026-12-06] 卫星目录启动解析优化（方案 2）
 
 - **修改文件：** `plugins/Satellites/src/Satellites.cpp`、`plugins/Satellites/src/Satellites.hpp`、`docs/harmonyos/KNOWN-ISSUES.md`、`docs/harmonyos/CHANGELOG.md`。

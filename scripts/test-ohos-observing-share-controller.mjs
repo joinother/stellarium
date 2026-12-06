@@ -9,6 +9,7 @@ const root = new URL('../', import.meta.url)
 const read = (file) => readFileSync(new URL('harmonyos/ets-source/' + file, root), 'utf8')
 
 const modules = [
+  'common/derive/coords.ets',
   'common/derive/observing.ets',
   'common/derive/observingShare.ets',
   'common/derive/observingExport.ets',
@@ -220,6 +221,20 @@ test('controller falls back to packaged assets when native capture fails', async
   assert.equal(hooks.states[0].ok, true)
   assert.equal(model.useFallbackResource, false)
   assert.ok(port.packed.length === 1)
+})
+
+test('custom targets use the localized Custom label', async () => {
+  const custom = legacy('custom:test', {
+    custom: true, displayName: '验收目标', designation: '验收目标',
+    objectType: 'custom', objectTypeI18n: '自定义', hasManualCoords: true, coordSource: 'j2000',
+    raHours: 5.588, decDegrees: -5.39,
+  })
+  const hooks = makeHooks()
+  const model = makeModel()
+  const controller = makeController({ observed: [custom], hero: custom }, makePort(), makeCommands(), hooks, model)
+  controller.render(true, true, 'req-custom')
+  await waitFor(() => hooks.states.length > 0)
+  assert.equal(model.heroMetaText, 'obs_custom_type')
 })
 
 test('controller still exports when QR generation fails', async () => {

@@ -385,8 +385,11 @@ export class ObservingShareController {
       altitude: (meters: number): string => I18n.format('obs_share_altitude', [meters.toString()]),
       displayName: (record: ObservingTargetRecord): string => hooks.displayName(record),
       // 类型按当前界面语言渲染，不使用记录加入时的中文快照（§16.2.8）。
-      typeLabel: (record: ObservingTargetRecord): string =>
-        record.objectType.length > 0 ? I18n.objectType(record.objectType) : record.objectTypeI18n,
+      typeLabel: (record: ObservingTargetRecord): string => {
+        // 自定义目标的引擎类型是 'custom'，不能交给 objectType 翻译表（会原样显示 custom）。
+        if (record.custom) return I18n.t('obs_custom_type')
+        return record.objectType.length > 0 ? I18n.objectType(record.objectType) : record.objectTypeI18n
+      },
       moreRows: (count: number): string => I18n.format('obs_share_list_more', [count.toString()])
     })
     model.heroDisplayName = view.heroDisplayName
