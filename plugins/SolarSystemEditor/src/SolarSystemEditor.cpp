@@ -19,6 +19,9 @@
  */
 
 #include "SolarSystemEditor.hpp"
+
+#include <QCoreApplication>
+#include <QEventLoop>
 #include "SolarSystemManagerWindow.hpp"
 
 #include "StelUtils.hpp"
@@ -626,6 +629,10 @@ void SolarSystemEditor::initMinorPlanetData()
 			DiscoveryCircumstances discovery(list.at(1).trimmed(), list.at(2).trimmed());
 
 			numberedMinorPlanets.insert(number, discovery);
+			// 协作式让出（方案 1）：89.6 万条记录同步解析约 3.6s，
+			// 周期性处理事件以重置 OHOS 业务线程判活计时。
+			if ((numLines % 100000) == 0)
+				QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
 		}
 		buf.close();
 		qInfo().noquote() << "Loaded" << numLines << "discovery circumstances records for minor planets...";

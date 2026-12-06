@@ -876,6 +876,12 @@ private:
 	//! Load a structure representing a satellite catalog from a JSON file.
 	//! If no path is specified, catalogPath is used.
 	QVariantMap loadDataMap(QString path=QString());
+	//! Parse a catalogue JSON file into \p map. Returns false (and logs the reason)
+	//! if the file cannot be opened or parsed.
+	bool parseCatalogFile(const QString& path, QVariantMap& map);
+	//! Extract the "<major>.<minor>.<patch>" version from an already parsed
+	//! catalogue ("version", falling back to "creator"). Returns "unknown".
+	static QString catalogVersionOf(const QVariantMap& map);
 	//! Parse a satellite catalog structure into internal satellite data.
 	void setDataMap(const QVariantMap& map);
 	//! Make a satellite catalog structure from current satellite data.

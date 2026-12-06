@@ -1,5 +1,31 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-06] 卫星目录启动解析优化（方案 2）
+
+- **修改文件：** `plugins/Satellites/src/Satellites.cpp`、`plugins/Satellites/src/Satellites.hpp`、`docs/harmonyos/KNOWN-ISSUES.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. `Satellites::init()` 启动时把安装目录 JSON 只解析一次为 `catalogMap`，格式检查、版本检查、OHOS 离线快照比较/合并和 `setDataMap()` 共用该 map；写盘分支（快照安装、TLE 合并）同步更新内存 map，不再回读文件。
+  2. 新增 `parseCatalogFile()` 与 `catalogVersionOf()` 解析助手；`checkJsonFileFormat()`、`readCatalogVersion()`、`loadDataMap()` 改为复用同一实现，日志与返回语义保持原样。
+- **修改原因：** 安装目录已达 18,050 条；旧启动路径对同一文件整份解析——在线构建 3 次（格式检查、版本检查、`loadCatalog()`），离线构建 6 次（额外 3 次离线快照比较）。重复 I/O 与 JSON 构建拉长同步启动窗口，属于纯浪费。
+- **行为等价：** 文件缺失/格式错误/版本不兼容仍先 `restoreDefaultCatalog()` 再解析；离线快照写入失败保留旧 map、成功则采用内置 map；TLE 合并保存后 map 与写盘内容一致。卫星数量、分组、快照时间与更新状态均未变化。
+- **构建结果：** 引擎 `BUILD SUCCESSFUL`；资源清单刷新后 `hvigor assembleHap` `BUILD SUCCESSFUL`（signed HAP 803.9 MB），已覆盖安装到 192.168.3.95:36717。离线编译路径用同一编译命令追加 `-DSTELLARIUM_OHOS_OFFLINE -fsyntax-only` 校验通过。
+- **验证结果（192.168.3.95:36717）：**
+  1. `getSatellites` 与改动前基线完全一致：总数 18,050、匹配 18,030、55 个分组、快照 `2026-11-02T17:57:10.799Z`、`newestUpdate=2026-12-05T14:17:18Z`、`dateInRange=true`；`catalogSource` 仍为 el2 沙箱内的 `satellites.json`，未被重写。
+  2. 连续 3 次 `aa force-stop` + 冷启动均存活（pid 4364/5029/5696），均打印 `[startup] sky-revealed`；日志无 `BUSSINESS_THREAD_BLOCK`/`PROCESS_KILL`，无 `File format is wrong`。
+- **备注：** 本轮构建触发了 rawfile 资源同步（`skycultures/modern/models/manifest.json` 落后于仓库，已刷新），并使用 `LRELEASE=E:/Qt/6.12.0/mingw_64/bin/lrelease.exe` 补齐翻译产物；HAP 体积 803.9 MB 与上一版 821.8 MB 不同，来自资源树更新，未单独归因。
+
+## [2026-12-06] 修复冷启动 AppFreeze：长初始化循环协作式让出事件循环
+
+- **修改文件：** `plugins/Satellites/src/Satellites.cpp`、`plugins/SolarSystemEditor/src/SolarSystemEditor.cpp`、`docs/harmonyos/KNOWN-ISSUES.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. `Satellites::setDataMap()` 同步构造卫星目录时，每 512 条调用 `QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents)`。
+  2. `SolarSystemEditor::initMinorPlanetData()` 解析 89.6 万条发现记录时，每 10 万条同样让出一次。
+  3. 加载内容、顺序、同步语义与数据结果完全不变；未分片、未延迟、未改启动动画。
+- **修改原因：** 安装的卫星目录 18,050 条 + 发现记录 89.6 万条使 QtMainThread 在启动期连续 6s 不服务事件循环，AMS 以 `BUSSINESS_THREAD_BLOCK_6S` 在 `sky-revealed` 后杀进程。协作式让出可让系统判活任务得到执行，重置 3s/6s 计时。
+- **构建结果：** 引擎 + ArkTS BUILD SUCCESSFUL，签名 HAP 821.8 MB；已覆盖安装到 192.168.3.95:36717。
+- **验证结果：** 连续 3 次 `aa force-stop` + 冷启动均存活（pid 50192/51112/51775），日志无 `BUSSINESS_THREAD_BLOCK_3S/6S`、无 `PROCESS_KILL`；随后完整分享卡真机验收期间进程始终存活；重装后的首次启动（pid 57694）亦通过。
+- **备注：** 修复依赖系统判活任务经 Qt 事件循环被泵到；若未来新增更大的同步启动块或系统判活机制变化，需复测。
+
 ## [2026-12-06] 观测分享卡：QR 模块静区与自定义目标准星（§16.2.2 / §16.2.4）
 
 - **修改文件：** `harmonyos/ets-source/common/derive/qrLayout.ets`（新增）、`pages/MainWindowNativeNode.ets`、`src/StelMainView.cpp`、`scripts/test-ohos-observing-share-controller.mjs`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。
