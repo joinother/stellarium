@@ -14,6 +14,7 @@ const modules = [
   'common/derive/observingExport.ets',
   'common/derive/ProceduralDetailModel.ets',
   'common/derive/media.ets',
+  'common/derive/qrLayout.ets',
   'capability/ObservingShareController.ets',
 ]
 const stripImports = (source) => source
@@ -131,6 +132,14 @@ const hero = legacy('Andromeda Galaxy', {
 })
 const other = legacy('Saturn', {
   displayName: '土星', objectType: 'Planet', objectTypeI18n: '行星', magnitude: 0.6,
+})
+
+test('QR quiet zone follows the detected module count', () => {
+  const pitch = 292 / 57
+  assert.equal(m.qrModuleCount(292, 7 * pitch), 57)
+  assert.equal(m.qrQuietZonePx(292, 7 * pitch, 292), Math.ceil(4 * 292 / 57))
+  assert.equal(m.qrModuleCount(292, 0), 0)
+  assert.equal(m.qrQuietZonePx(292, 0, 146), Math.ceil(4 * 146 / 21))
 })
 
 test('controller exports a fixed-path PNG and unmounts the card', async () => {

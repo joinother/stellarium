@@ -84,6 +84,7 @@ import { quickActionById, quickCandidateRowsFor, quickCandidateVisibleRowsFor } 
 import { pointInsideRect, pointOverlapsUiObstacle, touchScreenX, touchScreenY, touchWindowX, touchWindowY, azBarHeight, compactTopQuickY, baseCompactObjectPeekY, expandedDetailSummaryHeight, isPhoneDetailPeek, useTabletObjectInspector, useExpandedDetailSummary, railTop, expandedMainPanelLeft, panelLeft, panelRight, baseExpandedDetailSummaryX, baseExpandedDetailSummaryY, baseTabletInspectorX, baseTabletInspectorY, tabletInspectorHeight, baseBottomCardX, baseBottomCardY, expandedDockOccupiedLeft, expandedDockWidth, expandedDockLeft, dockWidthPixels, dockLeft, chromeRowPosXLeft, chromeRowPosXRight, guideCardHeight, guideCardX, guideCardY, scriptControlWidth, scriptControlX, scriptControlY, isPanelBackPoint, isDockPoint, isObjectDetailCardPoint, canShowExpandedDetailSummary, expandedDetailSummaryWidth } from '../common/derive/geometry'
 import { catalogIconForModule, catalogIconForObjectType, wutCategoryOptions, wutCategoryKey, wutDirectionLabel } from '../common/derive/catalog'
 import { objectInspectorDeepSkyImageName, objectInspectorFallbackVisualKind, objectInspectorPlanetTexturePath, objectInspectorStarColor } from '../common/derive/media'
+import { qrQuietZonePx } from '../common/derive/qrLayout'
 import { BridgeClient } from '../bridge/BridgeClient'
 import { CommandPort } from '../bridge/CommandPort'
 import { RocketCatalogData, RocketSimulationData, RocketSimulationRequest } from '../state/RocketLaunchTypes'
@@ -1344,14 +1345,29 @@ class HostObservingSharePort implements ObservingSharePort {
       if (sx + sw > width) sw = width - sx
       if (sy + sh > height) sh = height - sy
       if (sw < 2 || sh < 2) throw new Error('QR source crop too small')
+      // 按模块数烘焙 ≥4 模块静区（§16.2.2）。左上角定位图案是 7 模块实心 run，
+      // 用它估算模块数；估算失败按 v1（21 模块）保守留白。
+      let finderRun = 0
+      const finderRow = minY * stride
+      for (let x = minX; x <= maxX; x++) {
+        if (!isModule(finderRow + x * 4)) break
+        finderRun++
+      }
+      const quiet = qrQuietZonePx(Math.max(spanX, spanY), finderRun, target)
+      const inner = target - quiet * 2
+      if (inner <= 0) throw new Error('QR quiet zone leaves no symbol area')
       const outBuffer = new ArrayBuffer(target * target * 4)
       const out = new Uint8Array(outBuffer)
       for (let y = 0; y < target; y++) {
-        const srcY = sy + Math.floor(y * sh / target)
         for (let x = 0; x < target; x++) {
-          const srcX = sx + Math.floor(x * sw / target)
-          const dark = isModule(srcY * stride + srcX * 4)
           const o = (y * target + x) * 4
+          const inside = x >= quiet && y >= quiet && x < quiet + inner && y < quiet + inner
+          let dark = false
+          if (inside) {
+            const srcX = sx + Math.floor((x - quiet) * sw / inner)
+            const srcY = sy + Math.floor((y - quiet) * sh / inner)
+            dark = isModule(srcY * stride + srcX * 4)
+          }
           // 近黑深蓝（SC_BG_TOP）与主题一致，亮度仍足够让相机按黑色二值化。
           out[o] = dark ? 11 : 255
           out[o + 1] = dark ? 18 : 255

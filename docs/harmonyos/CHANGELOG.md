@@ -1,5 +1,16 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-06] 观测分享卡：QR 模块静区与自定义目标准星（§16.2.2 / §16.2.4）
+
+- **修改文件：** `harmonyos/ets-source/common/derive/qrLayout.ets`（新增）、`pages/MainWindowNativeNode.ets`、`src/StelMainView.cpp`、`scripts/test-ohos-observing-share-controller.mjs`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. **16.2.2 QR 静区**：`normalizeQrToSymbol()` 从左上角定位图案（7 模块实心 run）估算模块数，按 `ceil(4 × target / modules)` 把静区直接烘焙进 292/146 的归一化位图；检测失败按 v1（21 模块）保守留白。新增纯函数 `qrModuleCount()` / `qrQuietZonePx()` 与单测。
+  2. **16.2.4 自定义目标准星**：`captureOhosSkyHero()` 的 `pointLike` 不再要求 `target` 非空；无 StelObject 的自定义/手动坐标记录用取景方向 `viewDir` 投影到 J2000 overlay 后绘制同一准星。
+- **修改原因：** 走查 §16.2.2（固定 14/7px 静区在低版本 QR 上不足 4 模块）与 §16.2.4（自定义目标分享图只有天区、没有目标位置提示）。
+- **构建结果：** 引擎 + ArkTS `BUILD SUCCESSFUL`，签名 HAP 821.8 MB；已覆盖安装到 192.168.3.95:36717。
+- **验证结果：** `test-ohos-observing-list.mjs` 17/17、`test-ohos-observing-share-controller.mjs` 7/7（含模块数/静区像素用例）；UI 契约（116 静态 id / 45 动态前缀 / 165 锚点 / 378 文件）、i18n、隐私检查通过。真机扫码率与准星视觉受冷启动 `BUSSINESS_THREAD_BLOCK_6S` 阻塞，待启动问题解决后补做。
+- **备注：** 至此 §16 的 22 项代码修改全部完成，剩余仅为真机验收矩阵。
+
 ## [2026-12-06] 观测分享卡：卫星类型引擎兜底（§16.2.5）
 
 - **修改文件：** `harmonyos/ets-source/capability/ObservingShareController.ets`、`scripts/test-ohos-observing-share-controller.mjs`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。

@@ -29200,7 +29200,8 @@ bool StelMainView::captureOhosSkyHero(int width, int height, const QString& outp
 	const double pixelPerRad = qMin(width, height) / (fovDeg * M_PI / 180.0);
 	const double objectRadiusPx = (std::isfinite(objectDiameterDeg) ? objectDiameterDeg * 0.5 : 0.0)
 		* M_PI / 180.0 * pixelPerRad;
-	const bool pointLike = target && (satellite || objectRadiusPx < 12.0);
+	// 自定义/手动坐标目标没有 StelObject，但取景中心就是记录点，同样应画准星（§16.2.4）。
+	const bool pointLike = satellite || target == nullptr || objectRadiusPx < 12.0;
 
 	// Clean "astrophoto" layers: keep stars, Milky Way, DSO textures and the
 	// target itself; hide labels, grids, landscape, atmosphere and hints.
@@ -29394,10 +29395,12 @@ bool StelMainView::captureOhosSkyHero(int width, int height, const QString& outp
 		{
 			StelPainter painter(overlayProjector);
 			painter.setLineWidth(2.0f);
-			if (pointLike && target)
+			if (pointLike)
 			{
+				// 有 StelObject 时用它的 J2000 位置；自定义/手动坐标记录用取景方向。
+				const Vec3d reticlePos = target ? target->getJ2000EquatorialPos(core) : viewDir;
 				Vec3d screen;
-				if (overlayProjector->project(target->getJ2000EquatorialPos(core), screen))
+				if (overlayProjector->project(reticlePos, screen))
 				{
 					const double radius = 26.0;
 					const int segments = 48;
