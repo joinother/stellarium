@@ -70,16 +70,15 @@ import { gyroRotateAboutAxis, gyroMultiplyQuaternions, gyroFilterDeviceVector, g
 import { dateToJD, jdToLocalTimeText, graphModeLabel, graphStartOptionLabel, planetMetricUnit, planetPairBodyName, phenomenonCaption, hecPointColor, hecLayoutPositions, hecPointLeft, hecPointTop, messierNumberOf, minorPlanetNumberOf, fmtDegMin, clamp, distance } from '../common/derive/astro'
 import { resourceText, describeDecodeError, zhNameOf, zhType, planetZh, sensZh, scriptZh, scriptDesc, pluginZh, pluginDesc, pluginHostName, pluginFeatureRoute, approximateTimeZoneDisplay, panelTitleFor, celestialTitle, quickLocationLabel } from '../common/derive/labels'
 import { isSafeSkyCultureArtPath, cleanSkyCultureDescription, cleanSkyCultureNarration, isCliPanelName, formatRate, configDitheringLabel, isRecordable } from '../common/derive/skycult'
-import { formatObservedFullDateTime, formatObservedTime, formatObservedTimeForShare, isSimulatedObserved, observingHeroPlanetArtName, selectObservingShareTargets } from '../common/derive/observing'
+import { formatObservedFullDateTime, formatObservedTime, formatObservedTimeForShare, selectObservingShareTargets } from '../common/derive/observing'
 import {
-  buildObservingCopyText, buildObservingExportJson, buildObservingQrContent, mergeImportedRecords,
-  observingExportFileName, parseObservingImportText, QR_MAX_CUSTOM_TARGETS, ObservingImportResult
+  buildObservingCopyText, buildObservingExportJson, mergeImportedRecords,
+  observingExportFileName, parseObservingImportText, ObservingImportResult
 } from '../common/derive/observingExport'
 import { nearestCityName } from '../common/derive/location'
 import {
   isValidDecDegrees, isValidHourAngleHours, isValidRaHours, parseDegreesValue, parseHoursValue
 } from '../common/derive/coords'
-import { APPGALLERY_APP_URL } from '../common/QtAppConstants'
 import { primaryDockActions, moreActions, observingHubActions, skyDataHubActions, automationHubActions, getCityPreset, validationFromResponse, officialLocationAliases, panelRouteParent, panelRouteRoot, inferredPanelRouteDirection, locationSearchMatchScore } from '../common/derive/actions'
 import { quickActionById, quickCandidateRowsFor, quickCandidateVisibleRowsFor } from '../common/derive/quickActions'
 import { pointInsideRect, pointOverlapsUiObstacle, touchScreenX, touchScreenY, touchWindowX, touchWindowY, azBarHeight, compactTopQuickY, baseCompactObjectPeekY, expandedDetailSummaryHeight, isPhoneDetailPeek, useTabletObjectInspector, useExpandedDetailSummary, railTop, expandedMainPanelLeft, panelLeft, panelRight, baseExpandedDetailSummaryX, baseExpandedDetailSummaryY, baseTabletInspectorX, baseTabletInspectorY, tabletInspectorHeight, baseBottomCardX, baseBottomCardY, expandedDockOccupiedLeft, expandedDockWidth, expandedDockLeft, dockWidthPixels, dockLeft, chromeRowPosXLeft, chromeRowPosXRight, guideCardHeight, guideCardX, guideCardY, scriptControlWidth, scriptControlX, scriptControlY, isPanelBackPoint, isDockPoint, isObjectDetailCardPoint, canShowExpandedDetailSummary, expandedDetailSummaryWidth } from '../common/derive/geometry'
@@ -140,6 +139,7 @@ import { SatelliteController, SatelliteHostHooks, SatelliteUrlSafetyOutcome } fr
 import { checkExternalUrlSafety, urlThreatMessage, UrlSafetyCheckResult } from '../capability/UrlSafetyGuard'
 import { AstroCalcController, AstroCalcHostHooks } from '../capability/AstroCalcController'
 import { ObservingListController } from '../capability/ObservingListController'
+import { ObservingShareController, ObservingShareHostHooks } from '../capability/ObservingShareController'
 import { PluginFeatureController, PluginFeatureHostHooks } from '../capability/PluginFeatureController'
 import { ObjectInspectorMediaController, ObjectInspectorMediaHostHooks } from '../capability/ObjectInspectorMediaController'
 import { ScriptPlaybackController, ScriptPlaybackHostHooks } from '../capability/ScriptPlaybackController'
@@ -247,7 +247,6 @@ import { NavStarsStore } from '../state/NavStarsStore'
 import { MosaicStore } from '../state/MosaicStore'
 import { ObservingListStore } from '../state/ObservingListStore'
 import { ObservingShareCardModel } from '../state/ObservingShareStore'
-import { buildObservingShareViewModel } from '../common/derive/observingShare'
 import { ObservingShareCard } from '../panels/share/ObservingShareCard'
 import { AudioStore } from '../state/AudioStore'
 import { EphemerisStore } from '../state/EphemerisStore'
@@ -1069,6 +1068,69 @@ class HostObservingSharePort implements ObservingSharePort {
     return this.context().cacheDir
   }
 
+  async resolveDetailAsset(relativePath: string): Promise<string> {
+    try {
+      const context = this.context()
+      const resolvedPath = await resolveStellariumDetailMediaAsset(context.getApplicationContext(), relativePath)
+      if (resolvedPath.length === 0) return ''
+      const absolute = context.getApplicationContext().filesDir + '/stellarium/' + resolvedPath
+      return this.fileExists(absolute) ? absolute : ''
+    } catch (_e) {
+      return ''
+    }
+  }
+
+  ensureDir(path: string): void {
+    try {
+      fileIo.mkdirSync(path, true)
+    } catch (_e) {
+      // 目录已存在。
+    }
+  }
+
+  fileSize(path: string): number {
+    try {
+      return fileIo.statSync(path).size
+    } catch (_e) {
+      return 0
+    }
+  }
+
+  // 分享缓存只保留最近 keepCount 个 UI 分享文件；CLI 固定路径不参与删除。
+  pruneShareCache(dir: string, keepPath: string, keepCount: number): void {
+    try {
+      const names = fileIo.listFileSync(dir)
+      const paths: string[] = []
+      const times: number[] = []
+      for (const name of names) {
+        if (!name.startsWith('observing-share-') || !name.endsWith('.png')) continue
+        const path = dir + '/' + name
+        if (path === keepPath) continue
+        try {
+          paths.push(path)
+          times.push(fileIo.statSync(path).mtime)
+        } catch (_e) {
+          // 文件在扫描期间被删除时跳过。
+        }
+      }
+      while (paths.length > keepCount) {
+        let oldest = 0
+        for (let i = 1; i < paths.length; i++) {
+          if (times[i] < times[oldest]) oldest = i
+        }
+        try {
+          fileIo.unlinkSync(paths[oldest])
+        } catch (_e) {
+          // 删除失败时仅放弃本次清理。
+        }
+        paths.splice(oldest, 1)
+        times.splice(oldest, 1)
+      }
+    } catch (_e) {
+      // 目录不存在或无权限时忽略。
+    }
+  }
+
   async pickHeroImage(): Promise<string> {
     try {
       const context = this.context()
@@ -1817,12 +1879,11 @@ export struct WindowNativeNode {
   private hostObservingSharePort: HostObservingSharePort =
     new HostObservingSharePort(this.hostMediaPort, this.hostPlatformPort)
   @State private observingShareCard: ObservingShareCardModel = new ObservingShareCardModel()
-  private observingShareRendering: boolean = false
   // 隐藏分享卡仅在渲染期间挂载，避免常驻布局/合成开销（§16.2.9）。
   @State private observingShareCardMounted: boolean = false
   private observingShareCardReady: boolean = false
-  // 每次分享渲染的令牌：看门狗/迟到回调只允许当前令牌收口，避免旧管线复位新渲染。
-  private observingShareRenderToken: number = 0
+  // 分享编排控制器（惰性构造；端口 + 纯函数 + HostHooks）。
+  private observingShareControllerImpl: ObservingShareController | null = null
   // 统一 UI 偏好持久化（Preferences 端口在 aboutToAppear 注入）。
   private hostSettingsPort: HostSettingsPort = new HostSettingsPort()
   private settingsRepository: SettingsRepository = new SettingsRepository()
@@ -11178,504 +11239,30 @@ export struct WindowNativeNode {
     return this.wutStore.observingDisplayName(record.englishName.length > 0 ? record.englishName : record.key)
   }
 
-  private resolveObservingDetailAsset(relativePath: string, onDone: (path: string) => void): void {
-    const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-    resolveStellariumDetailMediaAsset(context.getApplicationContext(), relativePath)
-      .then((resolvedPath: string) => {
-        if (resolvedPath.length === 0) {
-          onDone('')
-          return
-        }
-        const absolute = this.stellariumFilesDir() + '/stellarium/' + resolvedPath
-        onDone(this.hostObservingSharePort.fileExists(absolute) ? absolute : '')
-      }).catch(() => { onDone('') })
-  }
-
-  // 主图解析：路径（沙箱文件）与资源名（app.media 预渲染行星图）二选一。
-  private resolveObservingHeroImage(hero: ObservingTargetRecord,
-    onDone: (path: string, artName: string) => void): void {
-    if (hero.heroImagePath.length > 0 && this.hostObservingSharePort.fileExists(hero.heroImagePath)) {
-      onDone(hero.heroImagePath, '')
-      return
-    }
-    if (hero.custom || hero.englishName.length === 0) {
-      onDone('', '')
-      return
-    }
-    // 行星/月球用预渲染艺术图（星球圆面 + 深空底），比等距圆柱贴图全出血更可读。
-    const planetArt = observingHeroPlanetArtName(hero.englishName, hero.displayName)
-    if (planetArt.length > 0) {
-      onDone('', planetArt)
-      return
-    }
-    // 其余太阳系天体（如冥王星/卫星）退回本地天体纹理（textures/*.png）。
-    const planetTexture = objectInspectorPlanetTexturePath(hero.englishName)
-    if (planetTexture.length > 0) {
-      this.resolveObservingDetailAsset(planetTexture, (path: string) => { onDone(path, '') })
-      return
-    }
-    // 深空天体：目录号优先（M 45 → pleiades.png），再按英文名/显示名匹配。
-    const imageName = this.observingHeroDsoImageName(hero, hero.catalogId, hero.objectType)
-    if (imageName.length > 0) {
-      this.resolveObservingDetailAsset('nebulae/default/' + imageName, (path: string) => { onDone(path, '') })
-      return
-    }
-    // WUT 加入的记录可能没有 catalogId；向引擎查一次精确匹配，补齐目录号/类型后重试。
-    const query = hero.englishName.length > 0 ? hero.englishName : hero.displayName
-    if (query.length === 0) {
-      onDone('', '')
-      return
-    }
-    this.callInteractive('listMatchingObjects', query, (r: StellariumBridgeResponse) => {
-      if (r.ok !== true || r.keys === undefined || r.ids === undefined) {
-        onDone('', '')
-        return
-      }
-      const keys = r.keys
-      const ids = r.ids
-      const types = r.typeIds !== undefined ? r.typeIds : r.types
-      let catalogId = ''
-      let objectType = ''
-      for (let index = 0; index < keys.length; index++) {
-        if (keys[index].toLowerCase() !== query.toLowerCase()) continue
-        if (ids[index] !== undefined) catalogId = ids[index]
-        if (types !== undefined && types[index] !== undefined) objectType = types[index]
-        break
-      }
-      if (catalogId.length === 0) {
-        onDone('', '')
-        return
-      }
-      const resolvedName = this.observingHeroDsoImageName(hero, catalogId, objectType)
-      if (resolvedName.length === 0) {
-        onDone('', '')
-        return
-      }
-      this.resolveObservingDetailAsset('nebulae/default/' + resolvedName, (path: string) => { onDone(path, '') })
-    }, () => { onDone('', '') })
-  }
-
-  private observingHeroDsoImageName(hero: ObservingTargetRecord, catalogId: string, objectType: string): string {
-    const fallbackKind = objectInspectorFallbackVisualKind(objectType, objectType)
-    const searchText = (catalogId + ' ' + hero.englishName + ' ' + hero.displayName).toLowerCase()
-    return objectInspectorDeepSkyImageName(fallbackKind, searchText)
-  }
-
-  private fillObservingShareModel(observed: ObservingTargetRecord[], hero: ObservingTargetRecord,
-    location: ObservingLocationSnapshot): void {
-    const model = this.observingShareCard
-    const view = buildObservingShareViewModel(observed, hero, location, {
-      simulatedSuffix: I18n.t('obs_share_simulated_suffix'),
-      loggedSuffix: I18n.t('obs_share_logged_suffix'),
-      summary: (count: number): string => I18n.format('obs_share_count', [count.toString()]),
-      magnitude: (value: string): string => I18n.format('obs_share_magnitude', [value]),
-      altitude: (meters: number): string => I18n.format('obs_share_altitude', [meters.toString()]),
-      displayName: (record: ObservingTargetRecord): string => this.observingShareName(record),
-      // 类型按当前界面语言渲染，不使用记录加入时的中文快照（§16.2.8）；
-      // 引擎类型缺失时才回退快照。
-      typeLabel: (record: ObservingTargetRecord): string =>
-        record.objectType.length > 0 ? zhType(record.objectType) : record.objectTypeI18n,
-      moreRows: (count: number): string => I18n.format('obs_share_list_more', [count.toString()])
-    })
-    model.heroDisplayName = view.heroDisplayName
-    model.heroDatetimeText = view.heroDatetimeText
-    model.heroMetaText = view.heroMetaText
-    model.summaryText = view.summaryText
-    model.locationLine = view.locationLine
-    model.rows = view.rows
-    model.overflowText = view.overflowText
-  }
-
-  private releaseObservingShareQr(): void {
-    const model = this.observingShareCard
-    this.hostObservingSharePort.releasePixelMap(model.qrPixelMap)
-    model.qrPixelMap = undefined
-    this.hostObservingSharePort.releasePixelMap(model.downloadQrPixelMap)
-    model.downloadQrPixelMap = undefined
-  }
-
-  private releaseObservingShareHero(): void {
-    const model = this.observingShareCard
-    this.hostObservingSharePort.releasePixelMap(model.backgroundPixelMap)
-    model.backgroundPixelMap = undefined
-  }
-
-  // token 只允许当前渲染收口；旧管线（例如看门狗判超时之后才返回的 Promise）
-  // 不得复位新渲染的 flag、模型图片或 CLI 状态。
-  private failObservingShare(fixedPath: boolean, requestId: string, error: string, token: number): void {
-    if (token !== this.observingShareRenderToken) return
-    this.releaseObservingShareQr()
-    this.releaseObservingShareHero()
-    this.observingShareRendering = false
-    this.observingShareCardMounted = false
-    hilog.warn(0x0000, 'StellariumArkUI', '[observing-share] render failed: %{public}s', error)
-    if (fixedPath) {
-      AppStorage.setOrCreate('stellariumObservingShareState', JSON.stringify({
-        ok: false, requestId: requestId, error: error
-      }))
-    } else {
-      this.flashHint(I18n.t('obs_share_failed'))
-    }
-  }
-
-  private observingShareFileName(now: Date): string {
-    const pad = (value: number): string => value < 10 ? '0' + value.toString() : value.toString()
-    // 精确到秒：同一分钟内重复分享不再互相覆盖（§16.3.4）。
-    return 'observing-share-' + now.getFullYear().toString() + pad(now.getMonth() + 1) + pad(now.getDate()) +
-      '-' + pad(now.getHours()) + pad(now.getMinutes()) + pad(now.getSeconds()) + '.png'
-  }
-
-  // 分享缓存只保留最近 10 个 UI 分享文件；CLI 固定路径 observing-share.png 不受影响。
-  private pruneObservingShareCache(dir: string, keepPath: string): void {
-    try {
-      const names = fileIo.listFileSync(dir)
-      const paths: string[] = []
-      const times: number[] = []
-      for (const name of names) {
-        if (!name.startsWith('observing-share-') || !name.endsWith('.png')) continue
-        const path = dir + '/' + name
-        if (path === keepPath) continue
-        try {
-          paths.push(path)
-          times.push(fileIo.statSync(path).mtime)
-        } catch (_e) {
-          // 文件在扫描期间被删除时跳过。
-        }
-      }
-      while (paths.length > 10) {
-        let oldest = 0
-        for (let i = 1; i < paths.length; i++) {
-          if (times[i] < times[oldest]) oldest = i
-        }
-        try {
-          fileIo.unlinkSync(paths[oldest])
-        } catch (_e) {
-          // 删除失败时仅放弃本次清理。
-        }
-        paths.splice(oldest, 1)
-        times.splice(oldest, 1)
-      }
-    } catch (_e) {
-      // 目录不存在或无权限时忽略。
-    }
-  }
-
-  private captureObservingShareCard(saveOnly: boolean, fixedPath: boolean, requestId: string, token: number,
-    attempt: number = 0): void {
-    if (token !== this.observingShareRenderToken) return
-    const model = this.observingShareCard
-    const now = new Date()
-    const dir = this.hostObservingSharePort.cacheDir() + '/observing-share'
-    try {
-      fileIo.mkdirSync(dir, true)
-    } catch (_e) {
-      // 目录已存在。
-    }
-    const fileName = fixedPath ? 'observing-share.png' : this.observingShareFileName(now)
-    const path = dir + '/' + fileName
-    if (!fixedPath) this.pruneObservingShareCache(dir, path)
-    this.hostObservingSharePort.captureCard('observing-share-card').then((pixelMap: image.PixelMap) => {
-      if (token !== this.observingShareRenderToken) {
-        this.hostObservingSharePort.releasePixelMap(pixelMap)
-        return
-      }
-      this.hostObservingSharePort.packPng(pixelMap, path).then(() => {
-        this.hostObservingSharePort.releasePixelMap(pixelMap)
-        if (token !== this.observingShareRenderToken) return
-        this.releaseObservingShareQr()
-        this.releaseObservingShareHero()
-        this.observingShareRendering = false
-        this.observingShareCardMounted = false
-        if (fixedPath) {
-          let bytes = 0
-          try {
-            bytes = fileIo.statSync(path).size
-          } catch (_e) {
-            bytes = 0
-          }
-          hilog.info(0x0000, 'StellariumArkUI', '[observing-share] captured %{public}s bytes',
-            bytes.toString())
-          AppStorage.setOrCreate('stellariumObservingShareState', JSON.stringify({
-            ok: true, requestId: requestId, path: path, bytes: bytes
-          }))
-          return
-        }
-        if (saveOnly) {
-          this.hostObservingSharePort.savePngAs(path, fileName, (result: MediaSaveResult) => {
-            if (result === MediaSaveResult.Saved) this.flashHint(I18n.t('obs_share_image_saved'))
-            else if (result === MediaSaveResult.Failed) this.flashHint(I18n.t('obs_share_failed'))
-          })
-        } else {
-          this.hostObservingSharePort.sharePng(path, fileName, (ok: boolean) => {
-            if (!ok) this.flashHint(I18n.t('obs_share_failed'))
-          })
-        }
-      }).catch((error: Error) => {
-        this.hostObservingSharePort.releasePixelMap(pixelMap)
-        this.failObservingShare(fixedPath, requestId, String(error), token)
-      })
-    }).catch((error: Error) => {
-      // 隐藏卡按需挂载后，首次快照可能早于 onReady；短暂重试，仍失败才收口。
-      if (!this.observingShareCardReady && attempt < 5 && token === this.observingShareRenderToken) {
-        setTimeout(() => {
-          this.captureObservingShareCard(saveOnly, fixedPath, requestId, token, attempt + 1)
-        }, 100)
-        return
-      }
-      this.failObservingShare(fixedPath, requestId, String(error), token)
-    })
-  }
-
-  // 分享图管线：已观测记录 → hero → 题图 → 地点快照 → 文本装配 → QR → 快照 → PNG。
-  // fixedPath=true 供 CLI exportObservingShareCard 写固定缓存路径（不弹分享面板）。
   private renderObservingShareCard(saveOnly: boolean, fixedPath: boolean, requestId: string): void {
-    if (this.observingShareRendering) {
-      if (fixedPath) {
-        AppStorage.setOrCreate('stellariumObservingShareState', JSON.stringify({
-          ok: false, requestId: requestId, error: 'share render already running'
-        }))
-      }
-      return
-    }
-    // 主目标与行序统一走有效时间（模拟记录用 observedJd），与 QR/列表排序同源。
-    const selection = selectObservingShareTargets(this.obsListStore.records, this.obsListStore.heroKey)
-    const observed = selection.observed
-    const hero = selection.hero
-    if (observed.length === 0 || hero === null) {
-      if (fixedPath) {
-        AppStorage.setOrCreate('stellariumObservingShareState', JSON.stringify({
-          ok: false, requestId: requestId, error: 'no observed records'
-        }))
-      } else {
-        this.flashHint(I18n.t('obs_share_need_observed'))
-      }
-      return
-    }
-    const token = ++this.observingShareRenderToken
-    this.observingShareRendering = true
-    // 渲染期间才挂载隐藏卡；onReady 后 componentSnapshot 才能按 id 取图。
-    this.observingShareCardReady = false
-    this.observingShareCardMounted = true
-    // 看门狗：解码/快照/扫码任一环节的 Promise 不 settle 时，35s 后必定复位并回包，
-    // 否则一次异常会让本次进程内所有后续分享都报 "already running"。
-    // 冷启动后立即分享时，引擎就绪轮询 + 2160 高天图渲染可能超过 25s，故留出余量。
-    setTimeout(() => {
-      if (token === this.observingShareRenderToken && this.observingShareRendering) {
-        this.failObservingShare(fixedPath, requestId, 'share render timed out', token)
-      }
-    }, 35000)
-    if (!fixedPath) this.flashHint(I18n.t('obs_share_preparing'))
-    hilog.info(0x0000, 'StellariumArkUI',
-      '[observing-share] render start key=%{public}s catalog=%{public}s fixedPath=%{public}s',
-      hero.key, hero.catalogId, fixedPath.toString())
-    const model = this.observingShareCard
-    model.rows = []
-    model.overflowText = ''
-    model.qrPartialText = ''
-    model.qrFailed = false
-    this.releaseObservingShareQr()
-    this.releaseObservingShareHero()
-    model.useGradient = false
-    model.useFallbackResource = true
-    // 主图优先用引擎按记录时刻离屏渲染的真实天区（含恒星/星云/行星环/卫星轨道线）；
-    // 用户上传图与引擎不可用时再回退到本地素材链。
-    this.captureObservingSkyHero(hero, (skyPath: string) => {
-      if (token !== this.observingShareRenderToken) return
-      if (skyPath.length === 0) {
-        this.renderObservingHeroFromAssets(observed, hero, saveOnly, fixedPath, requestId, token)
-        return
-      }
-      hilog.info(0x0000, 'StellariumArkUI', '[observing-share] sky capture=%{public}s', skyPath)
-      this.hostObservingSharePort.decodeImage(skyPath, 1080, 2160).then((pixelMap: image.PixelMap) => {
-        // 独立捕获文件只在本次解码后使用一次，及时清理避免 cache 累积。
-        this.hostObservingSharePort.deleteFile(skyPath)
-        if (token !== this.observingShareRenderToken) {
-          this.hostObservingSharePort.releasePixelMap(pixelMap)
-          return
-        }
-        model.backgroundPixelMap = pixelMap
-        model.useFallbackResource = false
-        hilog.info(0x0000, 'StellariumArkUI', '[observing-share] sky capture decoded')
-        this.continueObservingShare(observed, hero, saveOnly, fixedPath, requestId, token)
-      }).catch((error: Error) => {
-        this.hostObservingSharePort.deleteFile(skyPath)
-        if (token !== this.observingShareRenderToken) return
-        hilog.warn(0x0000, 'StellariumArkUI',
-          '[observing-share] sky capture decode failed path=%{public}s error=%{public}s', skyPath, String(error))
-        this.renderObservingHeroFromAssets(observed, hero, saveOnly, fixedPath, requestId, token)
-      })
-    })
+    this.observingShareCtl().render(saveOnly, fixedPath, requestId)
   }
 
-  // 调用原生命令 captureObservingHero：按记录时刻/目标尺寸渲染 1080×2160 天区。
-  // 命令返回 pending 时轮询；对象缺失等终态错误立即回空串，交给素材兜底。
-  private captureObservingSkyHero(hero: ObservingTargetRecord, onDone: (path: string) => void): void {
-    if (hero.heroImagePath.length > 0 && this.hostObservingSharePort.fileExists(hero.heroImagePath)) {
-      // 用户上传配图优先级最高，沿用原路径（由调用方解码）。
-      onDone('')
-      return
-    }
-    const payload: Record<string, Object> = {}
-    // 每次捕获独立输出文件；超时后的旧 native 捕获不会覆盖新请求的 PNG。
-    payload['requestId'] = 'obs-' + Date.now().toString(36) + '-' +
-      Math.floor(Math.random() * 1679616).toString(36)
-    payload['width'] = 1080
-    payload['height'] = 2160
-    payload['marginPercent'] = 80
-    // 1080×2160 卡片版式推得的 M 区中心：标题簇到 y≈456，5 行列表顶约 y≈1123，
-    // 3 行时 M 中心约 0.39、5 行约 0.36，取 0.37 作为稳定的视觉锚点。
-    payload['centerYRatio'] = 0.37
-    // 只有模拟记录才用 observedJd；实时记录一律用真实标记时间，避免旧记录里
-    // 隐藏的 JD 把“实时”分享图取景到另一个时刻。
-    const jd = isSimulatedObserved(hero)
-      ? hero.observedJd
-      : (hero.observedAt >= 0 ? hero.observedAt / 86400000 + 2440587.5 : -1)
-    payload['jd'] = jd
-    // 只把“人造卫星”走卫星取景；月球等自然卫星的 objectType 是“卫星”，
-    // 若按“卫星”匹配会被误判为点状目标并叠加准星/轨道线。
-    const satellite = hero.objectType.includes('人造') || hero.objectTypeI18n.includes('人造') ||
-      hero.objectType.toLowerCase().includes('artificial')
-    payload['satellite'] = satellite
-    if (hero.custom || hero.hasManualCoords) {
-      payload['name'] = ''
-      payload['raHours'] = hero.raHours
-      payload['decDegrees'] = hero.decDegrees
-    } else {
-      const name = hero.englishName.length > 0 ? hero.englishName
-        : (hero.displayName.length > 0 ? hero.displayName : hero.key)
-      payload['name'] = name
-    }
-    this.callNativeCommand('captureObservingHero', JSON.stringify(payload), (r: StellariumBridgeResponse) => {
-      const path = r.ok === true && r.path !== undefined && r.path !== null ? String(r.path) : ''
-      hilog.info(0x0000, 'StellariumArkUI',
-        '[observing-share] capture result ok=%{public}s path=%{public}s fov=%{public}s',
-        (r.ok === true).toString(), path, r.fovDegrees !== undefined ? String(r.fovDegrees) : '-')
-      onDone(this.hostObservingSharePort.fileExists(path) ? path : '')
-    })
-  }
-
-  // 原生桥命令的“pending 轮询、终态即回”版本：对象找不到等 ok:false 终态不再重试。
-  // 350×80ms≈28s：尽量让 native 捕获在宿主 35s 看门狗前收口，减少旧捕获仍在运行时的重试竞态。
-  private callNativeCommand(name: string, payload: string,
-    onDone: (r: StellariumBridgeResponse) => void, attempt: number = 0): void {
-    const response = this.callNative(name, payload)
-    if (response.pending === true && attempt < 350) {
-      setTimeout(() => { this.callNativeCommand(name, payload, onDone, attempt + 1) }, 80)
-      return
-    }
-    onDone(response)
-  }
-
-  // 素材兜底链：用户上传 > 行星艺术图 > DSO 贴图 > fallback > 渐变。
-  private renderObservingHeroFromAssets(observed: ObservingTargetRecord[], hero: ObservingTargetRecord,
-    saveOnly: boolean, fixedPath: boolean, requestId: string, token: number): void {
-    if (token !== this.observingShareRenderToken) return
-    const model = this.observingShareCard
-    this.resolveObservingHeroImage(hero, (imagePath: string, artName: string) => {
-      if (token !== this.observingShareRenderToken) return
-      hilog.info(0x0000, 'StellariumArkUI', '[observing-share] hero image=%{public}s art=%{public}s',
-        imagePath.length > 0 ? imagePath : '(none)', artName.length > 0 ? artName : '(none)')
-      if (artName.length > 0) {
-        this.hostObservingSharePort.decodeMediaImage(artName, 1080, 2160).then((pixelMap: image.PixelMap) => {
-          if (token !== this.observingShareRenderToken) {
-            this.hostObservingSharePort.releasePixelMap(pixelMap)
-            return
-          }
-          model.backgroundPixelMap = pixelMap
-          model.useFallbackResource = false
-          hilog.info(0x0000, 'StellariumArkUI', '[observing-share] hero art decoded')
-          this.continueObservingShare(observed, hero, saveOnly, fixedPath, requestId, token)
-        }).catch((error: Error) => {
-          if (token !== this.observingShareRenderToken) return
-          hilog.warn(0x0000, 'StellariumArkUI',
-            '[observing-share] hero art decode failed name=%{public}s error=%{public}s', artName, String(error))
-          model.useFallbackResource = true
-          this.continueObservingShare(observed, hero, saveOnly, fixedPath, requestId, token)
-        })
-        return
+  // 分享编排下沉到 ObservingShareController；宿主只提供端口、快照卡与跨域动作。
+  private observingShareCtl(): ObservingShareController {
+    if (this.observingShareControllerImpl === null) {
+      const hooks: ObservingShareHostHooks = {
+        displayName: (record: ObservingTargetRecord): string => this.observingShareName(record),
+        resolveLocation: (onDone: (snapshot: ObservingLocationSnapshot) => void): void =>
+          this.resolveObservingLocation(onDone),
+        flashHint: (text: string): void => this.flashHint(text),
+        publishState: (json: string): void => {
+          AppStorage.setOrCreate('stellariumObservingShareState', json)
+        },
+        setCardMounted: (mounted: boolean): void => { this.observingShareCardMounted = mounted },
+        isCardReady: (): boolean => this.observingShareCardReady
       }
-      if (imagePath.length === 0) {
-        model.useFallbackResource = true
-        this.continueObservingShare(observed, hero, saveOnly, fixedPath, requestId, token)
-        return
-      }
-      // 沙箱路径直接交给 Image 在离屏快照中可能静默失败；先解码为 PixelMap。
-      this.hostObservingSharePort.decodeImage(imagePath, 1080, 2160).then((pixelMap: image.PixelMap) => {
-        if (token !== this.observingShareRenderToken) {
-          this.hostObservingSharePort.releasePixelMap(pixelMap)
-          return
-        }
-        model.backgroundPixelMap = pixelMap
-        model.useFallbackResource = false
-        hilog.info(0x0000, 'StellariumArkUI', '[observing-share] hero decoded')
-        this.continueObservingShare(observed, hero, saveOnly, fixedPath, requestId, token)
-      }).catch((error: Error) => {
-        if (token !== this.observingShareRenderToken) return
-        hilog.warn(0x0000, 'StellariumArkUI', '[observing-share] hero decode failed path=%{public}s error=%{public}s',
-          imagePath, String(error))
-        model.useFallbackResource = true
-        this.continueObservingShare(observed, hero, saveOnly, fixedPath, requestId, token)
-      })
-    })
-  }
-
-  // 小二维码：应用市场下载入口（与「关于」面板同源）。失败只隐藏下载行，不影响导入码。
-  private generateObservingDownloadQr(token: number, onDone: () => void): void {
-    if (OFFLINE_APPGALLERY_BUILD || token !== this.observingShareRenderToken) {
-      onDone()
-      return
+      this.observingShareControllerImpl = new ObservingShareController()
+      this.observingShareControllerImpl.attach(this.hostObservingSharePort, this.commandPort(),
+        () => selectObservingShareTargets(this.obsListStore.records, this.obsListStore.heroKey),
+        this.observingShareCard, hooks)
     }
-    this.hostObservingSharePort.generateQr(APPGALLERY_APP_URL, 146).then((pixelMap: image.PixelMap) => {
-      if (token !== this.observingShareRenderToken) {
-        this.hostObservingSharePort.releasePixelMap(pixelMap)
-        onDone()
-        return
-      }
-      this.observingShareCard.downloadQrPixelMap = pixelMap
-      onDone()
-    }).catch((error: Error) => {
-      hilog.warn(0x0000, 'StellariumArkUI',
-        '[observing-share] download QR failed: %{public}s', String(error))
-      onDone()
-    })
-  }
-
-  private continueObservingShare(observed: ObservingTargetRecord[], hero: ObservingTargetRecord,
-    saveOnly: boolean, fixedPath: boolean, requestId: string, token: number): void {
-    if (token !== this.observingShareRenderToken) return
-    const model = this.observingShareCard
-    this.resolveObservingLocation((location: ObservingLocationSnapshot) => {
-      if (token !== this.observingShareRenderToken) return
-      hilog.info(0x0000, 'StellariumArkUI', '[observing-share] location=%{public}s',
-        location.name.length > 0 ? location.name : '(unknown)')
-      this.fillObservingShareModel(observed, hero, location)
-      const qr = buildObservingQrContent(observed, hero.key, I18n.t('obs_share_title'))
-      if (qr.truncated) {
-        model.qrPartialText = I18n.format('obs_qr_partial', [
-          qr.included.toString(), qr.total.toString(), QR_MAX_CUSTOM_TARGETS.toString()
-        ])
-      }
-      this.hostObservingSharePort.generateQr(qr.content, 292).then((qrPixelMap: image.PixelMap) => {
-        if (token !== this.observingShareRenderToken) {
-          this.hostObservingSharePort.releasePixelMap(qrPixelMap)
-          return
-        }
-        model.qrPixelMap = qrPixelMap
-        model.qrFailed = false
-        this.generateObservingDownloadQr(token, () => {
-          if (token !== this.observingShareRenderToken) return
-          setTimeout(() => { this.captureObservingShareCard(saveOnly, fixedPath, requestId, token) }, 240)
-        })
-      }).catch((error: Error) => {
-        if (token !== this.observingShareRenderToken) return
-        hilog.warn(0x0000, 'StellariumArkUI', '[observing-share] QR failed: %{public}s', String(error))
-        model.qrFailed = true
-        this.generateObservingDownloadQr(token, () => {
-          if (token !== this.observingShareRenderToken) return
-          setTimeout(() => { this.captureObservingShareCard(saveOnly, fixedPath, requestId, token) }, 240)
-        })
-      })
-    })
+    return this.observingShareControllerImpl
   }
 
   private pickObservingHeroImage(key: string): void {

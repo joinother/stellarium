@@ -1,5 +1,18 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-06] 观测分享控制器抽取（§15.4 切片 3 / §16.3.6）
+
+- **修改文件：** `harmonyos/ets-source/capability/ObservingShareController.ets`（新增）、`bridge/ObservingSharePort.ets`、`pages/MainWindowNativeNode.ets`、`scripts/test-ohos-observing-share-controller.mjs`（新增）、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 新增 `ObservingShareController`：持有 render token、`rendering` 标志、35s 看门狗（`watchdogMs` 可注入），编排“hero 捕获/素材回退 → 地点快照 → 视图模型 → QR → 隐藏卡快照 → PNG → 分享/保存”。只依赖 `ObservingSharePort`、`CommandPort` 与 `common/derive` 纯函数。
+  2. 宿主 `MainWindowNativeNode` 删除约 450 行编排（capture/render/asset/QR/capture-card），只保留 `HostObservingSharePort`、`ObservingShareHostHooks`（显示名/地点/toast/CLI 状态/卡片挂载）与 `onReady` 快照卡；原生捕获改用 `CommandPort.requestLongRunning()`（300×100ms）。
+  3. `ObservingSharePort` 增加 `resolveDetailAsset` / `ensureDir` / `fileSize` / `pruneShareCache`，把 fileIo 与资源解析留在宿主适配器，控制器不再 import fileIo/UI 上下文。
+  4. 新增 fake port 单测 5 项：固定路径导出与卡片挂载/卸载、重入拒绝、无记录、原生捕获失败后的素材兜底、QR 失败仍导出。
+- **修改原因：** §15.4 切片 3 与 §16.3.6：分享编排长期集中在宿主单体，难以单测与复用；本次把流程与状态机下沉，宿主只做接线。
+- **构建结果：** ArkTS-only `assembleHap` BUILD SUCCESSFUL（49s，签名 HAP 821.8 MB）；已覆盖安装到 192.168.3.95:36717。
+- **验证结果：** `node --test scripts/test-ohos-observing-share-controller.mjs` 5/5；`test-ohos-observing-list.mjs` 17/17；UI 契约（116 静态 id / 45 动态前缀 / 165 锚点 / 377 文件）、i18n、隐私产物检查通过。真机分享冒烟仍受冷启动 `BUSSINESS_THREAD_BLOCK_6S` 阻塞（KNOWN-ISSUES），待启动问题解决后补测完整分享/保存/CLI 导出。
+- **备注：** §16 剩余 3 项均需真机验收：16.2.2 QR 静区模块数、16.2.4 自定义目标准星（C++ 离屏绘制）、16.2.5 卫星判定兜底。
+
 ## [2026-12-06] 观测分享卡：隐藏卡按需挂载
 
 - **修改文件：** `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`panels/share/ObservingShareCard.ets`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。

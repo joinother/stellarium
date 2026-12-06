@@ -1,6 +1,6 @@
 # 观测列表 · 观测记录与分享设计（OBSERVING-LIST-RECORD-SHARE）
 
-- **状态：** 第 2.3.1 版（2026-12-06 代码走查）。S1–S4 已落地并完成真机验收（1080×2160、双二维码、模拟时间、卫星轨迹、二维码去内黑框）。§15 实现架构与 §16 走查发现/优化清单作为后续维护契约；§16.0 记录执行进度（22 项中 18 项已修，剩 4 项）。
+- **状态：** 第 2.3.1 版（2026-12-06 代码走查）。S1–S4 已落地并完成真机验收（1080×2160、双二维码、模拟时间、卫星轨迹、二维码去内黑框）。§15 实现架构与 §16 走查发现/优化清单作为后续维护契约；§16.0 记录执行进度（22 项中 19 项已修，剩 3 项）。
 - **日期：** 2026-10-24（首版）；2026-12-06 走查更新
 - **代码基线：** 2026-12-06（分享卡 v2.3.1 已提交 `f56b9f7763`，导入解析 `d7cf8b9c5d`，A4 原生捕获异步化 `274ae85482`）
 - **需求来源：** 用户 2026-10-09 口述——观测列表页签分离、已观测时间戳标记、导出本次观测记录（截图分享 + JSON）、分享图片模板（主目标贴图/用户上传图 + 记录列表 + 地点坐标 + 二维码）、复制列表、一键清空观测时间、新增自定义目标、赤道/时角坐标输入（不接受地平坐标）。
@@ -775,7 +775,7 @@ ObservingListStore.records
 
 **架构债与薄弱点：**
 
-- **编排仍在宿主单体**：分享管线约 470 行集中在 `MainWindowNativeNode`，`ObservingListController` 目前只做 `convertCoords`，与 §8.6 最初设计的“控制器装配模型”不一致。宿主继续膨胀会使分享流程难以单测、难以复用。
+- **编排已收敛（2026-12-06）**：分享管线约 470 行已迁入 `capability/ObservingShareController.ets`，宿主只保留 `HostObservingSharePort`、HostHooks 与快照卡挂载；fake port 单测覆盖成功/QR 失败/无记录/素材兜底/重入。
 - **顺序有两套实现**：宿主按真实 `observedAt` 排序/选 hero，纯函数 `orderedObservingRecords()` 按有效时间（模拟记录用 `observedJd`）；QR 与分享卡可能不一致（见 §16.1）。
 - **导入缺少引擎解析**：桌面 `designation` 未回引擎解析，已知目标可能重复/元数据缺失（见 §16.3）。
 - **native 捕获无互斥（A4 已修）**：已改为请求级 `requestId`、独立输出文件、结果表/运行集合与 capture-only 原子互斥；捕获移到 Qt 命令泵执行，不再在 ArkTS 业务线程阻塞（见 §16.1.4/§16.2.10）。
@@ -796,7 +796,7 @@ ObservingListStore.records
 
 1. **纯逻辑统一（不改结构，已完成 2026-12-06）**：宿主选择 hero/rows 改用 `observedRecordsSorted()`/`observedEffectiveEpoch()`；`qrKnownObject()` 处理手动坐标。补“实时较晚 + 模拟较早”和“已知目标手动坐标 QR 往返”测试。对应 §16.1.1/§16.1.2。
 2. **纯视图模型抽取（已完成 2026-12-06）**：新增 `buildObservingShareViewModel()`，宿主只把结果赋给 `ObservingShareCardModel`；真机分享冒烟。此片为控制器铺路，不改变行为。
-3. **Controller 抽取（未开始）**：建立 `ObservingShareController` 与 fake port 测试（成功/QR 失败/超时/无观测记录），宿主删除编排代码，只留 hooks；真机 A/B 分享、保存、CLI 导出。
+3. **Controller 抽取（已完成 2026-12-06）**：建立 `ObservingShareController` 与 fake port 测试（成功/QR 失败/超时/无观测记录），宿主删除编排代码，只留 hooks；真机 A/B 分享、保存、CLI 导出。
 4. **导入解析（已完成 2026-12-06）**：`ObservingListController.resolveImportedRecords()`；导入改异步 busy 状态；验证 `M 31` 与本地 `Andromeda Galaxy` 合并、元数据补齐。
 5. **Native/生命周期（A4 部分完成）**：`captureSkyHero` 已增加 `requestId`、独立文件名、native 互斥与 Qt 命令泵异步执行（2026-12-06）；隐藏卡按需挂载（或评估 `createFromBuilder`）与平板/折叠屏、低端机耗时仍待做。冷启动期间并发导出仍应避免与原生启动阻塞叠加（见 KNOWN-ISSUES 启动 AppFreeze 条目）。
 
@@ -821,12 +821,12 @@ ObservingListStore.records
 |---|---|---|---|
 | 1. 纯逻辑统一 | 16.1.1、16.1.2 | 已修 | `f56b9f7763`；宿主统一走 `selectObservingShareTargets()`；QR 已知目标手动坐标走 `qrCustomObject()`；单测覆盖 |
 | 2. 纯视图模型抽取 | §15.4-2 | 已修 | 新增 `common/derive/observingShare.ets`；宿主只赋值视图模型；单测覆盖 |
-| 3. Controller 抽取 | §15.4-3、16.3.6 | 未开始 | 计划新增 `ObservingShareController`，宿主删除约 450 行编排 |
+| 3. Controller 抽取 | §15.4-3、16.3.6 | 已修 | 新增 `capability/ObservingShareController.ets`；宿主只留端口/HostHooks/快照卡；fake port 单测 5/5 |
 | 4. 导入解析 | 16.1.3、16.3.1 | 已修 | `d7cf8b9c5d`；逐条 `listMatchingObjects` 解析并按 key 去重 |
 | 5. Native/生命周期 | 16.1.4、16.1.6、16.2.9、16.2.10 | 已修 | `274ae85482` + 后续提交；请求级文件、Qt 命令泵异步、互斥、8×20ms 预热、非卫星隐藏轨道线；隐藏卡仅渲染期间挂载 |
 | 附加：P1/P3 清单 | 16.1.5、16.2.1、16.2.3、16.2.6、16.2.7、16.2.8、16.3.2–16.3.5 | 已修 | 本批；逆地理超时、QR 归一化失败占位、超预算兜底、失败文案、类型本地化、行名收缩、titleText 清理、缓存保留 10 个、分享标题/过滤器 i18n；详见 CHANGELOG |
 
-**统计：** §16 共 22 项，18 项已修、4 项开放。按 §16.4 优先级：P0 5/5，P1 3/4（16.2.2 开放），P2 5/7（16.2.4、16.2.5 开放），P3 5/6（16.3.6 归入切片 3）。
+**统计：** §16 共 22 项，19 项已修、3 项开放。按 §16.4 优先级：P0 5/5，P1 3/4（16.2.2 开放），P2 5/7（16.2.4、16.2.5 开放），P3 6/6。
 
 ### 16.1 高风险
 
@@ -863,15 +863,15 @@ ObservingListStore.records
 | 16.3.3（已修） | `ObservingShareStore.titleText` / `fillObservingShareModel()` | `titleText` 写入但卡片未渲染（右上角已改 App 图标） | 删除字段或用于无障碍描述 |
 | 16.3.4（已修） | `captureObservingShareCard()` 缓存文件 | UI 分享文件名精确到分钟，重复分享覆盖；旧文件不清理 | 定期清理 `cacheDir/observing-share` 或使用带 requestId 的文件名并保留最近 N 个 |
 | 16.3.5（已修） | `HostObservingSharePort.sharePng()` / `savePngAs()` | 系统分享标题硬编码 `'Stellarium observing log'`；保存过滤器 `'PNG 图片|.png'` 为中文 | 改用 i18n 键，避免英文界面出现中文过滤器 |
-| 16.3.6 | `ObservingListController` | 目前只有 `convertCoords`，分享装配仍在宿主 | 新建 `ObservingShareController`（依赖 `ObservingSharePort` + 纯函数），宿主只做接线；与 §15.3 的架构债一起处理 |
+| 16.3.6（已修） | `ObservingListController` | 目前只有 `convertCoords`，分享装配仍在宿主 | 新建 `ObservingShareController`（依赖 `ObservingSharePort` + 纯函数），宿主只做接线；与 §15.3 的架构债一起处理 |
 
 ### 16.4 建议处理顺序
 
 1. **P0（先修正确性/竞态）——5/5 已完成**：16.1.1 有效时间排序（A1）、16.1.2 QR 手动坐标（A1）、16.1.3 导入解析（A3）、16.1.4 native 互斥（A4）、16.1.6 非卫星轨道线（A4）。
 2. **P1（扫描/稳定性）——3/4 已完成**：16.2.1 逆地理编码超时、16.2.3 归一化失败回退、16.1.5 宽屏隐藏卡已修；16.2.2 静区模块数仍开放。
 3. **P2（体验/一致性）——5/7 已完成**：16.2.10（A4）、16.2.6 QR 超预算兜底、16.2.7 失败文案、16.2.8 类型本地化、16.2.9 隐藏卡按需挂载已修；16.2.4 自定义目标准星、16.2.5 卫星判定仍开放。
-4. **P3（清理）——5/6 已完成**：16.3.1 导入去重（A3）、16.3.2 行名收缩、16.3.3 titleText 清理、16.3.4 分享缓存命名/保留 10 个、16.3.5 分享标题/过滤器 i18n 已修；16.3.6 分享控制器抽取归入 §15.4 切片 3，仍开放。
+4. **P3（清理）——6/6 已完成**：16.3.1 导入去重（A3）、16.3.2 行名收缩、16.3.3 titleText 清理、16.3.4 分享缓存命名/保留 10 个、16.3.5 分享标题/过滤器 i18n、16.3.6 分享控制器抽取均已修。
 
-**下一步建议：** §15.4 切片 2 已完成；继续切片 3（`ObservingShareController` 抽取，覆盖 16.3.6），并处理剩余 16.2.2 静区、16.2.4 目标准星、16.2.5 卫星判定。
+**下一步建议：** §15.4 切片 1–5 全部完成；§16 只剩 16.2.2 静区、16.2.4 自定义目标准星、16.2.5 卫星判定，均需真机扫码/视觉验收。
 
 新增回归建议：`test-ohos-observing-list.mjs` 增加“实时较晚 + 模拟较早”的分享排序、已知目标手动坐标 QR 往返、桌面 `designation` 导入去重、QR 静区模块数边界；真机增加平板/折叠屏隐藏卡与低密度 QR 压缩扫码。

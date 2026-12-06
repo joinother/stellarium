@@ -20,6 +20,14 @@ export interface ObservingSharePort {
   releasePixelMap(pixelMap: image.PixelMap | undefined): void
   // 应用 cacheDir（分享图/JSON 固定缓存路径的根）。
   cacheDir(): string
+  // 解析 Stellarium 资源相对路径为沙箱绝对路径；不存在返回 ''。
+  resolveDetailAsset(relativePath: string): Promise<string>
+  // 确保目录存在（分享缓存）。
+  ensureDir(path: string): void
+  // 文件字节数；失败返回 0。
+  fileSize(path: string): number
+  // 只保留最近 keepCount 个 observing-share-*.png；keepPath 不参与删除。
+  pruneShareCache(dir: string, keepPath: string, keepCount: number): void
   sharePng(path: string, fileName: string, onDone: (ok: boolean) => void): void
   savePngAs(path: string, fileName: string, onDone: (result: MediaSaveResult) => void): void
   deleteFile(path: string): void
