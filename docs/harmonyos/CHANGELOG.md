@@ -1,5 +1,18 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-06] 观测列表导入：桌面 designation 回引擎解析
+
+- **修改文件：** `harmonyos/ets-source/capability/ObservingListController.ets`、`pages/MainWindowNativeNode.ets`、`capability/I18n.ets`、`scripts/test-ohos-observing-list.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. `ObservingListController.resolveImportedRecords()`：逐条用 `listMatchingObjects` 解析桌面 `designation`，精确命中（catalogId / 英文名 / 本地化名）时改写为引擎规范英文名、`catalogId`、`objectType/objectTypeI18n` 与本地化显示名；解析失败保留原 designation，不阻塞导入。
+  2. 解析后按 `key` 去重，重复项计入 `obs_import_skipped`；桥不可达时原样返回。
+  3. 宿主 `applyObservingImportText()` 改为异步：先显示 `obs_import_resolving`，再执行合并/替换；新增 10 语言文案。
+  4. 单测新增“M 31 → Andromeda Galaxy + 去重 + 未命中保留”用例。
+- **修改原因：** 2026-12-06 分享卡走查 16.1.3：桌面 `designation` 直接作为 key，导致本地已有 `Andromeda Galaxy` 时导入 `M 31` 产生重复记录、元数据与分享名称不完整。
+- **构建结果：** BUILD SUCCESSFUL（ArkTS-only，hvigor `assembleHap` 1 min 1 s，装机启动成功）。
+- **验证结果：** `node --test scripts/test-ohos-observing-list.mjs` 14/14；解析映射、去重与未命中保留由单测覆盖。真机完成构建/安装/启动；系统文件选择器导入的端到端走查未完成（测试文件未在 picker 中定位），后续补做。
+- **备注：** 解析为逐条异步查询，长列表会分片让出主线程；桥不可达时保持旧行为（不解析）。
+
 ## [2026-12-06] 弹窗模板抽取（目镜样式）+ 观测弹窗不透明化 + 自定义目标备注多行
 
 - **修改文件：** `harmonyos/ets-source/common/ui/ModalDialog.ets`（新增）、`panels/panels/ObservingPanel.ets`、`panels/telescope/OcularEquipmentForm.ets`、`panels/panels/OcularsPanel.ets`、`panels/panels/SatellitesPanel.ets`、`panels/layers/LayerPresetTab.ets`、`panels/layers/ObservationAidBlock.ets`、`docs/harmonyos/specs/MODAL-DIALOG-TEMPLATE.md`（新增）、`docs/harmonyos/CHANGELOG.md`。

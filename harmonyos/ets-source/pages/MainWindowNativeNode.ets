@@ -11048,29 +11048,39 @@ export struct WindowNativeNode {
 
   // 导入 JSON：格式检测与对象逆映射在纯函数，宿主负责 picker/扫码、合并策略与提示。
   private applyObservingImportText(text: string, mode: string): void {
+    let parsed: ObservingImportResult
     try {
-      const parsed: ObservingImportResult = parseObservingImportText(text)
-      if (!parsed.ok) {
-        this.flashHint(parsed.error === 'newer_version' ? I18n.t('obs_import_newer') : I18n.t('obs_import_failed'))
-        return
-      }
-      const imported = parsed.records
-      if (mode === 'replace') {
-        const heroKey = parsed.heroKey.length > 0 && imported.some((record: ObservingTargetRecord) =>
-          record.key === parsed.heroKey) ? parsed.heroKey : ''
-        this.obsListStore.replaceAll(imported, heroKey)
-      } else {
-        const merged = mergeImportedRecords(this.obsListStore.records, imported)
-        const currentHero = this.obsListStore.heroKey
-        const heroExists = currentHero.length > 0 && merged.some((record: ObservingTargetRecord) =>
-          record.key === currentHero)
-        this.obsListStore.replaceAll(merged, heroExists ? currentHero : parsed.heroKey)
-      }
-      const suffix = parsed.skipped > 0 ? '，' + I18n.format('obs_import_skipped', [parsed.skipped.toString()]) : ''
-      this.flashHint(I18n.format('obs_imported', [imported.length.toString()]) + suffix)
+      parsed = parseObservingImportText(text)
     } catch (_e) {
       this.flashHint(I18n.t('obs_import_failed'))
+      return
     }
+    if (!parsed.ok) {
+      this.flashHint(parsed.error === 'newer_version' ? I18n.t('obs_import_newer') : I18n.t('obs_import_failed'))
+      return
+    }
+    this.flashHint(I18n.t('obs_import_resolving'))
+    this.observingListCtl().resolveImportedRecords(parsed.records,
+      (imported: ObservingTargetRecord[], _resolvedCount: number, skippedByResolver: number) => {
+        try {
+          if (mode === 'replace') {
+            const heroKey = parsed.heroKey.length > 0 && imported.some((record: ObservingTargetRecord) =>
+              record.key === parsed.heroKey) ? parsed.heroKey : ''
+            this.obsListStore.replaceAll(imported, heroKey)
+          } else {
+            const merged = mergeImportedRecords(this.obsListStore.records, imported)
+            const currentHero = this.obsListStore.heroKey
+            const heroExists = currentHero.length > 0 && merged.some((record: ObservingTargetRecord) =>
+              record.key === currentHero)
+            this.obsListStore.replaceAll(merged, heroExists ? currentHero : parsed.heroKey)
+          }
+          const skipped = parsed.skipped + skippedByResolver
+          const suffix = skipped > 0 ? '，' + I18n.format('obs_import_skipped', [skipped.toString()]) : ''
+          this.flashHint(I18n.format('obs_imported', [imported.length.toString()]) + suffix)
+        } catch (_e) {
+          this.flashHint(I18n.t('obs_import_failed'))
+        }
+      })
   }
 
   private importObservingJsonFromFile(mode: string): void {

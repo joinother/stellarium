@@ -13,6 +13,7 @@ const modules = [
   'common/derive/observing.ets',
   'common/derive/skycult.ets',
   'common/derive/observingExport.ets',
+  'capability/ObservingListController.ets',
 ];
 const stripImports = (source) => source
   .replace(/import\s+\{[\s\S]*?\}\s+from\s+'[^']+'/g, '')
@@ -252,6 +253,36 @@ test('QR keeps recorded manual coordinates for known targets', () => {
   assert.equal(objects[0].ra, m.raHoursToHms(0.7125))
   assert.equal(objects[0].dec, m.decDegreesToDms(41.27))
 })
+
+test('import resolver maps desktop designations to engine names and dedupes', async () => {
+  const controller = new m.ObservingListController();
+  controller.attachPort({
+    requestWhenReady(_name, payload, onOk, onFailure) {
+      if (payload.startsWith('M 31|')) {
+        onOk({
+          ok: true, keys: ['Andromeda Galaxy'], ids: ['M 31'],
+          typeIds: ['galaxy'], types: ['星系'], items: ['仙女座星系'],
+        });
+      } else {
+        onFailure({ ok: false });
+      }
+    },
+  });
+  const imported = [
+    legacy('M 31', { designation: 'M 31', englishName: 'M 31' }),
+    legacy('M 31', { designation: 'M 31', englishName: 'M 31' }),
+    legacy('NGC 9999', { designation: 'NGC 9999', englishName: 'NGC 9999' }),
+  ];
+  const result = await new Promise((resolve) => controller.resolveImportedRecords(imported,
+    (records, resolved, skipped) => resolve({ records, resolved, skipped })));
+  assert.equal(result.resolved, 2);
+  assert.equal(result.skipped, 1);
+  assert.equal(result.records.length, 2);
+  assert.equal(result.records[0].key, 'Andromeda Galaxy');
+  assert.equal(result.records[0].catalogId, 'M 31');
+  assert.equal(result.records[0].displayName, '仙女座星系');
+  assert.equal(result.records[1].key, 'NGC 9999');
+});
 
 test('QR content keeps known targets minimal and caps custom targets at 3', () => {
   const observed = [];
