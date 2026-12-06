@@ -1,5 +1,14 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-06] 观测分享卡：卫星类型引擎兜底（§16.2.5）
+
+- **修改文件：** `harmonyos/ets-source/capability/ObservingShareController.ets`、`scripts/test-ohos-observing-share-controller.mjs`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 主图捕获前，若记录的 `objectType/objectTypeI18n` 快照没有“人造”标记，且目标不是自定义/手动坐标记录，则用 `listMatchingObjects` 按名称查询一次引擎；只在该名称**精确命中**且其 `typeIds` 含 `satellite`/`artificial` 时把 `satellite=true` 传给 `captureObservingHero`。查询失败或未命中保持 `false`，不阻塞素材兜底。
+- **修改原因：** §16.2.5：导入/旧记录可能缺少类型快照，卫星会被按普通目标取景（没有 30° FOV、轨道线和 `forceVisibleOrbit`）。
+- **构建结果：** ArkTS-only `assembleHap` BUILD SUCCESSFUL（47s，签名 HAP 821.8 MB）。
+- **验证结果：** `node --test scripts/test-ohos-observing-share-controller.mjs` 6/6（新增“快照无类型 + 引擎返回 satellite → payload.satellite=true”用例）；17/17 观测列表单测、UI 契约、i18n、隐私检查通过。真机分享冒烟仍受冷启动 AppFreeze 阻塞。
+- **备注：** §16 剩余 2 项：16.2.2 QR 静区模块数、16.2.4 自定义目标准星，均需真机扫码/视觉验收。
+
 ## [2026-12-06] 观测分享控制器抽取（§15.4 切片 3 / §16.3.6）
 
 - **修改文件：** `harmonyos/ets-source/capability/ObservingShareController.ets`（新增）、`bridge/ObservingSharePort.ets`、`pages/MainWindowNativeNode.ets`、`scripts/test-ohos-observing-share-controller.mjs`（新增）、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。

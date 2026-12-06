@@ -151,6 +151,29 @@ test('controller exports a fixed-path PNG and unmounts the card', async () => {
   assert.ok(port.qrTexts.length >= 1)
 })
 
+test('controller resolves satellite type through the engine when the snapshot lacks it', async () => {
+  const iss = legacy('ISS (ZARYA)', {
+    englishName: 'ISS (ZARYA)', displayName: '国际空间站', objectType: '', objectTypeI18n: '',
+  })
+  const port = makePort()
+  const hooks = makeHooks()
+  let capturePayload = null
+  const commands = makeCommands({
+    requestInteractive: (_n, _p, onOk) => onOk({
+      ok: true, keys: ['ISS (ZARYA)'], ids: ['25544'], typeIds: ['satellite'],
+    }),
+    requestLongRunning: (_n, payload, onOk) => {
+      capturePayload = JSON.parse(payload)
+      onOk({ ok: true, path: '/tmp/hero.png', fovDegrees: 1 })
+    },
+  })
+  const controller = makeController({ observed: [iss], hero: iss }, port, commands, hooks, makeModel())
+  controller.render(true, true, 'req-sat')
+  await waitFor(() => hooks.states.length > 0)
+  assert.equal(capturePayload.satellite, true)
+  assert.equal(capturePayload.name, 'ISS (ZARYA)')
+})
+
 test('controller rejects a second render while one is running', () => {
   const port = makePort({ decodeImage: () => new Promise(() => {}) })
   const hooks = makeHooks()

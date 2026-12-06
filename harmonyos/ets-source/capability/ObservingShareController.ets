@@ -189,33 +189,60 @@ export class ObservingShareController {
     payload['jd'] = jd
     // 只把“人造卫星”走卫星取景；月球等自然卫星的 objectType 是“卫星”，
     // 若按“卫星”匹配会被误判为点状目标并叠加准星/轨道线。
-    const satellite = hero.objectType.includes('人造') || hero.objectTypeI18n.includes('人造') ||
+    const snapshotSatellite = hero.objectType.includes('人造') || hero.objectTypeI18n.includes('人造') ||
       hero.objectType.toLowerCase().includes('artificial')
-    payload['satellite'] = satellite
-    if (hero.custom || hero.hasManualCoords) {
-      payload['name'] = ''
-      payload['raHours'] = hero.raHours
-      payload['decDegrees'] = hero.decDegrees
-    } else {
-      const name = hero.englishName.length > 0 ? hero.englishName
-        : (hero.displayName.length > 0 ? hero.displayName : hero.key)
-      payload['name'] = name
+    const targetName = hero.englishName.length > 0 ? hero.englishName
+      : (hero.displayName.length > 0 ? hero.displayName : hero.key)
+    const proceed = (satellite: boolean): void => {
+      payload['satellite'] = satellite
+      if (hero.custom || hero.hasManualCoords) {
+        payload['name'] = ''
+        payload['raHours'] = hero.raHours
+        payload['decDegrees'] = hero.decDegrees
+      } else {
+        payload['name'] = targetName
+      }
+      // 300×100ms≈30s：native 捕获在宿主 35s 看门狗前收口。
+      this.requireCommands().requestLongRunning('captureObservingHero', JSON.stringify(payload),
+        (r: StellariumBridgeResponse) => {
+          const path = r.path !== undefined && r.path !== null ? String(r.path) : ''
+          hilog.info(0x0000, 'StellariumArkUI',
+            '[observing-share] capture result ok=true path=%{public}s fov=%{public}s',
+            path, r.fovDegrees !== undefined ? String(r.fovDegrees) : '-')
+          onDone(port.fileExists(path) ? path : '')
+        },
+        (r: StellariumBridgeResponse) => {
+          hilog.info(0x0000, 'StellariumArkUI',
+            '[observing-share] capture unavailable error=%{public}s',
+            r.error !== undefined ? String(r.error) : '(none)')
+          onDone('')
+        }, undefined, 300)
     }
-    // 300×100ms≈30s：native 捕获在宿主 35s 看门狗前收口。
-    this.requireCommands().requestLongRunning('captureObservingHero', JSON.stringify(payload),
-      (r: StellariumBridgeResponse) => {
-        const path = r.path !== undefined && r.path !== null ? String(r.path) : ''
-        hilog.info(0x0000, 'StellariumArkUI',
-          '[observing-share] capture result ok=true path=%{public}s fov=%{public}s',
-          path, r.fovDegrees !== undefined ? String(r.fovDegrees) : '-')
-        onDone(port.fileExists(path) ? path : '')
-      },
-      (r: StellariumBridgeResponse) => {
-        hilog.info(0x0000, 'StellariumArkUI',
-          '[observing-share] capture unavailable error=%{public}s',
-          r.error !== undefined ? String(r.error) : '(none)')
-        onDone('')
-      }, undefined, 300)
+    if (snapshotSatellite) {
+      proceed(true)
+      return
+    }
+    if (hero.custom || hero.hasManualCoords || targetName.length === 0) {
+      proceed(false)
+      return
+    }
+    // 导入/旧记录可能没有“人造”类型快照：按名称问一次引擎，只认可精确命中（§16.2.5）。
+    this.requireCommands().requestInteractive('listMatchingObjects', targetName, (r: StellariumBridgeResponse) => {
+      proceed(this.engineTypeIsSatellite(r, targetName))
+    }, () => { proceed(false) })
+  }
+
+  private engineTypeIsSatellite(r: StellariumBridgeResponse, targetName: string): boolean {
+    if (r.ok !== true || r.keys === undefined) return false
+    const types = r.typeIds !== undefined ? r.typeIds : r.types
+    if (types === undefined) return false
+    for (let index = 0; index < r.keys.length; index++) {
+      if (r.keys[index].toLowerCase() !== targetName.toLowerCase()) continue
+      if (types[index] === undefined) return false
+      const type = String(types[index]).toLowerCase()
+      return type.includes('satellite') || type.includes('artificial')
+    }
+    return false
   }
 
   // 素材兜底链：用户上传 > 行星艺术图 > DSO 贴图 > fallback > 渐变。
