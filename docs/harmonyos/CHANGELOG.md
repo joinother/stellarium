@@ -1,5 +1,16 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-06] 观测分享卡：隐藏卡按需挂载
+
+- **修改文件：** `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`panels/share/ObservingShareCard.ets`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. `ObservingShareCard` 增加 `onReady` 回调（`aboutToAppear` 触发）；宿主新增 `@State observingShareCardMounted`，只在 `renderObservingShareCard()` 开始时置 true，分享成功/失败后置 false。
+  2. 常驻的 1080×2160 隐藏卡不再参与每次布局/合成；`componentSnapshot` 前通过 `onReady` 就绪标志，未就绪时 100ms×5 重试，仍失败才走既有失败收口。
+- **修改原因：** §16.2.9：隐藏分享卡常驻根 Stack，含两层全屏渐变、文本与图标，低端机启动/常驻渲染有额外开销；宽屏设备还存在被看到的旧风险（§16.1.5 已先把位置改为 `100000px`）。
+- **构建结果：** ArkTS-only `assembleHap` BUILD SUCCESSFUL（49s，签名 HAP 821.8 MB）；已覆盖安装到 192.168.3.95:36717，屏幕常亮已开启。
+- **验证结果：** `node --test scripts/test-ohos-observing-list.mjs` 17/17；UI 契约、i18n、隐私产物检查通过。真机分享冒烟仍受冷启动 `BUSSINESS_THREAD_BLOCK_6S`（KNOWN-ISSUES）阻塞，待启动问题解决后补测挂载/卸载与快照时序。
+- **备注：** §16 剩余 4 项：16.2.2 QR 静区模块数、16.2.4 自定义目标准星、16.2.5 卫星判定、16.3.6/§15.4 切片 3 的 `ObservingShareController` 抽取。
+
 ## [2026-12-06] 观测分享卡：纯视图模型抽取 + P1/P3 清单收敛
 
 - **修改文件：** `harmonyos/ets-source/common/derive/observingShare.ets`（新增）、`common/derive/observingExport.ets`、`pages/MainWindowNativeNode.ets`、`panels/share/ObservingShareCard.ets`、`state/ObservingShareStore.ets`、`capability/I18n.ets`、`scripts/test-ohos-observing-list.mjs`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。

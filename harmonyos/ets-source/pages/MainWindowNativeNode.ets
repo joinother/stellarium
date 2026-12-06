@@ -1818,6 +1818,9 @@ export struct WindowNativeNode {
     new HostObservingSharePort(this.hostMediaPort, this.hostPlatformPort)
   @State private observingShareCard: ObservingShareCardModel = new ObservingShareCardModel()
   private observingShareRendering: boolean = false
+  // 隐藏分享卡仅在渲染期间挂载，避免常驻布局/合成开销（§16.2.9）。
+  @State private observingShareCardMounted: boolean = false
+  private observingShareCardReady: boolean = false
   // 每次分享渲染的令牌：看门狗/迟到回调只允许当前令牌收口，避免旧管线复位新渲染。
   private observingShareRenderToken: number = 0
   // 统一 UI 偏好持久化（Preferences 端口在 aboutToAppear 注入）。
@@ -11304,6 +11307,7 @@ export struct WindowNativeNode {
     this.releaseObservingShareQr()
     this.releaseObservingShareHero()
     this.observingShareRendering = false
+    this.observingShareCardMounted = false
     hilog.warn(0x0000, 'StellariumArkUI', '[observing-share] render failed: %{public}s', error)
     if (fixedPath) {
       AppStorage.setOrCreate('stellariumObservingShareState', JSON.stringify({
@@ -11356,7 +11360,8 @@ export struct WindowNativeNode {
     }
   }
 
-  private captureObservingShareCard(saveOnly: boolean, fixedPath: boolean, requestId: string, token: number): void {
+  private captureObservingShareCard(saveOnly: boolean, fixedPath: boolean, requestId: string, token: number,
+    attempt: number = 0): void {
     if (token !== this.observingShareRenderToken) return
     const model = this.observingShareCard
     const now = new Date()
@@ -11380,6 +11385,7 @@ export struct WindowNativeNode {
         this.releaseObservingShareQr()
         this.releaseObservingShareHero()
         this.observingShareRendering = false
+        this.observingShareCardMounted = false
         if (fixedPath) {
           let bytes = 0
           try {
@@ -11408,7 +11414,16 @@ export struct WindowNativeNode {
         this.hostObservingSharePort.releasePixelMap(pixelMap)
         this.failObservingShare(fixedPath, requestId, String(error), token)
       })
-    }).catch((error: Error) => { this.failObservingShare(fixedPath, requestId, String(error), token) })
+    }).catch((error: Error) => {
+      // 隐藏卡按需挂载后，首次快照可能早于 onReady；短暂重试，仍失败才收口。
+      if (!this.observingShareCardReady && attempt < 5 && token === this.observingShareRenderToken) {
+        setTimeout(() => {
+          this.captureObservingShareCard(saveOnly, fixedPath, requestId, token, attempt + 1)
+        }, 100)
+        return
+      }
+      this.failObservingShare(fixedPath, requestId, String(error), token)
+    })
   }
 
   // 分享图管线：已观测记录 → hero → 题图 → 地点快照 → 文本装配 → QR → 快照 → PNG。
@@ -11438,6 +11453,9 @@ export struct WindowNativeNode {
     }
     const token = ++this.observingShareRenderToken
     this.observingShareRendering = true
+    // 渲染期间才挂载隐藏卡；onReady 后 componentSnapshot 才能按 id 取图。
+    this.observingShareCardReady = false
+    this.observingShareCardMounted = true
     // 看门狗：解码/快照/扫码任一环节的 Promise 不 settle 时，35s 后必定复位并回包，
     // 否则一次异常会让本次进程内所有后续分享都报 "already running"。
     // 冷启动后立即分享时，引擎就绪轮询 + 2160 高天图渲染可能超过 25s，故留出余量。
@@ -14164,14 +14182,19 @@ export struct WindowNativeNode {
           .accessibilityText(I18n.t('quick_red_light_hint'))
       }
 
-      // 观测记录分享卡：屏幕外挂载（position 移出可视区，不用 Visibility/opacity，
-      // 避免截出透明图），hitTestBehavior 关闭触摸，仅 componentSnapshot 按 id 取图。
-      ObservingShareCard({ model: this.observingShareCard })
-        .width('1080px').height('2160px')
-        // 屏幕外安全位置：不随设备宽度变化，宽屏/折叠屏也不会露出卡片（§16.1.5）。
-        .position({ x: '100000px', y: 0 })
-        .hitTestBehavior(HitTestMode.None)
-        .zIndex(-1)
+      // 观测记录分享卡：仅在分享渲染期间挂载（§16.2.9）。屏幕外定位避免截出透明图，
+      // hitTestBehavior 关闭触摸，仅 componentSnapshot 按 id 取图。
+      if (this.observingShareCardMounted) {
+        ObservingShareCard({
+          model: this.observingShareCard,
+          onReady: (): void => { this.observingShareCardReady = true }
+        })
+          .width('1080px').height('2160px')
+          // 屏幕外安全位置：不随设备宽度变化，宽屏/折叠屏也不会露出卡片（§16.1.5）。
+          .position({ x: '100000px', y: 0 })
+          .hitTestBehavior(HitTestMode.None)
+          .zIndex(-1)
+      }
 
     }
       .width('100%')

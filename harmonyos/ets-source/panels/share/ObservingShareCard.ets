@@ -11,6 +11,12 @@ import { ObservingShareRow } from '../../common/derive/observingShare'
 @Component
 export struct ObservingShareCard {
   @ObjectLink model: ObservingShareCardModel
+  // 仅分享渲染期间挂载；onAppear 通知宿主编排可以开始 componentSnapshot。
+  onReady: () => void = (): void => {}
+
+  aboutToAppear(): void {
+    this.onReady()
+  }
 
   onWillApplyTheme(_theme: Theme): void {
     // 分享图固定深空配色，不随夜间模式变化（对外分享的品牌一致性）。
