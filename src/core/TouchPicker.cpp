@@ -1005,11 +1005,11 @@ PickResult TouchPicker::pickAt(const StelCore* core, int xVp, int yVp, int skyW,
 				diagnostics.limitMag = core->getSkyDrawer()->getLimitMagnitude();
 				diagnostics.visibility = QStringLiteral("UNKNOWN");
 
-				// When a satellite renders an explicit marker without a photometric point,
-				// do not penalize its touch-pick score with an eclipsed mag=17 value so faint
-				// background stars cannot steal taps directly on the satellite marker.
+				// When a satellite renders an explicit marker or icon without a photometric point,
+				// do not penalize its touch-pick score with an eclipsed mag=99/17 value so faint
+				// background stars cannot steal taps directly on the satellite marker/icon.
 				// This is a local scoring clamp only; getPickState().magnitude stays photometric.
-				const double pickMag = (state.markerDrawn && !state.pointDrawn && !state.iconDrawn
+				const double pickMag = ((state.markerDrawn || state.iconDrawn) && !state.pointDrawn
 					&& state.hasMagnitude && state.magnitude > 3.5) ? 3.5 : state.magnitude;
 
 				addCandidate(candidates, ctx, core, object, screenVp, rVp, pickMag,

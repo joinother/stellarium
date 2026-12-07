@@ -1170,6 +1170,10 @@ QList<StelObjectP> Satellites::searchAround(const Vec3d& av, double limitFov, co
 		{
 			if (sat->isStationComplexMember() && sat->id != selectedId)
 				continue;
+			// In iconic mode, only pick icons that are actually visible after screen decluttering
+			// so culled background satellites never steal taps from visible icons or stars.
+			if (Satellite::iconicModeFlag && !sat->lastFrameOnScreen && sat->id != selectedId)
+				continue;
 			equPos = sat->XYZ;
 			equPos.normalize();
 			if (equPos[0]*v[0] + equPos[1]*v[1] + equPos[2]*v[2]>=cosLimFov)
@@ -5172,10 +5176,29 @@ void Satellites::draw(StelCore* core)
 		const Satellite* sat;
 		int spriteSize;
 	};
+	struct SatIconCandidate
+	{
+		const Satellite* sat;
+		QWeakPointer<Satellite> satRef;
+		Vec3d screenWin;
+		Vec3f color;
+		float alpha;
+		float radius;
+		float magSat;
+		float txtMag;
+		bool labelDrawn;
+		bool isSelected;
+		bool isStation;
+		bool transitSunMoon;
+		int rank;
+	};
 	QVector<SatLabelCandidate> labelCandidates;
 	labelCandidates.reserve(128);
 	QVector<SatMarkerCandidate> markerCandidates;
 	markerCandidates.reserve(128);
+	QVector<SatIconCandidate> iconCandidates;
+	if (Satellite::iconicModeFlag)
+		iconCandidates.reserve(256);
 	QVector<SatTransitDraw> transitDraws;
 	struct SatTrailCandidate
 	{
@@ -5240,8 +5263,12 @@ void Satellites::draw(StelCore* core)
 		}
 
 		const SatelliteRenderState st = sat->getRenderState(core, prj.data(), true, &frameCtx);
-		sat->lastFrameOnScreen = st.projectable
-			&& (st.pointDrawn || st.markerDrawn || (iconic && st.iconDrawn && sat->visibility == gSatWrapper::VISIBLE))
+		// In iconic mode, lastFrameOnScreen is promoted strictly for icons surviving
+		// priority ranking & spatial decluttering below (so every rendered icon gets
+		// 60fps Pass 1.5 propagation and exact touch picking, while culled ones cost 0ms).
+		sat->lastFrameOnScreen = !iconic
+			&& st.projectable
+			&& (st.pointDrawn || st.markerDrawn)
 			&& (sat->elAzPosition[2] >= -0.035);
 
 		if (!st.displayed || !st.orbitValid || !st.dateRangeOk || !st.timeRateOk || !st.afterLaunch
@@ -5335,25 +5362,58 @@ void Satellites::draw(StelCore* core)
 			}
 			else if (st.iconDrawn)
 			{
-				Vec3f drawColor = (Satellite::coloredInvisibleSatellitesFlag && sat->visibility != gSatWrapper::VISIBLE)
-					? Satellite::invisibleSatelliteColor : sat->hintColor;
-				if (sat->visibility == gSatWrapper::PENUMBRAL)
-					drawColor = (Satellite::invisibleSatelliteColor + sat->hintColor) * 0.5f;
-				if (st.transitSunMoon)
-					drawColor = Satellite::transitSatelliteColor;
-				painter.setColor(drawColor, st.transitSunMoon ? 1.f : Satellite::hintBrightness);
-				painter.drawSprite2dMode(sat->XYZ, 11);
+				// Upgrade dull upstream gray (0.2, 0.2, 0.2) to a crisp celestial steel-blue
+				// so eclipsed icons look refined against the night sky instead of flat gray noise.
+				static const Vec3f iconicShadowColor(0.50f, 0.65f, 0.84f);
+				static const Vec3f iconicPenumbraColor(0.95f, 0.78f, 0.44f);
+				static const Vec3f iconicStationColor(1.0f, 0.94f, 0.78f);
+				static const Vec3f iconicSunlitFallback(0.66f, 0.92f, 1.0f);
 
-				if (st.labelDrawn)
+				Vec3f drawColor = sat->hintColor;
+				float iconAlpha = Satellite::hintBrightness;
+				float iconRadius = 8.5f;
+
+				if (st.transitSunMoon)
 				{
-					int rank = 0;
-					if (isSelected) rank = 4;
-					else if (sat->isISS || sat->groups.contains(grpStations)) rank = 3;
-					else if (sat->visibility == gSatWrapper::VISIBLE) rank = 2;
-					else if (sat->visibility == gSatWrapper::PENUMBRAL) rank = 1;
-					labelCandidates.append({sat.data(), sat.toWeakRef(), st.magSat, st.txtMag, drawColor,
-						st.transitSunMoon ? 1.f : Satellite::hintBrightness, rank});
+					drawColor = Satellite::transitSatelliteColor;
+					iconAlpha = 1.f;
+					iconRadius = st.spriteSize > 0 ? static_cast<float>(st.spriteSize) : 10.5f;
 				}
+				else if (sat->visibility == gSatWrapper::VISIBLE)
+				{
+					if (isStation)
+						drawColor = iconicStationColor;
+					else if (drawColor.normSquared() < 0.08f || (std::fabs(drawColor[0] - drawColor[1]) < 0.05f && std::fabs(drawColor[1] - drawColor[2]) < 0.05f && drawColor[0] <= 0.75f))
+						drawColor = iconicSunlitFallback;
+					iconAlpha = 0.95f * Satellite::hintBrightness;
+					iconRadius = (isSelected || isStation) ? 10.5f : 8.5f;
+				}
+				else if (sat->visibility == gSatWrapper::PENUMBRAL)
+				{
+					drawColor = legacyDarkInvisible
+						? iconicPenumbraColor
+						: (Satellite::invisibleSatelliteColor + sat->hintColor) * 0.5f;
+					iconAlpha = 0.78f * Satellite::hintBrightness;
+					iconRadius = (isSelected || isStation) ? 10.0f : 7.5f;
+				}
+				else
+				{
+					drawColor = (Satellite::coloredInvisibleSatellitesFlag && !legacyDarkInvisible)
+						? Satellite::invisibleSatelliteColor
+						: (isStation ? Vec3f(0.76f, 0.84f, 0.95f) : iconicShadowColor);
+					iconAlpha = (isSelected ? 0.95f : (isStation ? 0.82f : 0.60f)) * Satellite::hintBrightness;
+					iconRadius = (isSelected || isStation) ? 9.5f : 6.5f;
+				}
+
+				int iconRank = rank;
+				if (sat->elAzPosition[2] < -0.025 && !isSelected && !isStation)
+					iconRank = -1; // Always prioritize above-horizon satellites over far-side Earth ones
+
+				iconCandidates.append({
+					sat.data(), sat.toWeakRef(), st.screenWin,
+					drawColor, iconAlpha, iconRadius, st.magSat, st.txtMag,
+					st.labelDrawn, isSelected, isStation, st.transitSunMoon, iconRank
+				});
 			}
 		}
 
@@ -5363,6 +5423,77 @@ void Satellites::draw(StelCore* core)
 
 	if (!iconic && sd)
 		sd->postDrawPointSource(&painter);
+
+	// Iconic mode: adaptive priority cap (45 at wide FOV -> 110 zoomed in) + screen-space
+	// decluttering prevents thousands of eclipsed LEO icons from forming an opaque wall,
+	// restores 60fps draw speed, and promotes every rendered icon to every-frame propagation.
+	if (iconic && !iconCandidates.isEmpty())
+	{
+		const double zoomFracIcon = qBound(0.0, (60.0 - currentFovDeg) / 42.0, 1.0);
+		const int maxIcons = qRound(45.0 + 65.0 * zoomFracIcon);
+		const int sortCap = qMin(iconCandidates.size(), maxIcons * 6);
+		if (iconCandidates.size() > sortCap)
+		{
+			std::partial_sort(iconCandidates.begin(), iconCandidates.begin() + sortCap, iconCandidates.end(),
+				[](const SatIconCandidate& a, const SatIconCandidate& b) {
+					if (a.rank != b.rank) return a.rank > b.rank;
+					if (a.magSat != b.magSat) return a.magSat < b.magSat;
+					return a.sat->id < b.sat->id;
+				});
+			iconCandidates.resize(sortCap);
+		}
+		else
+		{
+			std::sort(iconCandidates.begin(), iconCandidates.end(),
+				[](const SatIconCandidate& a, const SatIconCandidate& b) {
+					if (a.rank != b.rank) return a.rank > b.rank;
+					if (a.magSat != b.magSat) return a.magSat < b.magSat;
+					return a.sat->id < b.sat->id;
+				});
+		}
+
+		const double dpr = prj ? prj->getDevicePixelsPerPixel() : 1.0;
+		const double minDistPx = (24.0 - 6.0 * zoomFracIcon) * dpr;
+		const double minDistSq = minDistPx * minDistPx;
+		QVector<QPointF> acceptedPts;
+		acceptedPts.reserve(maxIcons);
+
+		painter.setBlending(true);
+		Satellite::hintTexture->bind();
+
+		for (const SatIconCandidate& ic : iconCandidates)
+		{
+			const bool alwaysKeep = ic.isSelected || ic.isStation || ic.transitSunMoon;
+			if (!alwaysKeep)
+			{
+				if (acceptedPts.size() >= maxIcons)
+					break;
+				bool tooClose = false;
+				for (const QPointF& pt : acceptedPts)
+				{
+					const double dx = ic.screenWin[0] - pt.x();
+					const double dy = ic.screenWin[1] - pt.y();
+					if (dx * dx + dy * dy < minDistSq)
+					{
+						tooClose = true;
+						break;
+					}
+				}
+				if (tooClose)
+					continue;
+			}
+
+			acceptedPts.append(QPointF(ic.screenWin[0], ic.screenWin[1]));
+			ic.sat->lastFrameOnScreen = true;
+			painter.setColor(ic.color, ic.alpha);
+			painter.drawSprite2dMode(static_cast<float>(ic.screenWin[0]), static_cast<float>(ic.screenWin[1]), ic.radius);
+
+			if (ic.labelDrawn)
+			{
+				labelCandidates.append({ic.sat, ic.satRef, ic.magSat, ic.txtMag, ic.color, ic.alpha, ic.rank});
+			}
+		}
+	}
 
 	// Draw razor-sharp, pinpoint-crisp satellite streaks during fast time-scrubbing
 	// (zero wide halo, tight instantaneous angular arc, smoothstep(clamp(2t, 0, 1)) envelope).
