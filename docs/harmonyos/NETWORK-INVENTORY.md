@@ -5,6 +5,7 @@
 - **二维码格式与离线边界：** 观测列表分享图合并为单一二维码，内容为 `https://skyinstrument.cn/obs?d=<base64url(紧凑 JSON)>`。分享图生成、二维码绘制与应用内扫码解析均完全在端侧离线完成，不发起任何网络请求，不上传观测记录、地点或设备标识；同时完整兼容旧版纯 JSON 二维码与桌面版 `.sol/.ol/.json`。
 - **服务端静态资产：** `https://skyinstrument.cn/.well-known/applinking.json` 仅托管华为 App Linking 域名校验文件（`appIdentifier: 6917612145896121937`）；`https://skyinstrument.cn/obs` 为纯静态网页，仅在访客浏览器本地解码 `?d=` 参数并展示观测目标、拉起 `skyinstrument://obs?d=...`、跳转华为应用市场或导出 Stellarium 桌面版 2.1 JSON，服务端不持久化或解析 `?d=` 数据。
 - **延迟链接门禁：** `QAbility` 仅在 `this.privacyAccepted && hasCurrentPrivacyConsent()` 成立后，且通过 `canIUse('SystemCapability.BundleManager.AppLinking.DeferredLink')` 校验时，才调用一次 `deferredLink.popDeferredLink()` 消费首次安装前的观测列表链接；不新增权限，不向自建服务器发包。
+- **链接分享与近场协同（Share Kit）：** 观测列表新增「分享链接（畅连 / 华为分享）」入口（`systemShare.ShareController` + `UTD.HYPERLINK`，携带 App Linking URL 与本地压缩应用图标缩略图），并在观测列表面板打开、应用前台、已同意隐私且列表非空时注册 `harmonyShare.on('knockShare')`（碰一碰分享）与 `harmonyShare.on('gesturesShare')`（隔空传送），切离面板或退后台立即注销；均属 `@kit.ShareKit` 免权限能力，不新增任何权限或 ACL，不向自建服务器发包。
 
 ## 2026-12-05 观测记录地点快照：GPS 系统逆地理编码（仅回退路径）
 

@@ -616,20 +616,23 @@ function qrLinkPayload(listName: string, items: Object[]): string {
   return OBSERVING_SHARE_LINK_BASE + '?d=' + encodeBase64UrlUtf8(JSON.stringify(payload))
 }
 
-// 统一 App Linking 单码内容（https://skyinstrument.cn/obs?d=<base64url>）：
-// - 已装星象仪：系统扫码/App 内扫码一步直达导入观测列表（零云端存储，离线可扫）。
-// - 未装星象仪：直达应用市场下载，并通过延迟链接带回本次观测列表；非鸿蒙设备打开网页预览并可导出桌面版 JSON。
-// 优先级：hero → 其余自定义（≤QR_MAX_CUSTOM_TARGETS，含 hero 自定义）→ 其余已知（观测时间升序）。
-export function buildObservingQrContent(records: ObservingTargetRecord[], heroKey: string,
-  listName: string, maxCustom: number = QR_MAX_CUSTOM_TARGETS,
-  byteBudget: number = QR_BYTE_BUDGET): ObservingQrResult {
-  const observed = orderedObservingRecords(records).filter((record: ObservingTargetRecord) => record.observedAt >= 0)
-  const total = observed.length
+export interface ObservingShareLinkPayload {
+  url: string
+  title: string
+  description: string
+  included: number
+  total: number
+  truncated: boolean
+}
+
+function encodeObservingLinkRecords(ordered: ObservingTargetRecord[], heroKey: string,
+  listName: string, maxCustom: number, byteBudget: number): ObservingQrResult {
+  const total = ordered.length
   if (total === 0) {
     return { content: qrLinkPayload(listName, []), included: 0, total: 0, truncated: false }
   }
-  let hero = observed[0]
-  for (const record of observed) {
+  let hero = ordered[0]
+  for (const record of ordered) {
     if (record.key === heroKey) {
       hero = record
       break
@@ -639,14 +642,14 @@ export function buildObservingQrContent(records: ObservingTargetRecord[], heroKe
   const customLimit = Math.max(1, maxCustom)
   const customRecords: ObservingTargetRecord[] = []
   if (heroIsCustom) customRecords.push(hero)
-  for (const record of observed) {
+  for (const record of ordered) {
     if (!qrNeedsCustomObject(record) || record.key === hero.key) continue
     if (customRecords.length >= customLimit) break
     customRecords.push(record)
   }
   const knownRecords: ObservingTargetRecord[] = []
   if (!heroIsCustom) knownRecords.push(hero)
-  for (const record of observed) {
+  for (const record of ordered) {
     if (qrNeedsCustomObject(record) || record.key === hero.key) continue
     knownRecords.push(record)
   }
@@ -683,4 +686,67 @@ export function buildObservingQrContent(records: ObservingTargetRecord[], heroKe
   }
   const included = 1 + customCount + knownCount
   return { content: content, included: included, total: total, truncated: included < total }
+}
+
+// 统一 App Linking 单码内容（https://skyinstrument.cn/obs?d=<base64url>）：
+// - 已装星象仪：系统扫码/App 内扫码一步直达导入观测列表（零云端存储，离线可扫）。
+// - 未装星象仪：直达应用市场下载，并通过延迟链接带回本次观测列表；非鸿蒙设备打开网页预览并可导出桌面版 JSON。
+// 优先级：hero → 其余自定义（≤QR_MAX_CUSTOM_TARGETS，含 hero 自定义）→ 其余已知（观测时间升序）。
+export function buildObservingQrContent(records: ObservingTargetRecord[], heroKey: string,
+  listName: string, maxCustom: number = QR_MAX_CUSTOM_TARGETS,
+  byteBudget: number = QR_BYTE_BUDGET): ObservingQrResult {
+  const observed = orderedObservingRecords(records).filter((record: ObservingTargetRecord) => record.observedAt >= 0)
+  return encodeObservingLinkRecords(observed, heroKey, listName, maxCustom, byteBudget)
+}
+
+// 系统链接卡片 / 碰一碰 / 隔空传送负载：包含全部观测列表目标（已观测优先，未观测计划目标也支持分享）。
+export function buildObservingShareLinkPayload(
+  records: ObservingTargetRecord[],
+  heroKey: string,
+  listName: string,
+  displayNameOf: (record: ObservingTargetRecord) => string,
+  formatSingleTitle: (firstName: string) => string,
+  formatMultiTitle: (firstName: string, count: number) => string,
+  descriptionPrefix: string,
+  maxCustom: number = 8,
+  byteBudget: number = 1400
+): ObservingShareLinkPayload | null {
+  if (records.length === 0) return null
+  const allOrdered = orderedObservingRecords(records)
+  const observed = allOrdered.filter((record: ObservingTargetRecord) => record.observedAt >= 0)
+  const planned = allOrdered.filter((record: ObservingTargetRecord) => record.observedAt < 0)
+  const combined: ObservingTargetRecord[] = []
+  for (const r of observed) combined.push(r)
+  for (const r of planned) combined.push(r)
+  const encoded = encodeObservingLinkRecords(combined, heroKey, listName, maxCustom, byteBudget)
+  if (encoded.included === 0) return null
+  let lead = combined[0]
+  for (const r of combined) {
+    if (r.key === heroKey) {
+      lead = r
+      break
+    }
+  }
+  const leadName = displayNameOf(lead)
+  const title = encoded.included === 1
+    ? formatSingleTitle(leadName)
+    : formatMultiTitle(leadName, encoded.included)
+  const previewNames: string[] = []
+  previewNames.push(leadName)
+  for (const r of combined) {
+    if (previewNames.length >= 4) break
+    if (r.key === lead.key) continue
+    const name = displayNameOf(r)
+    if (name.length > 0) previewNames.push(name)
+  }
+  const namesJoined = previewNames.join(' · ')
+  const description = descriptionPrefix.length > 0 ? `${descriptionPrefix} · ${namesJoined}` : namesJoined
+  return {
+    url: encoded.content,
+    title: title,
+    description: description,
+    included: encoded.included,
+    total: encoded.total,
+    truncated: encoded.truncated
+  }
 }

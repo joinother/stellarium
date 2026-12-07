@@ -73,7 +73,8 @@ import { isSafeSkyCultureArtPath, cleanSkyCultureDescription, cleanSkyCultureNar
 import { formatObservedFullDateTime, formatObservedTime, formatObservedTimeForShare, selectObservingShareTargets } from '../common/derive/observing'
 import {
   buildObservingCopyText, buildObservingExportJson, mergeImportedRecords,
-  observingExportFileName, parseObservingImportText, ObservingImportResult
+  observingExportFileName, parseObservingImportText, ObservingImportResult,
+  buildObservingShareLinkPayload, ObservingShareLinkPayload
 } from '../common/derive/observingExport'
 import { nearestCityName } from '../common/derive/location'
 import {
@@ -141,6 +142,7 @@ import { checkExternalUrlSafety, urlThreatMessage, UrlSafetyCheckResult } from '
 import { AstroCalcController, AstroCalcHostHooks } from '../capability/AstroCalcController'
 import { ObservingListController } from '../capability/ObservingListController'
 import { ObservingShareController, ObservingShareHostHooks } from '../capability/ObservingShareController'
+import { ObservingProximityShare } from '../capability/ObservingProximityShare'
 import { PluginFeatureController, PluginFeatureHostHooks } from '../capability/PluginFeatureController'
 import { ObjectInspectorMediaController, ObjectInspectorMediaHostHooks } from '../capability/ObjectInspectorMediaController'
 import { ScriptPlaybackController, ScriptPlaybackHostHooks } from '../capability/ScriptPlaybackController'
@@ -1907,6 +1909,7 @@ export struct WindowNativeNode {
   private hostLocationPort: HostLocationPort = new HostLocationPort()
   private hostObservingSharePort: HostObservingSharePort =
     new HostObservingSharePort(this.hostMediaPort, this.hostPlatformPort)
+  private observingProximityShare: ObservingProximityShare = new ObservingProximityShare()
   @State private observingShareCard: ObservingShareCardModel = new ObservingShareCardModel()
   // 隐藏分享卡仅在渲染期间挂载，避免常驻布局/合成开销（§16.2.9）。
   @State private observingShareCardMounted: boolean = false
@@ -2294,6 +2297,7 @@ export struct WindowNativeNode {
   }
   private handleApplicationLifecycle = (foreground: boolean): void => {
     this.applicationInForeground = foreground
+    this.syncObservingProximityShare()
     // 红光手电只服务于前台观测；切后台时关掉，避免屏幕常亮耗电。
     if (!foreground && this.redLightOn) this.setRedLight(false)
     if (foreground && this.engineReady && this.notificationControllerImpl !== null) void this.notificationControllerImpl.refreshSubscriptions()
@@ -2653,6 +2657,10 @@ export struct WindowNativeNode {
       (): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext,
       (): UIContext => this.getUIContext(),
       (): boolean => this.isExpandedLayout)
+    this.observingProximityShare.configure(
+      (): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext,
+      (): ObservingShareLinkPayload | null => this.currentObservingShareLinkPayload()
+    )
     // 配置统一设置持久化端口，并异步加载上次保存的 UI 偏好（引擎权威项不在此列）。
     this.hostSettingsPort.configure((): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext)
     this.settingsRepository.attachPort(this.hostSettingsPort)
@@ -2810,7 +2818,10 @@ export struct WindowNativeNode {
     this.obsListStore.attachHooks({
       readObservingListStorage: (): Promise<string> => this.readObservingListStorage(),
       writeObservingListStorage: (json: string): Promise<void> => this.writeObservingListStorage(json),
-      saveObservingListStorage: (): void => { this.saveObservingListToStorage() },
+      saveObservingListStorage: (): void => {
+        this.saveObservingListToStorage()
+        this.syncObservingProximityShare()
+      },
       enrichObservedRecord: (key: string, observedAt: number, detectTimeMode: boolean): void => {
         this.enrichObservedRecord(key, observedAt, detectTimeMode)
       },
@@ -3590,6 +3601,7 @@ export struct WindowNativeNode {
     }
     this.calendarController?.dispose()
     this.calendarController = undefined
+    this.observingProximityShare.unregisterAll()
     this.liveViewControllerImpl?.dispose()
     this.liveViewControllerImpl = undefined
     if (this.satPromptScanTimer !== 0) {
@@ -5803,6 +5815,7 @@ export struct WindowNativeNode {
   // AppStorage 发布方式，由页面在面板状态变化时写入。
   private publishUiPanelState(): void {
     this.publishUiLayoutState()
+    this.syncObservingProximityShare()
     AppStorage.setOrCreate('stellariumUiPanelState', JSON.stringify({
       ok: true, panel: this.activePanel, visible: this.panelVisible,
       expanded: this.isExpandedLayout, foldHover: this.isFoldHoverLayout,
@@ -11290,6 +11303,41 @@ export struct WindowNativeNode {
     return this.wutStore.observingDisplayName(record.englishName.length > 0 ? record.englishName : record.key)
   }
 
+  private currentObservingShareLinkPayload(): ObservingShareLinkPayload | null {
+    return buildObservingShareLinkPayload(
+      this.obsListStore.records,
+      this.obsListStore.heroKey,
+      I18n.t('obs_export_list_name'),
+      (record: ObservingTargetRecord): string => this.observingShareName(record),
+      (firstName: string): string => I18n.format('obs_share_link_single_title', [firstName]),
+      (firstName: string, count: number): string =>
+        I18n.format('obs_share_link_multi_title', [firstName, count.toString()]),
+      I18n.t('obs_share_link_desc_prefix')
+    )
+  }
+
+  private syncObservingProximityShare(): void {
+    const active = this.applicationInForeground &&
+      this.panelVisible &&
+      this.activePanel === 'observing' &&
+      this.obsListStore.records.length > 0 &&
+      hasCurrentPrivacyConsent()
+    this.observingProximityShare.syncProximityListeners(active)
+  }
+
+  private shareObservingListLink(): void {
+    const payload = this.currentObservingShareLinkPayload()
+    if (payload === null) {
+      this.flashHint(I18n.t('obs_empty'))
+      return
+    }
+    this.observingProximityShare.shareLink(payload, 'obs-share', this.isExpandedLayout, (ok: boolean) => {
+      if (!ok) {
+        this.flashHint(I18n.t('obs_share_link_failed'))
+      }
+    })
+  }
+
   private renderObservingShareCard(saveOnly: boolean, fixedPath: boolean, requestId: string): void {
     this.observingShareCtl().render(saveOnly, fixedPath, requestId)
   }
@@ -15354,6 +15402,7 @@ export struct WindowNativeNode {
           this.flashHint(I18n.t('obs_set_hero'))
         },
         onShareCard: () => { this.renderObservingShareCard(false, false, '') },
+        onShareLink: () => { this.shareObservingListLink() },
         onSaveShareImage: () => { this.renderObservingShareCard(true, false, '') },
         onPickHeroImage: (key: string) => { this.pickObservingHeroImage(key) },
         onRemoveHeroImage: (key: string) => { this.removeObservingHeroImage(key) },

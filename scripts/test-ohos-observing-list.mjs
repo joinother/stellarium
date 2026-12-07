@@ -429,3 +429,36 @@ test('QR content keeps known targets minimal and caps custom targets at 3', () =
   assert.equal(parsed.records[0].designation, 'M 1');
   assert.equal(m.utf8Length(qr.content) <= 700, true);
 });
+
+test('share link payload includes planned targets, prioritizes observed, and round-trips', () => {
+  const planned = legacy('M 42', { displayName: '猎户座大星云', catalogId: 'M 42', observedAt: -1 })
+  const observed = legacy('Andromeda Galaxy', {
+    englishName: 'Andromeda Galaxy', displayName: '仙女座星系', catalogId: 'M 31',
+    observedAt: 1761304000000, observedAtOffsetMinutes: 480,
+  })
+  assert.equal(
+    m.buildObservingShareLinkPayload([], '', '观测记录', (r) => r.displayName, (n) => n, (n, c) => `${n} (${c})`, '星象仪'),
+    null
+  )
+  const payload = m.buildObservingShareLinkPayload(
+    [planned, observed],
+    '',
+    '观测记录',
+    (r) => r.displayName || r.englishName,
+    (n) => `${n} · 观测目标`,
+    (n, c) => `${n} 等 ${c} 个观测目标`,
+    '星象仪观测列表'
+  )
+  assert.ok(payload !== null)
+  assert.equal(payload.included, 2)
+  assert.equal(payload.total, 2)
+  assert.equal(payload.truncated, false)
+  assert.equal(payload.title, '仙女座星系 等 2 个观测目标')
+  assert.equal(payload.description, '星象仪观测列表 · 仙女座星系 · 猎户座大星云')
+  assert.ok(payload.url.startsWith(m.OBSERVING_SHARE_LINK_BASE + '?d='))
+  const parsed = m.parseObservingImportText(payload.url)
+  assert.equal(parsed.ok, true)
+  assert.equal(parsed.records.length, 2)
+  assert.equal(parsed.records[0].designation, 'M 31')
+  assert.equal(parsed.records[1].designation, 'M 42')
+})

@@ -33,6 +33,7 @@ export struct ObservingPanel {
   @ObjectLink observingListStore: ObservingListStore
   @State private c: ThemeSlots = DEFAULT_SLOTS
   @State private listMenuOpen: boolean = false
+  @State private shareSourceOpen: boolean = false
   @State private importSourceOpen: boolean = false
   @State private importStrategyOpen: boolean = false
   @State private importSourceKind: string = 'file'
@@ -70,6 +71,7 @@ export struct ObservingPanel {
   onSetTab: (tab: string) => void = () => {}
   onSetHero: (key: string) => void = () => {}
   onShareCard: () => void = () => {}
+  onShareLink: () => void = () => {}
   onSaveShareImage: () => void = () => {}
   onPickHeroImage: (key: string) => void = (key: string) => {}
   onRemoveHeroImage: (key: string) => void = (key: string) => {}
@@ -508,27 +510,71 @@ export struct ObservingPanel {
           .fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.onAccent).backgroundColor(this.c.accent)
           .borderRadius(UI_RADIUS_CONTROL).height(32).padding({ left: 12, right: 12 })
           .id('obs-add-target')
-          .onClick(() => { this.listMenuOpen = false; this.openCustomForm() })
+          .onClick(() => { this.listMenuOpen = false; this.shareSourceOpen = false; this.openCustomForm() })
         Button(I18n.t('obs_share'))
           .fontSize(panelFontSize(11, this.readableUi))
-          .fontColor(this.observingListStore.observedCount() > 0 ? this.c.accent : this.c.sub)
-          .backgroundColor(this.observingListStore.observedCount() > 0 ? this.c.softStrong : this.c.bg)
+          .fontColor(this.observingListStore.records.length > 0 ? this.c.accent : this.c.sub)
+          .backgroundColor(this.observingListStore.records.length > 0 ? this.c.softStrong : this.c.bg)
           .borderRadius(UI_RADIUS_CONTROL).height(32).padding({ left: 12, right: 12 })
-          .enabled(this.observingListStore.observedCount() > 0)
+          .enabled(this.observingListStore.records.length > 0)
           .id('obs-share')
-          .onClick(() => { this.listMenuOpen = false; this.onShareCard() })
+          .onClick(() => {
+            this.listMenuOpen = false
+            this.importSourceOpen = false
+            this.importStrategyOpen = false
+            this.shareSourceOpen = !this.shareSourceOpen
+          })
         Button(I18n.t('obs_import'))
           .fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.accent).backgroundColor(this.c.softStrong)
           .borderRadius(UI_RADIUS_CONTROL).height(32).padding({ left: 10, right: 10 })
           .id('obs-import')
-          .onClick(() => { this.listMenuOpen = false; this.importSourceOpen = true })
+          .onClick(() => { this.listMenuOpen = false; this.shareSourceOpen = false; this.importSourceOpen = true })
         Text('').layoutWeight(1)
         Button('···')
           .fontSize(13).fontColor(this.c.sub).backgroundColor(this.c.bg)
           .borderRadius(UI_RADIUS_CONTROL).height(32).padding({ left: 12, right: 12 })
           .id('obs-menu')
-          .onClick(() => { this.listMenuOpen = !this.listMenuOpen })
+          .onClick(() => { this.shareSourceOpen = false; this.listMenuOpen = !this.listMenuOpen })
       }.width('100%').padding({ left: 4, right: 4 })
+      if (this.shareSourceOpen) {
+        Column({ space: 2 }) {
+          Text(I18n.t('obs_share_source_title')).fontSize(13).fontColor(this.c.text).width('100%').padding({ left: 10, top: 8, bottom: 4 })
+          Row() {
+            Text(I18n.t('obs_share_source_link')).fontSize(14).fontColor(this.c.text).layoutWeight(1)
+          }.width('100%').height(42).padding({ left: 10, right: 10 })
+            .backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL)
+            .id('obs-share-link')
+            .onClick(() => {
+              this.shareSourceOpen = false
+              this.onShareLink()
+            })
+          Row({ space: 6 }) {
+            Column({ space: 2 }) {
+              Text(I18n.t('obs_share_source_card'))
+                .fontSize(14)
+                .fontColor(this.observingListStore.observedCount() > 0 ? this.c.text : this.c.sub)
+              if (this.observingListStore.observedCount() === 0) {
+                Text(I18n.t('obs_share_source_card_hint')).fontSize(11).fontColor(this.c.sub)
+              }
+            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+          }.width('100%').constraintSize({ minHeight: 42 }).padding({ left: 10, right: 10, top: 6, bottom: 6 })
+            .backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL)
+            .enabled(this.observingListStore.observedCount() > 0)
+            .id('obs-share-card')
+            .onClick(() => {
+              this.shareSourceOpen = false
+              this.onShareCard()
+            })
+          Text(I18n.t('obs_share_proximity_tip'))
+            .fontSize(11).fontColor(this.c.sub).width('100%').padding({ left: 10, top: 4, bottom: 2 })
+          Row() {
+            Text(I18n.t('cancel')).fontSize(13).fontColor(this.c.sub).layoutWeight(1)
+          }.width('100%').height(38).padding({ left: 10, right: 10 })
+            .backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL)
+            .id('obs-share-cancel')
+            .onClick(() => { this.shareSourceOpen = false })
+        }.width('100%').padding({ left: 4, right: 4, bottom: 4 })
+      }
       if (this.listMenuOpen) {
         Column({ space: 2 }) {
           Row() {

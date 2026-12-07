@@ -38,6 +38,7 @@
     "capability/ObjectInspectorMediaController.ets",
     "capability/ObjectModelRenderer.ets",
     "capability/ObservingListController.ets",
+    "capability/ObservingProximityShare.ets",
     "capability/ObservingShareController.ets",
     "capability/OcularController.ets",
     "capability/PluginFeatureController.ets",
@@ -495,6 +496,9 @@
     "obs-notes-input",
     "obs-notes-save",
     "obs-share",
+    "obs-share-cancel",
+    "obs-share-card",
+    "obs-share-link",
     "obs-tab-list",
     "obs-tab-tonight",
     "observer-planet-map",
@@ -596,11 +600,11 @@
     "satellites-",
     "search-category-"
   ],
-  "totalIdAnchors": 177,
+  "totalIdAnchors": 180,
   "count": {
     "panels": 41,
-    "staticIds": 123,
+    "staticIds": 126,
     "dynamicIdPrefixes": 45,
-    "totalIdAnchors": 177
+    "totalIdAnchors": 180
   }
 }
