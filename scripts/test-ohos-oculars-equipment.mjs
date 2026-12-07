@@ -146,10 +146,11 @@ test('panel hosts summary, six tabs, equipment pages and modal CRUD', () => {
 test('semantic CLI can switch oculars tabs and open the equipment editor', () => {
   for (const command of ['setOcularsTab', 'setOcularsScroll', 'openOcularEquipmentEditor', 'closeOcularEquipmentEditor']) {
     assert.ok(qability.includes(`'${command}'`), `QAbility missing ${command}`)
-    assert.ok(host.includes(`'${command}'`), `host missing ${command}`)
+    assert.ok(controller.includes(`'${command}'`), `controller missing ${command}`)
   }
-  assert.ok(host.includes('ocularEditorRequest = kind'))
-  assert.ok(host.includes("ocularEditorRequest = 'close|0|'"))
+  assert.ok(host.includes('handleUiCommand(commandName'))
+  assert.ok(controller.includes("kind + '|' + index.toString()"))
+  assert.ok(controller.includes("'close|0|'"))
   assert.ok(qability.includes('expected oculars tab 0..5'))
   assert.ok(qability.includes('expected kind or kind|index'))
 })

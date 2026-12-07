@@ -1688,39 +1688,7 @@ export struct WindowNativeNode {
         return
       }
       const response = event['response'] as StellariumBridgeResponse
-      if (commandName === 'setOcularsTab') {
-        const tab = Number(String(event['payload'] ?? '').trim())
-        if (!this.panelVisible || this.activePanel !== 'oculars') this.openPanelFromCli('oculars')
-        this.telescopeStore.ocularPanelTab = tab
-        return
-      }
-      if (commandName === 'openOcularEquipmentEditor') {
-        const parts = String(event['payload'] ?? '').trim().split('|')
-        const kind = parts[0]
-        const index = parts.length > 1 ? Number(parts[1]) : -1
-        this.ocularEditorRequest = kind + '|' + index.toString() + '|' +
-          (++this.ocularEditorRequestSeq).toString()
-        if (!this.panelVisible || this.activePanel !== 'oculars') this.openPanelFromCli('oculars')
-        return
-      }
-      if (commandName === 'closeOcularEquipmentEditor') {
-        this.ocularEditorRequest = 'close|0|' + (++this.ocularEditorRequestSeq).toString()
-        return
-      }
-      if (this.observingListCtl().handleUiCommand(commandName, String(event['payload'] ?? ''), requestId)) {
-        return
-      }
-      if (commandName === 'setOcularsScroll') {
-        const value = Number(String(event['payload'] ?? '').trim())
-        if (!this.panelVisible || this.activePanel !== 'oculars') this.openPanelFromCli('oculars')
-        this.ocularsScrollRequest = value.toString() + '|' + (++this.ocularsScrollRequestSeq).toString()
-        return
-      }
-      if ((commandName === 'addOcularEquipment' || commandName === 'updateOcularEquipment' ||
-        commandName === 'deleteOcularEquipment' || commandName === 'moveOcularEquipment' ||
-        commandName === 'importOcularEquipment' || commandName === 'setTelradFov' ||
-        commandName === 'setOcularSetting' || commandName === 'selectOcularInstrument') && response.ok === true) {
-        this.telescopeStore.loadOculars(false)
+      if (this.ocularCtl().handleUiCommand(commandName, String(event['payload'] ?? ''), response.ok === true)) {
         return
       }
       if (commandName === 'setUiLayoutMode') {
@@ -3570,7 +3538,14 @@ export struct WindowNativeNode {
     if (this.ocularControllerImpl === null) {
       this.ocularControllerImpl = new OcularController(
         this.commandPort(), this.telescopeStore, this.mosaicStore, this.equationOfTimeStore, this.archaeoStore,
-        { flashHint: (text: ResourceStr): void => { this.flashHint(text) } }
+        {
+          flashHint: (text: ResourceStr): void => { this.flashHint(text) },
+          ensureOcularsPanel: (): void => {
+            if (!this.panelVisible || this.activePanel !== 'oculars') this.openPanelFromCli('oculars')
+          },
+          setOcularEditorRequest: (request: string): void => { this.ocularEditorRequest = request },
+          setOcularsScrollRequest: (request: string): void => { this.ocularsScrollRequest = request }
+        }
       )
     }
     return this.ocularControllerImpl

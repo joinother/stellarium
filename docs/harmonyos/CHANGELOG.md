@@ -1,5 +1,13 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-08] 目镜 CLI 命令下沉 OcularController（§17 P5.4）
+
+- **修改文件：** `harmonyos/ets-source/capability/OcularController.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-oculars-equipment.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** `OcularController.handleUiCommand()` 接管 `setOcularsTab` / `openOcularEquipmentEditor` / `closeOcularEquipmentEditor` / `setOcularsScroll` 与器材变更后的 `loadOculars(false)`；编辑器/滚动请求字符串经 hooks 回写宿主 `@State`，面板开关仍由宿主执行。
+- **修改原因：** §17 P5：目镜命令路由不再留在 `onCliUiEventChanged`；控制器自持请求序号。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（54 s）。
+- **验证结果：** `test-ohos-oculars-equipment.mjs` 11/11、`check-ohos-ui-contract.mjs` 通过。宿主 13,596 → 13,571 行。
+
 ## [2026-12-07] 星空文化桥加载器并入 SkyCultureController（§17 P5.3 / §16 边界）
 
 - **修改文件：** `harmonyos/ets-source/capability/SkyCultureController.ets`、`harmonyos/ets-source/state/SkyCultureSettingsStore.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
