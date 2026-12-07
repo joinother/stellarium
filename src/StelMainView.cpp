@@ -21829,10 +21829,32 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			QJsonObject s;
 			QJsonArray groups;
 			groups.append(QStringLiteral("china"));
-			for (const QString& g : sats->getGroupIdList())
+			groups.append(QStringLiteral("recent"));
+			const QStringList allGroups = sats->getGroupIdList();
+			// Pin high-value groups (space stations, visual, starlink, beidou) right after China & Recent
+			const QStringList pinnedOrder = {
+				QStringLiteral("stations"), QStringLiteral("visual"),
+				QStringLiteral("beidou"), QStringLiteral("starlink"),
+				QStringLiteral("qianfan"), QStringLiteral("hulianwang")
+			};
+			QSet<QString> emitted = {
+				QStringLiteral("china"), QStringLiteral("recent"), QStringLiteral("last-30-days")
+			};
+			for (const QString& pg : pinnedOrder)
 			{
-				if (g != QLatin1String("china"))
+				if (allGroups.contains(pg) && !emitted.contains(pg))
+				{
+					groups.append(pg);
+					emitted.insert(pg);
+				}
+			}
+			for (const QString& g : allGroups)
+			{
+				if (!emitted.contains(g))
+				{
 					groups.append(g);
+					emitted.insert(g);
+				}
 			}
 			s["groups"] = groups;
 			s["labels"] = sats->getFlagLabelsVisible();

@@ -610,6 +610,11 @@ export struct SatellitesPanel {
     if (item.heightKm > 0) parts.push((this.isZh() ? '轨道 ' : 'Alt ') + item.heightKm.toFixed(0) + ' km')
     const owner = (item.ownerShort ?? '').trim()
     if (owner.length > 0) parts.push(owner)
+    if (item.launchAgeDays !== undefined && item.launchAgeDays >= 0 && item.launchAgeDays <= 30) {
+      parts.push(item.launchAgeDays === 0
+        ? (this.isZh() ? '今日发射' : 'Launched today')
+        : (this.isZh() ? `${item.launchAgeDays}天前发射` : `${item.launchAgeDays}d ago`))
+    }
     if (item.englishName !== item.name) parts.push(item.englishName)
     return parts.join(' · ')
   }
@@ -697,6 +702,14 @@ export struct SatellitesPanel {
                     .padding({ left: 7, right: 7, top: 2, bottom: 2 })
                     .backgroundColor(this.c.input)
                     .borderRadius(UI_RADIUS_PILL)
+                  if (item.recentLaunch === true) {
+                    Text(this.isZh() ? '新发射' : 'New')
+                      .fontSize(10)
+                      .fontColor('#6EE7B7')
+                      .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                      .backgroundColor(this.c.isNight ? 'rgba(255, 96, 76, 0.14)' : 'rgba(16, 185, 129, 0.16)')
+                      .borderRadius(UI_RADIUS_PILL)
+                  }
                   if (item.outdated) {
                     Text(this.isZh() ? '历元旧' : 'Old')
                       .fontSize(10)

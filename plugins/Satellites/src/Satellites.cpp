@@ -2622,7 +2622,15 @@ QVariantMap Satellites::getCatalogSummary(const QString& group, const QString& q
 	const double currentJD = StelApp::getInstance().getCore()->getJD();
 
 	const bool chinaFilter = (group == QLatin1String("china"));
+	const bool recentFilter = (group == QLatin1String("recent") || group == QLatin1String("last-30-days"));
 	const bool zhUi = StelApp::getInstance().getLocaleMgr().getAppLanguage().startsWith(QLatin1String("zh"), Qt::CaseInsensitive);
+
+	auto matchesGroup = [&](const Satellite& s) -> bool {
+		if (group.isEmpty()) return true;
+		if (chinaFilter) return s.isChineseSpacecraft();
+		if (recentFilter) return s.isRecentlyLaunched(currentJD, 30);
+		return s.groups.contains(group);
+	};
 
 	QSet<QString> activePrimaries;
 	QHash<QString, QString> primaryNames;
@@ -2631,7 +2639,7 @@ QVariantMap Satellites::getCatalogSummary(const QString& group, const QString& q
 		if (sat.isNull() || !sat->initialized || !sat->isStationComplexPrimary())
 			continue;
 		primaryNames.insert(sat->id, sat->getNameI18n());
-		if (group.isEmpty() || (chinaFilter ? sat->isChineseSpacecraft() : sat->groups.contains(group)))
+		if (matchesGroup(*sat))
 			activePrimaries.insert(sat->id);
 	}
 
@@ -2648,7 +2656,7 @@ QVariantMap Satellites::getCatalogSummary(const QString& group, const QString& q
 		const bool outdated = qAbs(currentJD - satellite->tleEpochJD) > Satellite::tleEpochAge;
 		if (outdated)
 			outdatedCount++;
-		if (!group.isEmpty() && !(chinaFilter ? satellite->isChineseSpacecraft() : satellite->groups.contains(group)))
+		if (!matchesGroup(*satellite))
 			continue;
 
 		// When browsing without a search query, fold docked modules & visiting spacecraft
@@ -2663,8 +2671,9 @@ QVariantMap Satellites::getCatalogSummary(const QString& group, const QString& q
 			continue;
 
 		matchedCount++;
-		const bool isPriorityPrimary = normalizedQuery.isEmpty() && satellite->isStationComplexPrimary();
-		if (!isPriorityPrimary && regularItems.size() >= limit)
+		const bool isPriorityPrimary = normalizedQuery.isEmpty() && !recentFilter && satellite->isStationComplexPrimary();
+		const int collectCap = recentFilter ? qMax(limit * 4, 200) : limit;
+		if (!isPriorityPrimary && regularItems.size() >= collectCap)
 			continue;
 
 		QVariantMap item;
@@ -2694,6 +2703,11 @@ QVariantMap Satellites::getCatalogSummary(const QString& group, const QString& q
 		const QString launchSite = satellite->getLaunchSiteLabel(zhUi);
 		if (!launchSite.isEmpty())
 			item.insert("launchSite", launchSite);
+		const int launchAge = satellite->getLaunchAgeDays(currentJD);
+		if (launchAge >= 0 && launchAge <= 30)
+			item.insert("launchAgeDays", launchAge);
+		if (satellite->isRecentlyLaunched(currentJD, 14))
+			item.insert("recentLaunch", true);
 
 		if (satellite->isStationComplexPrimary())
 		{
@@ -2741,6 +2755,18 @@ QVariantMap Satellites::getCatalogSummary(const QString& group, const QString& q
 		if (rankA != rankB) return rankA < rankB;
 		return idA < idB;
 	});
+
+	if (recentFilter && regularItems.size() > 1)
+	{
+		std::sort(regularItems.begin(), regularItems.end(), [](const QVariant& a, const QVariant& b) {
+			const QVariantMap ma = a.toMap();
+			const QVariantMap mb = b.toMap();
+			const int ageA = ma.contains(QStringLiteral("launchAgeDays")) ? ma.value(QStringLiteral("launchAgeDays")).toInt() : 9999;
+			const int ageB = mb.contains(QStringLiteral("launchAgeDays")) ? mb.value(QStringLiteral("launchAgeDays")).toInt() : 9999;
+			if (ageA != ageB) return ageA < ageB;
+			return ma.value(QStringLiteral("id")).toInt() > mb.value(QStringLiteral("id")).toInt();
+		});
+	}
 
 	QVariantList items;
 	items.reserve(qMin(limit, priorityItems.size() + regularItems.size()));

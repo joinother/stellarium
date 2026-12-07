@@ -699,6 +699,8 @@ export interface SatelliteListItem {
   craftArchetype?: string
   orbitRegime?: string
   launchSite?: string
+  launchAgeDays?: number
+  recentLaunch?: boolean
 }
 export interface SatelliteSource {
   index: number

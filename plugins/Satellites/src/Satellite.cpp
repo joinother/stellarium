@@ -842,7 +842,21 @@ QVariantMap Satellite::getInfoMap(const StelCore *core) const
 			: QStringLiteral("标准 TLE 未含释放日期"));
 	}
 	if (!launchDate.isEmpty())
-		map.insert("launch-date", launchDate);
+	{
+		const int ageDays = getLaunchAgeDays(core->getJD());
+		if (ageDays >= 0 && ageDays <= 30)
+		{
+			const bool zhDate = StelApp::getInstance().getLocaleMgr().getAppLanguage().startsWith(QLatin1String("zh"), Qt::CaseInsensitive);
+			if (ageDays == 0)
+				map.insert("launch-date", zhDate ? QStringLiteral("%1（今日发射）").arg(launchDate) : QStringLiteral("%1 (Launched today)").arg(launchDate));
+			else
+				map.insert("launch-date", zhDate ? QStringLiteral("%1（%2 天前 · 新发射）").arg(launchDate).arg(ageDays) : QStringLiteral("%1 (%2d ago · New)").arg(launchDate).arg(ageDays));
+		}
+		else
+		{
+			map.insert("launch-date", launchDate);
+		}
+	}
 	if (launchYear > 0)
 	{
 		map.insert("launch-year", launchYear);
@@ -1929,6 +1943,26 @@ bool Satellite::isChineseSpacecraft() const
 		|| upper.startsWith(QLatin1String("SHIJIAN"))
 		|| upper.startsWith(QLatin1String("JILIN-1"))
 		|| upper.startsWith(QLatin1String("CZ-"));
+}
+
+int Satellite::getLaunchAgeDays(double currentJD) const
+{
+	if (launchDate.size() < 10)
+		return -1;
+	const QDate ld = QDate::fromString(launchDate.left(10), Qt::ISODate);
+	if (!ld.isValid())
+		return -1;
+	const double launchJD = static_cast<double>(ld.toJulianDay()) - 0.5;
+	const int diff = static_cast<int>(std::floor(currentJD - launchJD));
+	return (diff >= 0 && diff < 36500) ? diff : -1;
+}
+
+bool Satellite::isRecentlyLaunched(double currentJD, int maxDays) const
+{
+	const int age = getLaunchAgeDays(currentJD);
+	if (age >= 0)
+		return age <= maxDays;
+	return maxDays >= 20 && groups.contains(QStringLiteral("last-30-days"));
 }
 
 QString Satellite::localizedOwnerName(const QString& code, bool zh, bool shortForm)

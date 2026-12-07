@@ -226,6 +226,8 @@ public:
 	CraftType getCraftType() const { return craftType; }
 	bool isDebrisOrRocketBody() const { return iconCategory == IconRocketBody || iconCategory == IconDebris; }
 	bool isChineseSpacecraft() const;
+	int getLaunchAgeDays(double currentJD) const;
+	bool isRecentlyLaunched(double currentJD, int maxDays = 30) const;
 	QString getOwnerCode() const { return ownerCode; }
 	QString getOwnerLabel(bool zh) const { return localizedOwnerName(ownerCode, zh, false); }
 	QString getOwnerShortLabel(bool zh) const { return localizedOwnerName(ownerCode, zh, true); }
