@@ -14,7 +14,7 @@ const locationStore = read('harmonyos/ets-source/state/LocationStore.ets')
 
 // While a text field is focused the sky keyboard handler must not consume keys.
 assert.match(page, /@State private keyboardTextInputFocused: boolean = false/)
-assert.match(input, /if \(this\.hooks\.keyboardTextInputFocused\(\)\) \{ return false \}/)
+assert.match(page, /private handleSkyKeyboard\([^)]*\): boolean \{\s*if \(this\.keyboardTextInputFocused\) return false/)
 assert.match(page, /keyboardTextInputFocused: \(\): boolean => this\.keyboardTextInputFocused/)
 assert.match(searchBar, /\.onFocus\(\(\) => \{ this\.onInputFocus\(\) \}\)/)
 assert.match(searchBar, /\.onBlur\(\(\) => \{ this\.onInputBlur\(\) \}\)/)
@@ -26,7 +26,7 @@ assert.match(page, /this\.keyboardTextInputFocused = false/)
 // The location search scans a pre-normalized index in bounded time slices and
 // throttles publishes.
 assert.match(locationStore, /locationSearchScanTimer/)
-assert.match(locationStore, /Date\.now\(\) - startedAt < LOCATION_SEARCH_CHUNK_MS/)
+assert.match(locationStore, /Date\.now\(\) - startedAt >= LOCATION_SEARCH_CHUNK_MS/)
 assert.match(locationStore, /locationSearchLastPublishMs/)
 
 console.log('HarmonyOS search input routing and location search contract passed.')

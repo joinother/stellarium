@@ -197,7 +197,7 @@ test('atmosphere wheels are app-themed and support negative temperatures', () =>
   assert.match(observationAid, /temperatureRange\.push\('-0'\)/)
   assert.match(observationAid, /this\.wheelColumn\(this\.tempWholeRange, this\.tempWholeIndex, 'tempWhole'\)/)
   assert.match(observationAid, /this\.tempFracIndex/)
-  assert.match(observationAid, /return this\.c\.isNight \? '#150505' : '#101E2C'/)
+  assert.match(observationAid, /new ModalCardModifier\(this\.c\.isNight/)
   assert.match(observationAid, /private openEditor\(target: string\): void/)
   // 海拔推算 / 气压计实测与位置面板共用同一组件。
   assert.match(observationAid, /import \{ PlaceEnvironmentSection \} from '\.\.\/location\/PlaceEnvironmentSection'/)
@@ -238,8 +238,8 @@ test('layer controls share the toggle-row backing and Bortle uses +/− buttons'
   assert.match(layerTabs, /this\.onSetSkyDisplay\('bortleScale', Math\.max\(1, this\.layerViewStore\.bortleScale - 1\)\)/)
   assert.match(layerTabs, /this\.onSetSkyDisplay\('bortleScale', Math\.min\(9, this\.layerViewStore\.bortleScale \+ 1\)\)/)
   assert.doesNotMatch(layerTabs, /Slider\(\{ value: this\.layerViewStore\.bortleScale/)
-  assert.match(layerController, /Do not refresh the whole state for bortleScale/)
-  assert.match(layerController, /if \(typeof value === 'boolean' \|\| setting === 'environmentMode'\) this\.hooks\.refreshState\(\)/)
+  assert.match(layerController, /Do not refresh the whole state for continuous sliders while dragging/)
+  assert.match(layerController, /if \(typeof value === 'boolean' \|\| setting === 'environmentMode' \|\|[\s\S]{0,300}?this\.hooks\.refreshState\(\)/)
 })
 
 test('landscape auto-selection is exposed with Earth-safe fallback and Earth-only mist', () => {

@@ -4,7 +4,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const device = process.argv[2];
-assert.ok(device, 'Pass the connected Pad device ID');
+if (!device) {
+  console.log('SKIP: pass the connected Pad device ID to run the polar-scope pad regression');
+  process.exit(0);
+}
 const cli = fileURLToPath(new URL('./stellarium-cli.mjs', import.meta.url));
 const hdc = process.env.HDC_BIN || '/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/toolchains/hdc';
 const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));

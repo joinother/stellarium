@@ -59,11 +59,11 @@ function hostFixture(model) {
   } };
   const Host = new Function('preferences', 'hilog', 'AppStorage', 'I18n', 'Date', 'setTimeout',
     'NIGHT_MODE_STORE', 'QUICK_PANEL_STORE', 'INFO_WINDOW_STORE',
-    'DEFAULT_HAPTIC_ENABLED', 'DEFAULT_HAPTIC_INTENSITY',
+    'DEFAULT_HAPTIC_ENABLED', 'DEFAULT_HAPTIC_INTENSITY', 'AudioEngine',
     stripTypeScriptTypes(`class Host { ${methods} };`) + 'return Host;')(
     preferences, { info() {}, warn() {} }, { setOrCreate() {} }, { t: key => key, getLanguage: () => 'zh_CN' },
     { now: () => model.state.now }, callback => { timers.push(callback); return timers.length; },
-    'night', 'quick', 'info', true, 100
+    'night', 'quick', 'info', true, 100, { getInstance: () => ({ playUiCue() {} }) }
   );
   const host = new Host();
   const calls = { hints: [], panels: [], selections: [], resets: 0, terminations: 0, systemSettings: [], dialogs: [] };
@@ -87,7 +87,8 @@ function hostFixture(model) {
     applySelectedObject: result => { host.objectDetailStore.selectedName = result.found ? result.name : ''; },
     refreshSelectedDynamicValues() {},
     skyInputCtl: () => ({ resetSkyTapSequence() {} }),
-    lastDockActionPanel: '', lastDockActionAt: 0,
+    lastDockActionPanel: '', lastDockActionAt: 0, dockPanelMemory: new Map(),
+    panelScrollOffsets: new Map(), currentPanelScrollKey: panel => panel,
     setPanel: panel => calls.panels.push(panel),
     showFullObjectInspector: () => calls.panels.push('object')
   });

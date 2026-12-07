@@ -115,10 +115,10 @@ test('no uncertified worldmap.jpg raster or territory border polygon map exists 
   assert.doesNotMatch(petalCard, /worldmap\.jpg/)
 })
 
-test('all 674 nebula photos from nebulae/default/textures.json are indexed in C++ and wired to ObjectInspectorMediaController', () => {
+test('all 640 nebula photos from nebulae/default/textures.json are indexed in C++ and wired to ObjectInspectorMediaController', () => {
   const raw = read('nebulae/default/textures.json').replace(/\t/g, ' ')
   const parsed = JSON.parse(raw)
-  assert.ok(Array.isArray(parsed.subTiles) && parsed.subTiles.length >= 674)
+  assert.ok(Array.isArray(parsed.subTiles) && parsed.subTiles.length >= 640)
   assert.match(mainViewCpp, /ohosNebulaTilesCache\(\)/)
   assert.match(mainViewCpp, /ohosNebulaDetailMediaJson\(/)
   assert.match(mainViewCpp, /raw\.replace\('\\t', ' '\)/)

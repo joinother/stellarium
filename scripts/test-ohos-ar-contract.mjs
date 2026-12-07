@@ -35,7 +35,7 @@ const moduleJson = read('harmonyos/module.json5');
 
 assert.match(arPanel, /开启 AR 实景观星/);
 assert.match(arPanel, /sky-only/);
-assert.match(arPanel, /罗盘微调/);
+assert.match(arPanel, /星点对齐校准/);
 assert.match(quickPanel, /AR 实景相机/);
 assert.match(quickPanel, /onToggleArCamera/);
 assert.match(arController, /actionShow_MistHorizon\|0/);

@@ -14,6 +14,13 @@ const method = (source, from, to, deps = {}) => {
 };
 const storage = () => ({ values: {}, setOrCreate(key, value) { this.values[key] = value; } });
 const i18n = { getLanguage: () => 'en' };
+const stripImports = source => source
+  .replace(/import\s+\{[\s\S]*?\}\s+from\s+'[^']+'/g, '')
+  .replace(/^import\s+.*$/gm, '');
+const landingBundle = new Function('I18n', ['common/derive/satellitePass.ets', 'common/derive/calendarLanding.ets',
+  'capability/CalendarLandingController.ets']
+  .map(file => stripTypeScriptTypes(stripImports(read(file)).replaceAll('export ', ''))).join('\n') +
+  ';return { CalendarLandingController, parseCalendarCardRoute }')(i18n);
 const policyCode = stripTypeScriptTypes(read('qability/AstronomyNotificationPolicy.ts').replaceAll('export ', ''));
 const metadataCode = stripTypeScriptTypes(read('qability/AstronomyReminderMetadata.ts').replace(/^import .*\n/gm, '').replaceAll('export ', ''));
 const routeFromUri = new Function(policyCode + metadataCode + '; return reminderRouteFromUri')();
@@ -96,9 +103,16 @@ test('getAstronomyReminders diagnostics is explicit, uses the guarded query and 
   assert.match(gate, /!hasCurrentPrivacyConsent\(\) \|\| !this\.isForeground/);
 });
 
+const qabilityRouteDeps = () => ({
+  AppStorage: storage(), AstronomyReminderService: reminderService,
+  hilog: { info() {}, warn() {} }, publishPendingCardRoute: () => {}, LOG_DOMAIN: 0, LOG_TAG: 'test'
+});
+
 test('QAbility merges nested event metadata even when top-level panel exists, preserving stable IDs', () => {
   const app = storage();
-  const Host = method(ability, '  private routeCardWant(', '  private queueCliRequest(', { AppStorage: app, AstronomyReminderService: reminderService });
+  const Host = method(ability, '  private routeCardWant(', '  private queueCliRequest(', {
+    ...qabilityRouteDeps(), AppStorage: app
+  });
   const host = new Host();
   const eventId = 'meteor-peak-GEM-2026-262.2000';
   const eventAt = '2026-12-14T01:00:00.000Z';
@@ -112,7 +126,9 @@ test('QAbility merges nested event metadata even when top-level panel exists, pr
 
 test('URI-only reminder clicks preserve exact calendar identity after parameters are omitted', () => {
   const app = storage();
-  const Host = method(ability, '  private routeCardWant(', '  private queueCliRequest(', { AppStorage: app, AstronomyReminderService: reminderService });
+  const Host = method(ability, '  private routeCardWant(', '  private queueCliRequest(', {
+    ...qabilityRouteDeps(), AppStorage: app
+  });
   const host = new Host();
   const route = { panel: 'calendar', eventId: 'meteor:特殊/id', eventAt: '2030-12-14T01:00:00Z', target: 'Moon' };
   const uri = 'skyinstrument://astronomy/reminder?notificationId=1000000000&route=' + encodeURIComponent(JSON.stringify(route));
@@ -128,18 +144,44 @@ test('URI-only reminder clicks preserve exact calendar identity after parameters
 
 function routeFixture(events) {
   const app = storage();
-  const Host = method(main, '  private consumeCardRoute(', '  // 协作会话分享', {
-    AppStorage: app, I18n: i18n, hasCurrentPrivacyConsent: () => true,
-    isCliPanelName: value => ['calendar', 'astro'].includes(value), hilog: { warn() {} }
-  });
+  // Compile the real host glue (consumeCardRoute + calendarLandingCtl) so these
+  // tests exercise the controller and its production hook mapping together.
+  const glue = block(main, '  private calendarLandingCtl(', '  private isFeatureCliCommand(') +
+    block(main, '  private consumeCardRoute(', '  // 协作会话分享');
+  const code = stripTypeScriptTypes('class Host {\n' + glue + '\n}');
+  const Host = new Function('CalendarLandingController', 'parseCalendarCardRoute', 'AppStorage', 'I18n',
+    'hasCurrentPrivacyConsent', 'isCliPanelName', 'hilog', 'peekPendingCardRoute', 'isEngineReady',
+    'WIDGETS_FEATURE_ENABLED', code + ';return Host')(
+    landingBundle.CalendarLandingController, landingBundle.parseCalendarCardRoute, app, i18n,
+    () => true, value => ['calendar', 'astro'].includes(value), { info() {}, warn() {} },
+    () => '', () => false, false);
   const host = new Host();
   const feedSource = block(main, '        feedChanged: (events:', '\n      }\n      this.calendarController');
   const feedCode = stripTypeScriptTypes('const hooks = {\n' + feedSource + '\n};') + '; return hooks.feedChanged';
   host.feedChanged = new Function('I18n', feedCode).call(host, i18n);
-  host.calendarStore = { loaded: false, loading: false, loadingMore: false, selectedEventId: 'old', selectedDay: 8 };
+  host.calendarStore = { loaded: false, loading: false, loadingMore: false, selectedEventId: 'old',
+    selectedDay: 8, events: events.slice(), actionMessage: '' };
   host.engineReady = true;
   host.pendingCalendarEvent = '';
   host.refreshes = 0;
+  host.clearConsumedCardRoute = () => { host.cardRoute = ''; };
+  host.panelVisible = false;
+  host.activePanel = '';
+  host.satelliteStore = { satOrbitLines: false };
+  host.layerStore = { auroraEnabled: false };
+  host.gyroStore = { gyroscopeEnabled: false };
+  host.astroStore = { astroTab: 0, astroGroup: 0, positionMode: 0 };
+  host.satelliteCtl = () => ({ setSatelliteFlag: () => {} });
+  host.gyroCtl = () => ({ toggleGyroscope: () => {} });
+  host.astroCalcCtl = () => ({ selectAstroTab: () => {}, loadHeliocentricPositions: () => {} });
+  host.timeCtl = () => ({ resetRateToRealTime: () => {} });
+  host.callInteractive = (command, arg, onOk) => { onOk({ ok: true }); };
+  host.commandPort = () => ({
+    requestInteractive: (command, arg, onOk) => host.callInteractive(command, arg, onOk),
+    fire: (command, arg) => host.callInteractive(command, arg, () => {})
+  });
+  host.applySelectedObject = () => {};
+  host.refreshState = () => {};
   host.notificationCtl = () => ({ refreshSubscriptions: async () => { host.refreshes++; } });
   host.calendarCtl = () => ({
     showMonthEvents: () => { host.calendarStore.selectedEventId = ''; },
@@ -189,7 +231,7 @@ test('missing ID or mismatched time never fabricates selected event; newer route
   const host = routeFixture([{ id: 'wanted', at }]);
   host.cardRoute = JSON.stringify({ panel: 'calendar', eventId: 'wanted', eventAt: new Date(at).toISOString() });
   host.consumeCardRoute();
-  host.cardRoute = JSON.stringify({ panel: 'astro' });
+  host.cardRoute = JSON.stringify({ panel: 'astro', landingSource: 'reminder' });
   host.consumeCardRoute(); host.complete();
   assert.equal(host.calendarStore.selectedEventId, '');
 });
@@ -294,12 +336,13 @@ test('notification landing routes dispatch notification-settings, satellite pass
   host.consumeCardRoute();
   assert.deepEqual(calls[0], ['setPanel', '', true, true]);
   assert.deepEqual(calls[1], ['satFlag', 'hints', true]);
-  assert.equal(calls[2][0], 'call');
-  assert.equal(calls[2][1], 'setJD');
-  assert.deepEqual(calls[3], ['call', 'searchObject', 'object|Satellite|25544']);
-  assert.deepEqual(calls[4], ['applySelected', 'object|Satellite|25544']);
-  assert.deepEqual(calls[5], ['call', 'moveToSelected', '']);
-  assert.deepEqual(calls[6], ['refreshState']);
+  assert.deepEqual(calls[2], ['satFlag', 'orbitLines', true]);
+  assert.equal(calls[3][0], 'call');
+  assert.equal(calls[3][1], 'setJD');
+  assert.deepEqual(calls[4], ['call', 'searchObject', 'object|Satellite|25544']);
+  assert.deepEqual(calls[5], ['applySelected', 'object|Satellite|25544']);
+  assert.deepEqual(calls[6], ['call', 'moveToSelected', '']);
+  assert.deepEqual(calls[7], ['refreshState']);
   calls.splice(0);
 
   // Feed-style pass:<norad>:<obs>:<sec> eventId also resolves to object|Satellite|<norad> and centers camera
@@ -308,10 +351,10 @@ test('notification landing routes dispatch notification-settings, satellite pass
     target: 'HST', eventAt: new Date(passAt).toISOString()
   });
   host.consumeCardRoute();
-  assert.equal(calls[2][1], 'setJD');
-  assert.deepEqual(calls[3], ['call', 'searchObject', 'object|Satellite|20580']);
-  assert.deepEqual(calls[5], ['call', 'moveToSelected', '']);
-  assert.deepEqual(calls[6], ['refreshState']);
+  assert.equal(calls[3][1], 'setJD');
+  assert.deepEqual(calls[4], ['call', 'searchObject', 'object|Satellite|20580']);
+  assert.deepEqual(calls[6], ['call', 'moveToSelected', '']);
+  assert.deepEqual(calls[7], ['refreshState']);
   calls.splice(0);
 
   // Calendar notifications always land in the Astronomy Calendar panel on the exact month/event;
@@ -331,7 +374,7 @@ test('notification landing routes dispatch notification-settings, satellite pass
   assert.deepEqual(calls[2], ['panel', 'calendar']);
   calls.splice(0);
 
-  host.cardRoute = JSON.stringify({ panel: 'sky', kind: 'find', target: 'Moon' });
+  host.cardRoute = JSON.stringify({ panel: 'sky', kind: 'find', target: 'Moon', landingSource: 'reminder' });
   host.consumeCardRoute();
   assert.deepEqual(calls, [
     ['setPanel', '', true, true],
@@ -359,8 +402,10 @@ test('landing time-changed pill resets via real actionReturn_To_Current_Time and
   assert.match(calendarViewBlock, /object\|Planet\|\$\{rawTarget\}/);
   assert.match(calendarViewBlock, /object\|MeteorShower\|\$\{showerCode\}/);
   assert.match(calendarViewBlock, /object\|Satellite\|\$\{satId\}/);
-  assert.match(calendarViewBlock, /setMeteorShowersFlag',\s*'enabled\|1'/);
-  assert.match(calendarViewBlock, /setMeteorShowersFlag',\s*'marker\|1'/);
+  assert.match(calendarViewBlock, /activateMeteorShowcase\(showerCode, event\.title\)/);
+  const meteorShowcase = block(main, '  private activateMeteorShowcase(', '  private clearMeteorShowcase(');
+  assert.match(meteorShowcase, /setMeteorShowersFlag',\s*'enabled:1'/);
+  assert.match(meteorShowcase, /setMeteorShowersFlag',\s*'marker:1'/);
   assert.match(calendarViewBlock, /applySelectedObject\(response,\s*false,\s*'',\s*true\)/);
 
   const mainViewCpp = readFileSync(new URL('../src/StelMainView.cpp', import.meta.url), 'utf8');
@@ -466,7 +511,8 @@ test('in-app satellite pass alert renders rounded 3D orthographic Earth orbit ca
 test('calendar eclipse map integrates Petal Maps fullscreen explorer with Mercator overlay, polyline path, and offline fallback', () => {
   const modalSrc = read('panels/calendar/CalendarEclipsePetalModal.ets');
   assert.ok(modalSrc.includes("from '@kit.MapKit'"), 'eclipse modal must use HarmonyOS Map Kit');
-  assert.ok(modalSrc.includes('addImageOverlay'), 'eclipse modal must render Web Mercator eclipse PixelMap overlay');
+  assert.ok(modalSrc.includes('addPolygon') && modalSrc.includes('buildSolarEclipseVectorLayers'),
+    'eclipse modal must render seamless vector eclipse-region layers');
   assert.ok(modalSrc.includes('addPolyline'), 'solar eclipse modal must render central totality path polyline');
   assert.ok(modalSrc.includes('rectifyCoordinate'), 'observer blue pin must rectify WGS84 to GCJ02 inside China');
   assert.ok(modalSrc.includes("$rawfile('stellarium/textures/earth_cmap.png')"), 'offline fallback must use bundled physical earth_cmap.png');

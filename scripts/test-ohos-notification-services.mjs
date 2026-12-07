@@ -5,7 +5,11 @@ import test from 'node:test';
 
 const root = new URL('../harmonyos/ets-source/qability/', import.meta.url);
 const read = name => readFileSync(new URL(name, root), 'utf8');
-const plain = source => stripTypeScriptTypes(source.replace(/^import .*\n/gm, '').replace(/^export \{.*\} from .*\n/gm, '').replaceAll('export ', ''));
+const plain = source => stripTypeScriptTypes(source
+  .replace(/^import\s+(?:type\s+)?[\s\S]*?from\s+'[^']+'\s*$/gm, '')
+  .replace(/^import\s+'[^']+'\s*$/gm, '')
+  .replace(/^export\s+\{[\s\S]*?\}\s+from\s+'[^']+'\s*$/gm, '')
+  .replaceAll('export ', ''));
 const policy = plain(read('AstronomyNotificationPolicy.ts'));
 const metadata = plain(read('AstronomyReminderMetadata.ts'));
 const bundle = 'org.example.runtime';

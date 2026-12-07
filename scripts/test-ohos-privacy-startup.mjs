@@ -5,7 +5,7 @@ import test from 'node:test';
 
 const root = new URL('../harmonyos/ets-source/', import.meta.url);
 const read = path => readFileSync(new URL(path, root), 'utf8');
-const logger = { info() {}, warn() {}, error() {} };
+const logger = { info() {}, warn() {}, error() {}, debug() {} };
 const plain = source => stripTypeScriptTypes(source.replace(/^import .*\r?\n/gm, '').replaceAll('export default ', '').replaceAll('export ', ''));
 const source = read('qability/QAbility.ets');
 
@@ -34,14 +34,19 @@ function ability(accepted = false) {
   const qpa = new Proxy({}, { get: (_target, key) => () => calls.push(key) });
   const storage = new Map();
   const Stage = { releasePrivacyGate() { calls.push('release'); }, async initQtAppContextIfNeeded() { calls.push('init'); } };
-  const Class = new Function('UIAbility', 'QAbilityStage', 'hasCurrentPrivacyConsent', 'qpa', 'hilog', 'LOG_DOMAIN', 'LOG_TAG', 'AppStorage', 'setInterval', 'clearInterval', 'setDeepSkyImageExtractionForeground', 'LocalStorage', 'QtWindowStageAdapter', 'canIUse', 'notifyLifecycle', 'command', 'deviceInfo', 'BuildProfile',
+  const WindowStub = {
+    WindowStatusType: { UNDEFINED: 0, FULL_SCREEN: 1, MAXIMIZE: 2 },
+    MaximizePresentation: { ENTER_IMMERSIVE: 1 },
+    AvoidAreaType: { TYPE_SYSTEM: 1, TYPE_CUTOUT: 2, TYPE_NAVIGATION_INDICATOR: 3 }
+  };
+  const Class = new Function('UIAbility', 'QAbilityStage', 'hasCurrentPrivacyConsent', 'qpa', 'hilog', 'LOG_DOMAIN', 'LOG_TAG', 'AppStorage', 'setInterval', 'clearInterval', 'setDeepSkyImageExtractionForeground', 'LocalStorage', 'QtWindowStageAdapter', 'canIUse', 'notifyLifecycle', 'command', 'deviceInfo', 'BuildProfile', 'Window',
     plain(source) + ';return QAbility;')(class {}, Stage, () => accepted, qpa, logger, 0, 'test',
       { setOrCreate: (key, value) => storage.set(key, value) },
       (callback, delay) => { const key = nextTimer++; timers.set(key, { callback, delay }); return key; },
       key => timers.delete(key), enabled => effects.push(['extraction', enabled]), class extends Map {}, class {}, () => false,
       enabled => effects.push(['lifecycle', enabled]), (name, payload) => effects.push([name, payload]),
       // 真机（非模拟器）release 配置：engineLessEmulatorUiOnly() 必须保持为 false。
-      { productModel: 'phone', abiList: 'arm64-v8a' }, { DEBUG: false });
+      { productModel: 'phone', abiList: 'arm64-v8a' }, { DEBUG: false }, WindowStub);
   const instance = new Class();
   instance.context = { getApplicationContext: () => ({}) };
   instance.pendingWant = {};
@@ -636,9 +641,10 @@ test('sensor and location entrypoints gate privacy and location rechecks after a
   const locationController = read('capability/LocationController.ets');
   const location = locationController.slice(
     locationController.indexOf('  async useDeviceLocation()'),
-    locationController.indexOf('  applyPickerLocation()'));
+    locationController.indexOf('  private async refineGpsAltitudeInBackground('));
   assert.equal((location.match(/hasPrivacyConsent\(\)/g) ?? []).length, 3);
-  assert.match(page, /permissionResult\.authResults\.some/);
+  const locationPortImpl = read('bridge/ohos/HostLocationPort.ets');
+  assert.match(locationPortImpl, /permissionResult\.authResults/);
   assert.match(location, /finally\s*\{\s*this\.deviceLocationRequestInProgress = false/);
 });
 
@@ -688,7 +694,7 @@ test('startup compatibility marker is visible to the HAP packager and emitted af
 test('privacy settings are reachable through the existing CLI navigation route', () => {
   const page = read('pages/MainWindowNativeNode.ets');
   const cliPanels = read('common/derive/skycult.ets');
-  assert.match(cliPanels, /'settingsInformation', 'settingsTime', 'settingsPrivacy'/);
+  assert.match(cliPanels, /'settingsInformation', 'settingsExtra', 'settingsTime', 'settingsPrivacy'/);
   assert.match(page, /panel === 'settingsTime' \? 3 : -1/);
 });
 

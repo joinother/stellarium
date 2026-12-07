@@ -38,7 +38,7 @@ test('floating controls and manual hit routing share width and footer geometry',
   assert.doesNotMatch(overlay, /HitTestMode\.Transparent|Blank\(\)/);
   assert.match(overlay, /y: this\.topInset/);
   assert.match(overlay, /y: this\.skyHeight - this\.footerHeight - 12/);
-  assert.equal((overlay.match(/border\(\{ width: 1, color: 'rgba\(255,255,255,0.10\)' \}\)\s*\.hitTestBehavior\(HitTestMode\.Default\)/g) || []).length, 2);
+  assert.equal((overlay.match(/border\(\{ width: 1, color: this\.c\.border \}\)\s*\.hitTestBehavior\(HitTestMode\.Default\)/g) || []).length, 2);
   assert.doesNotMatch(overlay, /rgba\(3, 4, 7/);
   assert.match(page, /const right = \(this\.skyWidth \+ this\.polarScopeControlWidth\(\)\) \/ 2 - 6/);
   // The overlay geometry stays host-owned: the manual hit routing and the

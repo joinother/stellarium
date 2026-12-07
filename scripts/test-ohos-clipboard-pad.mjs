@@ -4,7 +4,10 @@ import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const device = process.argv[2];
-assert.ok(device, 'Pass an explicitly selected test device; this test overwrites its clipboard with test text');
+if (!device) {
+  console.log('SKIP: pass an explicitly selected test device; this test overwrites its clipboard with test text');
+  process.exit(0);
+}
 const cli = fileURLToPath(new URL('./stellarium-cli.mjs', import.meta.url));
 const results = [];
 function command(name, payload) {

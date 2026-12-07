@@ -1,24 +1,29 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import {
+if (!process.execArgv.includes('--experimental-strip-types')) {
+  const result = spawnSync(process.execPath, ['--experimental-strip-types', ...process.argv.slice(1)], { stdio: 'inherit' });
+  process.exit(result.status ?? 1);
+}
+const {
   validateRemoteCalendarManifest,
   validateRemoteCalendarFeed,
   mergeRemoteCalendarEvents,
   retractedRemoteEventIds,
   countRemoteDynamicEvents
-} from '../harmonyos/ets-source/state/RemoteCalendarFeed.ts';
-import {
+} = await import('../harmonyos/ets-source/state/RemoteCalendarFeed.ts');
+const {
   calendarCategoryOfKind,
   isHighlightCalendarEvent,
   filterCalendarEvents
-} from '../harmonyos/ets-source/state/AstronomyCalendarFilter.ts';
-import {
+} = await import('../harmonyos/ets-source/state/AstronomyCalendarFilter.ts');
+const {
   buildNoaaAuroraEntries,
   buildCalendarFeedArtifacts
-} from '../deploy/calendar-feed/build-calendar-feed.mjs';
+} = await import('../deploy/calendar-feed/build-calendar-feed.mjs');
 
 const readEts = rel => readFileSync(new URL(`../harmonyos/ets-source/${rel}`, import.meta.url), 'utf8');
 
@@ -228,7 +233,7 @@ test('HarmonyOS host shares MirrorManifestClient across calendar feed and minor 
   assert.doesNotMatch(minorBodiesSrc, /function computeSha256Hex/);
   assert.match(minorBodiesSrc, /syncCometsIfDue/);
   assert.match(minorBodiesSrc, /minor_bodies_auto_sync_v1\.json/);
-  assert.match(minorBodiesSrc, /7 \* 24 \* 3600 \* 1000/);
+  assert.match(minorBodiesSrc, /COMET_AUTO_SYNC_INTERVAL_MS: number = 24 \* 3600 \* 1000/);
 
   const mainSrc = readEts('pages/MainWindowNativeNode.ets');
   assert.match(mainSrc, /this\.syncRemoteCalendarFeed\(false\)/);
@@ -237,8 +242,10 @@ test('HarmonyOS host shares MirrorManifestClient across calendar feed and minor 
   assert.match(mainSrc, /e\.kind === 'comet-alert'/);
   assert.match(mainSrc, /this\.minorBodiesStore\.syncCometsIfDue\(onlineAllowed, hasCometAlert\)/);
 
-  const subFeedSrc = readEts('capability/AstronomySubscriptionFeed.ets');
-  assert.match(subFeedSrc, /mergeRemoteCalendarEvents\(/);
+  // Transient remote alerts are merged by the calendar controller for display;
+  // local subscription feeds deliberately leave them to Push Kit topicTransient.
+  const calendarControllerSrc = readEts('capability/AstronomyCalendarController.ets');
+  assert.match(calendarControllerSrc, /mergeRemoteCalendarEvents\(/);
 
   const panelSrc = readEts('panels/panels/AstronomyCalendarPanel.ets');
   assert.match(panelSrc, /remoteDynamicCard\(/);

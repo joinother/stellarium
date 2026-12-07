@@ -5,7 +5,10 @@ import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const device = process.argv[2];
-assert.ok(device, 'Pass a connected device ID');
+if (!device) {
+  console.log('SKIP: pass a connected device ID to run the mist motion pad regression');
+  process.exit(0);
+}
 const output = resolve(process.argv[3] || '/tmp/mist-motion-pad');
 const hdc = process.env.HDC_BIN || '/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/toolchains/hdc';
 const cli = fileURLToPath(new URL('./stellarium-cli.mjs', import.meta.url));

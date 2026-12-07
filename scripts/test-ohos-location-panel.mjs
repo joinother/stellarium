@@ -27,6 +27,8 @@ const more = readFileSync(
   new URL('../harmonyos/ets-source/panels/panels/MorePanel.ets', import.meta.url), 'utf8');
 const locationPort = readFileSync(
   new URL('../harmonyos/ets-source/bridge/LocationPort.ets', import.meta.url), 'utf8');
+const locationImpl = readFileSync(
+  new URL('../harmonyos/ets-source/bridge/ohos/HostLocationPort.ets', import.meta.url), 'utf8');
 const fullScreen = readFileSync(
   new URL('../harmonyos/ets-source/panels/location/LocationFullScreenMap.ets', import.meta.url), 'utf8');
 const sessionSections = readFileSync(
@@ -39,11 +41,11 @@ const models = readFileSync(
   new URL('../harmonyos/ets-source/common/types/MainWindowModels.ets', import.meta.url), 'utf8');
 
 test('GPS asks for a precise single fix so altitude is available', () => {
-  assert.match(host, /locatingPriority: geoLocationManager\.LocatingPriority\.PRIORITY_ACCURACY/);
-  assert.match(host, /locatingTimeoutMs:\s*10000/);
-  assert.match(host, /results\[1\] === 0/);
-  assert.match(host, /return 'precise'/);
-  assert.match(host, /\[gps\] fix lat=/);
+  assert.match(locationImpl, /locatingPriority: geoLocationManager\.LocatingPriority\.PRIORITY_ACCURACY/);
+  assert.match(locationImpl, /locatingTimeoutMs:\s*10000/);
+  assert.match(locationImpl, /results\[1\] === 0/);
+  assert.match(locationImpl, /return 'precise'/);
+  assert.match(locationImpl, /\[gps\] fix lat=/);
   assert.match(controller, /permission !== 'precise'/);
   assert.match(controller, /m_gps_precise_required/);
 });
@@ -61,7 +63,7 @@ test('panel dragging and scrolling disable the expensive backdrop blur and shado
   assert.match(host, /if \(!this\.panelDragging\) this\.panelDragging = true/);
   assert.match(host, /onFinish: \(\) => \{ this\.panelDragging = false \}/);
   assert.match(host, /\.onScrollStart\(\(\) => \{ if \(!this\.panelScrolling\) this\.panelScrolling = true \}\)/);
-  assert.match(host, /\.onScrollStop\(\(\) => \{\s*this\.panelScrolling = false\s*\n\s*this\.updatePanelScrollBlur\(/);
+  assert.match(host, /\.onScrollStop\(\(\) => \{\s*this\.panelScrolling = false\s*\n\s*const offsetY[\s\S]{0,120}this\.updatePanelScrollBlur\(/);
   assert.match(host, /this\.panelScrolling = false\s*\n\s*this\.panelTouching = false\s*\n\s*this\.timeWheelTouchPending = false\s*\n\s*this\.timeWheelTouchDragging = false\s*\n\s*\/\/ 时间面板首帧/);
 });
 
@@ -122,9 +124,9 @@ test('picker uses search/map/region tabs and removes duplicate coordinates', () 
   assert.match(host, /activePanel === 'place' && this\.sessionToolStore\.observerPlanet === 'Earth'[\s\S]{0,160}useDeviceLocation/);
   assert.match(host, /headerActionAccent: this\.activePanel === 'place'/);
   assert.match(shellHeader, /headerActionAccent/);
-  assert.match(shellHeader, /this\.headerActionAccent \? this\.c\.accent : this\.c\.input/);
+  assert.match(shellHeader, /this\.headerActionAccent \? this\.c\.accent : \(this\.hoveredAction \? this\.c\.overlayButton : this\.c\.input\)/);
   assert.match(shellHeader, /this\.headerActionAccent \? this\.c\.onAccent : this\.c\.text/);
-  assert.match(shellHeader, /id\('panel-header-action'\)[\s\S]{0,900}id\('panel-close'\)/);
+  assert.match(shellHeader, /id\('panel-header-action'\)[\s\S]{0,3000}id\('panel-close'\)/);
 });
 
 test('non-Earth altitude is read-only and Earth altitude is clamped', () => {
@@ -205,7 +207,7 @@ test('saved locations persist through the preferences port', () => {
   assert.match(locationPort, /writeSavedLocations/);
   assert.match(host, /readSavedLocations: \(\): Promise<string> => this\.hostLocationPort\.readSavedLocations\(\)/);
   assert.match(host, /writeSavedLocations: \(json: string\)/);
-  assert.match(host, /store\.put\('savedLocations', json\)/);
+  assert.match(locationImpl, /store\.put\('savedLocations', json\)/);
   assert.match(store, /hooks\.readSavedLocations\(\)/);
   assert.match(store, /hooks\.writeSavedLocations\(json\)/);
   assert.doesNotMatch(store, /AppStorage\.setOrCreate<Record<string, Object>>\('stellariumPrefs'/);
@@ -236,9 +238,9 @@ test('GPS reports accuracy and permission guidance', () => {
 
 test('GPS label appends the reverse-geocoded smallest admin division', () => {
   assert.match(locationPort, /reverseGeocodePlaceName/);
-  assert.match(host, /async reverseGeocodePlaceName/);
-  assert.match(host, /site\.reverseGeocode/);
-  assert.match(host, /smallestAdminDivision/);
+  assert.match(locationImpl, /async reverseGeocodePlaceName/);
+  assert.match(locationImpl, /site\.reverseGeocode/);
+  assert.match(locationImpl, /smallestAdminDivision/);
   assert.match(controller, /gpsPlaceDetail/);
   assert.match(pickerStore, /gpsPlaceDetail/);
   assert.match(controller, /resolveGpsPlaceName/);

@@ -89,7 +89,10 @@ test('orbit preview does not rewrite saved per-object flags and keeps position u
   assert.match(update, /orbitPreview = !selected.isEmpty\(\)/);
   assert.doesNotMatch(update, /orbitDisplayed\s*=/);
   assert.match(update, /sat->update\(core, JD, false\)/);
-  assert.ok(update.indexOf('QtConcurrent::blockingMap') < update.indexOf('sat->updateOrbitLines()'));
+  // HarmonyOS now uses a frame-budgeted progressive SGP4 pass instead of blockingMap;
+  // the selected satellite's orbit is refreshed inside that budget.
+  assert.ok(update.indexOf('satBudgetTimer.start()') < update.indexOf('updateOrbitLines()'));
+  assert.match(update, /s_ohosOrbitCursor/);
   assert.match(satellite, /shouldDisplayOrbit\(\) && Satellite::orbitLinesFlag && orbitValid/);
 });
 

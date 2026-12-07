@@ -1,12 +1,20 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { after, before } from 'node:test';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const cxxCandidates = [
+  process.env.CXX,
+  'E:/code/Huawei/DevEco Studio/sdk/default/openharmony/native/llvm/bin/clang++.exe',
+  '/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/native/llvm/bin/clang++',
+  'clang++',
+  'g++'
+].filter((candidate) => typeof candidate === 'string' && (candidate === 'clang++' || candidate === 'g++' || existsSync(candidate)));
+const cxx = cxxCandidates[0] ?? 'clang++';
 const source = readFileSync(join(root, 'src/core/modules/Landscape.cpp'), 'utf8');
 const render = source.slice(source.indexOf('void LandscapeMist::draw('), source.indexOf('void LandscapeOldStyle::load('));
 const temporary = mkdtempSync(join(tmpdir(), 'mist-mesh-test-'));
@@ -15,7 +23,7 @@ let meshError;
 before(() => {
   try {
     const executable = join(temporary, 'terrain-test');
-    execFileSync(process.env.CXX ?? 'clang++', ['-std=c++17', '-O2', '-Wall', '-Wextra', '-pedantic',
+    execFileSync(cxx, ['-std=c++17', '-O2', '-Wall', '-Wextra', '-pedantic',
       '-I', join(root, 'src/core/modules'), join(root, 'scripts/test-mist-terrain.cpp'), '-o', executable]);
     metrics = JSON.parse(execFileSync(executable, [], { encoding: 'utf8' }));
   } catch (error) {

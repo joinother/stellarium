@@ -15,7 +15,8 @@ const I18n = new Function(stripTypeScriptTypes(tables + '\nclass I18n { static l
 
 function catalog(language, withContext = false) {
   const entries = new Map();
-  for (const block of read('po/stellarium/' + language + '.po').split(/\n\s*\n/)) {
+  const catalogText = read('po/stellarium/' + language + '.po').replace(/\r/g, '');
+  for (const block of catalogText.split(/\n\s*\n/)) {
     if (/^#~|^#,.*fuzzy/m.test(block)) continue;
     const field = name => {
       const match = block.match(new RegExp('^' + name + ' (".*"(?:\\n".*")*)', 'm'));

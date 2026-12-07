@@ -1,7 +1,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
-import {
+import { spawnSync } from 'node:child_process'
+
+if (!process.execArgv.includes('--experimental-strip-types')) {
+  const result = spawnSync(process.execPath, ['--experimental-strip-types', ...process.argv.slice(1)], { stdio: 'inherit' })
+  process.exit(result.status ?? 1)
+}
+const {
   SUPPORTED_EDIT_PLANETS,
   applyAnalyticalTimePreview,
   applyCardConfigToSnapshot,
@@ -51,15 +57,15 @@ import {
   routeTargetForCard,
   sliceUpcomingEventPage,
   solarStageFromAltitude
-} from '../harmonyos/ets-source/form/AstronomyCardData.ts'
-import {
+} = await import('../harmonyos/ets-source/form/AstronomyCardData.ts')
+const {
   classifySatelliteArchetype,
   compassDirectionZh,
   parseSatellitePasses,
   satelliteBrightnessGradeZh,
   satellitePassReminderId,
   satelliteVisualProfile
-} from '../harmonyos/ets-source/form/SatelliteVisualRegistry.ts'
+} = await import('../harmonyos/ets-source/form/SatelliteVisualRegistry.ts')
 
 const root = process.cwd()
 const formConfigPath = path.join(root, 'harmonyos/resources/base/profile/form_config.json')
@@ -136,22 +142,30 @@ for (const legacy of ['AstronomyCardSurface.ets', 'SkyInstrumentCard.ets', 'SkyI
   assert.ok(!fs.existsSync(path.join(root, 'harmonyos/ets-source/form', legacy)), `deprecated legacy file still exists: ${legacy}`)
 }
 
-// 2. Validate module.json5 extensionAbilities & main_pages.json
+// 2. Validate module.json5 extensionAbilities & main_pages.json.
+// Desktop widgets are currently gated off; the module manifest intentionally omits
+// the three form extension abilities while the feature flag stays false.
+const featureFlags = fs.readFileSync(path.join(root, 'harmonyos/ets-source/common/config/OhosFeatureFlags.ets'), 'utf8')
+const widgetsEnabled = /export const WIDGETS_FEATURE_ENABLED: boolean = true/.test(featureFlags)
 const moduleJson = fs.readFileSync(moduleJsonPath, 'utf8')
-for (const token of [
-  '"name": "SkyInstrumentFormAbility"',
-  '"type": "form"',
-  '"name": "SkyInstrumentFormEditAbility"',
-  '"type": "formEdit"',
-  '"name": "SkyInstrumentLiveFormAbility"',
-  '"type": "liveForm"'
-]) {
-  assert.ok(moduleJson.includes(token), `module.json5 missing extension declaration: ${token}`)
-}
-
 const mainPages = JSON.parse(fs.readFileSync(mainPagesPath, 'utf8'))
-assert.ok(mainPages.src.includes('form/SkyFormEditPage'), 'main_pages.json must register form/SkyFormEditPage')
-assert.ok(mainPages.src.includes('form/SkyLiveFormPage'), 'main_pages.json must register form/SkyLiveFormPage')
+if (widgetsEnabled) {
+  for (const token of [
+    '"name": "SkyInstrumentFormAbility"',
+    '"type": "form"',
+    '"name": "SkyInstrumentFormEditAbility"',
+    '"type": "formEdit"',
+    '"name": "SkyInstrumentLiveFormAbility"',
+    '"type": "liveForm"'
+  ]) {
+    assert.ok(moduleJson.includes(token), `module.json5 missing extension declaration: ${token}`)
+  }
+  assert.ok(mainPages.src.includes('form/SkyFormEditPage'), 'main_pages.json must register form/SkyFormEditPage')
+  assert.ok(mainPages.src.includes('form/SkyLiveFormPage'), 'main_pages.json must register form/SkyLiveFormPage')
+} else {
+  assert.ok(!moduleJson.includes('"name": "SkyInstrumentFormAbility"'), 'widgets are disabled, so the form extension must stay out of module.json5')
+  assert.ok(!mainPages.src.includes('form/SkyFormEditPage'), 'widgets are disabled, so form pages must stay out of main_pages.json')
+}
 
 // 3. Validate abilities & 3D planet/moon orb assets
 const formAbilitySrc = fs.readFileSync(formAbilityPath, 'utf8')

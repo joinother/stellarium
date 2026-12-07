@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
+const hasQt6Core = spawnSync('pkg-config', ['--exists', 'Qt6Core']).status === 0;
 const read = path => fs.readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const source = read('plugins/Satellites/src/Satellites.cpp');
 const native = read('src/StelMainView.cpp');
@@ -83,7 +85,8 @@ test('download batch rejects each bad source and reports partial success', () =>
   const download = body('void Satellites::saveDownloadedUpdate(');
   const batch = body('void Satellites::finishDownloadBatch(');
   assert.match(batch, /if \(!updateSources\[i\]\.file\)\s*\{\s*complete = false;/);
-  assert.match(batch, /complete = updateSources\[i\]\.file->property\("tleParseComplete"\).toBool\(\) && complete/);
+  assert.match(batch, /const bool parsedOk = updateSources\[i\]\.file->property\("tleParseComplete"\)\.toBool\(\);/);
+  assert.match(batch, /complete = parsedOk && complete;/);
   assert.match(batch, /if \(!newData.isEmpty\(\)\)[\s\S]*updateSatellites\(newData, complete\)/);
   assert.match(body('void Satellites::updateSatellites('), /!complete[\s\S]*CompletePartial;\s*emit updateStateChanged/);
   assert.match(download, /tmpFile->write\(fd\) == fd.size\(\) && tmpFile->flush\(\)/);
@@ -135,7 +138,8 @@ test('download batch throttles concurrent HTTP requests and preserves binary dow
   assert.doesNotMatch(download, /QIODevice::WriteOnly\s*\|\s*QIODevice::Text/);
 });
 
-test('native Qt parsers accept ordinary data and reject corrupt sources atomically', () => {
-  const result = execFileSync('python3', [new URL('./test-satellite-ingestion.py', import.meta.url).pathname], { encoding: 'utf8' });
+test('native Qt parsers accept ordinary data and reject corrupt sources atomically',
+  { skip: hasQt6Core ? false : 'Qt6Core pkg-config is unavailable on this host' }, () => {
+  const result = execFileSync('python3', [fileURLToPath(new URL('./test-satellite-ingestion.py', import.meta.url))], { encoding: 'utf8' });
   assert.match(result, /PASS merge order, add flag, and rollback/);
 });

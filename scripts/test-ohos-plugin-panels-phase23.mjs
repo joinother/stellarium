@@ -31,8 +31,9 @@ assert.match(minorPanel, /showAlertDialog/);
 
 // Domestic Aliyun MPC mirror + SolarSystemEditor OHOS stream-copy & live reload invariants
 const minorStore = read('harmonyos/ets-source/state/MinorBodiesStore.ets');
-assert.match(minorStore, /https:\/\/skyinstrument\.cn/);
-assert.match(minorStore, /cryptoFramework\.createMd\('SHA256'\)/);
+const mirrorClient = read('harmonyos/ets-source/capability/MirrorManifestClient.ets');
+assert.match(mirrorClient, /https:\/\/skyinstrument\.cn/);
+assert.match(mirrorClient, /createMd\('SHA256'\)/);
 assert.match(minorStore, /OFFLINE_APPGALLERY_BUILD/);
 for (const srcId of ['catalog.mpc.comets', 'catalog.mpc.bright-asteroids', 'catalog.mpc.critlist-asteroids', 'catalog.mpc.distant']) {
   assert.ok(minorStore.includes(srcId), `MinorBodiesStore missing domestic mirror source ${srcId}`);

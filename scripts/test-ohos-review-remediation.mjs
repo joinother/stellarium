@@ -51,21 +51,27 @@ test('visual Dock and independent touch layer share geometry; navigation strip i
 });
 
 test('large PC typography and panel baseline use the same responsive geometry', () => {
-  const names = ['isLargeDesktopCanvas', 'dockHeight', 'dockBottomClearance', 'dockTop', 'dockBottom', 'panelTop', 'expandedPanelAvailableHeight', 'panelFontSize'];
+  const names = ['isLargeDesktopCanvas', 'dockHeight', 'dockBottomClearance', 'dockTop', 'dockBottom', 'panelTop',
+    'expandedPanelTop', 'expandedPanelUsableHeight', 'expandedPanelHeight'];
   const methods = names.map(name => {
     const match = page.match(new RegExp(`  private ${name}\\([^\\n]*\\n[\\s\\S]*?\\n  \\}`));
     assert.ok(match, name);
     return match[0];
   }).join('\n');
-  const Layout = new Function(plain(`class Layout { ${methods} };`) + ';return Layout;')();
+  // panelFontSize moved to the pure common/ui/UiTypography helper shared by panels.
+  const typography = read('common/ui/UiTypography.ets');
+  const panelFontSizeBody = typography.match(/export function panelFontSize\([^)]*\)[^{]*\{([\s\S]*?)\n\}/)[1];
+  const Layout = new Function(plain(`class Layout { ${methods}
+  panelFontSize(base: number, readable: boolean): number {${panelFontSizeBody}
+  } };`) + ';return Layout;')();
   const view = Object.assign(new Layout(), {
     isExpandedLayout: true, isFoldHoverLayout: false, skyWidth: 1600, skyHeight: 1000,
     screenSafeBottomPixels: 0, panelOffsetY: 0, EDGE_MARGIN: 40,
     getUIContext: () => ({ px2vp: value => value })
   });
   assert.equal(view.isLargeDesktopCanvas(), true);
-  assert.ok(view.panelFontSize(12) > 12);
-  assert.equal(view.panelTop() + view.expandedPanelAvailableHeight(), view.dockBottom());
+  assert.ok(view.panelFontSize(12, true) > 12);
+  assert.equal(view.panelTop() + view.expandedPanelHeight(), view.dockTop() - 10);
 });
 
 test('all fixed shell font sizes and adaptive minima meet 10fp', () => {
@@ -84,11 +90,14 @@ test('all fixed shell font sizes and adaptive minima meet 10fp', () => {
   let count = 0;
   for (const file of files) {
     const text = readFileSync(file, 'utf8');
-    assert.doesNotMatch(text, /\.(?:fontSize|minFontSize)\([^)]*\?\s*\d+\s*:\s*[0-9]\s*\)/);
+    // Adaptive deltas like `panelFontSize + (detail ? 7 : 3)` are offsets on a
+    // readable base; only a bare ternary whose small branch is the whole size
+    // can dip below the minimum.
+    assert.doesNotMatch(text, /\.(?:fontSize|minFontSize)\(\s*[^+()]*\?\s*\d+\s*:\s*[0-9]\s*\)/);
     for (const match of text.matchAll(/\.(?:fontSize|minFontSize)\((\d+(?:\.\d+)?)\)/g)) {
-      // The language-refresh anchor is an invisible 0-size element (opacity 0,
-      // width/height 0); it is not a rendered font size.
-      if (Number(match[1]) === 0.1) continue;
+      // Invisible language-refresh / keyboard-focus anchors use 0.1 or 1 fp with
+      // zero opacity and zero hit area; they are not rendered text.
+      if (Number(match[1]) <= 1) continue;
       count++;
       assert.ok(Number(match[1]) >= 10, `${file.pathname}: ${match[0]}`);
     }

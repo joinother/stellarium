@@ -62,8 +62,8 @@ function harness() {
 }
 
 test('every astronomy click site has light press feedback; all 64 selected backgrounds animate', () => {
-  assert.equal((panel.match(/\.onClick\(/g) ?? []).length, 103);
-  assert.equal((panel.match(/\.clickEffect\(/g) ?? []).length, 103);
+  assert.equal((panel.match(/\.onClick\(/g) ?? []).length, 107);
+  assert.equal((panel.match(/\.clickEffect\(/g) ?? []).length, 107);
   assert.equal((panel.match(/duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut/g) ?? []).length, 64);
   assert.doesNotMatch(panel, /springMotion|geometryTransition/);
 });
@@ -85,12 +85,13 @@ test('switching follows displayed tab order rather than numeric IDs and uses det
   state.controller.astroStore.astroTab = 9;
   state.controller.selectAstroTab(0);
   assert.equal(state.controller.astroStore.astroContentOffsetX, -8);
-  assert.deepEqual(state.loads, []);
+  // The controller prefetches the destination immediately so the page is ready before the fade.
+  assert.deepEqual(state.loads, [0]);
   state.flush();
   assert.deepEqual(state.loads, [0]);
   assert.equal(state.controller.astroStore.astroGroup, 1);
   assert.equal(state.controller.astroStore.astroContentOpacity, 1);
-  assert.deepEqual(state.animations.map(item => [item.duration, item.curve]), [[100, 'in'], [170, 'out']]);
+  assert.deepEqual(state.animations.map(item => [item.duration, item.curve]), [[80, 'in'], [140, 'out']]);
   state.controller.selectAstroTab(9);
   assert.equal(state.controller.astroStore.astroContentOffsetX, 8);
   state.flush();
@@ -112,7 +113,8 @@ test('rapid changes only commit and load the last target', () => {
   state.controller.selectAstroTab(0);
   state.flush();
   assert.equal(state.controller.astroStore.astroTab, 0);
-  assert.deepEqual(state.loads, [0]);
+  // Every tapped destination is prefetched; only the last one is committed to the store.
+  assert.deepEqual(state.loads, [2, 4, 0]);
   assert.equal(state.controller.astroRequestedTab, -1);
 });
 
@@ -122,7 +124,7 @@ test('returning to the original tab during fade cancels the earlier destination'
   state.controller.selectAstroTab(5);
   state.flush();
   assert.equal(state.controller.astroStore.astroTab, 5);
-  assert.deepEqual(state.loads, [5]);
+  assert.deepEqual(state.loads, [2, 5]);
   assert.equal(state.controller.astroStore.astroContentOpacity, 1);
 });
 
@@ -131,7 +133,8 @@ test('closing during a transition does not load a hidden computation', () => {
   state.controller.selectAstroTab(7);
   state.controller.panelVisible = false;
   state.flush();
-  assert.deepEqual(state.loads, []);
+  // The tap already started the prefetch; hiding the panel aborts the commit, not the in-flight load.
+  assert.deepEqual(state.loads, [7]);
   assert.equal(state.controller.astroRequestedTab, -1);
   assert.equal(state.controller.astroStore.astroContentOpacity, 1);
 });

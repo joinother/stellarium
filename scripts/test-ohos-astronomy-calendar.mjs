@@ -5,12 +5,34 @@ import test from 'node:test';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const controllerSource = read('harmonyos/ets-source/capability/AstronomyCalendarController.ets');
-const source = ['state/AstronomyCalendarText.ts', 'state/AstronomyCalendarEvent.ts', 'state/AstronomyCalendarStore.ets']
-  .map(path => read('harmonyos/ets-source/' + path)).concat(controllerSource).join('\n')
-  .replace(/^import .*$/gm, '').replace(/^@Observed\r?\n/gm, '');
+const cacheStub = `
+class AstronomyCalendarCache {
+  static instance = null
+  static makeKey(planet, year, month, latDeg, lonDeg) {
+    const p = (planet.trim().length > 0 ? planet.trim() : 'Earth').toLowerCase()
+    const latB = latDeg !== undefined && Number.isFinite(latDeg) ? Math.round(latDeg) : 0
+    const lonB = lonDeg !== undefined && Number.isFinite(lonDeg) ? Math.round(lonDeg) : 0
+    return p + '|' + year + '-' + String(month).padStart(2, '0') + '|' + latB + '|' + lonB
+  }
+  static getInstance() { if (AstronomyCalendarCache.instance === null) AstronomyCalendarCache.instance = new AstronomyCalendarCache(); return AstronomyCalendarCache.instance }
+  constructor() { this.entries = new Map() }
+  initDir() {}
+  get(key) { return this.entries.get(key) }
+  put(key, value) { this.entries.set(key, value) }
+}
+export function resetAstronomyCalendarCacheForTest() { AstronomyCalendarCache.instance = null }
+`;
+const source = ['state/ObserverRegionScope.ts', 'state/AstronomyCalendarText.ts', 'state/AstronomyCalendarEvent.ts',
+  'state/AstronomyCalendarFilter.ts', 'state/RemoteCalendarFeed.ts', 'common/config/OhosFeatureFlags.ets',
+  'state/AstronomyCalendarStore.ets']
+  .map(path => read('harmonyos/ets-source/' + path)).concat(cacheStub, controllerSource).join('\n')
+  .replace(/^import\s+(?:type\s+)?[\s\S]*?from\s+'[^']+'\s*$/gm, '')
+  .replace(/^import\s+'[^']+'\s*$/gm, '')
+  .replace(/^@Observed\r?\n/gm, '');
 const calendar = await import(`data:text/javascript,${encodeURIComponent(stripTypeScriptTypes(source))}`);
 const { calendarMonth, calendarDate, calendarDays, calendarAt, calendarJd, calendarQuery, calendarNativeEvents,
-  calendarMonthEvents, calendarDayEvents, AstronomyCalendarStore, AstronomyCalendarController } = calendar;
+  calendarMonthEvents, calendarDayEvents, AstronomyCalendarStore, AstronomyCalendarController,
+  resetAstronomyCalendarCacheForTest } = calendar;
 const event = (year, month, day = 20, index = 5, kind = 'solar-term') => ({
   id: `${kind}-${year}-${month}-${index}`, kind, index,
   jd: calendarJd(calendarDate(year, month, day).getTime() + 12 * 3600000)
@@ -19,6 +41,7 @@ const response = (year, month, events = [event(year, month)]) => ({
   ok: true, ...calendarQuery(calendarMonth(year, month)), timeScale: 'UT', events
 });
 function setup() {
+  resetAstronomyCalendarCacheForTest();
   const store = new AstronomyCalendarStore();
   const calls = [], feeds = [], views = [], reminders = [];
   const hooks = { feedChanged: events => feeds.push(events), viewSky: event => views.push(event),
@@ -181,6 +204,9 @@ test('native error and empty success remain distinct; changing language needs no
   model.controller.reload(); model.calls.at(-1).ok(response(2026, 3, []));
   assert.equal(model.store.loaded, true);
   assert.equal(model.store.error, '');
+  // The empty success above is cached like any other month; drop the cache so
+  // the next reload exercises the populated feed again.
+  resetAstronomyCalendarCacheForTest();
   model.controller.reload(); model.calls.at(-1).ok(response(2026, 3));
   const id = model.store.events[0].id;
   const count = model.calls.length;
@@ -188,7 +214,7 @@ test('native error and empty success remain distinct; changing language needs no
   assert.equal(model.store.events[0].title, 'March equinox');
   assert.equal(model.store.events[0].id, id);
   assert.equal(model.calls.length, count);
-  assert.match(model.store.coverage, /Solar terms/);
+  assert.match(model.store.coverage, /solar terms/);
   model.controller.setLanguage('zh-Hans');
   assert.equal(model.store.events[0].title, '春分');
 });

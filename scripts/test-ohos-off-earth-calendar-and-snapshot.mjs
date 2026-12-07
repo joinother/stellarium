@@ -1,13 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
-import { validateReminder, normalizeRoute, routeError } from '../harmonyos/ets-source/qability/AstronomyNotificationPolicy.ts';
-import { buildAstronomyCard, buildTimeline48hSnapshot, interpolateTimeline48h, applyTimeline48hToCard } from '../harmonyos/ets-source/form/AstronomyCardData.ts';
+
+if (!process.execArgv.includes('--experimental-strip-types')) {
+	const result = spawnSync(process.execPath, ['--experimental-strip-types', ...process.argv.slice(1)], { stdio: 'inherit' });
+	process.exit(result.status ?? 1);
+}
+const { validateReminder, normalizeRoute, routeError } = await import('../harmonyos/ets-source/qability/AstronomyNotificationPolicy.ts');
+const { buildAstronomyCard, buildTimeline48hSnapshot, interpolateTimeline48h, applyTimeline48hToCard } =
+	await import('../harmonyos/ets-source/form/AstronomyCardData.ts');
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const calSrc = ['harmonyos/ets-source/state/AstronomyCalendarText.ts', 'harmonyos/ets-source/state/AstronomyCalendarEvent.ts']
-	.map(read).join('\n').replace(/^import .*$/gm, '');
+	.map(read).join('\n')
+	.replace(/^import\s+(?:type\s+)?[\s\S]*?from\s+'[^']+'\s*$/gm, '')
+	.replace(/^import\s+'[^']+'\s*$/gm, '');
 const { calendarMonth, calendarQuery, calendarNativeEvents, calendarJd } = await import(
 	`data:text/javascript,${encodeURIComponent(stripTypeScriptTypes(calSrc))}`
 );

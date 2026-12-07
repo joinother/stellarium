@@ -5,7 +5,17 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 const require = createRequire(import.meta.url);
-const ts = require(process.env.TYPESCRIPT_PATH || '/Applications/DevEco-Studio.app/Contents/tools/hvigor/hvigor/node_modules/typescript/lib/typescript.js');
+const tsCandidates = [
+  process.env.TYPESCRIPT_PATH,
+  '/Applications/DevEco-Studio.app/Contents/tools/hvigor/hvigor/node_modules/typescript/lib/typescript.js',
+  'E:/code/Huawei/DevEco Studio/plugins/codelinter/arkPerfCheck/node_modules/typescript/lib/typescript.js',
+  'C:/Program Files/Huawei/DevEco Studio/plugins/codelinter/arkPerfCheck/node_modules/typescript/lib/typescript.js'
+].filter((candidate) => typeof candidate === 'string' && fs.existsSync(candidate));
+if (tsCandidates.length === 0) {
+  console.log('SKIP: TypeScript compiler not found; set TYPESCRIPT_PATH');
+  process.exit(0);
+}
+const ts = require(tsCandidates[0]);
 const source = fs.readFileSync(new URL('../harmonyos/ets-source/state/SatelliteStore.ets', import.meta.url), 'utf8').replace('@Observed', '');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
 

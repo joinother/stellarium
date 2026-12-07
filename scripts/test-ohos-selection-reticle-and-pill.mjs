@@ -9,7 +9,7 @@ test('HarmonyOS draws a single unified C++ vector precision reticle and suppress
   const mainView = read('src/StelMainView.cpp');
   assert.match(objMgr, /#if defined\(__OHOS__\)[\s\S]{0,240}setFlagSelectedObjectPointer\(false\)/);
   assert.match(mainView, /void drawOhosSelectionReticle\(StelCore\* core\)/);
-  assert.match(mainView, /drawOhosSelectionReticle\(app\.getCore\(\)\);/);
+  assert.match(mainView, /drawOhosSelectionReticle\(ohosCore\);/);
   assert.match(mainView, /ohosSelectionReticleAnimating\(\)/);
 });
 
