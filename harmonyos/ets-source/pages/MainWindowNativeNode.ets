@@ -1437,7 +1437,6 @@ export struct WindowNativeNode {
     // 导览域的引擎/定时器/桥在 GuideController；跨域/UI/引擎动作经
     // guideCtl() 的具名 hooks 注入（state/GuideStore 为纯状态）。
     this.guideCtl()
-    this.skyCultureSettingsStore.attachPort(hostPort, () => {})
     this.objectDetailStore.attachPort(hostPort, () => {})
     this.objectDetailStore.attachHooks({
       requestSatellitePasses: (expectedName: string): void => { this.requestSatellitePasses(expectedName) }
@@ -1467,11 +1466,6 @@ export struct WindowNativeNode {
     // 渐进字段）仍由宿主持有、登记 B3，只经 hooks 注入调用；skyCultureActiveColorTarget /
     // drawSkyCultureTerritoryMap / skyCultureCurrentId / applySkyCultureMakerDraft / ensurePluginLoaded /
     // skyCultureMakerDraftFromResponse 同经具名 hooks 注入（store 不 import 桥/UI/他 store）。
-    this.skyCultureSettingsStore.attachHooks({
-      skyCultureActiveColorTarget: (): string => this.skyCultureActiveColorTarget(),
-      drawSkyCultureTerritoryMap: (): void => { this.drawSkyCultureTerritoryMap() },
-      skyCultureCurrentId: (): string => this.skyCultureViewStore.currentSkyCultureId
-    })
     this.skyCultureViewStore.attachPort(hostPort, () => {})
     this.skyCultureViewStore.attachHooks({
       invalidateSkyCultureDetails: (): void => { ++this.skyCultureDetailsRequestId },
@@ -3539,7 +3533,8 @@ export struct WindowNativeNode {
         animatePickerCollapse: (action: () => void): void => {
           this.getUIContext().animateTo({ duration: 180, curve: curves.springMotion(0.46, 0.86) }, action)
         },
-        correctSkyCultureRowScroll: (id: string, delta: number): void => { this.correctSkyCultureRowScroll(id, delta) }
+        correctSkyCultureRowScroll: (id: string, delta: number): void => { this.correctSkyCultureRowScroll(id, delta) },
+        drawSkyCultureTerritoryMap: (): void => { this.drawSkyCultureTerritoryMap() }
       }
       this.skyCultureControllerImpl = new SkyCultureController(
         this.commandPort(), this.hostMediaPort, this.skyCultureViewStore, this.skyCultureSettingsStore, hooks
@@ -9662,8 +9657,8 @@ export struct WindowNativeNode {
       this.skyCultureViewStore.detailsReady = true
       this.skyCultureViewStore.pendingId = ''
       this.skyCultureViewStore.detailsLoading = false
-      this.skyCultureSettingsStore.loadSkyCultureConstellationSelectionFlags()
-      this.skyCultureSettingsStore.loadSkyCultureVisualSettings()
+      this.skyCultureCtl().loadSkyCultureConstellationSelectionFlags()
+      this.skyCultureCtl().loadSkyCultureVisualSettings()
     }, () => {
       if (requestId !== this.skyCultureDetailsRequestId) return
       this.skyCultureViewStore.pendingId = ''
@@ -12642,7 +12637,7 @@ export struct WindowNativeNode {
         onSetDefault: () => { this.skyCultureCtl().setCurrentSkyCultureAsDefault() },
         onSyncTimeFollowTimer: () => { this.skyCultureCtl().syncSkyCultureTimeFollowTimer() },
         onRefreshSimulationYear: () => { this.skyCultureCtl().refreshSkyCultureSimulationYear(true) },
-        onLoadTerritoryMap: () => { this.skyCultureSettingsStore.loadSkyCultureTerritoryMap() },
+        onLoadTerritoryMap: () => { this.skyCultureCtl().loadSkyCultureTerritoryMap() },
         onMapReady: () => { this.drawSkyCultureTerritoryMap() },
         onMapAreaChange: (width: number, height: number) => { this.skyCultureMapRenderWidth = width; this.skyCultureMapRenderHeight = height; this.drawSkyCultureTerritoryMap() },
         onLoadObserverInfo: (force: boolean) => { this.locationPickerStore.loadObserverInfo(force) },

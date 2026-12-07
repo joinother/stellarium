@@ -1,5 +1,13 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-07] 星空文化桥加载器并入 SkyCultureController（§17 P5.3 / §16 边界）
+
+- **修改文件：** `harmonyos/ets-source/capability/SkyCultureController.ets`、`harmonyos/ets-source/state/SkyCultureSettingsStore.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** `SkyCultureSettingsStore` 的三个桥加载器（星座选择标志 / 视觉设置 / 领地几何）及 `CommandPort`、`attachPort`、`attachHooks` 移入 `SkyCultureController`；store 只保留设置数据与纯计算。控制器新增 `drawSkyCultureTerritoryMap` hook，领地地图加载成功后的重绘仍由宿主执行。
+- **修改原因：** §16 三层边界 + §17 P5.3：store 不再持有桥与加载器；控制器持有 NAPI/桥调用。为后续 V2 纯数据 store 做前置。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（45 s）。
+- **验证结果：** `check-ohos-ui-contract.mjs` 通过（180 锚点）；`SkyCultureSettingsStore` 700 → 545 行，宿主 13,578 → 13,573 行。
+
 ## [2026-12-07] 位置分享出口下沉 LocationShareController（§17 P4.1）
 
 - **修改文件：** `harmonyos/ets-source/bridge/LocationSharePort.ets`、`harmonyos/ets-source/bridge/ohos/HostLocationSharePort.ets`、`harmonyos/ets-source/capability/LocationShareController.ets`、`common/derive/mapHandoff.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-location-map-outbound.mjs`、`docs/harmonyos/CHANGELOG.md`。
