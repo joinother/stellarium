@@ -100,6 +100,7 @@ import { HostSensorPort } from '../bridge/ohos/HostSensorPort'
 import { HostObservingSharePort } from '../bridge/ohos/HostObservingSharePort'
 import { HostObservingImportPort } from '../bridge/ohos/HostObservingImportPort'
 import { HostLocationPort } from '../bridge/ohos/HostLocationPort'
+import { HostLocationSharePort } from '../bridge/ohos/HostLocationSharePort'
 import { HostSettingsPort } from '../bridge/ohos/HostSettingsPort'
 import { HostObservingImportPort } from '../bridge/ohos/HostObservingImportPort'
 import { CommandPort } from '../bridge/CommandPort'
@@ -112,6 +113,7 @@ import { BusinessError } from '@kit.BasicServicesKit'
 import { SensorPort, SensorProbeInfo } from '../bridge/SensorPort'
 import { LocationPort, LocationFix } from '../bridge/LocationPort'
 import { LocationController, LocationHostHooks } from '../capability/LocationController'
+import { LocationShareController } from '../capability/LocationShareController'
 import { LocationStoreHostHooks, LocationDraft } from '../state/LocationStore'
 import { decodeLocalImage, releaseDecodedImage } from '../common/media/ImageDecoder'
 import { copyTextToClipboard } from '../common/platform/Clipboard'
@@ -540,6 +542,8 @@ export struct WindowNativeNode {
   private skyHoverAnchorY: number = -1000
   // 位置域端口适配器（aboutToAppear 里 configure UI 上下文）。
   private hostLocationPort: HostLocationPort = new HostLocationPort()
+  private hostLocationSharePort: HostLocationSharePort = new HostLocationSharePort()
+  private locationShareControllerImpl: LocationShareController | null = null
   private hostObservingSharePort: HostObservingSharePort =
     new HostObservingSharePort(this.hostMediaPort, this.hostPlatformPort)
   private hostObservingImportPort: HostObservingImportPort =
@@ -1286,6 +1290,7 @@ export struct WindowNativeNode {
     )
     // 配置位置端口适配器（权限/定位/preferences NAPI 在此收口）。
     this.hostLocationPort.configure((): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext)
+    this.hostLocationSharePort.configure((): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext)
     this.hostObservingSharePort.configure(
       (): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext,
       (): UIContext => this.getUIContext(),
@@ -3326,6 +3331,14 @@ export struct WindowNativeNode {
 
   // 位置域控制器惰性构造。NAPI（权限/定位/preferences）经 HostLocationPort；跨域写
   // （SessionToolStore.observerPlanet、位置头部三 @State）与 GPS 门禁经 LocationHostHooks 注入。
+  private locationShareCtl(): LocationShareController {
+    if (this.locationShareControllerImpl === null) {
+      this.locationShareControllerImpl = new LocationShareController()
+      this.locationShareControllerImpl.attach(this.hostLocationSharePort)
+    }
+    return this.locationShareControllerImpl
+  }
+
   private locationCtl(): LocationController {
     if (this.locationControllerImpl === null) {
       const hooks: LocationHostHooks = {
@@ -5380,30 +5393,8 @@ export struct WindowNativeNode {
     const latitude = this.mapActionLatitude
     const longitude = this.mapActionLongitude
     this.mapActionPickerOpen = false
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) ||
-      latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return
-    const gcj = wgs84ToGcj02Point(latitude, longitude)
-    const wantParam: Record<string, Object> = {
-      'sceneType': 1,
-      'destinationName': name,
-      'destinationLatitude': gcj[0],
-      'destinationLongitude': gcj[1],
-      'vehicleType': 0
-    }
-    const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-    const abilityStartCallback: common.AbilityStartCallback = {
-      onError: (code: number, callbackName: string, message: string): void => {
-        hilog.warn(0x0000, 'StellariumArkUI',
-          `[location-map] navigation panel failed: ${code} ${callbackName} ${message}`)
-        this.flashHint(I18n.t('loc_map_unavailable'))
-      }
-    }
-    context.startAbilityByType('navigation', wantParam, abilityStartCallback).then((): void => {
-      hilog.info(0x0000, 'StellariumArkUI', '[location-map] opened system route-planning app panel')
-    }).catch((error: Error): void => {
-      hilog.warn(0x0000, 'StellariumArkUI', `[location-map] navigation panel unavailable: ${error.message}`)
-      this.flashHint(I18n.t('loc_map_unavailable'))
-    })
+    this.locationShareCtl().launchRoute(name, latitude, longitude,
+      (): void => { this.flashHint(I18n.t('loc_map_unavailable')) })
   }
 
   private launchPlaceAction(vendor: string): void {
@@ -5411,64 +5402,18 @@ export struct WindowNativeNode {
     const latitude = this.mapActionLatitude
     const longitude = this.mapActionLongitude
     this.mapActionPickerOpen = false
-    if (vendor === 'petal') this.openPlaceInPetalMaps(name, latitude, longitude)
-    else if (vendor === 'baidu') this.openPlaceInBaiduMaps(name, latitude, longitude)
-    else if (vendor === 'other') this.openPlaceInOtherMaps(name, latitude, longitude)
+    this.locationShareCtl().launchPlace(vendor, name, latitude, longitude,
+      (): void => { this.flashHint(I18n.t('loc_map_unavailable')) })
   }
 
-  private petalCoordinateAllowed(latitude: number, longitude: number): boolean {
-    if (Number.isFinite(latitude) && Number.isFinite(longitude) &&
-      latitude >= -85.2 && latitude <= 85.2 && longitude >= -180 && longitude <= 180) return true
-    this.flashHint(I18n.t('loc_map_unavailable'))
-    return false
-  }
 
-  private openPlaceInPetalMaps(name: string, latitude: number, longitude: number): void {
-    if (!this.petalCoordinateAllowed(latitude, longitude)) return
-    const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-    petalMaps.openMapPoiDetail(context, {
-      destinationPosition: { latitude: latitude, longitude: longitude },
-      destinationName: name,
-      coordinateType: mapCommon.CoordinateType.WGS84
-    }).then((): void => {
-      hilog.info(0x0000, 'StellariumArkUI', '[location-map] opened Petal Maps place details')
-    }).catch((error: Error): void => {
-      hilog.warn(0x0000, 'StellariumArkUI', `[location-map] Petal Maps place details unavailable: ${error.message}`)
-      this.flashHint(I18n.t('loc_map_unavailable'))
-    })
-  }
 
   // 百度：GCJ-02 + coord_type=gcj02。
-  private openPlaceInBaiduMaps(name: string, latitude: number, longitude: number): void {
-    const gcj = wgs84ToGcj02Point(latitude, longitude)
-    const uri = 'baidumap://map/marker?location=' + gcj[0] + ',' + gcj[1] +
-      '&title=' + encodeURIComponent(name) + '&content=' + encodeURIComponent(name) +
-      '&coord_type=gcj02&src=skyinstrument'
-    this.openMapDeepLink(uri, 'Baidu Maps place details')
-  }
 
   // 其他支持 geo: 的应用：标准 geo URI（RFC 5870，WGS84），由系统选择打开方式。
   // 花瓣地图不会解码 q 参数标签中的百分号编码，编码后的中文会原样显示成
   // “%E5%BD%93...”，因此标签直接使用未编码文本，只折叠换行/制表符。
-  private openPlaceInOtherMaps(name: string, latitude: number, longitude: number): void {
-    const point = latitude + ',' + longitude
-    const label = name.replace(/[\r\n\t]+/g, ' ').trim()
-    const uri = 'geo:' + point + '?q=' + point + (label.length > 0 ? '(' + label + ')' : '')
-    this.openMapDeepLink(uri, 'system place chooser')
-  }
 
-  private openMapDeepLink(uri: string, tag: string): void {
-    const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-    context.startAbility({
-      action: 'ohos.want.action.viewData',
-      uri: uri
-    }).then((): void => {
-      hilog.info(0x0000, 'StellariumArkUI', `[location-map] opened ${tag}`)
-    }).catch((error: Error): void => {
-      hilog.warn(0x0000, 'StellariumArkUI', `[location-map] ${tag} unavailable: ${error.message}`)
-      this.flashHint(I18n.t('loc_map_unavailable'))
-    })
-  }
 
   private locationMapLabel(name: string): string {
     const trimmed = name.trim()

@@ -1,5 +1,13 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-07] 位置分享出口下沉 LocationShareController（§17 P4.1）
+
+- **修改文件：** `harmonyos/ets-source/bridge/LocationSharePort.ets`、`harmonyos/ets-source/bridge/ohos/HostLocationSharePort.ets`、`harmonyos/ets-source/capability/LocationShareController.ets`、`common/derive/mapHandoff.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-location-map-outbound.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 新增 `LocationSharePort`（系统导航面板 / Petal Maps / 通用深链）及宿主实现；`LocationShareController` 负责坐标校验与 route/petal/baidu/geo 出口选择；`common/derive/mapHandoff.ets` 提供百度 GCJ-02 与 geo: WGS84 URI 纯函数。宿主 `launchRoutePlanningSystemPanel` / `launchPlaceAction` 只关闭弹层并转交；删除 4 个地图出口方法与 `petalCoordinateAllowed`。
+- **修改原因：** §17 P4：位置分享不再让宿主直接依赖 AbilityKit/MapKit；坐标体系（百度 GCJ-02、花瓣/geo WGS84）保持不变。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（57 s）。
+- **验证结果：** `test-ohos-location-map-outbound.mjs` 6/6（夹具改读端口/纯函数），`check-ohos-ui-contract.mjs` 通过。宿主 13,633 → 13,578 行。
+
 ## [2026-12-07] 观测 CLI 命令下沉控制器（§17 P1.4）
 
 - **修改文件：** `harmonyos/ets-source/capability/ObservingListController.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
