@@ -317,7 +317,8 @@ export class SatelliteController {
       (name === 'stationComplexes' && this.satelliteStore.satStationComplexes === v) ||
       (name === 'hints' && this.satelliteStore.satHints === v) ||
       (name === 'iconicMode' && this.satelliteStore.satIconicMode === v) ||
-      (name === 'hideInvisible' && this.satelliteStore.satHideInvisible === v)) return
+      (name === 'hideInvisible' && this.satelliteStore.satHideInvisible === v) ||
+      (name === 'showDebris' && this.satelliteStore.satShowDebris === v)) return
     const mutationId = ++this.satelliteStore.satelliteFlagMutationId
     let previous: boolean | undefined
     if (name == 'labels') { previous = this.satelliteStore.satLabels; this.satelliteStore.satLabels = v }
@@ -327,6 +328,7 @@ export class SatelliteController {
     else if (name == 'hints') { previous = this.satelliteStore.satHints; this.satelliteStore.satHints = v }
     else if (name == 'iconicMode') { previous = this.satelliteStore.satIconicMode; this.satelliteStore.satIconicMode = v }
     else if (name == 'hideInvisible') { previous = this.satelliteStore.satHideInvisible; this.satelliteStore.satHideInvisible = v }
+    else if (name == 'showDebris') { previous = this.satelliteStore.satShowDebris; this.satelliteStore.satShowDebris = v }
     this.port.requestWhenReady('setSatellitesFlag', name + ':' + (v ? '1' : '0'), () => {}, () => {
       if (mutationId !== this.satelliteStore.satelliteFlagMutationId || previous === undefined) return
       if (name == 'labels') this.satelliteStore.satLabels = previous
@@ -336,6 +338,7 @@ export class SatelliteController {
       else if (name == 'hints') this.satelliteStore.satHints = previous
       else if (name == 'iconicMode') this.satelliteStore.satIconicMode = previous
       else if (name == 'hideInvisible') this.satelliteStore.satHideInvisible = previous
+      else if (name == 'showDebris') this.satelliteStore.satShowDebris = previous
     }, 0, 100, 15)
   }
 

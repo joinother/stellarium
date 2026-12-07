@@ -812,7 +812,16 @@ void Satellites::init()
 		// Load and find resources used in the plugin
 		texPointer = StelApp::getInstance().getTextureManager().createTexture(StelFileMgr::getInstallationDir()+"/textures/pointeur5.png");
 		texCross = StelApp::getInstance().getTextureManager().createTexture(StelFileMgr::getInstallationDir()+"/textures/cross.png");
-		Satellite::hintTexture = StelApp::getInstance().getTextureManager().createTexture(":/satellites/hint.png");
+		auto& texMgr = StelApp::getInstance().getTextureManager();
+		Satellite::hintTexture = texMgr.createTexture(":/satellites/hint.png");
+		Satellite::hintTextures[Satellite::IconGeneric]       = Satellite::hintTexture;
+		Satellite::hintTextures[Satellite::IconStation]       = texMgr.createTexture(":/satellites/hint_station.png");
+		Satellite::hintTextures[Satellite::IconTelescope]     = texMgr.createTexture(":/satellites/hint_telescope.png");
+		Satellite::hintTextures[Satellite::IconConstellation] = texMgr.createTexture(":/satellites/hint_constellation.png");
+		Satellite::hintTextures[Satellite::IconGeo]           = texMgr.createTexture(":/satellites/hint_geo.png");
+		Satellite::hintTextures[Satellite::IconRocketBody]    = texMgr.createTexture(":/satellites/hint_rocket.png");
+		Satellite::hintTextures[Satellite::IconDebris]        = texMgr.createTexture(":/satellites/hint_debris.png");
+		Satellite::hintTextures[Satellite::IconDerelict]      = texMgr.createTexture(":/satellites/hint_derelict.png");
 
 		// key bindings and other actions		
 		QString satGroup = N_("Satellites");
@@ -1169,6 +1178,8 @@ QList<StelObjectP> Satellites::searchAround(const Vec3d& av, double limitFov, co
 		if (sat->initialized && sat->displayed && sat->orbitValid)
 		{
 			if (sat->isStationComplexMember() && sat->id != selectedId)
+				continue;
+			if (!Satellite::showDebrisFlag && sat->isDebrisOrRocketBody() && sat->id != selectedId)
 				continue;
 			// In iconic mode, only pick icons that are actually visible after screen decluttering
 			// so culled background satellites never steal taps from visible icons or stars.
@@ -1609,6 +1620,7 @@ void Satellites::restoreDefaultSettings()
 	conf->setValue("valid_epoch_age", 30);
 	conf->setValue("iconic_mode_enabled", false);
 	conf->setValue("hide_invisible_satellites", false);
+	conf->setValue("show_debris", true);
 	conf->setValue("colored_invisible_satellites", true);
 	conf->setValue("umbra_flag", false);
 	conf->setValue("umbra_fixed_altitude_flag", false);
@@ -1921,6 +1933,7 @@ void Satellites::loadSettings()
 	// iconic mode
 	setFlagIconicMode(conf->value("iconic_mode_enabled", false).toBool());
 	setFlagHideInvisible(conf->value("hide_invisible_satellites", false).toBool());
+	setFlagShowDebris(conf->value("show_debris", true).toBool());
 	setFlagColoredInvisible(conf->value("colored_invisible_satellites", true).toBool());
 
 	// custom filter
@@ -2018,6 +2031,7 @@ void Satellites::saveSettingsToConfig()
 	// iconic mode
 	conf->setValue("iconic_mode_enabled", getFlagIconicMode());
 	conf->setValue("hide_invisible_satellites", getFlagHideInvisible());
+	conf->setValue("show_debris", getFlagShowDebris());
 	conf->setValue("colored_invisible_satellites", getFlagColoredInvisible());
 
 	// custom filter
@@ -3368,6 +3382,21 @@ void Satellites::setFlagHideInvisible(bool b)
 		Satellite::hideInvisibleSatellitesFlag = b;
 		emit settingsChanged();
 		emit flagHideInvisibleChanged(b);
+	}
+}
+
+bool Satellites::getFlagShowDebris()
+{
+	return Satellite::showDebrisFlag;
+}
+
+void Satellites::setFlagShowDebris(bool b)
+{
+	if (Satellite::showDebrisFlag != b)
+	{
+		Satellite::showDebrisFlag = b;
+		emit settingsChanged();
+		emit flagShowDebrisChanged(b);
 	}
 }
 
@@ -5187,6 +5216,7 @@ void Satellites::draw(StelCore* core)
 		float magSat;
 		float txtMag;
 		float prevFade;
+		Satellite::IconCategory category;
 		bool wasOnScreen;
 		bool labelDrawn;
 		bool isSelected;
@@ -5414,12 +5444,28 @@ void Satellites::draw(StelCore* core)
 					}
 				}
 
-				// Upgrade dull upstream gray (0.2, 0.2, 0.2) to a crisp celestial steel-blue
-				// so eclipsed icons look refined against the night sky instead of flat gray noise.
+				// Category-aware silhouette, color & size hierarchy:
+				// shape conveys spacecraft type; color conveys illumination state (sunlit / penumbra / shadow).
 				static const Vec3f iconicShadowColor(0.50f, 0.65f, 0.84f);
 				static const Vec3f iconicPenumbraColor(0.95f, 0.78f, 0.44f);
 				static const Vec3f iconicStationColor(1.0f, 0.94f, 0.78f);
+				static const Vec3f iconicTelescopeSunlit(0.84f, 0.76f, 1.0f);
+				static const Vec3f iconicTelescopeShadow(0.66f, 0.64f, 0.88f);
+				static const Vec3f iconicRocketSunlit(0.94f, 0.78f, 0.56f);
+				static const Vec3f iconicRocketShadow(0.62f, 0.64f, 0.72f);
+				static const Vec3f iconicDebrisSunlit(0.88f, 0.58f, 0.46f);
+				static const Vec3f iconicDebrisShadow(0.58f, 0.50f, 0.54f);
+				static const Vec3f iconicDerelictSunlit(0.76f, 0.80f, 0.88f);
+				static const Vec3f iconicDerelictShadow(0.48f, 0.56f, 0.68f);
 				static const Vec3f iconicSunlitFallback(0.66f, 0.92f, 1.0f);
+
+				const Satellite::IconCategory cat = sat->getIconCategory();
+				const bool isTelescope = (cat == Satellite::IconTelescope);
+				const bool isRocket = (cat == Satellite::IconRocketBody);
+				const bool isDebris = (cat == Satellite::IconDebris);
+				const bool isDerelict = (cat == Satellite::IconDerelict);
+				const bool isConstellation = (cat == Satellite::IconConstellation);
+				const bool isGeo = (cat == Satellite::IconGeo);
 
 				Vec3f drawColor = sat->hintColor;
 				float iconAlpha = Satellite::hintBrightness;
@@ -5435,37 +5481,83 @@ void Satellites::draw(StelCore* core)
 				{
 					if (isStation)
 						drawColor = iconicStationColor;
+					else if (isTelescope)
+						drawColor = iconicTelescopeSunlit;
+					else if (isRocket)
+						drawColor = iconicRocketSunlit;
+					else if (isDebris)
+						drawColor = iconicDebrisSunlit;
+					else if (isDerelict)
+						drawColor = iconicDerelictSunlit;
 					else if (drawColor.normSquared() < 0.08f || (std::fabs(drawColor[0] - drawColor[1]) < 0.05f && std::fabs(drawColor[1] - drawColor[2]) < 0.05f && drawColor[0] <= 0.75f))
 						drawColor = iconicSunlitFallback;
-					iconAlpha = 0.95f * Satellite::hintBrightness;
-					iconRadius = (isSelected || isStation) ? 10.5f : 8.5f;
+
+					iconAlpha = (isDebris || isDerelict ? 0.78f : 0.95f) * Satellite::hintBrightness;
+					if (isSelected || isStation) iconRadius = 11.5f;
+					else if (isTelescope)        iconRadius = 10.0f;
+					else if (isDebris)           iconRadius = 5.8f;
+					else if (isDerelict)         iconRadius = 7.2f;
+					else if (isConstellation)    iconRadius = 7.8f;
+					else if (isGeo)              iconRadius = 8.8f;
+					else                         iconRadius = 8.5f;
 				}
 				else if (sat->visibility == gSatWrapper::PENUMBRAL)
 				{
-					drawColor = legacyDarkInvisible
+					if (isTelescope)      drawColor = iconicTelescopeSunlit;
+					else if (isDebris)    drawColor = iconicDebrisSunlit;
+					else if (isDerelict)  drawColor = iconicDerelictSunlit;
+					else if (isRocket)    drawColor = iconicRocketSunlit;
+					else drawColor = legacyDarkInvisible
 						? iconicPenumbraColor
 						: (Satellite::invisibleSatelliteColor + sat->hintColor) * 0.5f;
-					iconAlpha = 0.78f * Satellite::hintBrightness;
-					iconRadius = (isSelected || isStation) ? 10.0f : 7.5f;
+
+					iconAlpha = (isDebris || isDerelict ? 0.62f : 0.78f) * Satellite::hintBrightness;
+					if (isSelected || isStation) iconRadius = 10.5f;
+					else if (isTelescope)        iconRadius = 9.5f;
+					else if (isDebris)           iconRadius = 5.2f;
+					else if (isDerelict)         iconRadius = 6.5f;
+					else if (isConstellation)    iconRadius = 6.8f;
+					else                         iconRadius = 7.5f;
 				}
 				else
 				{
-					drawColor = (Satellite::coloredInvisibleSatellitesFlag && !legacyDarkInvisible)
+					if (isStation)        drawColor = Vec3f(0.80f, 0.86f, 0.96f);
+					else if (isTelescope) drawColor = iconicTelescopeShadow;
+					else if (isRocket)    drawColor = iconicRocketShadow;
+					else if (isDebris)    drawColor = iconicDebrisShadow;
+					else if (isDerelict)  drawColor = iconicDerelictShadow;
+					else drawColor = (Satellite::coloredInvisibleSatellitesFlag && !legacyDarkInvisible)
 						? Satellite::invisibleSatelliteColor
-						: (isStation ? Vec3f(0.76f, 0.84f, 0.95f) : iconicShadowColor);
-					iconAlpha = (isSelected ? 0.95f : (isStation ? 0.82f : 0.60f)) * Satellite::hintBrightness;
-					iconRadius = (isSelected || isStation) ? 9.5f : 6.5f;
+						: iconicShadowColor;
+
+					const float baseAlpha = isSelected ? 0.95f
+						: (isStation || isTelescope ? 0.82f
+						: (isDebris ? 0.46f
+						: (isDerelict ? 0.48f
+						: (isRocket ? 0.56f : 0.60f))));
+					iconAlpha = baseAlpha * Satellite::hintBrightness;
+					if (isSelected || isStation) iconRadius = 10.0f;
+					else if (isTelescope)        iconRadius = 9.0f;
+					else if (isDebris)           iconRadius = 4.8f;
+					else if (isDerelict)         iconRadius = 5.8f;
+					else if (isConstellation)    iconRadius = 6.0f;
+					else if (isGeo)              iconRadius = 6.8f;
+					else                         iconRadius = 6.5f;
 				}
 
 				int iconRank = rank;
+				if (isTelescope && iconRank < 3)
+					iconRank = 3; // Highlight orbital observatories alongside space stations
+				else if ((isDebris || isDerelict) && !isSelected)
+					iconRank = qMin(iconRank, 0) - 1; // Active spacecraft always outrank debris/derelicts
 				if (sat->elAzPosition[2] < -0.025 && !isSelected && !isStation)
-					iconRank = -1; // Always prioritize above-horizon satellites over far-side Earth ones
+					iconRank = -2; // Always prioritize above-horizon objects over far-side Earth ones
 
 				iconCandidates.append({
 					sat.data(), sat.toWeakRef(), st.screenWin,
 					drawColor, iconAlpha, iconRadius, st.magSat, st.txtMag,
-					prevIconicFade, wasOnScreen,
-					st.labelDrawn, isSelected, isStation, st.transitSunMoon, iconRank
+					prevIconicFade, cat, wasOnScreen,
+					st.labelDrawn, isSelected, isStation || isTelescope, st.transitSunMoon, iconRank
 				});
 			}
 		}
@@ -5479,8 +5571,8 @@ void Satellites::draw(StelCore* core)
 		sd->postDrawPointSource(&painter);
 
 	// Iconic mode: adaptive density (60 at wide FOV -> 240 zoomed in), hysteresis screen-space
-	// decluttering (0.60x keep vs 1.10x enter), and 0.25s smooth fade-in eliminate flicker and
-	// reveal full satellite clusters as the user zooms in.
+	// decluttering (0.60x keep vs 1.10x enter), 0.25s smooth fade-in, and category texture batching
+	// (max 8 texture binds per frame, stations/telescopes drawn on top).
 	if (iconic && !iconCandidates.isEmpty())
 	{
 		static QElapsedTimer s_iconicFadeTimer;
@@ -5520,8 +5612,15 @@ void Satellites::draw(StelCore* core)
 		QVector<QPointF> acceptedPts;
 		acceptedPts.reserve(maxIcons);
 
-		painter.setBlending(true);
-		Satellite::hintTexture->bind();
+		struct AcceptedIconDraw
+		{
+			float x;
+			float y;
+			float radius;
+			Vec3f color;
+			float alpha;
+		};
+		QVector<AcceptedIconDraw> catBuckets[Satellite::IconCategoryCount];
 
 		for (const SatIconCandidate& ic : iconCandidates)
 		{
@@ -5551,12 +5650,45 @@ void Satellites::draw(StelCore* core)
 			const float fade = alwaysKeep ? 1.0f : qMin(1.0f, ic.prevFade + drawDtSec / 0.25f);
 			ic.sat->iconicFade = fade;
 			const float drawAlpha = ic.alpha * fade;
-			painter.setColor(ic.color, drawAlpha);
-			painter.drawSprite2dMode(static_cast<float>(ic.screenWin[0]), static_cast<float>(ic.screenWin[1]), ic.radius);
+			const int catIdx = qBound(0, static_cast<int>(ic.category), static_cast<int>(Satellite::IconCategoryCount) - 1);
+			catBuckets[catIdx].append({
+				static_cast<float>(ic.screenWin[0]),
+				static_cast<float>(ic.screenWin[1]),
+				ic.radius, ic.color, drawAlpha
+			});
 
 			if (ic.labelDrawn && fade > 0.25f)
 			{
 				labelCandidates.append({ic.sat, ic.satRef, ic.magSat, ic.txtMag, ic.color, drawAlpha, ic.rank});
+			}
+		}
+
+		// Render in back-to-front visual hierarchy order with at most 8 texture binds total.
+		static constexpr Satellite::IconCategory kDrawOrder[Satellite::IconCategoryCount] = {
+			Satellite::IconDebris,
+			Satellite::IconDerelict,
+			Satellite::IconRocketBody,
+			Satellite::IconConstellation,
+			Satellite::IconGeneric,
+			Satellite::IconGeo,
+			Satellite::IconTelescope,
+			Satellite::IconStation
+		};
+		painter.setBlending(true);
+		for (Satellite::IconCategory cat : kDrawOrder)
+		{
+			const auto& bucket = catBuckets[static_cast<int>(cat)];
+			if (bucket.isEmpty())
+				continue;
+			const StelTextureSP& tex = Satellite::hintTextures[static_cast<int>(cat)];
+			if (tex)
+				tex->bind();
+			else if (Satellite::hintTexture)
+				Satellite::hintTexture->bind();
+			for (const AcceptedIconDraw& item : bucket)
+			{
+				painter.setColor(item.color, item.alpha);
+				painter.drawSprite2dMode(item.x, item.y, item.radius);
 			}
 		}
 	}

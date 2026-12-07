@@ -3,7 +3,7 @@
 // and in-app Satellite Panels / Object Inspector.
 
 export type SatelliteArchetype =
-  'iss' | 'tiangong' | 'telescope' | 'comms' | 'earth_obs' | 'constellation'
+  'iss' | 'tiangong' | 'telescope' | 'comms' | 'earth_obs' | 'constellation' | 'rocket' | 'debris' | 'derelict'
 
 // Pre-architected contract for future 3D satellite .glb / procedural mesh rendering
 // inside DetailModelRenderClient & ObjectInspectorModelOverlay.
@@ -61,6 +61,17 @@ export function classifySatelliteArchetype(
   if (cid === '48274' || hay.includes('css') || hay.includes('tianhe') || hay.includes('tiangong') ||
     hay.includes('天宫') || hay.includes('中国空间站') || hay.includes('天和')) {
     return 'tiangong'
+  }
+  // Orbital debris & spent rocket bodies
+  if (hay.includes(' deb') || name.trim().toUpperCase().endsWith('DEB') || hay.includes('debris') || hay.includes('碎片')) {
+    return 'debris'
+  }
+  if (hay.includes(' r/b') || name.trim().toUpperCase().endsWith('R/B') || hay.includes('rocket') ||
+    hay.includes('火箭') || hay.includes('centaur') || hay.includes('fregat') || hay.includes('breeze-m') || hay.includes('briz-m')) {
+    return 'rocket'
+  }
+  if (hay.includes('non-operational') || hay.includes('decayed')) {
+    return 'derelict'
   }
   // Space telescopes & observatories
   if (cid === '20580' || hay.includes('hst') || hay.includes('hubble') || hay.includes('哈勃') ||
@@ -179,6 +190,63 @@ export function satelliteVisualProfile(archetype: SatelliteArchetype): Satellite
         defaultPitchDeg: 24,
         solarPanelAxis: 'Y',
         supportsSunGlint: true
+      }
+    }
+  }
+  if (archetype === 'rocket') {
+    return {
+      archetype: 'rocket',
+      categoryLabelZh: '火箭箭体',
+      iconKey: 'rocket',
+      accentHex: '#F0C790',
+      secondaryHex: '#94A3B8',
+      glowHex: '#55E5B880',
+      model3d: {
+        modelId: 'rocket_stage_v1',
+        assetPath: 'rawfile://models/satellites/rocket_stage_v1.glb',
+        ready: false,
+        defaultYawDeg: -36,
+        defaultPitchDeg: 18,
+        solarPanelAxis: 'Y',
+        supportsSunGlint: true
+      }
+    }
+  }
+  if (archetype === 'debris') {
+    return {
+      archetype: 'debris',
+      categoryLabelZh: '太空碎片',
+      iconKey: 'debris',
+      accentHex: '#E0947D',
+      secondaryHex: '#7A6870',
+      glowHex: '#55C97B63',
+      model3d: {
+        modelId: 'debris_v1',
+        assetPath: 'rawfile://models/satellites/debris_v1.glb',
+        ready: false,
+        defaultYawDeg: -20,
+        defaultPitchDeg: 15,
+        solarPanelAxis: 'X',
+        supportsSunGlint: false
+      }
+    }
+  }
+  if (archetype === 'derelict') {
+    return {
+      archetype: 'derelict',
+      categoryLabelZh: '退役卫星',
+      iconKey: 'derelict',
+      accentHex: '#B8C4D8',
+      secondaryHex: '#64748B',
+      glowHex: '#5594A3B8',
+      model3d: {
+        modelId: 'derelict_v1',
+        assetPath: 'rawfile://models/satellites/derelict_v1.glb',
+        ready: false,
+        defaultYawDeg: -30,
+        defaultPitchDeg: 20,
+        solarPanelAxis: 'X',
+        supportsSunGlint: false
       }
     }
   }

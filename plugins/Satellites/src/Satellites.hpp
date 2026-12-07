@@ -158,6 +158,7 @@ class Satellites : public StelObjectModule
 	Q_PROPERTY(bool autoDisplayEnabled		READ isAutoDisplayEnabled		WRITE setAutoDisplayEnabled		NOTIFY autoDisplayEnabledChanged)
 	Q_PROPERTY(bool flagIconicMode			READ getFlagIconicMode			WRITE setFlagIconicMode			NOTIFY flagIconicModeChanged)
 	Q_PROPERTY(bool flagHideInvisible		READ getFlagHideInvisible		WRITE setFlagHideInvisible		NOTIFY flagHideInvisibleChanged)
+	Q_PROPERTY(bool flagShowDebris			READ getFlagShowDebris			WRITE setFlagShowDebris			NOTIFY flagShowDebrisChanged)
 	Q_PROPERTY(bool flagColoredInvisible		READ getFlagColoredInvisible		WRITE setFlagColoredInvisible		NOTIFY flagColoredInvisibleChanged)
 	Q_PROPERTY(bool flagOrbitLines			READ getFlagOrbitLines			WRITE setFlagOrbitLines			NOTIFY flagOrbitLinesChanged)
 	Q_PROPERTY(bool flagMarkerLayer			READ getFlagMarkerLayer			WRITE setFlagMarkerLayer			NOTIFY flagMarkerLayerChanged)
@@ -448,6 +449,7 @@ signals:
 	void flagStationComplexesChanged(bool b);
 	void flagIconicModeChanged(bool b);
 	void flagHideInvisibleChanged(bool b);
+	void flagShowDebrisChanged(bool b);
 	void flagColoredInvisibleChanged(bool b);
 	void updatesEnabledChanged(bool b);
 	void updateFrequencyHoursChanged(int i);
@@ -560,6 +562,9 @@ public slots:
 
 	bool getFlagHideInvisible();
 	void setFlagHideInvisible(bool b);
+
+	bool getFlagShowDebris();
+	void setFlagShowDebris(bool b);
 
 	bool getFlagColoredInvisible();
 	void setFlagColoredInvisible(bool b);

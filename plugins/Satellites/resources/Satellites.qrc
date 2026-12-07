@@ -3,6 +3,13 @@
         <file>bt_satellites_on.png</file>
         <file>bt_satellites_off.png</file>
         <file>hint.png</file>
+        <file>hint_station.png</file>
+        <file>hint_telescope.png</file>
+        <file>hint_constellation.png</file>
+        <file>hint_geo.png</file>
+        <file>hint_rocket.png</file>
+        <file>hint_debris.png</file>
+        <file>hint_derelict.png</file>
         <file>satellites.json</file>
         <file>communications.json</file>
         <file>satellites.dat</file>

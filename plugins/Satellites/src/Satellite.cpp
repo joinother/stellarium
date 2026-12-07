@@ -49,6 +49,7 @@ const QString Satellite::SATELLITE_TYPE = QStringLiteral("Satellite");
 
 // static data members - will be initialised in the Satellites class (the StelObjectMgr)
 StelTextureSP Satellite::hintTexture;
+StelTextureSP Satellite::hintTextures[Satellite::IconCategoryCount];
 bool Satellite::showLabels = true;
 bool Satellite::markerLayerEnabled = false;
 bool Satellite::stationComplexesEnabled = false;
@@ -64,6 +65,7 @@ int Satellite::orbitLineThickness = 1;
 bool Satellite::orbitLinesFlag = true;
 bool Satellite::iconicModeFlag = false;
 bool Satellite::hideInvisibleSatellitesFlag = false;
+bool Satellite::showDebrisFlag = true;
 bool Satellite::coloredInvisibleSatellitesFlag = true;
 Vec3f Satellite::invisibleSatelliteColor = Vec3f(0.2f,0.2f,0.2f);
 Vec3f Satellite::transitSatelliteColor = Vec3f(0.f,0.f,0.f);
@@ -229,6 +231,7 @@ Satellite::Satellite(const QString& identifier, const QVariantMap& map)
 	initialized = true;
 	isISS = (id == QStringLiteral("25544"));
 	isStarlink = (name.startsWith("STARLINK"));
+	recomputeIconCategory();
 	moon = GETSTELMODULE(SolarSystem)->getMoon();
 	sun = GETSTELMODULE(SolarSystem)->getSun();
 
@@ -1640,6 +1643,119 @@ void Satellite::recomputeSatData()
 {
 	calculateEpochFromLine1(tleElements.first);
 	calculateSatDataFromLine2(tleElements.second);
+	recomputeIconCategory();
+}
+
+void Satellite::recomputeIconCategory()
+{
+	const QString upper = name.trimmed().toUpper();
+	auto hasGroup = [this](const QString& key) -> bool {
+		return groups.contains(key);
+	};
+
+	// 1. Orbital debris (DEB)
+	const bool isStation = isISS
+		|| id == QLatin1String("25544")
+		|| id == QLatin1String("48274")
+		|| hasGroup(QStringLiteral("space stations"))
+		|| hasGroup(QStringLiteral("stations"))
+		|| hasGroup(QStringLiteral("crewed"))
+		|| upper.contains(QLatin1String("TIANHE"))
+		|| upper.contains(QLatin1String("TIANGONG"))
+		|| upper.startsWith(QLatin1String("CSS ("))
+		|| upper.startsWith(QLatin1String("ISS ("));
+
+	if (!isStation && (upper.contains(QLatin1String(" DEB")) || upper.endsWith(QLatin1String("DEB"))
+		|| upper.contains(QLatin1String("DEBRIS")) || hasGroup(QStringLiteral("debris"))))
+	{
+		iconCategory = IconDebris;
+		return;
+	}
+
+	// 2. Spent rocket bodies / upper stages (R/B)
+	if (!isStation && (upper.contains(QLatin1String(" R/B")) || upper.endsWith(QLatin1String("R/B"))
+		|| upper.contains(QLatin1String("ROCKET"))
+		|| upper.contains(QLatin1String("CENTAUR"))
+		|| upper.contains(QLatin1String("FREGAT"))
+		|| upper.contains(QLatin1String("BREEZE-M"))
+		|| upper.contains(QLatin1String("BRIZ-M"))))
+	{
+		iconCategory = IconRocketBody;
+		return;
+	}
+
+	// 3. Crewed space stations
+	if (isStation)
+	{
+		iconCategory = IconStation;
+		return;
+	}
+
+	// 4. Space telescopes & orbital observatories
+	if (id == QLatin1String("20580")
+		|| upper.startsWith(QLatin1String("HST"))
+		|| upper.contains(QLatin1String("HUBBLE"))
+		|| upper.contains(QLatin1String("CHANDRA"))
+		|| upper.contains(QLatin1String("XMM-NEWTON"))
+		|| upper.contains(QLatin1String("TESS"))
+		|| upper.contains(QLatin1String("FERMI"))
+		|| upper.contains(QLatin1String("SWIFT"))
+		|| upper.contains(QLatin1String("GAIA"))
+		|| upper.contains(QLatin1String("JWST"))
+		|| upper.contains(QLatin1String("WEBB"))
+		|| upper.contains(QLatin1String("XUNTIAN"))
+		|| upper.contains(QLatin1String("INTEGRAL"))
+		|| upper.contains(QLatin1String("NUSTAR"))
+		|| upper.contains(QLatin1String("SVOM"))
+		|| upper.contains(QLatin1String("EINSTEIN PROBE"))
+		|| upper.contains(QLatin1String("SPEKTR"))
+		|| upper.contains(QLatin1String("XRISM"))
+		|| upper.contains(QLatin1String("EUCLID"))
+		|| upper.contains(QLatin1String("CHEOPS"))
+		|| upper.contains(QLatin1String("NEOWISE"))
+		|| upper.contains(QLatin1String("IXPE"))
+		|| upper.contains(QLatin1String("ASTROSAT"))
+		|| upper.contains(QLatin1String("DAMPE"))
+		|| upper.contains(QLatin1String("HXMT"))
+		|| upper.contains(QLatin1String("TELESCOPE")))
+	{
+		iconCategory = IconTelescope;
+		return;
+	}
+
+	// 5. Derelict / non-operational / decayed satellites
+	if (status == StatusNonoperational || status == StatusDecayed
+		|| hasGroup(QStringLiteral("non-operational")))
+	{
+		iconCategory = IconDerelict;
+		return;
+	}
+
+	// 6. LEO broadband mega-constellations (Starlink / OneWeb / Qianfan / Guowang / Kuiper)
+	if (isStarlink
+		|| hasGroup(QStringLiteral("starlink"))
+		|| hasGroup(QStringLiteral("oneweb"))
+		|| upper.startsWith(QLatin1String("STARLINK"))
+		|| upper.startsWith(QLatin1String("ONEWEB"))
+		|| upper.startsWith(QLatin1String("QIANFAN"))
+		|| upper.startsWith(QLatin1String("HULIANWANG"))
+		|| upper.startsWith(QLatin1String("G60"))
+		|| upper.startsWith(QLatin1String("KUIPER")))
+	{
+		iconCategory = IconConstellation;
+		return;
+	}
+
+	// 7. Geostationary belt satellites (GEO comms / weather / relay)
+	if (hasGroup(QStringLiteral("geostationary"))
+		|| hasGroup(QStringLiteral("geo"))
+		|| (perigee > 32000.0 && apogee < 40000.0 && eccentricity < 0.08))
+	{
+		iconCategory = IconGeo;
+		return;
+	}
+
+	iconCategory = IconGeneric;
 }
 
 void Satellite::update(const StelCore *core, const double JD, bool updateOrbit)
@@ -2131,6 +2247,9 @@ SatelliteRenderState Satellite::getRenderState(const StelCore* core, const StelP
 	const bool isSelectedForComplex = orbitPreview || (ctx && !ctx->selectedId.isEmpty() && ctx->selectedId == id);
 	const bool stationComplexes = ctx ? ctx->stationComplexes : Satellite::stationComplexesEnabled;
 	if (stationComplexes && isStationComplexMember() && !isSelectedForComplex)
+		return st;
+
+	if (!Satellite::showDebrisFlag && isDebrisOrRocketBody() && !isSelectedForComplex)
 		return st;
 
 	st.altitudeFilterPass = !flagVFAltitude || (minVFAltitude <= height && height <= maxVFAltitude);

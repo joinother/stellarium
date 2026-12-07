@@ -22,6 +22,9 @@ export function satelliteIconResource(archetype: SatelliteArchetype | string): R
   if (key === 'telescope') return $r('app.media.sat_icon_telescope')
   if (key === 'comms') return $r('app.media.sat_icon_comms')
   if (key === 'earth_obs') return $r('app.media.sat_icon_earth_obs')
+  if (key === 'rocket') return $r('app.media.sat_icon_rocket')
+  if (key === 'debris') return $r('app.media.sat_icon_debris')
+  if (key === 'derelict') return $r('app.media.sat_icon_derelict')
   return $r('app.media.sat_icon_constellation')
 }
 

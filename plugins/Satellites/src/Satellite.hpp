@@ -177,6 +177,24 @@ public:
 		StatusDecayed			= 7,
 		StatusUnknown			= 0
 	};
+
+	//! Visual silhouette category for iconic mode sky rendering & detail badges.
+	enum IconCategory
+	{
+		IconGeneric       = 0,
+		IconStation       = 1,
+		IconTelescope     = 2,
+		IconConstellation = 3,
+		IconGeo           = 4,
+		IconRocketBody    = 5,
+		IconDebris        = 6,
+		IconDerelict      = 7,
+		IconCategoryCount = 8
+	};
+
+	IconCategory getIconCategory() const { return iconCategory; }
+	bool isDebrisOrRocketBody() const { return iconCategory == IconRocketBody || iconCategory == IconDebris; }
+	void recomputeIconCategory();
 	Q_ENUM(OptStatus)
 
 	//! \param identifier unique identifier (currently the Catalog Number)
@@ -485,6 +503,7 @@ private:
 
 	bool isISS;
 	bool isStarlink;
+	IconCategory iconCategory = IconGeneric;
 	QString stationComplexId;
 	QString stationComplexName;
 	QString stationComplexParentId;
@@ -493,6 +512,7 @@ private:
 	PlanetP sun;
 
 	static StelTextureSP hintTexture;
+	static StelTextureSP hintTextures[IconCategoryCount];
 	static SphericalCap  viewportHalfspace;
 	static Vec3d frameSunUnitJ2000;
 	static bool  frameSunUnitValid;
@@ -505,6 +525,7 @@ private:
 	static bool  orbitLinesFlag;
 	static bool  iconicModeFlag;
 	static bool  hideInvisibleSatellitesFlag;
+	static bool  showDebrisFlag;
 	static bool  coloredInvisibleSatellitesFlag;
 	//! Mask controlling which info display flags should be honoured.
 	static StelObject::InfoStringGroupFlags flagsMask;

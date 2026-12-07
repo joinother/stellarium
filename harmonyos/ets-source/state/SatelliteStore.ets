@@ -28,6 +28,7 @@ export class SatelliteStore {
   satHints: boolean = false
   satIconicMode: boolean = false
   satHideInvisible: boolean = false
+  satShowDebris: boolean = true
   satCount: number = 0
   satQuery: string = ''
   satItems: SatelliteListItem[] = []
@@ -288,6 +289,7 @@ export class SatelliteStore {
           this.satHints = s.hints
           this.satIconicMode = s.iconicMode
           this.satHideInvisible = s.hideInvisible
+          this.satShowDebris = s.showDebris !== false
         }
         this.satCount = s.count
         this.satOffline = s.offline

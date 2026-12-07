@@ -581,6 +581,7 @@ export struct SatellitesPanel {
       this.displayToggleRow(I18n.t('c_show_hints'), this.satelliteStore.satHints, (v: boolean) => { this.onSetFlag('hints', v) }, '')
       this.displayToggleRow(I18n.t('c_icon_mode'), this.satelliteStore.satIconicMode, (v: boolean) => { this.onSetFlag('iconicMode', v) }, '')
       this.displayToggleRow(I18n.t('c_hide_invisible'), this.satelliteStore.satHideInvisible, (v: boolean) => { this.onSetFlag('hideInvisible', v) }, '')
+      this.displayToggleRow(I18n.t('c_show_debris'), this.satelliteStore.satShowDebris, (v: boolean) => { this.onSetFlag('showDebris', v) }, '')
     }
       .width('100%').padding(12).backgroundColor(this.c.soft)
       .border({ width: 0.6, color: this.c.border }).borderRadius(UI_RADIUS_CARD)

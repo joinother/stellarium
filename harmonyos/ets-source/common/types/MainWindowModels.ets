@@ -661,6 +661,7 @@ export interface SatellitesData {
   hints: boolean
   iconicMode: boolean
   hideInvisible: boolean
+  showDebris?: boolean
   count: number
   offline: boolean
   observerIsEarth: boolean

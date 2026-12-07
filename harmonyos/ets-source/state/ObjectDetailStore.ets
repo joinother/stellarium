@@ -249,8 +249,63 @@ export class ObjectDetailStore {
     return this.selectedSatellitePasses[0].tleEpoch ?? ''
   }
 
-  // 详情卡图标。
+  // 详情卡图标（人造卫星按空间站/望远镜/星链/同步星/火箭箭体/碎片/废弃卫星与星图轮廓一一对应）。
   objectInspectorIcon(): string {
+    if (this.selectedObjectIsArtificialSatellite()) {
+      const upper = (this.selectedEnglishName + ' ' + this.selectedName).toUpperCase()
+      const cid = this.selectedCatalogId.trim()
+      let extra = ''
+      for (let i = 0; i < this.selectedDetailFields.length; i++) {
+        const f = this.selectedDetailFields[i]
+        if (f.key === 'operationalStatus' || f.key === 'groups' || f.key === 'status') {
+          extra += ' ' + String(f.value ?? '').toUpperCase()
+        }
+      }
+      const isStation = cid === '25544' || cid === '48274'
+        || upper.indexOf('ISS (') >= 0 || upper.indexOf('ZARYA') >= 0 || upper.indexOf('国际空间站') >= 0
+        || upper.indexOf('TIANHE') >= 0 || upper.indexOf('TIANGONG') >= 0 || upper.indexOf('CSS (') >= 0
+        || upper.indexOf('中国空间站') >= 0 || upper.indexOf('天宫') >= 0 || upper.indexOf('天和') >= 0
+        || extra.indexOf('SPACE STATIONS') >= 0 || extra.indexOf('CREWED') >= 0
+      if (!isStation && (upper.indexOf(' DEB') >= 0 || upper.endsWith('DEB')
+        || upper.indexOf('DEBRIS') >= 0 || upper.indexOf('碎片') >= 0 || extra.indexOf('DEBRIS') >= 0)) {
+        return 'sat_debris'
+      }
+      if (!isStation && (upper.indexOf(' R/B') >= 0 || upper.endsWith('R/B')
+        || upper.indexOf('ROCKET') >= 0 || upper.indexOf('火箭') >= 0
+        || upper.indexOf('CENTAUR') >= 0 || upper.indexOf('FREGAT') >= 0
+        || upper.indexOf('BREEZE-M') >= 0 || upper.indexOf('BRIZ-M') >= 0)) {
+        return 'sat_rocket'
+      }
+      if (isStation) {
+        return 'sat_station'
+      }
+      if (cid === '20580' || upper.startsWith('HST') || upper.indexOf('HUBBLE') >= 0 || upper.indexOf('哈勃') >= 0
+        || upper.indexOf('CHANDRA') >= 0 || upper.indexOf('XMM-NEWTON') >= 0 || upper.indexOf('TESS') >= 0
+        || upper.indexOf('FERMI') >= 0 || upper.indexOf('SWIFT') >= 0 || upper.indexOf('GAIA') >= 0
+        || upper.indexOf('JWST') >= 0 || upper.indexOf('WEBB') >= 0 || upper.indexOf('XUNTIAN') >= 0
+        || upper.indexOf('巡天') >= 0 || upper.indexOf('INTEGRAL') >= 0 || upper.indexOf('NUSTAR') >= 0
+        || upper.indexOf('SVOM') >= 0 || upper.indexOf('EINSTEIN PROBE') >= 0 || upper.indexOf('望远镜') >= 0) {
+        return 'sat_telescope'
+      }
+      if (extra.indexOf('NON-OPERATIONAL') >= 0 || extra.indexOf('DECAYED') >= 0
+        || extra.indexOf('非运行') >= 0 || extra.indexOf('失效') >= 0 || extra.indexOf('废弃') >= 0) {
+        return 'sat_derelict'
+      }
+      if (upper.indexOf('STARLINK') >= 0 || upper.indexOf('星链') >= 0
+        || upper.indexOf('ONEWEB') >= 0 || upper.indexOf('一网') >= 0
+        || upper.indexOf('QIANFAN') >= 0 || upper.indexOf('千帆') >= 0
+        || upper.indexOf('HULIANWANG') >= 0 || upper.indexOf('互联低轨') >= 0
+        || upper.indexOf('KUIPER') >= 0 || extra.indexOf('STARLINK') >= 0 || extra.indexOf('ONEWEB') >= 0) {
+        return 'sat_constellation'
+      }
+      if (extra.indexOf('GEOSTATIONARY') >= 0 || extra.indexOf('GEO') >= 0
+        || upper.indexOf('CHINASAT') >= 0 || upper.indexOf('中星') >= 0
+        || upper.indexOf('TIANLIAN') >= 0 || upper.indexOf('天链') >= 0
+        || upper.indexOf('INTELSAT') >= 0 || upper.indexOf('HIMAWARI') >= 0 || upper.indexOf('GOES') >= 0) {
+        return 'sat_geo'
+      }
+      return 'catalog_satellite'
+    }
     return catalogIconForObjectType(this.selectedType + ' ' + this.selectedObjectType, 'catalog_star')
   }
 

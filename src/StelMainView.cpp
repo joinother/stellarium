@@ -21833,6 +21833,7 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			s["hints"] = sats->getFlagHintsVisible();
 			s["iconicMode"] = sats->getFlagIconicMode();
 			s["hideInvisible"] = sats->getFlagHideInvisible();
+			s["showDebris"] = sats->getFlagShowDebris();
 			const QVariantMap catalog = sats->getCatalogSummary(group, query, limit);
 			s["count"] = catalog.value("count").toInt();
 			s["offline"] =
@@ -22070,6 +22071,7 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			else if (name == "hints") sats->setFlagHintsVisible(val);
 			else if (name == "iconicMode") sats->setFlagIconicMode(val);
 			else if (name == "hideInvisible") sats->setFlagHideInvisible(val);
+			else if (name == "showDebris") sats->setFlagShowDebris(val);
 			else ok = false;
 			if (ok) sats->saveSettingsToConfig();
 			result["ok"] = ok;

@@ -3226,6 +3226,7 @@ export struct WindowNativeNode {
         else if (parts[0] === 'hints') this.satelliteStore.satHints = enabled
         else if (parts[0] === 'iconicMode') this.satelliteStore.satIconicMode = enabled
         else if (parts[0] === 'hideInvisible') this.satelliteStore.satHideInvisible = enabled
+        else if (parts[0] === 'showDebris') this.satelliteStore.satShowDebris = enabled
         this.publishSatellitePanelState()
         return
       }
