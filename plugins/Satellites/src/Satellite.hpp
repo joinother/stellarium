@@ -418,6 +418,8 @@ private:
 	bool orbitPreview = false;
 	//! Runtime hints for staggered SGP4 propagation in Satellites::update().
 	mutable bool lastFrameOnScreen = false;
+	//! Smooth fade-in factor (0..1) for iconic mode to avoid abrupt pop-in during zoom/decluttering.
+	mutable float iconicFade = 0.f;
 	bool hasUpdatedOnce = false;
 	int orbitDrawCount = 0;
 	double orbitLastDrawJD = 0.;

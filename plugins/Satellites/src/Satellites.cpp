@@ -5178,7 +5178,7 @@ void Satellites::draw(StelCore* core)
 	};
 	struct SatIconCandidate
 	{
-		const Satellite* sat;
+		Satellite* sat;
 		QWeakPointer<Satellite> satRef;
 		Vec3d screenWin;
 		Vec3f color;
@@ -5186,6 +5186,8 @@ void Satellites::draw(StelCore* core)
 		float radius;
 		float magSat;
 		float txtMag;
+		float prevFade;
+		bool wasOnScreen;
 		bool labelDrawn;
 		bool isSelected;
 		bool isStation;
@@ -5240,15 +5242,35 @@ void Satellites::draw(StelCore* core)
 	const double capPadRad = qBound(0.06, (currentFovDeg * M_PI / 180.0) * 0.35, 0.45);
 	const double paddedCapD = (capHalfAngle + capPadRad >= M_PI) ? -1.0 : std::cos(capHalfAngle + capPadRad);
 
+	// On-demand freshness sync budget for iconic mode: prevents 1-frame "ghost flashes"
+	// when zooming into a patch of sky containing stale Pass-2 satellite positions.
+	const double maxIconStaleSec = qBound(0.45, currentFovDeg / 35.0, 1.8);
+	constexpr int kMaxOnDemandSync = 80;
+	int onDemandSynced = 0;
+	if (iconic && frameCtx.hasSun)
+	{
+		Vec3d sunDir = frameCtx.sunPos;
+		const double sunNorm = sunDir.norm();
+		if (sunNorm > 0.0)
+		{
+			Satellite::frameSunUnitJ2000 = sunDir / sunNorm;
+			Satellite::frameSunUnitValid = true;
+		}
+	}
+
 	for (const auto& sat : std::as_const(satellites))
 	{
 		if (!sat || !sat->initialized || !sat->displayed || !sat->orbitValid)
 			continue;
 
+		const bool wasOnScreen = sat->lastFrameOnScreen;
+		const float prevIconicFade = sat->iconicFade;
+
 		const bool needsOrbit = drawOrbits && (sat->shouldDisplayOrbit() || sat->orbitExpandProgress > 0.004f);
 		if (groundOccludes && sat->elAzPosition[2] < -0.025 && !needsOrbit)
 		{
 			sat->lastFrameOnScreen = false;
+			sat->iconicFade = 0.f;
 			continue;
 		}
 
@@ -5258,18 +5280,19 @@ void Satellites::draw(StelCore* core)
 			if (sat->XYZ.dot(capN) < paddedCapD)
 			{
 				sat->lastFrameOnScreen = false;
+				sat->iconicFade = 0.f;
 				continue;
 			}
 		}
 
-		const SatelliteRenderState st = sat->getRenderState(core, prj.data(), true, &frameCtx);
-		// In iconic mode, lastFrameOnScreen is promoted strictly for icons surviving
-		// priority ranking & spatial decluttering below (so every rendered icon gets
-		// 60fps Pass 1.5 propagation and exact touch picking, while culled ones cost 0ms).
+		SatelliteRenderState st = sat->getRenderState(core, prj.data(), true, &frameCtx);
+		// In iconic mode, lastFrameOnScreen and iconicFade are restored strictly for icons
+		// surviving freshness verification, priority ranking, and hysteresis decluttering below.
 		sat->lastFrameOnScreen = !iconic
 			&& st.projectable
 			&& (st.pointDrawn || st.markerDrawn)
 			&& (sat->elAzPosition[2] >= -0.035);
+		sat->iconicFade = 0.f;
 
 		if (!st.displayed || !st.orbitValid || !st.dateRangeOk || !st.timeRateOk || !st.afterLaunch
 			|| !st.altitudeFilterPass || !st.magnitudeFilterPass)
@@ -5362,6 +5385,35 @@ void Satellites::draw(StelCore* core)
 			}
 			else if (st.iconDrawn)
 			{
+				// Verify SGP4 freshness before accepting any iconic satellite onto screen.
+				// Hidden Pass-2 satellites can lag by 10-15s (6-12 deg off for LEO); syncing
+				// on demand eliminates 1-frame ghost flashes when zooming into a sky patch.
+				const double staleSec = std::fabs(frameCtx.currentJD - sat->epochTime) * 86400.0;
+				if (staleSec > maxIconStaleSec && sat->pSatWrapper)
+				{
+					if (isSelected || isStation || onDemandSynced < kMaxOnDemandSync)
+					{
+						sat->update(core, frameCtx.currentJD, false);
+						++onDemandSynced;
+						if (!sat->orbitValid || (groundOccludes && sat->elAzPosition[2] < -0.025 && !needsOrbit))
+							continue;
+						st = sat->getRenderState(core, prj.data(), true, &frameCtx);
+						if (!st.displayed || !st.orbitValid || !st.dateRangeOk || !st.timeRateOk || !st.afterLaunch
+							|| !st.altitudeFilterPass || !st.magnitudeFilterPass || !st.projectable || !st.iconDrawn)
+							continue;
+						rank = 0;
+						if (isSelected) rank = 4;
+						else if (isStation) rank = 3;
+						else if (sat->visibility == gSatWrapper::VISIBLE) rank = 2;
+						else if (sat->visibility == gSatWrapper::PENUMBRAL) rank = 1;
+					}
+					else
+					{
+						// Single-frame sync budget exhausted: defer 1 frame instead of flashing a stale ghost.
+						continue;
+					}
+				}
+
 				// Upgrade dull upstream gray (0.2, 0.2, 0.2) to a crisp celestial steel-blue
 				// so eclipsed icons look refined against the night sky instead of flat gray noise.
 				static const Vec3f iconicShadowColor(0.50f, 0.65f, 0.84f);
@@ -5412,6 +5464,7 @@ void Satellites::draw(StelCore* core)
 				iconCandidates.append({
 					sat.data(), sat.toWeakRef(), st.screenWin,
 					drawColor, iconAlpha, iconRadius, st.magSat, st.txtMag,
+					prevIconicFade, wasOnScreen,
 					st.labelDrawn, isSelected, isStation, st.transitSunMoon, iconRank
 				});
 			}
@@ -5420,41 +5473,50 @@ void Satellites::draw(StelCore* core)
 		if (drawOrbits && st.afterLaunch && (sat->shouldDisplayOrbit() || sat->orbitExpandProgress > 0.004f) && sat->orbitValid)
 			orbitDraws.append(sat.data());
 	}
+	Satellite::frameSunUnitValid = false;
 
 	if (!iconic && sd)
 		sd->postDrawPointSource(&painter);
 
-	// Iconic mode: adaptive priority cap (45 at wide FOV -> 110 zoomed in) + screen-space
-	// decluttering prevents thousands of eclipsed LEO icons from forming an opaque wall,
-	// restores 60fps draw speed, and promotes every rendered icon to every-frame propagation.
+	// Iconic mode: adaptive density (60 at wide FOV -> 240 zoomed in), hysteresis screen-space
+	// decluttering (0.60x keep vs 1.10x enter), and 0.25s smooth fade-in eliminate flicker and
+	// reveal full satellite clusters as the user zooms in.
 	if (iconic && !iconCandidates.isEmpty())
 	{
-		const double zoomFracIcon = qBound(0.0, (60.0 - currentFovDeg) / 42.0, 1.0);
-		const int maxIcons = qRound(45.0 + 65.0 * zoomFracIcon);
+		static QElapsedTimer s_iconicFadeTimer;
+		float drawDtSec = 0.016f;
+		if (!s_iconicFadeTimer.isValid())
+			s_iconicFadeTimer.start();
+		else
+			drawDtSec = qBound(0.008f, static_cast<float>(s_iconicFadeTimer.restart()) * 0.001f, 0.08f);
+
+		const double zoomFracIcon = qBound(0.0, (60.0 - currentFovDeg) / 52.0, 1.0);
+		const int maxIcons = qRound(60.0 + 180.0 * zoomFracIcon);
 		const int sortCap = qMin(iconCandidates.size(), maxIcons * 6);
+		auto iconOrder = [](const SatIconCandidate& a, const SatIconCandidate& b) {
+			if (a.rank != b.rank) return a.rank > b.rank;
+			// Temporal hysteresis within equal rank prevents border-flicker swaps.
+			if (a.wasOnScreen != b.wasOnScreen) return a.wasOnScreen;
+			// Quantize magnitude to 0.25-mag bins so tiny extinction jitter never swaps order.
+			const int magBinA = static_cast<int>(a.magSat * 4.0f);
+			const int magBinB = static_cast<int>(b.magSat * 4.0f);
+			if (magBinA != magBinB) return magBinA < magBinB;
+			return a.sat->id < b.sat->id;
+		};
 		if (iconCandidates.size() > sortCap)
 		{
-			std::partial_sort(iconCandidates.begin(), iconCandidates.begin() + sortCap, iconCandidates.end(),
-				[](const SatIconCandidate& a, const SatIconCandidate& b) {
-					if (a.rank != b.rank) return a.rank > b.rank;
-					if (a.magSat != b.magSat) return a.magSat < b.magSat;
-					return a.sat->id < b.sat->id;
-				});
+			std::partial_sort(iconCandidates.begin(), iconCandidates.begin() + sortCap, iconCandidates.end(), iconOrder);
 			iconCandidates.resize(sortCap);
 		}
 		else
 		{
-			std::sort(iconCandidates.begin(), iconCandidates.end(),
-				[](const SatIconCandidate& a, const SatIconCandidate& b) {
-					if (a.rank != b.rank) return a.rank > b.rank;
-					if (a.magSat != b.magSat) return a.magSat < b.magSat;
-					return a.sat->id < b.sat->id;
-				});
+			std::sort(iconCandidates.begin(), iconCandidates.end(), iconOrder);
 		}
 
 		const double dpr = prj ? prj->getDevicePixelsPerPixel() : 1.0;
-		const double minDistPx = (24.0 - 6.0 * zoomFracIcon) * dpr;
-		const double minDistSq = minDistPx * minDistPx;
+		const double minDistPx = (22.0 - 18.0 * zoomFracIcon) * dpr;
+		const double keepDistSq = (minDistPx * 0.60) * (minDistPx * 0.60);
+		const double enterDistSq = (minDistPx * 1.10) * (minDistPx * 1.10);
 		QVector<QPointF> acceptedPts;
 		acceptedPts.reserve(maxIcons);
 
@@ -5468,12 +5530,13 @@ void Satellites::draw(StelCore* core)
 			{
 				if (acceptedPts.size() >= maxIcons)
 					break;
+				const double distLimitSq = ic.wasOnScreen ? keepDistSq : enterDistSq;
 				bool tooClose = false;
 				for (const QPointF& pt : acceptedPts)
 				{
 					const double dx = ic.screenWin[0] - pt.x();
 					const double dy = ic.screenWin[1] - pt.y();
-					if (dx * dx + dy * dy < minDistSq)
+					if (dx * dx + dy * dy < distLimitSq)
 					{
 						tooClose = true;
 						break;
@@ -5485,12 +5548,15 @@ void Satellites::draw(StelCore* core)
 
 			acceptedPts.append(QPointF(ic.screenWin[0], ic.screenWin[1]));
 			ic.sat->lastFrameOnScreen = true;
-			painter.setColor(ic.color, ic.alpha);
+			const float fade = alwaysKeep ? 1.0f : qMin(1.0f, ic.prevFade + drawDtSec / 0.25f);
+			ic.sat->iconicFade = fade;
+			const float drawAlpha = ic.alpha * fade;
+			painter.setColor(ic.color, drawAlpha);
 			painter.drawSprite2dMode(static_cast<float>(ic.screenWin[0]), static_cast<float>(ic.screenWin[1]), ic.radius);
 
-			if (ic.labelDrawn)
+			if (ic.labelDrawn && fade > 0.25f)
 			{
-				labelCandidates.append({ic.sat, ic.satRef, ic.magSat, ic.txtMag, ic.color, ic.alpha, ic.rank});
+				labelCandidates.append({ic.sat, ic.satRef, ic.magSat, ic.txtMag, ic.color, drawAlpha, ic.rank});
 			}
 		}
 	}
