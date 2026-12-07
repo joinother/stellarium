@@ -583,11 +583,13 @@ QVariantMap Oculars::getOhosInstrumentState() const
 	state["ccdPrismRotation"] = getSelectedCCDPrismPositionAngle();
 	state["guiPanelEnabled"] = getFlagGuiPanelEnabled();
 	state["ccdCenter"] = getFlagShowCCDCenter();
+	state["reticleRotation"] = reticleRotation;
 	QVariantList telradFovList;
 	for (int i = 0; i < 4; ++i) telradFovList.append(telradFOV[i]);
 	state["telradFov"] = telradFovList;
 
 	Ocular* ocular = selectedOcularIndex >= 0 && selectedOcularIndex < oculars.size() ? oculars.at(selectedOcularIndex) : Q_NULLPTR;
+	state["reticlePath"] = ocular ? ocular->reticlePath() : QString();
 	Telescope* telescope = selectedTelescopeIndex >= 0 && selectedTelescopeIndex < telescopes.size() ? telescopes.at(selectedTelescopeIndex) : Q_NULLPTR;
 	Lens* lens = selectedLensIndex >= 0 && selectedLensIndex < lenses.size() ? lenses.at(selectedLensIndex) : Q_NULLPTR;
 	CCD* ccd = selectedCCDIndex >= 0 && selectedCCDIndex < ccds.size() ? ccds.at(selectedCCDIndex) : Q_NULLPTR;
@@ -1927,6 +1929,28 @@ void Oculars::rotateReticleCounterclockwise()
 {
 	// Step: 5 degrees
 	reticleRotation += 5.0;
+}
+
+void Oculars::resetReticleRotation()
+{
+	reticleRotation = 0.0;
+}
+
+bool Oculars::setSelectedOcularReticlePath(const QString& path)
+{
+	if (selectedOcularIndex < 0 || selectedOcularIndex >= oculars.size())
+		return false;
+	Ocular* ocular = oculars.at(selectedOcularIndex);
+	if (!ocular)
+		return false;
+	ocular->setReticlePath(path);
+	updateOcularReticle();
+	if (settings)
+	{
+		ocular->writeToSettings(settings, selectedOcularIndex);
+		settings->sync();
+	}
+	return true;
 }
 
 void Oculars::displayPopupMenu()

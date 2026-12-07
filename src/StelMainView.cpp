@@ -20470,6 +20470,18 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				else if (setting == "ccdCropHSize") oculars->setCcdCropOverlayHSize(size);
 				else oculars->setCcdCropOverlayVSize(size);
 			}
+			else if (setting == "reticlePreset")
+			{
+				const QString preset = value.trimmed().toLower();
+				if (preset == "none" || preset.isEmpty())
+					ok = oculars->setSelectedOcularReticlePath(QString());
+				else if (preset == "microguide" || preset == "celestron")
+					ok = oculars->setSelectedOcularReticlePath(QStringLiteral(":/ocular/CelestronMicroGuide.png"));
+				else if (preset == "meade" || preset == "ma12")
+					ok = oculars->setSelectedOcularReticlePath(QStringLiteral(":/ocular/MeadeMA12Astrometric.png"));
+				else
+					ok = false;
+			}
 			else ok = false;
 			result["ok"] = ok;
 			if (!ok) result["error"] = "unknown or invalid ocular setting: " + setting;
@@ -20482,7 +20494,8 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			const QString direction = arg.trimmed().toLower();
 			if (direction == "clockwise" || direction == "cw" || direction == "1") oculars->rotateReticleClockwise();
 			else if (direction == "counterclockwise" || direction == "ccw" || direction == "-1") oculars->rotateReticleCounterclockwise();
-			else { result["ok"] = false; result["error"] = "usage: clockwise|counterclockwise"; return result; }
+			else if (direction == "reset" || direction == "0") oculars->resetReticleRotation();
+			else { result["ok"] = false; result["error"] = "usage: clockwise|counterclockwise|reset"; return result; }
 			result["ok"] = true;
 			return result;
 		}

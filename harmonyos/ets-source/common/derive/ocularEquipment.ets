@@ -21,6 +21,7 @@ export interface OcularEquipmentItemPayload {
   fieldStop?: number
   binocular?: boolean
   permanentCrosshair?: boolean
+  reticlePath?: string
   multiplier?: number
   diameter?: number
   horizontalFlipped?: boolean
@@ -63,6 +64,7 @@ export class OcularEquipmentDraft {
   fieldStop: string = '0'
   binocular: boolean = false
   permanentCrosshair: boolean = false
+  reticlePath: string = ''
   multiplier: string = '2'
   diameter: string = '80'
   horizontalFlipped: boolean = true
@@ -100,6 +102,7 @@ export function equipmentDraftFromItem(kind: string, item: OcularInstrumentItem)
     draft.fieldStop = numberText(item.fieldStop, 0)
     draft.binocular = item.binocular === true
     draft.permanentCrosshair = item.permanentCrosshair === true
+    draft.reticlePath = typeof item.reticlePath === 'string' ? item.reticlePath : ''
   } else if (kind === OCULAR_KIND_LENS) {
     draft.multiplier = numberText(item.multiplier, 2)
   } else if (kind === OCULAR_KIND_TELESCOPE) {
@@ -197,6 +200,7 @@ export function equipmentItemPayload(kind: string, draft: OcularEquipmentDraft):
     item.fieldStop = readNumber(draft.fieldStop)
     item.binocular = draft.binocular
     item.permanentCrosshair = draft.permanentCrosshair
+    item.reticlePath = draft.reticlePath.trim()
   } else if (kind === OCULAR_KIND_LENS) {
     item.multiplier = readNumber(draft.multiplier)
   } else if (kind === OCULAR_KIND_TELESCOPE) {

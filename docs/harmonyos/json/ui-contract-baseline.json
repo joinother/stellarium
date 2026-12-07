@@ -590,6 +590,7 @@
     "obs-rowmenu-remove-image-",
     "ocular-equipment-edit-",
     "ocular-equipment-row-",
+    "ocular-reticle-preset-",
     "ocular-telrad-fov-",
     "oculars-tab-",
     "panel-content-",
@@ -601,11 +602,11 @@
     "satellites-",
     "search-category-"
   ],
-  "totalIdAnchors": 181,
+  "totalIdAnchors": 182,
   "count": {
     "panels": 41,
     "staticIds": 127,
-    "dynamicIdPrefixes": 45,
-    "totalIdAnchors": 181
+    "dynamicIdPrefixes": 46,
+    "totalIdAnchors": 182
   }
 }

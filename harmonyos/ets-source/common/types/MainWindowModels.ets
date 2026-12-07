@@ -571,6 +571,8 @@ export interface OcularsData {
   ccdPrismRotation: number
   guiPanelEnabled: boolean
   ccdCenter: boolean
+  reticlePath?: string
+  reticleRotation?: number
   telradFov: number[]
   magnification?: number
   actualFov?: number

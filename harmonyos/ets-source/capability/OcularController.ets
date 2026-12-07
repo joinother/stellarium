@@ -157,6 +157,18 @@ export class OcularController {
     })
   }
 
+  // 一键切换当前目镜的 2048×2048 内置测微分划板预设（none / microguide / meade）。
+  setOcularReticlePreset(preset: string): void {
+    const clean = preset.trim().toLowerCase()
+    this.telescopeStore.ocularReticlePath = clean === 'microguide'
+      ? ':/ocular/CelestronMicroGuide.png'
+      : (clean === 'meade' ? ':/ocular/MeadeMA12Astrometric.png' : '')
+    this.telescopeStore.ocularReticleRotation = 0
+    this.port.requestWhenReady('setOcularSetting', 'reticlePreset|' + clean, () => {
+      this.telescopeStore.loadOculars(false)
+    })
+  }
+
   // 四个滑杆设置（滑动中只写 store，结束/点击时提交桥）。
   changeOcularCcdRotation(value: number, mode: SliderChangeMode): void {
     this.telescopeStore.ocularCcdRotation = value

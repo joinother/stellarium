@@ -15241,6 +15241,7 @@ export struct WindowNativeNode {
         onChangeCcdRotation: (value: number, mode: SliderChangeMode) => { this.ocularCtl().changeOcularCcdRotation(value, mode) },
         onChangePrismRotation: (value: number, mode: SliderChangeMode) => { this.ocularCtl().changeOcularPrismRotation(value, mode) },
         onResetInstrument: (target: string) => { this.ocularCtl().resetOcularInstrument(target) },
+        onSetReticlePreset: (preset: string) => { this.ocularCtl().setOcularReticlePreset(preset) },
         onRotateReticle: (dir: string) => { this.ocularCtl().rotateOcularReticle(dir) },
         onSetOcularSetting: (setting: string, isOn: boolean) => { this.ocularCtl().setOcularSetting(setting, isOn) },
         onChangeMaskOpacity: (value: number, mode: SliderChangeMode) => { this.ocularCtl().changeOcularMaskOpacity(value, mode) },

@@ -107,6 +107,33 @@ export struct OcularEquipmentForm {
     }.width('100%')
   }
 
+  private draftReticlePreset(): string {
+    const p = (this.draft.reticlePath || '').toLowerCase()
+    if (p.includes('celestronmicroguide')) return 'microguide'
+    if (p.includes('meadema12')) return 'meade'
+    return 'none'
+  }
+
+  private setDraftReticlePreset(preset: string): void {
+    if (preset === 'microguide') this.draft.reticlePath = ':/ocular/CelestronMicroGuide.png'
+    else if (preset === 'meade') this.draft.reticlePath = ':/ocular/MeadeMA12Astrometric.png'
+    else this.draft.reticlePath = ''
+  }
+
+  @Builder
+  private formReticleChip(id: string, label: string) {
+    Text(label)
+      .fontSize(panelFontSize(11, this.readableUi))
+      .fontWeight(this.draftReticlePreset() === id ? FontWeight.Medium : FontWeight.Normal)
+      .fontColor(this.draftReticlePreset() === id ? this.c.onAccent : this.c.text)
+      .textAlign(TextAlign.Center)
+      .height(34)
+      .layoutWeight(1)
+      .backgroundColor(this.draftReticlePreset() === id ? this.c.accent : this.c.softStrong)
+      .borderRadius(UI_RADIUS_CONTROL)
+      .onClick(() => { this.setDraftReticlePreset(id) })
+  }
+
   @Builder
   private ocularFields() {
     this.textField(I18n.t('ocular_equipment_apparent_fov'), this.draft.apparentFov,
@@ -119,6 +146,14 @@ export struct OcularEquipmentForm {
       (value: boolean) => { this.draft.binocular = value })
     this.switchRow(I18n.t('ocular_equipment_permanent_crosshair'), this.draft.permanentCrosshair,
       (value: boolean) => { this.draft.permanentCrosshair = value })
+    Column({ space: 4 }) {
+      Text(I18n.t('ocular_reticle_preset')).fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.sub)
+      Row({ space: 6 }) {
+        this.formReticleChip('none', I18n.t('ocular_reticle_none'))
+        this.formReticleChip('microguide', I18n.t('ocular_reticle_microguide'))
+        this.formReticleChip('meade', I18n.t('ocular_reticle_meade'))
+      }.width('100%')
+    }.width('100%').alignItems(HorizontalAlign.Start)
   }
 
   @Builder

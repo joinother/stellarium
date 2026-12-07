@@ -182,6 +182,9 @@ public slots:
 	// Rotate reticle
 	void  rotateReticleClockwise();
 	void  rotateReticleCounterclockwise();
+	void  resetReticleRotation();
+	//! Apply and persist a built-in (or empty) astrometric reticle path on the currently selected ocular.
+	bool  setSelectedOcularReticlePath(const QString& path);
 
 	void rotateCCD(int amount);     //!< amount must be a number. This adds to the current rotation.
 	double getSelectedCCDRotationAngle(void) const; //!< get rotation angle from currently selected CCD

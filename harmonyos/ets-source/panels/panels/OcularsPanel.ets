@@ -51,6 +51,7 @@ export struct OcularsPanel {
   onChangeCcdRotation: (value: number, mode: SliderChangeMode) => void = () => {}
   onChangePrismRotation: (value: number, mode: SliderChangeMode) => void = () => {}
   onResetInstrument: (target: string) => void = () => {}
+  onSetReticlePreset: (preset: string) => void = () => {}
   onRotateReticle: (dir: string) => void = () => {}
   onSetOcularSetting: (setting: string, isOn: boolean) => void = () => {}
   onChangeMaskOpacity: (value: number, mode: SliderChangeMode) => void = () => {}
@@ -250,6 +251,8 @@ export struct OcularsPanel {
       onSetCrosshairs: (isOn: boolean) => { this.onSetCrosshairs(isOn) },
       onSetCcd: (isOn: boolean) => { this.onSetCcd(isOn) },
       onSetOcularSetting: (setting: string, isOn: boolean) => { this.onSetOcularSetting(setting, isOn) },
+      onSetReticlePreset: (preset: string) => { this.onSetReticlePreset(preset) },
+      onRotateReticle: (dir: string) => { this.onRotateReticle(dir) },
       onChangeMaskOpacity: (value: number, mode: SliderChangeMode) => { this.onChangeMaskOpacity(value, mode) },
       onChangeCropSize: (setting: string, value: number, mode: SliderChangeMode) => { this.onChangeCropSize(setting, value, mode) },
       onSetTelradFov: (values: number[]) => { this.onSetTelradFov(values) },
@@ -271,6 +274,7 @@ export struct OcularsPanel {
       onChangeCcdRotation: (value: number, mode: SliderChangeMode) => { this.onChangeCcdRotation(value, mode) },
       onChangePrismRotation: (value: number, mode: SliderChangeMode) => { this.onChangePrismRotation(value, mode) },
       onResetInstrument: (target: string) => { this.onResetInstrument(target) },
+      onSetReticlePreset: (preset: string) => { this.onSetReticlePreset(preset) },
       onRotateReticle: (dir: string) => { this.onRotateReticle(dir) }
     })
   }

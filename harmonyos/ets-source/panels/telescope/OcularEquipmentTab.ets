@@ -24,6 +24,7 @@ export struct OcularEquipmentTab {
   onChangeCcdRotation: (value: number, mode: SliderChangeMode) => void = () => {}
   onChangePrismRotation: (value: number, mode: SliderChangeMode) => void = () => {}
   onResetInstrument: (target: string) => void = () => {}
+  onSetReticlePreset: (preset: string) => void = () => {}
   onRotateReticle: (dir: string) => void = () => {}
 
   onWillApplyTheme(theme: Theme) { this.c = slotsFromTheme(theme) }
@@ -208,17 +209,57 @@ export struct OcularEquipmentTab {
     }.width('100%')
   }
 
+  private currentReticlePreset(): string {
+    const p = (this.store.ocularReticlePath || '').toLowerCase()
+    if (p.includes('celestronmicroguide')) return 'microguide'
+    if (p.includes('meadema12')) return 'meade'
+    return 'none'
+  }
+
+  @Builder
+  private reticlePresetChip(id: string, label: string) {
+    Text(label)
+      .fontSize(panelFontSize(11, this.readableUi))
+      .fontWeight(this.currentReticlePreset() === id ? FontWeight.Medium : FontWeight.Normal)
+      .fontColor(this.currentReticlePreset() === id ? this.c.onAccent : this.c.text)
+      .textAlign(TextAlign.Center)
+      .height(32)
+      .layoutWeight(1)
+      .backgroundColor(this.currentReticlePreset() === id ? this.c.accent : this.c.bg)
+      .borderRadius(UI_RADIUS_CONTROL)
+      .onClick(() => { this.onSetReticlePreset(id) })
+  }
+
   @Builder
   private ocularAdjustments() {
-    Row({ space: 8 }) {
-      Button(I18n.t('ocular_rotate_left'))
-        .fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.text)
-        .backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).height(32).layoutWeight(1)
-        .onClick(() => { this.onRotateReticle('counterclockwise') })
-      Button(I18n.t('ocular_rotate_right'))
-        .fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.text)
-        .backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).height(32).layoutWeight(1)
-        .onClick(() => { this.onRotateReticle('clockwise') })
+    Column({ space: 6 }) {
+      Row() {
+        Text(I18n.t('ocular_reticle_preset'))
+          .fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.sub).layoutWeight(1)
+        if (this.currentReticlePreset() !== 'none') {
+          Text(`${this.store.ocularReticleRotation}°`)
+            .fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.accent)
+        }
+      }.width('100%').padding({ left: 2, right: 2 })
+      Row({ space: 6 }) {
+        this.reticlePresetChip('none', I18n.t('ocular_reticle_none'))
+        this.reticlePresetChip('microguide', I18n.t('ocular_reticle_microguide'))
+        this.reticlePresetChip('meade', I18n.t('ocular_reticle_meade'))
+      }.width('100%')
+      Row({ space: 6 }) {
+        Button(I18n.t('ocular_rotate_left'))
+          .fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.text)
+          .backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).height(32).layoutWeight(1)
+          .onClick(() => { this.onRotateReticle('counterclockwise') })
+        Button(I18n.t('ocular_reticle_reset'))
+          .fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.sub)
+          .backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).height(32).padding({ left: 10, right: 10 })
+          .onClick(() => { this.onRotateReticle('reset') })
+        Button(I18n.t('ocular_rotate_right'))
+          .fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.text)
+          .backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).height(32).layoutWeight(1)
+          .onClick(() => { this.onRotateReticle('clockwise') })
+      }.width('100%')
     }.width('100%')
   }
 

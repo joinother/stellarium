@@ -62,6 +62,8 @@ export class TelescopeStore {
   ocularCcdPrismRotation: number = 0
   ocularGuiPanelEnabled: boolean = true
   ocularCcdCenter: boolean = true
+  ocularReticlePath: string = ''
+  ocularReticleRotation: number = 0
   ocularTelradFov: number[] = [0.5, 2, 4, 0]
   // 目镜面板当前页签（0 通用 / 1 目镜 / 2 增倍镜 / 3 传感器 / 4 望远镜 / 5 关于）。
   ocularPanelTab: number = 0
@@ -246,6 +248,9 @@ export class TelescopeStore {
       this.ocularCcdPrismRotation = o.ccdPrismRotation ?? 0
       this.ocularGuiPanelEnabled = o.guiPanelEnabled
       this.ocularCcdCenter = o.ccdCenter !== false
+      this.ocularReticlePath = typeof o.reticlePath === 'string' ? o.reticlePath : ''
+      this.ocularReticleRotation = typeof o.reticleRotation === 'number' && Number.isFinite(o.reticleRotation)
+        ? Math.round(o.reticleRotation) : 0
       // Vec4f 回读是 float，直接显示会出现 0.6000000238418579；按 0.001° 归一化。
       const telradSource: number[] = o.telradFov !== undefined ? o.telradFov : [0.5, 2, 4, 0]
       const telrad: number[] = []

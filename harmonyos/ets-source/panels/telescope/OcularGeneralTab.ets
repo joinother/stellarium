@@ -23,6 +23,8 @@ export struct OcularGeneralTab {
   onSetCrosshairs: (isOn: boolean) => void = () => {}
   onSetCcd: (isOn: boolean) => void = () => {}
   onSetOcularSetting: (setting: string, isOn: boolean) => void = () => {}
+  onSetReticlePreset: (preset: string) => void = () => {}
+  onRotateReticle: (dir: string) => void = () => {}
   onChangeMaskOpacity: (value: number, mode: SliderChangeMode) => void = () => {}
   onChangeCropSize: (setting: string, value: number, mode: SliderChangeMode) => void = () => {}
   onSetTelradFov: (values: number[]) => void = () => {}
@@ -90,6 +92,67 @@ export struct OcularGeneralTab {
         .width('100%').trackColor(this.c.bg)
         .onChange((next: number, mode: SliderChangeMode) => { onChange(next, mode) })
     }.width('100%').padding({ left: 12, right: 12, top: 8, bottom: 8 })
+      .backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL)
+  }
+
+  private currentReticlePreset(): string {
+    const p = (this.store.ocularReticlePath || '').toLowerCase()
+    if (p.includes('celestronmicroguide')) return 'microguide'
+    if (p.includes('meadema12')) return 'meade'
+    return 'none'
+  }
+
+  @Builder
+  private reticlePresetChip(id: string, label: string) {
+    Text(label)
+      .id('ocular-reticle-preset-' + id)
+      .fontSize(panelFontSize(11, this.readableUi))
+      .fontWeight(this.currentReticlePreset() === id ? FontWeight.Medium : FontWeight.Normal)
+      .fontColor(this.currentReticlePreset() === id ? this.c.onAccent : this.c.text)
+      .textAlign(TextAlign.Center)
+      .height(32)
+      .layoutWeight(1)
+      .backgroundColor(this.currentReticlePreset() === id ? this.c.accent : this.c.softStrong)
+      .borderRadius(UI_RADIUS_CONTROL)
+      .onClick(() => { this.onSetReticlePreset(id) })
+  }
+
+  @Builder
+  private reticleCard() {
+    Column({ space: 6 }) {
+      Row() {
+        Text(I18n.t('ocular_reticle_preset'))
+          .fontSize(panelFontSize(12, this.readableUi)).fontColor(this.c.text).layoutWeight(1)
+        if (this.currentReticlePreset() !== 'none') {
+          Text(`${this.store.ocularReticleRotation}°`)
+            .fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.accent)
+        }
+      }.width('100%')
+      Row({ space: 6 }) {
+        this.reticlePresetChip('none', I18n.t('ocular_reticle_none'))
+        this.reticlePresetChip('microguide', I18n.t('ocular_reticle_microguide'))
+        this.reticlePresetChip('meade', I18n.t('ocular_reticle_meade'))
+      }.width('100%')
+      if (this.currentReticlePreset() !== 'none') {
+        Row({ space: 6 }) {
+          Button(I18n.t('ocular_rotate_left'))
+            .fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.text)
+            .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL).height(30).layoutWeight(1)
+            .onClick(() => { this.onRotateReticle('counterclockwise') })
+          Button(I18n.t('ocular_reticle_reset'))
+            .fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.sub)
+            .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL).height(30).padding({ left: 10, right: 10 })
+            .onClick(() => { this.onRotateReticle('reset') })
+          Button(I18n.t('ocular_rotate_right'))
+            .fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.text)
+            .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL).height(30).layoutWeight(1)
+            .onClick(() => { this.onRotateReticle('clockwise') })
+        }.width('100%')
+      } else {
+        Text(I18n.t('ocular_reticle_hint'))
+          .fontSize(panelFontSize(10, this.readableUi)).fontColor(this.c.sub).width('100%').maxLines(2)
+      }
+    }.width('100%').padding({ left: 10, right: 10, top: 8, bottom: 8 })
       .backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL)
   }
 
@@ -179,6 +242,7 @@ export struct OcularGeneralTab {
         (value: boolean) => { this.onSetOcularSetting('showContour', value) })
       this.switchRow(I18n.t('ocular_show_cardinals'), this.store.ocularShowCardinals, true,
         (value: boolean) => { this.onSetOcularSetting('showCardinals', value) })
+      this.reticleCard()
       this.switchRow(I18n.t('ocular_align_crosshair'), this.store.ocularAlignCrosshair, true,
         (value: boolean) => { this.onSetOcularSetting('alignCrosshair', value) })
       this.switchRow(I18n.t('ocular_resolution_criteria'), this.store.ocularShowResolutionCriteria, true,
