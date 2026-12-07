@@ -11987,7 +11987,7 @@ export struct WindowNativeNode {
   }
 
   @Builder
-  panelContent() {
+  panelContentPrimary() {
     if (this.activePanel === 'more') {
       MorePanel({
         actions: moreActions(),
@@ -12065,7 +12065,12 @@ export struct WindowNativeNode {
         onSync: () => { this.telescopeCtl().lx200SyncSelected() },
         onAbort: () => { this.telescopeCtl().lx200Abort() }
       })
-    } else if (this.activePanel === 'time') {
+    }
+  }
+
+  @Builder
+  panelContentTimePlace() {
+    if (this.activePanel === 'time') {
       // 不经参数传递，变化可正常触发重建）；面板首屏直接给时间转轴与时间控制按钮
       // Sky Guide 风格时间拖动滑块（-365天 ~ +365天）：置于面板最前，手机端打开即可直接拖动
       TimePanel({
@@ -12250,7 +12255,12 @@ export struct WindowNativeNode {
         onOpenArtPreview: (art: SkyCultureArtItem) => { this.skyCultureCtl().openSkyCultureArtPreview(art) },
         onJumpToCultureYear: (year: number) => { this.jumpToSkyCultureYear(year) }
       })
-    } else if (this.activePanel === 'quick') {
+    }
+  }
+
+  @Builder
+  panelContentQuickSearchSettings() {
+    if (this.activePanel === 'quick') {
       QuickPanel({
         store: this.quickPanelStore,
         nightModeStore: this.nightModeStore,
@@ -12525,7 +12535,12 @@ export struct WindowNativeNode {
         refreshNotificationStatus: () => { void this.notificationCtl().refreshStatus() },
         flashPermissionHint: (text: string) => { this.flashHint(text) }
       })
-    } else if (this.activePanel === 'calendar') {
+    }
+  }
+
+  @Builder
+  panelContentCalendarAstro() {
+    if (this.activePanel === 'calendar') {
       AstronomyCalendarPanel({
         calendarStore: this.calendarStore,
         language: this.i18nLang,
@@ -12785,7 +12800,12 @@ export struct WindowNativeNode {
         onOpenCatalogSource: (url: string) => { this.openExternalUrl(url) },
         onImportCatalog: () => { this.importCatalogFile() }
       })
-    } else if (this.activePanel === 'bookmarks') {
+    }
+  }
+
+  @Builder
+  panelContentInstruments() {
+    if (this.activePanel === 'bookmarks') {
       BookmarkPanel({
         store: this.bookmarkStore,
         selectedName: this.objectDetailStore.selectedName,
@@ -12940,7 +12960,12 @@ export struct WindowNativeNode {
         onSetMode: (mode: string) => { this.arCtl().setMode(mode) },
         onSetRevealProgress: (value: number) => { this.arCtl().setRevealProgress(value) }
       })
-    } else if (this.activePanel === 'skyCultureMaker') {
+    }
+  }
+
+  @Builder
+  panelContentSkyCultureTools() {
+    if (this.activePanel === 'skyCultureMaker') {
       SkyCultureMakerPanel({
         store: this.skyCultureMakerStore,
         panelWidth: this.panelWidth,
@@ -13105,7 +13130,12 @@ export struct WindowNativeNode {
         typeOf: (type: string) => zhType(type),
         displayNameOf: (name: string) => this.wutStore.observingDisplayName(name)
       })
-    } else if (this.activePanel === 'telescope') {
+    }
+  }
+
+  @Builder
+  panelContentRemaining() {
+    if (this.activePanel === 'telescope') {
       TelescopePanel({
         store: this.telescopeStore,
         onBeginNew: () => { this.telescopeCtl().beginNewTelescopeProfile() },
@@ -13198,5 +13228,16 @@ export struct WindowNativeNode {
         saveScreenshot: () => { saveScreenshot(this.commandPort(), this.hostMediaPort, { flashHint: (text: ResourceStr): void => this.flashHint(text), screenshotSaving: (): boolean => this.tools.screenshotSaving, setScreenshotSaving: (saving: boolean): void => { this.tools.screenshotSaving = saving } }) }
       })
     }
+  }
+
+  @Builder
+  panelContent() {
+    this.panelContentPrimary()
+    this.panelContentTimePlace()
+    this.panelContentQuickSearchSettings()
+    this.panelContentCalendarAstro()
+    this.panelContentInstruments()
+    this.panelContentSkyCultureTools()
+    this.panelContentRemaining()
   }
 }

@@ -1,5 +1,13 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-08] panelContent 按功能组拆分宿主 Builder（§17 P7.1）
+
+- **修改文件：** `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、新增 `scripts/test-ohos-panel-builders.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 1,210 行的 `panelContent()` 单链拆为 7 个宿主 `@Builder`：主入口/时间地点图层/快捷搜索设置/日历天文/仪器/星空文化工具/其余面板；`panelContent()` 只按固定顺序调用 7 个 builder，面板分支内容、顺序与 `.id()` 锚点不变。
+- **修改原因：** §17 P7.1：降低单个 `@Builder` 体积，后续加面板时按组落位；`build()` 的根 Stack/overlay 顺序仍保持单入口，避免渲染顺序回归。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（56 s）。
+- **验证结果：** 新增 `test-ohos-panel-builders.mjs` 2/2（只含 builder 分发、40 个面板路由仍在）；`check-ohos-ui-contract.mjs` 通过（180 锚点）。宿主 13,202 → 13,237 行（+7 builder 包装/分发，方法体 1,210 → 7 组）。真机仍锁屏，P7.2 设备回归未执行。
+
 ## [2026-12-08] 红光窗口亮度链并入 RedLightController（§17 P6.3）
 
 - **修改文件：** 新增 `harmonyos/ets-source/capability/RedLightController.ets`、`scripts/test-ohos-red-light.mjs`；修改 `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
