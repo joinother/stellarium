@@ -1,5 +1,13 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-07] 宿主端口适配器迁入 bridge/ohos（§17 P0）
+
+- **修改文件：** `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、新增 `harmonyos/ets-source/bridge/ohos/HostCommandPort.ets`、`HostMediaPort.ets`、`HostPlatformPort.ets`、`HostSensorPort.ets`、`HostLocationPort.ets`、`HostSettingsPort.ets`、`HostObservingSharePort.ets`、`docs/harmonyos/research/ARKTS-PAGES-REFACTOR-PLAN.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 将宿主内的 7 个端口适配器类（`HostCommandPort` / `HostMediaPort` / `HostPlatformPort` / `HostSensorPort` / `HostLocationPort` / `HostSettingsPort` / `HostObservingSharePort`）原样迁入 `bridge/ohos/`，类改为具名导出；宿主只保留实例字段与 `configure()` 注入点。适配器依赖的 NAPI / 文件 / 图片 / 扫码 / 地图 / preferences 能力随类迁移，行为、日志、超时与错误文案不变。
+- **修改原因：** §17 P0：把与页面无关的平台适配器从 15,543 行的宿主中移出，为后续控制器切片建立可复用边界；宿主不再直接承载端口实现。
+- **构建结果：** `build-ohos-hap-windows.ps1 -SkipEngine -SkipDeploy` `BUILD SUCCESSFUL`（53 s），signed HAP 818.8 MB。
+- **验证结果：** `check-ohos-ui-contract.mjs` 通过（41 面板 / 126 静态 id / 45 动态前缀 / 180 锚点）；`test-ohos-observing-list.mjs` 22/22、`test-ohos-observing-share-controller.mjs` 8/8。宿主 15,543 → 14,186 行。
+
 ## [2026-12-07] 观测记录导入方式与观测时一键跳转
 
 - **修改文件：** `harmonyos/ets-source/common/types/StellariumTypes.ets`、`common/derive/observing.ets`、`common/derive/observingExport.ets`、`common/derive/skycult.ets`、`state/ObservingListStore.ets`、`capability/LocationController.ets`、`capability/I18n.ets`、`panels/panels/ObservingPanel.ets`、`pages/MainWindowNativeNode.ets`、`qability/QAbility.ets`、`scripts/test-ohos-observing-list.mjs`、`scripts/test-ohos-observing-share-controller.mjs`、`docs/harmonyos/CLI.md`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/json/ui-contract-baseline.json`、`docs/harmonyos/CHANGELOG.md`。
