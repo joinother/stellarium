@@ -170,7 +170,7 @@ import { ScriptPlaybackController, ScriptPlaybackHostHooks } from '../capability
 import { GuideController, GuideControllerHooks } from '../capability/GuideController'
 import { SettingsController, TimeSettingsHostHooks } from '../capability/SettingsController'
 import { TimeController, TimeHostHooks } from '../capability/TimeController'
-import { SkyCultureController, SkyCultureHostHooks } from '../capability/SkyCultureController'
+import { SkyCultureController, SkyCultureHostHooks, SkyCultureSuggestionContext } from '../capability/SkyCultureController'
 import { SkyCultureMakerController, SkyCultureMakerHostHooks } from '../capability/SkyCultureMakerController'
 import { BehaviorHostHooks } from '../capability/ControllerHooks'
 import { SearchController, SearchHostHooks } from '../capability/SearchController'
@@ -669,8 +669,6 @@ export struct WindowNativeNode {
   @State private skyCultureSuggestId: string = ''
   @State private skyCultureSuggestName: string = ''
   @State private skyCultureSuggestReason: string = ''
-  private skyCultureSuggestTimer: number = 0
-  private lastSuggestedEraYear: number = new Date().getFullYear()
   // 平板/展开布局的快捷面板同样可上拉展开，底部与 Dock 对齐。
   @State private expandedPanelDragOffsetY: number = 0
   // 时间面板“时间轮 + 倒带/实时”两块的自然高度（vp），用于平板紧凑高度。
@@ -3507,7 +3505,22 @@ export struct WindowNativeNode {
           this.getUIContext().animateTo({ duration: 180, curve: curves.springMotion(0.46, 0.86) }, action)
         },
         correctSkyCultureRowScroll: (id: string, delta: number): void => { this.correctSkyCultureRowScroll(id, delta) },
-        drawSkyCultureTerritoryMap: (): void => { this.drawSkyCultureTerritoryMap() }
+        drawSkyCultureTerritoryMap: (): void => { this.drawSkyCultureTerritoryMap() },
+        suggestionContext: (): SkyCultureSuggestionContext => ({
+          latitude: this.locationPickerStore.locationPickerLatitude,
+          longitude: this.locationPickerStore.locationPickerLongitude,
+          timeRate: this.timeStore.lastSyncedTimeRate
+        }),
+        showSuggestion: (id: string, name: string, reason: string): void => {
+          this.skyCultureSuggestId = id
+          this.skyCultureSuggestName = name
+          this.skyCultureSuggestReason = reason
+        },
+        clearSuggestion: (): void => {
+          this.skyCultureSuggestId = ''
+          this.skyCultureSuggestName = ''
+          this.skyCultureSuggestReason = ''
+        }
       }
       this.skyCultureControllerImpl = new SkyCultureController(
         this.commandPort(), this.hostMediaPort, this.skyCultureViewStore, this.skyCultureSettingsStore, hooks
@@ -9937,63 +9950,16 @@ export struct WindowNativeNode {
 // ----- 图层 / 显示 -----
 
   private dismissSkyCultureSuggest(): void {
-    if (this.skyCultureSuggestTimer !== 0) {
-      clearTimeout(this.skyCultureSuggestTimer)
-      this.skyCultureSuggestTimer = 0
-    }
-    this.skyCultureSuggestId = ''
-    this.skyCultureSuggestName = ''
-    this.skyCultureSuggestReason = ''
+    this.skyCultureCtl().dismissSuggestion()
   }
 
   private scheduleSpacetimeCultureSuggest(trigger: string, explicitYear?: number): void {
-    if (!this.skyCultureSettingsStore.skyCultureSmartRecommend) return
     if (this.sessionToolStore.observerPlanet !== 'Earth') return
-    const year = explicitYear !== undefined ? Math.round(explicitYear) : Math.round(this.skyCultureSettingsStore.skyCultureSimulationYear)
-    // 时间场景仅在手动大幅跨越历史年代（≥80年且非快进播放态）时推荐，避免打扰日常调时。
-    if (trigger === 'time') {
-      if (Math.abs(year - this.lastSuggestedEraYear) < 80) return
-      if (Number.isFinite(this.timeStore.lastSyncedTimeRate) && Math.abs(this.timeStore.lastSyncedTimeRate) > 10) return
-    }
-    this.lastSuggestedEraYear = year
-    const recs = recommendSkyCultures({
-      latitude: this.locationPickerStore.locationPickerLatitude,
-      longitude: this.locationPickerStore.locationPickerLongitude,
-      simulationYear: year,
-      earthObserver: true,
-      currentCultureId: this.skyCultureViewStore.currentSkyCultureId,
-      items: this.skyCultureViewStore.skyCultureList
-    })
-    if (recs.length === 0) return
-    const top = recs[0]
-    if (top.id === this.skyCultureViewStore.currentSkyCultureId) return
-    // 位置切换只推荐强地域匹配；年代跳跃只推荐强年代匹配。
-    if (trigger === 'location' && !top.isLocalMatch) return
-    if (trigger === 'time' && !top.isEraMatch) return
-    let displayName = this.skyCultureSettingsStore.skyCultureDisplayName(top.id, top.id)
-    for (const item of this.skyCultureViewStore.skyCultureList) {
-      if (item.id === top.id) {
-        displayName = this.skyCultureSettingsStore.skyCultureDisplayName(item.id, item.name)
-        break
-      }
-    }
-    this.dismissSkyCultureSuggest()
-    this.skyCultureSuggestId = top.id
-    this.skyCultureSuggestName = displayName
-    this.skyCultureSuggestReason = top.reasonZh
-    this.skyCultureSuggestTimer = setTimeout(() => {
-      this.dismissSkyCultureSuggest()
-    }, 4800) as number
+    this.skyCultureCtl().scheduleSuggestion(trigger, explicitYear)
   }
 
   private jumpToSkyCultureYear(year: number): void {
-    const jd = yearToJulianDay(year)
-    this.callNativeFire('setTimeToJD', jd.toFixed(4))
-    this.skyCultureSettingsStore.skyCultureSimulationYear = year
-    this.lastSuggestedEraYear = year
-    const label = year < 0 ? ('公元前 ' + Math.abs(year) + ' 年') : ('公元 ' + year + ' 年')
-    this.flashHint('已跳转至' + label + '星空')
-    setTimeout(() => { this.refreshState(); this.skyCultureCtl().refreshSkyCultureSimulationYear(true) }, 380)
+    this.skyCultureCtl().jumpToYear(year)
   }
 
   private changeFovBySlider(val: number): void {

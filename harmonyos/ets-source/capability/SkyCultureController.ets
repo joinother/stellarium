@@ -13,6 +13,7 @@ import { CommandPort } from '../bridge/CommandPort'
 import { ImagePort } from '../bridge/MediaPort'
 import { decodeLocalImage, releaseDecodedImage } from '../common/media/ImageDecoder'
 import { isSafeSkyCultureArtPath } from '../common/derive/skycult'
+import { recommendSkyCultures, yearToJulianDay } from '../common/derive/SkyCultureRecommender'
 import { SkyCultureTerritoryPolygon } from '../common/types/StellariumTypes'
 import { SkyCultureViewStore } from '../state/SkyCultureViewStore'
 import { SkyCultureSettingsStore } from '../state/SkyCultureSettingsStore'
@@ -42,6 +43,16 @@ export interface SkyCultureHostHooks extends BehaviorHostHooks {
   correctSkyCultureRowScroll(id: string, delta: number): void
   // 领地几何回读后重绘宿主地图覆盖层。
   drawSkyCultureTerritoryMap(): void
+  // 时空文化推荐：读取宿主观测点/时间速率，写入/清除建议气泡。
+  suggestionContext?(): SkyCultureSuggestionContext
+  showSuggestion?(id: string, name: string, reason: string): void
+  clearSuggestion?(): void
+}
+
+export interface SkyCultureSuggestionContext {
+  latitude: number
+  longitude: number
+  timeRate: number
 }
 
 export class SkyCultureController {
@@ -60,6 +71,8 @@ export class SkyCultureController {
   private skyCultureAnchorArmed: boolean = false
   // 时间跟随模拟年轮询（500ms）。
   private skyCultureTimeFollowTimer: number = 0
+  private skyCultureSuggestTimer: number = 0
+  private lastSuggestedEraYear: number = new Date().getFullYear()
   private skyCultureTimeFollowRequestPending: boolean = false
   // Art 解码代际与渐进写入定时器。
   private skyCultureArtDecodeGeneration: number = 0
@@ -726,6 +739,68 @@ export class SkyCultureController {
       this.settingsStore.skyCultureTerritoryMapLoading = false
       this.settingsStore.skyCultureTerritoryMapError = '未能读取该年份的文化区域。'
     })
+  }
+
+
+  // ===== 时空文化推荐（原宿主 schedule/dismiss/jump） =====
+
+  scheduleSuggestion(trigger: string, explicitYear?: number): void {
+    if (!this.settingsStore.skyCultureSmartRecommend) return
+    const ctx = this.hooks.suggestionContext?.()
+    if (ctx === undefined) return
+    const year = explicitYear !== undefined ? Math.round(explicitYear)
+      : Math.round(this.settingsStore.skyCultureSimulationYear)
+    if (trigger === 'time') {
+      if (Math.abs(year - this.lastSuggestedEraYear) < 80) return
+      if (Number.isFinite(ctx.timeRate) && Math.abs(ctx.timeRate) > 10) return
+    }
+    this.lastSuggestedEraYear = year
+    const recs = recommendSkyCultures({
+      latitude: ctx.latitude,
+      longitude: ctx.longitude,
+      simulationYear: year,
+      earthObserver: true,
+      currentCultureId: this.viewStore.currentSkyCultureId,
+      items: this.viewStore.skyCultureList
+    })
+    if (recs.length === 0) return
+    const top = recs[0]
+    if (top.id === this.viewStore.currentSkyCultureId) return
+    if (trigger === 'location' && !top.isLocalMatch) return
+    if (trigger === 'time' && !top.isEraMatch) return
+    let displayName = this.settingsStore.skyCultureDisplayName(top.id, top.id)
+    for (const item of this.viewStore.skyCultureList) {
+      if (item.id === top.id) {
+        displayName = this.settingsStore.skyCultureDisplayName(item.id, item.name)
+        break
+      }
+    }
+    this.dismissSuggestion()
+    this.hooks.showSuggestion?.(top.id, displayName, top.reasonZh)
+    this.skyCultureSuggestTimer = setTimeout(() => {
+      this.dismissSuggestion()
+    }, 4800) as number
+  }
+
+  dismissSuggestion(): void {
+    if (this.skyCultureSuggestTimer !== 0) {
+      clearTimeout(this.skyCultureSuggestTimer)
+      this.skyCultureSuggestTimer = 0
+    }
+    this.hooks.clearSuggestion?.()
+  }
+
+  jumpToYear(year: number): void {
+    const jd = yearToJulianDay(year)
+    this.port.fire('setTimeToJD', jd.toFixed(4))
+    this.settingsStore.skyCultureSimulationYear = year
+    this.lastSuggestedEraYear = year
+    const label = year < 0 ? ('公元前 ' + Math.abs(year) + ' 年') : ('公元 ' + year + ' 年')
+    this.hooks.flashHint('已跳转至' + label + '星空')
+    setTimeout(() => {
+      this.hooks.refreshState()
+      this.refreshSkyCultureSimulationYear(true)
+    }, 380)
   }
 
 }

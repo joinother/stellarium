@@ -1,5 +1,13 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-08] 时空文化推荐并入 SkyCultureController（§17 P5.2）
+
+- **修改文件：** `harmonyos/ets-source/capability/SkyCultureController.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** `scheduleSuggestion` / `dismissSuggestion` / `jumpToYear` 迁入控制器；推荐上下文（观测经纬度、时间速率）与气泡字段经 hooks 注入，4.8s 自动消失定时器与 `lastSuggestedEraYear` 由控制器自持。宿主保留地球观测点门禁与 UI 调用入口。
+- **修改原因：** §17 P5.2：推荐逻辑不再留在宿主，控制器复用既有 `SkyCultureSettingsStore` / `SkyCultureViewStore` 与桥端口。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（56 s）。
+- **验证结果：** `test-ohos-skyculture-text.mjs` 8/8；`check-ohos-ui-contract.mjs` 通过（180 锚点）。宿主 13,568 → 13,534 行。`test-ohos-skyculture-refresh` 仍有 1 项存量 `StellariumResourceBootstrap` 失败，与本节无关。
+
 ## [2026-12-08] 天象落地路由纯函数化（§17 P2.1）
 
 - **修改文件：** 新增 `harmonyos/ets-source/common/derive/calendarLanding.ets`、`scripts/test-ohos-calendar-landing.mjs`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
