@@ -116,7 +116,7 @@
               {
                 "scheme": "https",
                 "host": "skyinstrument.cn",
-                "pathStartWith": "/obs"
+                "pathStartWith": "obs"
               }
             ],
             "domainVerify": true
