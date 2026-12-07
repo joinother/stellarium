@@ -6,7 +6,7 @@
 - **修改内容：** 红光用例改读 `RedLightController` 的窗口串行链/32ms 合并与宿主 `dispose()` 入口；回填 §17.8 最终进度与宿主行数。确认 P0–P7 各片均有构建、相关单测与 UI 契约记录。
 - **度量结果：** 宿主 `MainWindowNativeNode.ets` 15,543 → **13,243 行（−2,300，−14.8%）**；`CatalogStore` 701 → 217 行，`SkyCultureSettingsStore` 700 → 545 行；新增 5 个功能控制器（落地/星表/悬停/快捷面板/红光）、2 个端口、4 个纯函数 derive 模块。`panelContent()` 从 1,210 行单链拆为 7 个功能组 builder。
 - **验证结果：** 本轮触及的 13 个脚本全部通过（calendar-landing 6/6、observing-list、observing-share-controller、location-map-outbound、oculars、skyculture-text、satellite-pass 6/6、star-catalog 4/4、sky-hover 1/1、quick-panel 4/4、red-light 3/3、quick-red-light 6/6、panel-builders 2/2）；`check-ohos-ui-contract.mjs` 通过（180 锚点）；ArkTS `BUILD SUCCESSFUL`。全量 120 个 OHOS 脚本中 48 个仍为既有测试环境/路径/TS 直接导入/设备参数类失败，未在本轮改动范围内逐一修复；`test-ohos-skyculture-refresh` 的 1 项 `StellariumResourceBootstrap` 失败保留。
-- **真机回归：** HAP 已安装到 `192.168.1.4:36717`，但设备锁屏且开发者模式禁止自动解锁，`aa start` 返回 10106102，未能执行启动/面板冒烟；解锁后需补跑 `getAppState` / `getObservingListState` / `openUiPanel observing/layers/place` / `getSkyCultureState` / `getLocationMapState` 与 `hilog -T ArkTS` 检查。
+- **真机回归：** HAP 安装并启动成功（pid 30521）。`getAppState` 正常（FPS 18.8、lat 24.6372 / lon 115.5074、zh_CN）；`getObservingListState` 返回 7 条 / 4 条已观测 / heroKey `ISS (ZARYA)`；`openUiPanel` 的 observing / layers / place / quick / calendar / astro / settings / catalogs / satellites 均 `accepted:true`，`getUiPanelState` 正常；`getSkyCultureState`、`getLocationMapState` 均 `ok:true`；`hilog -T ArkTS` 无 jscrash/exception。文件 picker、扫码、系统分享/导航等需人工触发的路径仍未覆盖。
 
 ## [2026-12-08] panelContent 按功能组拆分宿主 Builder（§17 P7.1）
 
