@@ -1,5 +1,13 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-08] 星表域去桥并入 StarCatalogController（§17 P5.1 / §16 边界）
+
+- **修改文件：** 新增 `harmonyos/ets-source/capability/StarCatalogController.ets`、`harmonyos/ets-source/common/derive/starCatalogPolicy.ets`、`scripts/test-ohos-star-catalog-controller.mjs`；修改 `harmonyos/ets-source/state/CatalogStore.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** `CatalogStore` 的 `CommandPort`、`attachPort` / `attachHooks`、下载/取消/卸载、600ms 状态轮询、导入桥调用与 `loadStarCatalogs` / `loadObjectCatalogCategories` / `loadCatalogHealth` 迁入 `StarCatalogController`；store 只保留 `@Observed` 数据、静态星表快照/映射与分类读值。逐级前置、50 MB 蜂窝确认阈值、蜂窝-only 判定抽为 `starCatalogPolicy.ets` 纯函数；宿主网络能力探测与确认弹窗保留。
+- **修改原因：** §16 三层边界 + §17 P5.1：store 不再持有桥和定时器；下载/导入/轮询的生命周期由控制器统一收口，后续 V2 纯数据 store 可复用。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（57 s）。
+- **验证结果：** 新增 `test-ohos-star-catalog-controller.mjs` 4/4（逐级前置、蜂窝阈值、蜂窝-only、store 无桥/控制器持有 7 类桥命令与 600ms 轮询）；`check-ohos-ui-contract.mjs` 通过（180 锚点）。`CatalogStore` 701 → 217 行；宿主 13,400 → 13,407 行（控制器构造与 hooks 留宿主）。真机仍锁屏，启动冒烟未执行。
+
 ## [2026-12-08] 卡片/通知落地编排并入 CalendarLandingController（§17 P2.2）
 
 - **修改文件：** 新增 `harmonyos/ets-source/capability/CalendarLandingController.ets`；修改 `harmonyos/ets-source/common/derive/calendarLanding.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-calendar-landing.mjs`、`docs/harmonyos/CHANGELOG.md`。

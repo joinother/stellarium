@@ -13,6 +13,7 @@ import { HapticFeedback, DEFAULT_HAPTIC_ENABLED, DEFAULT_HAPTIC_INTENSITY } from
 import { createHapticFeedback } from '../capability/HarmonyHapticFeedback'
 import { AstronomyCalendarController, AstronomyCalendarHostHooks, AstronomyCalendarReminderResult } from '../capability/AstronomyCalendarController'
 import { CalendarLandingController, CalendarLandingHostHooks } from '../capability/CalendarLandingController'
+import { StarCatalogController, StarCatalogHostHooks } from '../capability/StarCatalogController'
 import { AstronomyCalendarStore } from '../state/AstronomyCalendarStore'
 import { AstronomyCalendarCache } from '../state/AstronomyCalendarCache'
 import { AstronomyCalendarEvent, EclipseLocalProbeResult, MeteorShowerForecastResult } from '../state/AstronomyCalendarEvent'
@@ -78,6 +79,7 @@ import {
 } from '../common/derive/observingExport'
 import { nearestCityName } from '../common/derive/location'
 import { parseCalendarCardRoute } from '../common/derive/calendarLanding'
+import { starCatalogCellularOnly, starCatalogNeedsCellularConfirm } from '../common/derive/starCatalogPolicy'
 import {
   buildSatellitePassPreview,
   isSatellitePassInLiveWindow,
@@ -861,6 +863,7 @@ export struct WindowNativeNode {
   // 各簇的非面板字段（scenery3dCurrentId、catalogHealthLoaded、catalogManifestPresent）由宿主持有。
   @State private sceneryStore: SceneryStore = new SceneryStore()
   @State private catalogStore: CatalogStore = new CatalogStore()
+  private starCatalogControllerImpl: StarCatalogController | undefined = undefined
   @State private meteorStore: MeteorStore = new MeteorStore()
   @State private commandStore: CommandStore = new CommandStore()
   @State private catalogHealthLoaded: boolean = false
@@ -985,7 +988,7 @@ export struct WindowNativeNode {
       this.polarScopeCtl().syncPolarScopeTimer()
       this.astroCalcCtl().syncAstroCalcContextTimer()
       this.telescopeCtl().syncTelescopeLivePosition()
-      this.catalogStore.resumePollingIfNeeded()
+      this.starCatalogCtl().resumePollingIfNeeded()
       return
     }
 
@@ -994,7 +997,7 @@ export struct WindowNativeNode {
     if (this.locationControllerImpl !== null) {
       this.locationControllerImpl.onApplicationForegroundChanged(false)
     }
-    this.catalogStore.stopPolling()
+    this.starCatalogCtl().stopPolling()
     this.foregroundRefreshPaused = this.timeCtl().hasPanelTimer() || this.detailRefreshCtl().hasDetailTimer()
     this.timeCtl().stopPanelTimers()
     this.viewCoordinateCtl().stopViewCoordinateTimer()
@@ -1365,29 +1368,8 @@ export struct WindowNativeNode {
       refreshState: (): void => { this.refreshState() }
     })
     this.layerPresetStore.load()
-    // 星表下载域复用同一 HostCommandPort 实例。其消费方（CatalogsPanel）为
-    // @ObjectLink，字段赋值即刷新，该域无 publish* 发布点，故 onChanged 传空实现。
-    this.catalogStore.attachPort(hostPort, () => {})
-    // 代际 languageRefreshSerial（起单一持有者为 LanguageStore）、读写 SearchStore 的
-    // pendingPluginCatalogId / searchCategory / categoryModuleId，并调用搜索域动作 loadCategoryObjects
-    //（起为 SearchStore 方法）与 CLI 发布点 publishSearchBrowserState —— 全部经
-    // CatalogHostHooks 具名注入。
-    this.catalogStore.attachHooks({
-      languageSerial: (): number => this.languageStore.languageRefreshSerial,
-      // download 启动/轮询的 UI 提示经 CatalogHostHooks.flashHint 注入。
-      flashHint: (text: ResourceStr): void => { this.flashHint(text) },
-      pendingPluginCatalogId: (): string => this.searchStore.pendingPluginCatalogId,
-      clearPendingPluginCatalogId: (): void => { this.searchStore.pendingPluginCatalogId = '' },
-      searchCategory: (): string => this.searchStore.searchCategory,
-      categoryModuleId: (): string => this.searchStore.categoryModuleId,
-      loadCategoryObjects: (category: string, moduleIdOverride: string): void => { this.searchStore.loadCategoryObjects(category, moduleIdOverride) },
-      publishSearchBrowserState: (): void => { this.publishSearchBrowserState() },
-      // 「跨域共用」标志（catalogHealthLoaded / catalogManifestPresent）仍由宿主持有、经 setter 注入，
-      // satelliteCatalogHealth 归属 SatelliteStore 亦经 setter 注入（store 不 import 他 store）。
-      setCatalogHealthLoaded: (loaded: boolean): void => { this.catalogHealthLoaded = loaded },
-      setCatalogManifestPresent: (present: boolean): void => { this.catalogManifestPresent = present },
-      setSatelliteCatalogHealth: (health: CatalogHealthEntry): void => { this.satelliteStore.satelliteCatalogHealth = health }
-    })
+    // 星表域复用同一 HostCommandPort 实例；控制器持有桥、600ms 轮询与请求序号。
+    this.starCatalogCtl()
     // 登记的「引擎自用 / 已登记约定」字段 scenery3dCurrentId 仍由宿主持有，加载器经
     // SceneryHostHooks.setScenery3dCurrentId 注入（宿主保留字段本身）。
     this.sceneryStore.attachPort(hostPort)
@@ -2158,7 +2140,7 @@ export struct WindowNativeNode {
     this.astroCalcCtl().stopAstroCalcContextTimer()
     this.telescopeCtl().stopTelescopeLivePosition(false)
     this.scriptPlaybackCtl().stopScriptStatusPolling()
-    this.catalogStore.stopPolling()
+    this.starCatalogCtl().stopPolling()
     this.recordingCtl().stop()
     this.unregisterFoldListeners()
     this.unsubscribeApplicationLifecycle()
@@ -2705,6 +2687,31 @@ export struct WindowNativeNode {
     }).catch(() => {
       this.remoteCalendarFeedSyncing = false
     })
+  }
+
+  // 星表下载/轮询/导入/卸载与三类 loader 归控制器；宿主提供搜索域/健康标志 hook。
+  private starCatalogCtl(): StarCatalogController {
+    if (this.starCatalogControllerImpl === undefined) {
+      const hooks: StarCatalogHostHooks = {
+        languageSerial: (): number => this.languageStore.languageRefreshSerial,
+        flashHint: (text: ResourceStr): void => { this.flashHint(text) },
+        pendingPluginCatalogId: (): string => this.searchStore.pendingPluginCatalogId,
+        clearPendingPluginCatalogId: (): void => { this.searchStore.pendingPluginCatalogId = '' },
+        searchCategory: (): string => this.searchStore.searchCategory,
+        categoryModuleId: (): string => this.searchStore.categoryModuleId,
+        loadCategoryObjects: (category: string, moduleIdOverride: string): void => {
+          this.searchStore.loadCategoryObjects(category, moduleIdOverride)
+        },
+        publishSearchBrowserState: (): void => { this.publishSearchBrowserState() },
+        setCatalogHealthLoaded: (loaded: boolean): void => { this.catalogHealthLoaded = loaded },
+        setCatalogManifestPresent: (present: boolean): void => { this.catalogManifestPresent = present },
+        setSatelliteCatalogHealth: (health: CatalogHealthEntry): void => {
+          this.satelliteStore.satelliteCatalogHealth = health
+        }
+      }
+      this.starCatalogControllerImpl = new StarCatalogController(this.commandPort(), this.catalogStore, hooks)
+    }
+    return this.starCatalogControllerImpl
   }
 
   private calendarCtl(): AstronomyCalendarController {
@@ -3926,7 +3933,7 @@ export struct WindowNativeNode {
           this.syncDockClockTimer()
         },
         refreshCatalogCategoriesIfSearchVisible: (): void => {
-          if (this.activePanel === 'search') this.catalogStore.loadObjectCatalogCategories(this.languageStore.languageRefreshSerial)
+          if (this.activePanel === 'search') this.starCatalogCtl().loadObjectCatalogCategories(this.languageStore.languageRefreshSerial)
         },
         setViewTab: (value: number): void => { this.viewTab = value },
         openAstroTab: (tab: number, graphMode?: number): void => {
@@ -4339,7 +4346,7 @@ export struct WindowNativeNode {
     }
   }
 
-  //（桥经 CommandPort.request，UI 提示经 CatalogHostHooks.flashHint）。
+  //（桥经 CommandPort.request，UI 提示经 StarCatalogHostHooks.flashHint）。
 
   // ===== 书签本地持久化（@ohos.data.preferences）=====
   private async saveObservingListToStorage(): Promise<void> {
@@ -5602,7 +5609,7 @@ export struct WindowNativeNode {
         this.wutStore.loadWutTargets()
       }
       if (panel === 'search') {
-        this.catalogStore.loadObjectCatalogCategories(this.languageStore.languageRefreshSerial)
+        this.starCatalogCtl().loadObjectCatalogCategories(this.languageStore.languageRefreshSerial)
         if (this.searchStore.categoryObjects.length === 0) this.searchStore.loadCategoryObjects(this.searchStore.searchCategory)
         this.ensureCalendarPreviewLoaded()
       }
@@ -5639,7 +5646,7 @@ export struct WindowNativeNode {
         this.arCtl().loadCapabilities()
       } else if (panel === 'settings') {
         this.refreshState()
-        this.catalogStore.loadCatalogHealth()
+        this.starCatalogCtl().loadCatalogHealth()
         this.settingsCtl().loadConfigurationSettings()
         if (this.configTab === -1) void this.notificationCtl().refreshStatus()
         if (this.configTab === 6) this.pluginStore.loadPluginList()
@@ -5650,7 +5657,7 @@ export struct WindowNativeNode {
         this.locationStore.loadSavedLocations()
       } else if (panel === 'catalogs') {
         // 离线与在线模式都加载：面板统一显示 9 级星表（引擎 checked 状态为准，桥不可用回退静态快照）。
-        this.catalogStore.loadStarCatalogs()
+        this.starCatalogCtl().loadStarCatalogs()
       } else if (panel === 'bookmarks') {
         this.bookmarkStore.loadBookmarks()
       } else if (panel === 'oculars') {
@@ -5664,7 +5671,7 @@ export struct WindowNativeNode {
       } else if (panel === 'navStars') {
         this.pluginFeatureCtl().ensurePluginLoaded('NavStars', () => { this.navStarsStore.loadNavStars(false) })
       } else if (panel === 'satellites') {
-        this.catalogStore.loadCatalogHealth()
+        this.starCatalogCtl().loadCatalogHealth()
         this.pluginFeatureCtl().ensurePluginLoaded('Satellites', () => { this.satelliteStore.loadSatellites(true, true) })
       } else if (panel === 'meteorshowers') {
         this.pluginFeatureCtl().ensurePluginLoaded('MeteorShowers', () => { this.meteorStore.loadMeteorShowers() })
@@ -9981,7 +9988,7 @@ export struct WindowNativeNode {
         this.searchStore.searchSuggestions = []
         // 仅在搜索面板处于打开状态时立即重拉目录，避免在设置页切语言时额外触发重查询
         if (this.activePanel === 'search') {
-          this.catalogStore.loadObjectCatalogCategories(languageSerial)
+          this.starCatalogCtl().loadObjectCatalogCategories(languageSerial)
           this.searchStore.loadCategoryObjects(this.searchStore.searchCategory, selectedCategoryModuleId)
           const query = this.searchStore.searchText.trim()
           if (query.length > 0) this.searchCtl().fetchSuggestions(query, languageSerial)
@@ -10476,13 +10483,13 @@ export struct WindowNativeNode {
   // 在线下载大星表前检测移动数据网络（>= 50 MB 且走蜂窝流量时弹出二次确认，避免误耗大额流量）。
   private requestStarCatalogDownload(item: StarCatalogItem): void {
     const start = (): void => {
-      this.catalogStore.startCatalogDownload(item.id)
+      this.starCatalogCtl().startCatalogDownload(item.id)
     }
     if (this.catalogStore.catalogBusy || this.catalogStore.hasMissingPrerequisite(item.id)) {
       start()
       return
     }
-    if (item.sizeMb < 50) {
+    if (!starCatalogNeedsCellularConfirm(item.sizeMb)) {
       start()
       return
     }
@@ -10491,9 +10498,9 @@ export struct WindowNativeNode {
       return connection.getNetCapabilities(netHandle)
     }).then((caps: connection.NetCapabilities) => {
       const bearers = caps?.bearerTypes ?? []
-      const isCellular = bearers.includes(connection.NetBearType.BEARER_CELLULAR) &&
-        !bearers.includes(connection.NetBearType.BEARER_WIFI) &&
-        !bearers.includes(connection.NetBearType.BEARER_ETHERNET)
+      const isCellular = starCatalogCellularOnly(bearers,
+        connection.NetBearType.BEARER_CELLULAR, connection.NetBearType.BEARER_WIFI,
+        connection.NetBearType.BEARER_ETHERNET)
       if (!isCellular) {
         start()
         return
@@ -10533,7 +10540,7 @@ export struct WindowNativeNode {
       },
       secondaryButton: {
         value: zh ? '确认卸载' : 'Remove',
-        action: () => { this.catalogStore.removeStarCatalog(item.id) }
+        action: () => { this.starCatalogCtl().removeStarCatalog(item.id) }
       }
     })
   }
@@ -10616,7 +10623,7 @@ export struct WindowNativeNode {
         this.flashHint(I18n.t('catalog_import_failed'))
         return
       }
-      this.catalogStore.importLocalCatalog(stagedPath, cleanupStaged)
+      this.starCatalogCtl().importLocalCatalog(stagedPath, cleanupStaged)
     }
     run().catch((error: Error) => {
       hilog.error(0xD002, 'Stellarium', '[star-catalog] stage flow failed: %{public}s',
@@ -12978,7 +12985,7 @@ export struct WindowNativeNode {
       CatalogsPanel({
         catalogStore: this.catalogStore,
         onDownload: (item: StarCatalogItem) => { this.requestStarCatalogDownload(item) },
-        onCancelDownload: () => { this.catalogStore.cancelCatalogDownload() },
+        onCancelDownload: () => { this.starCatalogCtl().cancelCatalogDownload() },
         onRemoveCatalog: (item: StarCatalogItem) => { this.confirmRemoveStarCatalog(item) },
         onOpenCatalogSource: (url: string) => { this.openExternalUrl(url) },
         onImportCatalog: () => { this.importCatalogFile() }
