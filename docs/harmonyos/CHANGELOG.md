@@ -1,5 +1,20 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-07] 修复小天体导入后人造卫星搜索/跳转失效
+
+- **修改文件：** `plugins/Satellites/src/Satellites.hpp`、`plugins/Satellites/src/Satellites.cpp`、`plugins/Satellites/src/Satellite.hpp`、`plugins/Satellites/src/Satellite.cpp`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. `Satellites` 连接到 `SolarSystem::solarSystemDataReloaded()` 信号（`reloadPlanets()` 在重建行星后发出）；收到信号时一次性刷新插件缓存的 `Earth`/`Sun`，并调用新增的 `Satellite::refreshSolarSystemPointers(sun, moon)` 刷新每颗卫星缓存的太阳/月球指针。太阳/月球只从 `SolarSystem` 取一次，不按卫星重复查询。
+  2. 9 处 `core->getCurrentPlanet()!=earth` 统一改为 `!isObserverOnEarth(core)`；该判断仍使用缓存指针比较，不引入每帧的模块查找或额外分配。`reloadPlanets()` 是运行时唯一会重建行星的路径（`loadPlanets()` 仅在初始化和 `reloadPlanets()` 中调用），信号在重建完成后同步发出，搜索/绘制不会看到旧指针。
+- **修改原因：** 彗星自动同步（`MinorBodiesStore.syncCometsIfDue` → `importMinorBodies` → `SolarSystem::reloadPlanets()`）会重建 Earth；Satellites 插件仍持有旧 `PlanetP`，`core->getCurrentPlanet()!=earth` 恒真，导致 `searchByNameI18n`/`searchByName`/`listMatchingObjects`/`searchAround`/`listAllObjects`、卫星绘制与标签全部提前返回，表现为搜索不到人造卫星、跳转失效，重启后恢复。卫星目录启动解析优化不涉及该路径，与本问题无关。
+- **为什么之前没有爆发：** 自动同步只在远端彗星目录 SHA-256 变化或日历下发彗星预警时导入；只有导入确实发生、且同一会话内继续搜索/查看卫星时才会触发。本次启动日志为 `[minor-bodies] auto-synced comets count=979 trigger=calendar-comet`，正好满足条件。旧版本/桌面端同样存在缓存的 Earth 指针，只是很少在导入小天体后立即搜索卫星。
+- **构建结果：** 引擎 + ArkTS `BUILD SUCCESSFUL`，signed HAP 818.8 MB，已覆盖安装到 192.168.1.4:36717。
+- **验证结果：**
+  1. 修复前复现：旧实例启动时自动同步 979 颗彗星后，`listMatchingObjects` 对 `ISS (ZARYA)`、`NORAD 25544`、`国际空间站（曙光号）` 均返回 0；重启（未再同步）后恢复。
+  2. 修复后：通过 `importMinorBodies` 导入临时彗星 `C/1942 E99 (Reload Test)` 触发 `reloadPlanets()` 与 `solarSystemDataReloaded()`，随后 `listMatchingObjects ISS (ZARYA)` 返回 `25544`，`searchObject` 成功选中，`getSelectedObjectInfo` 返回国际空间站位置（高度约 −39°）。信号刷新路径生效，无需重启。
+  3. 清理临时彗星后，用户 `ssystem_minor.ini` 与导入前备份按行排序比较完全一致（868,365 B、1369 个 section，无残留）。
+- **备注：** 真实导入会重写 `ssystem_minor.ini` 的键顺序，但内容与导入前一致；验证用临时条目已移除。
+
 ## [2026-12-06] 位置面板只读地图宽度对齐面板内容区
 
 - **修改文件：** `harmonyos/ets-source/panels/location/LocationOverviewCard.ets`、`harmonyos/ets-source/panels/location/LocationPickerPanel.ets`、`docs/harmonyos/CHANGELOG.md`。
