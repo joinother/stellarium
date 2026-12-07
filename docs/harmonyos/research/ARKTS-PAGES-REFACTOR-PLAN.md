@@ -2257,13 +2257,15 @@ AR/录屏/详情/彗星/AstroCalc 薄胶水、panelContent 各面板装配。
 | P6.1 悬停探针 | ✅ | `227440b1ec` | 宿主 13,407 → 13,290；1 项单测 |
 | P6.2–P6.3 快捷面板/红光 | ✅ | `d95c569bcc` | 宿主 13,290 → 13,202；新增 7 项单测 |
 | P7.1 panelContent 分组 | ✅ | `c83275fbeb` | 1,210 行单链 → 7 个宿主 builder；宿主 13,202 → 13,237 |
-| P7.2 收口/回归 | ⏳ | — | 全量测试与真机回归；`build()` 根 Stack 顺序保持单入口 |
+| P7.2 收口/回归 | ✅* | `787bae61a9` | 全量脚本与度量完成；`build()` 根 Stack 顺序保持单入口。真机回归因设备锁屏待补跑 |
 
-**2026-12-08 rebase**：ohos-dev 已 rebase 到 `e20450e0e1`（joinother/ohos-master），上表提交号为 rebase 后新号；冲突按上游 App Linking 分享链接/单二维码与端口改动合并。上表行数为 rebase 前基线；rebase 后上游宿主 15,463 → 当前 13,400 行（−2,063）。
+**2026-12-08 rebase**：ohos-dev 已 rebase 到 `e20450e0e1`（joinother/ohos-master），上表提交号为 rebase 后新号；冲突按上游 App Linking 分享链接/单二维码与端口改动合并。上表行数为 rebase 前基线；rebase 后上游宿主 15,463 → 当前 13,237 行（−2,226）。
 
-**第一轮结论**：P0、P1（4/4）、P2、P3.1、P4.1、P5（4/4）、P6（3/3）已完成；宿主 15,543 → **13,202 行（−2,341，−15.1%）**。`CatalogStore` 701 → 217 行，`SkyCultureSettingsStore` 700 → 545 行；新增 2 个端口、1 个位置分享控制器、1 个落地控制器、1 个星表控制器、悬停/快捷面板/红光 3 个交互控制器、1 个观测导入端口。剩余 P7。
+**第一轮结论**：P0、P1（4/4）、P2、P3.1、P4.1、P5（4/4）、P6（3/3）、P7（2/2）已收口；宿主 15,543 → **13,237 行（−2,306，−14.8%）**。`CatalogStore` 701 → 217 行，`SkyCultureSettingsStore` 700 → 545 行；新增 2 个端口、5 个功能控制器（落地/星表/悬停/快捷面板/红光）、4 个纯函数 derive 模块。全量 120 个 OHOS 脚本中 48 个为既有环境/路径/TS 直接导入/设备参数类失败；本轮触及的 13 个脚本全部通过。
 
 **第一轮真机冒烟（2026-12-07，192.168.1.4:36717）**：安装当前 HAP 后冷启动；`getAppState` 观测点异步恢复为 22.9121/113.2054、FPS 正常；`getObservingListState` 返回 7 条 / 4 条已观测 / heroKey `ISS (ZARYA)`；`openUiPanel observing/layers/place` + `getUiPanelState` 正常；`getSkyCultureState`、`getSkyCultureVisualSettings`、`getLocationMapState` 正常返回；`pidof` 30269 存活，`hilog -T ArkTS` 无 jscrash/exception。文件 picker、扫码、系统分享/导航、花瓣/百度出口等需人工触发的路径未覆盖，留待 P2 前手动冒烟。
 
 收口时在本文回填每片实际提交、宿主行数与新增测试数；CHANGELOG 记“宿主模块化（§16 边界 + §17）”。V2 翻代仍另立项，不混入本队列。
+
+**§17 收口状态（2026-12-08）**：代码、构建、单测、UI 契约与文档均已完成；唯一未完成项是真机回归——`192.168.1.4:36717` 处于锁屏且开发者模式禁止自动解锁，HAP 安装成功但 `aa start` 返回 10106102。解锁后按上节冒烟清单补跑即可，不需再改代码。
 
