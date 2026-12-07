@@ -985,6 +985,10 @@ void Satellites::init()
 	SolarSystem* ssystem = GETSTELMODULE(SolarSystem);
 	earth = ssystem->getEarth();
 	sun = ssystem->getSun();
+	// reloadPlanets() recreates Earth/Sun and leaves the PlanetP values cached
+	// below pointing at the old objects. Refresh them when the reload signal
+	// is emitted instead of resolving the bodies on every frame.
+	connect(ssystem, &SolarSystem::solarSystemDataReloaded, this, &Satellites::refreshSolarSystemPointers);
 	GETSTELMODULE(StelObjectMgr)->registerStelObjectMgr(this);
 
 	// Handle changes to the observer location or wide range of dates:
@@ -1151,7 +1155,7 @@ QList<StelObjectP> Satellites::searchAround(const Vec3d& av, double limitFov, co
 	if (qAbs(core->getTimeRate())>=Satellite::timeRateLimit) // Do not show satellites when time rate is over limit
 		return result;
 
-	if (core->getCurrentPlanet()!=earth || !isValidRangeDates(core))
+	if (!isObserverOnEarth(core) || !isValidRangeDates(core))
 		return result;
 
 	Vec3d v(av);
@@ -1191,7 +1195,7 @@ StelObjectP Satellites::searchByNameI18n(const QString& nameI18n) const
 	if (qAbs(core->getTimeRate())>=Satellite::timeRateLimit) // Do not show satellites when time rate is over limit
 		return nullptr;
 
-	if (core->getCurrentPlanet()!=earth || !isValidRangeDates(core))
+	if (!isObserverOnEarth(core) || !isValidRangeDates(core))
 		return nullptr;
 	
 	QString objw = nameI18n.toUpper();
@@ -1243,7 +1247,7 @@ StelObjectP Satellites::searchByName(const QString& englishName) const
 	if (qAbs(core->getTimeRate())>=Satellite::timeRateLimit) // Do not show satellites when time rate is over limit
 		return nullptr;
 
-	if (core->getCurrentPlanet()!=earth || !isValidRangeDates(core))
+	if (!isObserverOnEarth(core) || !isValidRangeDates(core))
 		return nullptr;
 
 	QString objw = englishName.toUpper();
@@ -1306,7 +1310,7 @@ StelObjectP Satellites::searchByNoradNumber(const QString &noradNumber) const
 	if (qAbs(core->getTimeRate())>=Satellite::timeRateLimit) // Do not show satellites when time rate is over limit
 		return nullptr;
 
-	if (core->getCurrentPlanet()!=earth || !isValidRangeDates(core))
+	if (!isObserverOnEarth(core) || !isValidRangeDates(core))
 		return nullptr;
 	
 	// If the search string is a catalogue number...
@@ -1339,7 +1343,7 @@ StelObjectP Satellites::searchByInternationalDesignator(const QString &intlDesig
 	if (qAbs(core->getTimeRate())>=Satellite::timeRateLimit) // Do not show satellites when time rate is over limit
 		return nullptr;
 
-	if (core->getCurrentPlanet()!=earth || !isValidRangeDates(core))
+	if (!isObserverOnEarth(core) || !isValidRangeDates(core))
 		return nullptr;
 
 	// If the search string is an international designator...
@@ -1374,7 +1378,7 @@ QVector<QPair<QString,StelObjectP>> Satellites::listMatchingObjects(const QStrin
 	if (qAbs(core->getTimeRate())>=Satellite::timeRateLimit) // Do not show satellites when time rate is over limit
 		return result;
 
-	if (core->getCurrentPlanet()!=earth || !isValidRangeDates(core))
+	if (!isObserverOnEarth(core) || !isValidRangeDates(core))
 		return result;
 
 	QString objw = objPrefix.toUpper();
@@ -1449,7 +1453,7 @@ QVector<QPair<QString,StelObjectP>> Satellites::listAllObjects(bool inEnglish) c
 	if (qAbs(core->getTimeRate())>=Satellite::timeRateLimit) // Do not show satellites when time rate is over limit
 		return result;
 
-	if (core->getCurrentPlanet()!=earth || !isValidRangeDates(core))
+	if (!isObserverOnEarth(core) || !isValidRangeDates(core))
 		return result;
 
 	return listAllObjectsForCatalog(inEnglish);
@@ -4775,7 +4779,7 @@ void Satellites::update(double deltaTime)
 		return;
 	}
 
-	if (core->getCurrentPlanet()!=earth || !isValidRangeDates(core))
+	if (!isObserverOnEarth(core) || !isValidRangeDates(core))
 		return;
 
 	hintFader.update(static_cast<int>(deltaTime*1000));
@@ -5100,7 +5104,7 @@ void Satellites::draw(StelCore* core)
 		return;
 	}
 
-	if (core->getCurrentPlanet()!=earth || !isValidRangeDates(core))
+	if (!isObserverOnEarth(core) || !isValidRangeDates(core))
 	{
 		StelPainter::clearSkyLabels("satellites");
 		return;
@@ -6031,6 +6035,33 @@ bool Satellites::isValidRangeDates(const StelCore *core) const
 	// do not draw anything before Oct 4, 1957, 19:28:34GMT ;-)
 	// upper limit for drawing is +5 years after latest update of TLE
 	return ((tJD>=2436116.3115) && (tJD<=(uJD+5*365)));
+}
+
+// Return whether the current observer planet is the cached Earth.
+bool Satellites::isObserverOnEarth(const StelCore* core) const
+{
+	return core && core->getCurrentPlanet() == earth;
+}
+
+// Refresh the cached Earth/Sun and all satellites' Sun/Moon pointers after
+// SolarSystem::reloadPlanets() recreated the planets.
+void Satellites::refreshSolarSystemPointers()
+{
+	SolarSystem* ssystem = GETSTELMODULE(SolarSystem);
+	if (!ssystem)
+		return;
+	const PlanetP currentEarth = ssystem->getEarth();
+	const PlanetP currentSun = ssystem->getSun();
+	if (currentEarth == earth && currentSun == sun)
+		return;
+	earth = currentEarth;
+	sun = currentSun;
+	const PlanetP currentMoon = ssystem->getMoon();
+	for (const auto& sat : std::as_const(satellites))
+	{
+		if (sat)
+			sat->refreshSolarSystemPointers(currentSun, currentMoon);
+	}
 }
 
 #if(SATELLITES_PLUGIN_IRIDIUM == 1)

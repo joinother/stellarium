@@ -307,6 +307,11 @@ public:
 	//! @param JD Julian day, UTC. (Satellites don't use JDE!)
 	void update(const StelCore *core, const double JD, bool updateOrbit = true);
 
+	//! Replace the cached Sun/Moon pointers after SolarSystem::reloadPlanets().
+	//! @param sunNow the current Sun object.
+	//! @param moonNow the current Moon object.
+	void refreshSolarSystemPointers(const PlanetP& sunNow, const PlanetP& moonNow);
+
 	double getDoppler(double freq) const;
 	static bool showLabels;
 	static bool markerLayerEnabled;

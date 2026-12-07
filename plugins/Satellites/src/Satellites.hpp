@@ -869,6 +869,14 @@ private:
 	//! Checks valid range dates of life of satellites
 	bool isValidRangeDates(const StelCore* core) const;
 
+	//! Return whether the current observer planet is the cached Earth.
+	//! The cache is refreshed by refreshSolarSystemPointers() when SolarSystem
+	//! emits solarSystemDataReloaded() (minor body imports recreate planets).
+	bool isObserverOnEarth(const StelCore* core) const;
+	//! Re-fetch the cached Earth/Sun and the per-satellite Sun/Moon pointers
+	//! after SolarSystem::reloadPlanets() recreates the planets.
+	void refreshSolarSystemPointers();
+
 	//! Save a structure representing a satellite catalog to a JSON file.
 	//! If no path is specified, catalogPath is used.
 	//! @see createDataMap()

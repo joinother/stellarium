@@ -1642,6 +1642,13 @@ void Satellite::recomputeSatData()
 	calculateSatDataFromLine2(tleElements.second);
 }
 
+// Replace the cached Sun/Moon pointers after SolarSystem::reloadPlanets().
+void Satellite::refreshSolarSystemPointers(const PlanetP& sunNow, const PlanetP& moonNow)
+{
+	sun = sunNow;
+	moon = moonNow;
+}
+
 void Satellite::update(const StelCore *core, const double JD, bool updateOrbit)
 {
 	if (pSatWrapper)
