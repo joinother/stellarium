@@ -51,6 +51,7 @@ const QString Satellite::SATELLITE_TYPE = QStringLiteral("Satellite");
 StelTextureSP Satellite::hintTexture;
 StelTextureSP Satellite::hintTextures[Satellite::IconCategoryCount];
 QHash<int, Satellite::SatcatEntry> Satellite::satcatMeta;
+QHash<QString, Satellite::LaunchEnrichmentEntry> Satellite::launchEnrichmentMap;
 bool Satellite::showLabels = true;
 bool Satellite::markerLayerEnabled = false;
 bool Satellite::stationComplexesEnabled = false;
@@ -232,6 +233,35 @@ Satellite::Satellite(const QString& identifier, const QVariantMap& map)
 	initialized = true;
 	isISS = (id == QStringLiteral("25544"));
 	isStarlink = (name.startsWith("STARLINK"));
+	applyExternalMetadata();
+	moon = GETSTELMODULE(SolarSystem)->getMoon();
+	sun = GETSTELMODULE(SolarSystem)->getSun();
+
+	visibilityDescription={
+		{ gSatWrapper::RADAR_SUN,	N_("The satellite and the observer are in sunlight") },
+		{ gSatWrapper::VISIBLE,		N_("The satellite is sunlit and the observer is in the dark") },
+		{ gSatWrapper::RADAR_NIGHT,	N_("The satellite isn't sunlit") },
+		{ gSatWrapper::PENUMBRAL,	N_("The satellite is in penumbra") },
+		{ gSatWrapper::ANNULAR,		N_("The satellite is eclipsed") },
+		{ gSatWrapper::BELOW_HORIZON,   N_("The satellite is below the horizon") }
+	};
+
+	StelCore *core = StelApp::getInstance().getCore();
+	double JD=core->getJD();
+	update(core, JD);
+}
+
+Satellite::~Satellite()
+{
+	if (pSatWrapper)
+	{
+		delete pSatWrapper;
+		pSatWrapper = nullptr;
+	}
+}
+
+void Satellite::applyExternalMetadata()
+{
 	bool noradOk = false;
 	const int noradNum = id.toInt(&noradOk);
 	if (noradOk)
@@ -258,31 +288,33 @@ Satellite::Satellite(const QString& identifier, const QVariantMap& map)
 			}
 		}
 	}
-	recomputeIconCategory();
-	moon = GETSTELMODULE(SolarSystem)->getMoon();
-	sun = GETSTELMODULE(SolarSystem)->getSun();
 
-	visibilityDescription={
-		{ gSatWrapper::RADAR_SUN,	N_("The satellite and the observer are in sunlight") },
-		{ gSatWrapper::VISIBLE,		N_("The satellite is sunlit and the observer is in the dark") },
-		{ gSatWrapper::RADAR_NIGHT,	N_("The satellite isn't sunlit") },
-		{ gSatWrapper::PENUMBRAL,	N_("The satellite is in penumbra") },
-		{ gSatWrapper::ANNULAR,		N_("The satellite is eclipsed") },
-		{ gSatWrapper::BELOW_HORIZON,   N_("The satellite is below the horizon") }
-	};
-
-	StelCore *core = StelApp::getInstance().getCore();
-	double JD=core->getJD();
-	update(core, JD);
-}
-
-Satellite::~Satellite()
-{
-	if (pSatWrapper)
+	if (!launchEnrichmentMap.isEmpty() && launchDate.size() >= 10 && !launchSiteCode.isEmpty())
 	{
-		delete pSatWrapper;
-		pSatWrapper = nullptr;
+		const QString dateStr = launchDate.left(10);
+		auto it = launchEnrichmentMap.constFind(dateStr + QLatin1Char('|') + launchSiteCode);
+		if (it == launchEnrichmentMap.constEnd())
+		{
+			const QDate d = QDate::fromString(dateStr, Qt::ISODate);
+			if (d.isValid())
+			{
+				it = launchEnrichmentMap.constFind(d.addDays(-1).toString(Qt::ISODate) + QLatin1Char('|') + launchSiteCode);
+				if (it == launchEnrichmentMap.constEnd())
+					it = launchEnrichmentMap.constFind(d.addDays(1).toString(Qt::ISODate) + QLatin1Char('|') + launchSiteCode);
+			}
+		}
+		if (it != launchEnrichmentMap.constEnd())
+		{
+			const LaunchEnrichmentEntry& e = it.value();
+			enrichedVehicleZh = e.vehicleZh;
+			enrichedVehicleEn = e.vehicleEn;
+			enrichedOperatorZh = e.operatorZh;
+			enrichedOperatorEn = e.operatorEn;
+			enrichedMission = e.mission;
+		}
 	}
+
+	recomputeIconCategory();
 }
 
 double Satellite::roundToDp(float n, int dp)
@@ -869,15 +901,24 @@ QVariantMap Satellite::getInfoMap(const StelCore *core) const
 		}
 	}
 	map.insert("launch-date-precision", launchDate.isEmpty() ? QStringLiteral("year") : QStringLiteral("day"));
-	if (!launchOperator.isEmpty())
-		map.insert("launch-operator", launchOperator);
-	if (!launchVehicle.isEmpty())
-		map.insert("launch-vehicle", launchVehicle);
-	if (!mission.isEmpty())
-		map.insert("mission", mission);
+	const bool zhUi = StelApp::getInstance().getLocaleMgr().getAppLanguage().startsWith(QLatin1String("zh"), Qt::CaseInsensitive);
+	const QString resolvedOperator = !launchOperator.isEmpty()
+		? launchOperator
+		: (zhUi ? (!enrichedOperatorZh.isEmpty() ? enrichedOperatorZh : enrichedOperatorEn)
+		        : (!enrichedOperatorEn.isEmpty() ? enrichedOperatorEn : enrichedOperatorZh));
+	const QString resolvedVehicle = !launchVehicle.isEmpty()
+		? launchVehicle
+		: (zhUi ? (!enrichedVehicleZh.isEmpty() ? enrichedVehicleZh : enrichedVehicleEn)
+		        : (!enrichedVehicleEn.isEmpty() ? enrichedVehicleEn : enrichedVehicleZh));
+	const QString resolvedMission = !mission.isEmpty() ? mission : enrichedMission;
+	if (!resolvedOperator.isEmpty())
+		map.insert("launch-operator", resolvedOperator);
+	if (!resolvedVehicle.isEmpty())
+		map.insert("launch-vehicle", resolvedVehicle);
+	if (!resolvedMission.isEmpty())
+		map.insert("mission", resolvedMission);
 	if (!payloadType.isEmpty())
 		map.insert("payload-type", payloadType);
-	const bool zhUi = StelApp::getInstance().getLocaleMgr().getAppLanguage().startsWith(QLatin1String("zh"), Qt::CaseInsensitive);
 	const QString ownerFull = getOwnerLabel(zhUi);
 	if (!ownerFull.isEmpty())
 	{

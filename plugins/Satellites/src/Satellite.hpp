@@ -218,7 +218,17 @@ public:
 		QString opsStatus;    // + / - / P / B / S / X / D / ?
 	};
 
+	struct LaunchEnrichmentEntry
+	{
+		QString vehicleZh;
+		QString vehicleEn;
+		QString mission;
+		QString operatorZh;
+		QString operatorEn;
+	};
+
 	static QHash<int, SatcatEntry> satcatMeta;
+	static QHash<QString, LaunchEnrichmentEntry> launchEnrichmentMap;
 	static QString localizedOwnerName(const QString& code, bool zh, bool shortForm = false);
 	static QString localizedLaunchSiteName(const QString& code, bool zh);
 
@@ -235,6 +245,7 @@ public:
 	QString getCraftTypeLabel(bool zh) const;
 	QString getCraftArchetypeKey() const;
 	QString getOrbitRegimeLabel(bool zh) const;
+	void applyExternalMetadata();
 	void recomputeIconCategory();
 	Q_ENUM(OptStatus)
 
@@ -546,6 +557,11 @@ private:
 	QString ownerCode;
 	QString launchSiteCode;
 	QString satcatObjectType;
+	QString enrichedVehicleZh;
+	QString enrichedVehicleEn;
+	QString enrichedOperatorZh;
+	QString enrichedOperatorEn;
+	QString enrichedMission;
 	QString stationComplexId;
 	QString stationComplexName;
 	QString stationComplexParentId;

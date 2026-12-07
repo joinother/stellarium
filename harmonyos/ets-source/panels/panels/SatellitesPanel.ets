@@ -598,11 +598,27 @@ export struct SatellitesPanel {
   }
 
   private itemBadgeText(item: SatelliteListItem): string {
+    const complexRole = (item.complexRole ?? '').trim()
+    if (complexRole.length > 0 && complexRole !== '舱段') {
+      return complexRole
+    }
     const nativeType = (item.craftType ?? '').trim()
     if (nativeType.length > 0 && nativeType !== '人造卫星' && nativeType !== 'Satellite') {
       return nativeType
     }
-    return satelliteVisualProfile(this.itemArchetype(item)).categoryLabelZh
+    const arch = this.itemArchetype(item)
+    if (arch === 'constellation') {
+      const hay = (item.englishName + ' ' + item.name).toLowerCase()
+      const isTrueConstellation = hay.includes('starlink') || hay.includes('oneweb') ||
+        hay.includes('qianfan') || hay.includes('hulianwang') || hay.includes('kuiper') ||
+        hay.includes('globalstar') || hay.includes('orbcomm') || hay.includes('iridium') ||
+        hay.includes('starnet') || hay.includes('guowang') || hay.includes('星链') ||
+        hay.includes('千帆') || hay.includes('一网') || hay.includes('铱星') || hay.includes('互联')
+      if (!isTrueConstellation) {
+        return this.isZh() ? '人造卫星' : 'Satellite'
+      }
+    }
+    return satelliteVisualProfile(arch).categoryLabelZh
   }
 
   private itemSubtitleText(item: SatelliteListItem): string {

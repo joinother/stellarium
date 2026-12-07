@@ -72,6 +72,7 @@
 #include <QFile>
 #include <QSaveFile>
 #include <QFont>
+#include <QPointer>
 #include <QTimer>
 #include <memory>
 #include <QTimeZone>
@@ -991,6 +992,8 @@ void Satellites::init()
 	updateTimer->setInterval(13000);     // check once every 13 seconds to see if it is time for an update
 	connect(updateTimer, &QTimer::timeout, this, &Satellites::checkForUpdate);
 	updateTimer->start();
+	// Background refresh for SATCAT metadata (owner/launch site/type/date) & launch enrichment (vehicle/mission/operator)
+	QTimer::singleShot(6000, this, [this]() { refreshOnlineMetadata(false); });
 #else
 	qInfo() << "[Satellites] HarmonyOS offline build: online TLE updates are disabled.";
 #endif
@@ -1553,8 +1556,9 @@ void Satellites::restoreDefaultTleSources()
 	{
 		QString url = celestrackBaseURL.arg(group.key());
 #if defined(Q_OS_OHOS) || defined(__OHOS__)
-		// 随包目录就是这四组合并出来的，默认勾选它们，其余分组留给用户按需开启。
-		const bool ohosDefaultOn = group.key() == QStringLiteral("stations") ||
+		// 随包核心四组 + 近期发射源（last-30-days）默认勾选，其余分组留给用户按需开启。
+		const bool ohosDefaultOn = group.key() == QStringLiteral("last-30-days") ||
+			group.key() == QStringLiteral("stations") ||
 			group.key() == QStringLiteral("visual") ||
 			group.key() == QStringLiteral("active") ||
 			group.key() == QStringLiteral("satnogs");
@@ -1841,6 +1845,52 @@ void Satellites::loadSettings()
 		if (!conf->contains("mirror_acceleration_enabled"))
 			conf->setValue("mirror_acceleration_enabled", true);
 		conf->setValue("ohos_tle_sources_official_v1", true);
+	}
+	// One-time migration: enable CelesTrak last-30-days feed by default on HarmonyOS
+	// so newly launched satellites automatically appear under "近期发射" on existing installs.
+	if (!conf->value("ohos_sat_recent_source_enabled", false).toBool())
+	{
+		bool changed = false;
+		bool found = false;
+		QStringList migrated;
+		for (const QString& entry : std::as_const(updateUrls))
+		{
+			if (entry.contains(QStringLiteral("GROUP=last-30-days"), Qt::CaseInsensitive)
+			    || entry.contains(QStringLiteral("/last-30-days.csv"), Qt::CaseInsensitive))
+			{
+				found = true;
+				if (!entry.startsWith(QStringLiteral("1,")))
+				{
+					QString cleanUrl = entry;
+					if (cleanUrl.startsWith(QStringLiteral("0,")))
+						cleanUrl.remove(0, 2);
+					migrated << (QStringLiteral("1,") + cleanUrl);
+					changed = true;
+					continue;
+				}
+			}
+			migrated << entry;
+		}
+		if (!found)
+		{
+			migrated.prepend(QStringLiteral("1,https://celestrak.org/NORAD/elements/gp.php?GROUP=last-30-days&FORMAT=CSV"));
+			changed = true;
+		}
+		if (changed)
+		{
+			updateUrls = migrated;
+			conf->endGroup();
+			saveTleSources(migrated);
+			qInfo() << "[Satellites] enabled last-30-days TLE source by default on HarmonyOS";
+			conf->beginGroup("Satellites");
+			conf->remove("next_automatic_update_attempt");
+			const QDateTime savedLast = QDateTime::fromString(conf->value("last_update").toString(), Qt::ISODate);
+			if (savedLast.isValid() && savedLast.secsTo(QDateTime::currentDateTimeUtc()) < 3 * 3600)
+			{
+				conf->setValue("last_update", QDateTime::currentDateTimeUtc().addSecs(-3 * 3600).toString(Qt::ISODate));
+			}
+		}
+		conf->setValue("ohos_sat_recent_source_enabled", true);
 	}
 #endif
 	
@@ -3862,6 +3912,7 @@ void Satellites::updateFromOnlineSources()
 
 	updateState = Satellites::Updating;
 	emit updateStateChanged(updateState);
+	refreshOnlineMetadata(!scheduledUpdate);
 	updateSources.clear();
 	numberDownloadsComplete = 0;
 
@@ -4812,43 +4863,10 @@ void Satellites::loadExtraData()
 		}
 	}
 
-	// Load compact CelesTrak SATCAT metadata (owner, launch site, object type, launch date, ops status)
-	QFile metaFile(":/satellites/satcat_meta.dat");
-	Satellite::satcatMeta.clear();
-	if (metaFile.open(QIODevice::ReadOnly))
-	{
-		QByteArray data = StelUtils::uncompress(metaFile);
-		metaFile.close();
-		Satellite::satcatMeta.reserve(38000);
-		const char* ptr = data.constData();
-		const char* end = ptr + data.size();
-		while (ptr < end)
-		{
-			const char* nl = static_cast<const char*>(memchr(ptr, '\n', static_cast<size_t>(end - ptr)));
-			const char* lineEnd = nl ? nl : end;
-			if (lineEnd > ptr && *(lineEnd - 1) == '\r')
-				--lineEnd;
-			const QByteArray line = QByteArray::fromRawData(ptr, static_cast<int>(lineEnd - ptr));
-			ptr = nl ? (nl + 1) : end;
-			if (line.isEmpty() || line.at(0) == '#')
-				continue;
-			const QList<QByteArray> cols = line.split('\t');
-			if (cols.size() < 2)
-				continue;
-			bool ok = false;
-			const int noradID = cols.at(0).toInt(&ok);
-			if (!ok || noradID <= 0)
-				continue;
-			Satellite::SatcatEntry entry;
-			entry.ownerCode = QString::fromLatin1(cols.at(1));
-			if (cols.size() > 2) entry.launchSiteCode = QString::fromLatin1(cols.at(2));
-			if (cols.size() > 3) entry.objectType     = QString::fromLatin1(cols.at(3));
-			if (cols.size() > 4) entry.launchDate     = QString::fromLatin1(cols.at(4));
-			if (cols.size() > 5) entry.opsStatus      = QString::fromLatin1(cols.at(5));
-			Satellite::satcatMeta.insert(noradID, entry);
-		}
-		qInfo() << "[Satellites] loaded SATCAT metadata entries:" << Satellite::satcatMeta.size();
-	}
+	// Load compact CelesTrak SATCAT metadata (prefers live-refreshed cache, falls back to bundled)
+	loadSatcatMeta();
+	// Load recent launch vehicle / mission / operator enrichment (prefers live-refreshed cache, falls back to bundled)
+	loadLaunchEnrichment();
 
 	QFile commFile(":/satellites/communications.json");
 	if (commFile.open(QFile::ReadOnly))
@@ -4875,6 +4893,224 @@ void Satellites::loadExtraData()
 			grit++;
 		}
 	}
+}
+
+void Satellites::loadSatcatMeta()
+{
+	const QString cachedPath = dataDir.absoluteFilePath(QStringLiteral("satcat_meta.dat"));
+	const QStringList candidates = { cachedPath, QStringLiteral(":/satellites/satcat_meta.dat") };
+
+	for (const QString& path : candidates)
+	{
+		QFile metaFile(path);
+		if (!metaFile.open(QIODevice::ReadOnly))
+			continue;
+		const QByteArray data = StelUtils::uncompress(metaFile);
+		metaFile.close();
+		if (data.size() < 10000)
+			continue;
+
+		QHash<int, Satellite::SatcatEntry> parsed;
+		parsed.reserve(38000);
+		const char* ptr = data.constData();
+		const char* end = ptr + data.size();
+		while (ptr < end)
+		{
+			const char* nl = static_cast<const char*>(memchr(ptr, '\n', static_cast<size_t>(end - ptr)));
+			const char* lineEnd = nl ? nl : end;
+			if (lineEnd > ptr && *(lineEnd - 1) == '\r')
+				--lineEnd;
+			const QByteArray line = QByteArray::fromRawData(ptr, static_cast<int>(lineEnd - ptr));
+			ptr = nl ? (nl + 1) : end;
+			if (line.isEmpty() || line.at(0) == '#')
+				continue;
+			const QList<QByteArray> cols = line.split('\t');
+			if (cols.size() < 2)
+				continue;
+			bool ok = false;
+			const int noradID = cols.at(0).toInt(&ok);
+			if (!ok || noradID <= 0)
+				continue;
+			Satellite::SatcatEntry entry;
+			entry.ownerCode = QString::fromLatin1(cols.at(1));
+			if (cols.size() > 2) entry.launchSiteCode = QString::fromLatin1(cols.at(2));
+			if (cols.size() > 3) entry.objectType     = QString::fromLatin1(cols.at(3));
+			if (cols.size() > 4) entry.launchDate     = QString::fromLatin1(cols.at(4));
+			if (cols.size() > 5) entry.opsStatus      = QString::fromLatin1(cols.at(5));
+			parsed.insert(noradID, entry);
+		}
+		if (parsed.size() >= 1000)
+		{
+			Satellite::satcatMeta = std::move(parsed);
+			qInfo().noquote() << "[Satellites] loaded SATCAT metadata entries:" << Satellite::satcatMeta.size()
+			                  << "from" << (path.startsWith(QLatin1Char(':')) ? QStringLiteral("bundled") : QStringLiteral("cache"));
+			return;
+		}
+	}
+}
+
+void Satellites::loadLaunchEnrichment()
+{
+	const QString cachedPath = dataDir.absoluteFilePath(QStringLiteral("launch_enrichment.json"));
+	const QStringList candidates = { cachedPath, QStringLiteral(":/satellites/launch_enrichment.json") };
+
+	for (const QString& path : candidates)
+	{
+		QFile file(path);
+		if (!file.open(QIODevice::ReadOnly))
+			continue;
+		const QByteArray raw = file.readAll();
+		file.close();
+		QJsonParseError err;
+		const QJsonDocument doc = QJsonDocument::fromJson(raw, &err);
+		if (err.error != QJsonParseError::NoError || !doc.isObject())
+			continue;
+		const QJsonObject byDateSite = doc.object().value(QStringLiteral("byDateSite")).toObject();
+		if (byDateSite.isEmpty())
+			continue;
+
+		QHash<QString, Satellite::LaunchEnrichmentEntry> parsed;
+		parsed.reserve(byDateSite.size());
+		for (auto it = byDateSite.constBegin(); it != byDateSite.constEnd(); ++it)
+		{
+			const QJsonObject obj = it.value().toObject();
+			Satellite::LaunchEnrichmentEntry entry;
+			entry.vehicleZh  = obj.value(QStringLiteral("vehicle")).toString().trimmed();
+			entry.vehicleEn  = obj.value(QStringLiteral("vehicleEn")).toString().trimmed();
+			entry.mission    = obj.value(QStringLiteral("mission")).toString().trimmed();
+			entry.operatorZh = obj.value(QStringLiteral("operator")).toString().trimmed();
+			entry.operatorEn = obj.value(QStringLiteral("operatorEn")).toString().trimmed();
+			if (!entry.vehicleZh.isEmpty() || !entry.vehicleEn.isEmpty() || !entry.mission.isEmpty() || !entry.operatorZh.isEmpty())
+				parsed.insert(it.key(), entry);
+		}
+		if (!parsed.isEmpty())
+		{
+			Satellite::launchEnrichmentMap = std::move(parsed);
+			qInfo().noquote() << "[Satellites] loaded launch enrichment entries:" << Satellite::launchEnrichmentMap.size()
+			                  << "from" << (path.startsWith(QLatin1Char(':')) ? QStringLiteral("bundled") : QStringLiteral("cache"));
+			return;
+		}
+	}
+}
+
+void Satellites::refreshOnlineMetadata(bool force)
+{
+#ifdef STELLARIUM_OHOS_OFFLINE
+	Q_UNUSED(force);
+	return;
+#else
+	if (metadataRefreshInFlight)
+		return;
+	if (!isSatelliteMirrorAccelerationEnabled())
+		return;
+	if (!updatesEnabled && !force)
+		return;
+
+	const QDateTime now = QDateTime::currentDateTimeUtc();
+	const qint64 maxAgeSecs = 6 * 3600;
+	const QString satcatPath = dataDir.absoluteFilePath(QStringLiteral("satcat_meta.dat"));
+	const QString enrichPath = dataDir.absoluteFilePath(QStringLiteral("launch_enrichment.json"));
+
+	auto needsFetch = [&](const QString& path, qint64 minBytes) -> bool {
+		if (force) return true;
+		const QFileInfo fi(path);
+		if (!fi.exists() || fi.size() < minBytes) return true;
+		return fi.lastModified().toUTC().secsTo(now) >= maxAgeSecs;
+	};
+
+	const bool needSatcat = needsFetch(satcatPath, 30000);
+	const bool needEnrich = needsFetch(enrichPath, 200);
+	if (!needSatcat && !needEnrich)
+		return;
+
+	if (!metadataNetMgr)
+		metadataNetMgr = new QNetworkAccessManager(this);
+
+	metadataRefreshInFlight = true;
+	auto pending = std::make_shared<int>((needSatcat ? 1 : 0) + (needEnrich ? 1 : 0));
+	auto anyUpdated = std::make_shared<bool>(false);
+	QPointer<Satellites> self(this);
+
+	auto finishOne = [self, pending, anyUpdated]() {
+		if (!self) return;
+		if (--(*pending) <= 0)
+		{
+			self->metadataRefreshInFlight = false;
+			if (*anyUpdated)
+			{
+				for (const auto& sat : std::as_const(self->satellites))
+				{
+					if (sat)
+						sat->applyExternalMetadata();
+				}
+				qInfo() << "[Satellites] refreshed online metadata and re-applied to" << self->satellites.size() << "satellites";
+			}
+		}
+	};
+
+	auto fetchAsset = [&](const QString& urlStr, const QString& destPath, bool isGzipSatcat) {
+		QNetworkRequest req((QUrl(urlStr)));
+		req.setTransferTimeout(20000);
+		req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+		req.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+		req.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+		req.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual);
+		req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+		QNetworkReply* reply = metadataNetMgr->get(req);
+		connect(reply, &QNetworkReply::finished, this, [self, reply, destPath, isGzipSatcat, anyUpdated, finishOne]() {
+			reply->deleteLater();
+			if (!self) return;
+			const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+			if (reply->error() == QNetworkReply::NoError && httpStatus == 200)
+			{
+				const QByteArray payload = reply->readAll();
+				bool valid = false;
+				if (isGzipSatcat)
+				{
+					valid = payload.size() > 30000 && payload.size() < 2 * 1024 * 1024
+						&& static_cast<unsigned char>(payload.at(0)) == 0x1f
+						&& static_cast<unsigned char>(payload.at(1)) == 0x8b;
+				}
+				else
+				{
+					if (payload.size() > 100 && payload.size() < 2 * 1024 * 1024)
+					{
+						QJsonParseError err;
+						const QJsonDocument doc = QJsonDocument::fromJson(payload, &err);
+						valid = (err.error == QJsonParseError::NoError && doc.isObject()
+							&& doc.object().value(QStringLiteral("byDateSite")).isObject());
+					}
+				}
+				if (valid)
+				{
+					QSaveFile out(destPath);
+					if (out.open(QIODevice::WriteOnly) && out.write(payload) == payload.size() && out.commit())
+					{
+						if (isGzipSatcat)
+							self->loadSatcatMeta();
+						else
+							self->loadLaunchEnrichment();
+						*anyUpdated = true;
+					}
+				}
+				else
+				{
+					qWarning() << "[Satellites] rejected invalid online metadata payload from" << reply->url().toString() << "size:" << payload.size();
+				}
+			}
+			else
+			{
+				qDebug() << "[Satellites] online metadata fetch skipped/failed:" << reply->url().toString() << "http:" << httpStatus << reply->errorString();
+			}
+			finishOne();
+		});
+	};
+
+	if (needSatcat)
+		fetchAsset(QStringLiteral("https://skyinstrument.cn/v1/catalogs/satellites/satcat_meta.dat"), satcatPath, true);
+	if (needEnrich)
+		fetchAsset(QStringLiteral("https://skyinstrument.cn/v1/catalogs/satellites/launch_enrichment.json"), enrichPath, false);
+#endif
 }
 
 void Satellites::update(double deltaTime)

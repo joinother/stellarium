@@ -429,6 +429,9 @@ public:
 	//! for satellites.
 	//! @note We are having permissions for use this file from Mike McCants.	
 	void loadExtraData();
+	void loadSatcatMeta();
+	void loadLaunchEnrichment();
+	void refreshOnlineMetadata(bool force = false);
 
 	QList<CommLink> getCommunicationData(const QString& id);
 	QString getLastSelectedSatelliteID() { return lastSelectedSatellite; }
@@ -953,6 +956,8 @@ private:
 	//@{
 	UpdateState updateState;
 	QNetworkAccessManager* downloadMgr;
+	QNetworkAccessManager* metadataNetMgr = nullptr;
+	bool metadataRefreshInFlight = false;
 	//! List of TLE source lists for automatic updates.
 	//! Use getTleSources() to get the value, setTleSources() to set it (and
 	//! save it to configuration).
