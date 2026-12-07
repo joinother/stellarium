@@ -49,6 +49,10 @@ export interface ObservingListHostHooks {
   setLocation(name: string, latitude: number, longitude: number, altitude: number,
     planet: string, after: () => void): void
   displayName(record: ObservingTargetRecord): string
+  // CLI 语义命令确保观测面板可见；面板开关仍由宿主决定。
+  ensureObservingPanel(): void
+  // CLI 导出结果写 AppStorage，Host 保持发布点。
+  publishExportState(json: string): void
 }
 
 // 观测列表域控制器：只依赖 CommandPort / 观测列表 store / 位置草稿 store。
@@ -647,5 +651,145 @@ export class ObservingListController {
         r.name !== undefined && r.name !== null ? String(r.name) : '',
         r.planet !== undefined && r.planet !== null ? String(r.planet) : 'Earth')
     })
+  }
+
+  // CLI 观测命令：宿主只解析事件并转交；返回 false 表示不是观测命令。
+  handleUiCommand(commandName: string, payload: string, requestId: string): boolean {
+    const store = this.requireStore()
+    const hooks = this.requireHooks()
+    if (commandName === 'setObservingTab') {
+      const tab = payload.trim()
+      hooks.ensureObservingPanel()
+      store.setActiveTab(tab)
+      return true
+    }
+    if (commandName === 'setObservingTargetObserved') {
+      const separator = payload.lastIndexOf('|')
+      if (separator <= 0) return true
+      const key = payload.substring(0, separator).trim()
+      const value = payload.substring(separator + 1).trim()
+      let observed = true
+      let timestamp = -1
+      if (value === '0') {
+        observed = false
+      } else if (value !== '1') {
+        const parsed = Number(value)
+        if (!Number.isFinite(parsed) || parsed <= 0) return true
+        timestamp = Math.floor(parsed)
+      }
+      hooks.ensureObservingPanel()
+      this.markObserved(key, observed, timestamp)
+      return true
+    }
+    if (commandName === 'setObservingNotes') {
+      let key = ''
+      let notes = ''
+      if (payload.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(payload) as Record<string, Object>
+          key = parsed['key'] !== undefined && parsed['key'] !== null ? String(parsed['key']).trim() : ''
+          notes = parsed['notes'] !== undefined && parsed['notes'] !== null ? String(parsed['notes']) : ''
+        } catch (_e) {
+          return true
+        }
+      } else {
+        const separator = payload.indexOf('|')
+        if (separator <= 0) return true
+        key = payload.substring(0, separator).trim()
+        notes = payload.substring(separator + 1)
+      }
+      if (key.length === 0) return true
+      hooks.ensureObservingPanel()
+      store.setNotes(key, notes.trim())
+      return true
+    }
+    if (commandName === 'importObservingLog') {
+      // CLI 测试入口：{ text, strategy: 'merge'|'replace', content: 'targets'|'full' }
+      try {
+        const parsed = JSON.parse(payload) as Record<string, Object>
+        const text = parsed['text'] !== undefined && parsed['text'] !== null ? String(parsed['text']) : ''
+        const strategy = parsed['strategy'] !== undefined && parsed['strategy'] !== null
+          ? String(parsed['strategy']).trim() : 'merge'
+        const content = parsed['content'] !== undefined && parsed['content'] !== null
+          ? String(parsed['content']).trim() : 'targets'
+        if (text.length === 0 || (strategy !== 'merge' && strategy !== 'replace') ||
+          (content !== 'targets' && content !== 'full')) return true
+        hooks.ensureObservingPanel()
+        this.applyImportText(text, strategy, content)
+      } catch (_e) {
+        return true
+      }
+      return true
+    }
+    if (commandName === 'jumpToObservedState') {
+      const key = payload.trim()
+      if (key.length === 0) return true
+      const record = store.recordByKey(key)
+      if (record === null || record.observedAt < 0) return true
+      hooks.ensureObservingPanel()
+      this.jumpToObservedState(record)
+      return true
+    }
+    if (commandName === 'removeObservingTarget') {
+      const key = payload.trim()
+      if (key.length === 0 || store.recordByKey(key) === null) return true
+      hooks.ensureObservingPanel()
+      this.removeTarget(key)
+      return true
+    }
+    if (commandName === 'clearObservingTimestamps') {
+      hooks.ensureObservingPanel()
+      this.clearTimestamps()
+      return true
+    }
+    if (commandName === 'addObservingCustomTarget') {
+      const parts = payload.split('|')
+      if (parts.length < 3 || parts.length > 4) return true
+      const name = parts[0].trim()
+      if (name.length === 0) return true
+      const input: ObservingCustomTargetInput = {
+        name: name,
+        raText: parts[1],
+        decText: parts[2],
+        mode: parts.length > 3 ? parts[3].trim() : 'j2000',
+        notes: '',
+        centerAfter: false,
+        overrideKey: ''
+      }
+      hooks.ensureObservingPanel()
+      this.submitCustomTarget(input, (ok: boolean, errorCode: string) => {
+        if (!ok) {
+          hooks.flashHint(errorCode === 'convert' ? I18n.t('obs_convert_unavailable')
+            : (errorCode === 'dec' ? I18n.t('obs_custom_bad_dec') : I18n.t('obs_custom_bad_ra')))
+        }
+      })
+      return true
+    }
+    if (commandName === 'exportObservingJson') {
+      this.resolveLocation((location: ObservingLocationSnapshot) => {
+        const now = new Date()
+        const json = buildObservingExportJson(store.records, store.heroKey, location, now,
+          I18n.t('obs_copied_title'))
+        try {
+          const path = this.writeExportCache(json)
+          const bytes = this.requireMediaPort().fileSize(path)
+          hooks.publishExportState(JSON.stringify({
+            ok: true, requestId: requestId, path: path, bytes: bytes
+          }))
+        } catch (e) {
+          hooks.publishExportState(JSON.stringify({
+            ok: false, requestId: requestId, error: String(e)
+          }))
+        }
+      })
+      return true
+    }
+    if (commandName === 'setObservingHero') {
+      const key = payload.trim()
+      hooks.ensureObservingPanel()
+      store.setHeroKey(key)
+      return true
+    }
+    return false
   }
 }

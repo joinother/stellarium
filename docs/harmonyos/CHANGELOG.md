@@ -1,5 +1,13 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-07] 观测 CLI 命令下沉控制器（§17 P1.4）
+
+- **修改文件：** `harmonyos/ets-source/capability/ObservingListController.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 新增 `handleUiCommand()`，接管 `setObservingTab` / `setObservingTargetObserved` / `setObservingNotes` / `importObservingLog` / `jumpToObservedState` / `removeObservingTarget` / `clearObservingTimestamps` / `addObservingCustomTarget` / `exportObservingJson` / `setObservingHero` 的参数解析与执行；宿主事件处理器只保留一行转交。新增 hooks `ensureObservingPanel` / `publishExportState`，面板开关与 AppStorage 发布点仍在宿主。
+- **修改原因：** §17 P1：观测命令路由不再堆在 400+ 行的 `onCliUiEventChanged` 中；后续可沿用同一模式拆分日历/位置命令。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（55 s）。
+- **验证结果：** `test-ohos-observing-list.mjs` 22/22、`test-ohos-observing-share-controller.mjs` 8/8、`check-ohos-ui-contract.mjs` 通过（180 锚点）。宿主 13,763 → 13,633 行。
+
 ## [2026-12-07] 卫星过境窗口与提示纯函数化（§17 P3.1）
 
 - **修改文件：** 新增 `harmonyos/ets-source/common/derive/satellitePass.ets`、`scripts/test-ohos-satellite-pass-alert.mjs`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。

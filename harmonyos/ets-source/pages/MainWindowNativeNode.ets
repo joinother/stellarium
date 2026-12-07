@@ -1709,143 +1709,7 @@ export struct WindowNativeNode {
         this.ocularEditorRequest = 'close|0|' + (++this.ocularEditorRequestSeq).toString()
         return
       }
-      if (commandName === 'setObservingTab') {
-        const tab = String(event['payload'] ?? '').trim()
-        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
-        this.obsListStore.setActiveTab(tab)
-        return
-      }
-      if (commandName === 'setObservingTargetObserved') {
-        const payload = String(event['payload'] ?? '').trim()
-        const separator = payload.lastIndexOf('|')
-        if (separator <= 0) return
-        const key = payload.substring(0, separator).trim()
-        const value = payload.substring(separator + 1).trim()
-        let observed = true
-        let timestamp = -1
-        if (value === '0') {
-          observed = false
-        } else if (value !== '1') {
-          const parsed = Number(value)
-          if (!Number.isFinite(parsed) || parsed <= 0) return
-          timestamp = Math.floor(parsed)
-        }
-        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
-        this.markObservingTargetObserved(key, observed, timestamp)
-        return
-      }
-      if (commandName === 'setObservingNotes') {
-        const payload = String(event['payload'] ?? '').trim()
-        let key = ''
-        let notes = ''
-        if (payload.startsWith('{')) {
-          try {
-            const parsed = JSON.parse(payload) as Record<string, Object>
-            key = parsed['key'] !== undefined && parsed['key'] !== null ? String(parsed['key']).trim() : ''
-            notes = parsed['notes'] !== undefined && parsed['notes'] !== null ? String(parsed['notes']) : ''
-          } catch (_e) {
-            return
-          }
-        } else {
-          const separator = payload.indexOf('|')
-          if (separator <= 0) return
-          key = payload.substring(0, separator).trim()
-          notes = payload.substring(separator + 1)
-        }
-        if (key.length === 0) return
-        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
-        this.obsListStore.setNotes(key, notes.trim())
-        return
-      }
-      if (commandName === 'importObservingLog') {
-        // CLI 测试入口：{ text, strategy: 'merge'|'replace', content: 'targets'|'full' }
-        try {
-          const parsed = JSON.parse(String(event['payload'] ?? '')) as Record<string, Object>
-          const text = parsed['text'] !== undefined && parsed['text'] !== null ? String(parsed['text']) : ''
-          const strategy = parsed['strategy'] !== undefined && parsed['strategy'] !== null
-            ? String(parsed['strategy']).trim() : 'merge'
-          const content = parsed['content'] !== undefined && parsed['content'] !== null
-            ? String(parsed['content']).trim() : 'targets'
-          if (text.length === 0 || (strategy !== 'merge' && strategy !== 'replace') ||
-            (content !== 'targets' && content !== 'full')) return
-          if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
-          this.applyObservingImportText(text, strategy, content)
-        } catch (_e) {
-          return
-        }
-        return
-      }
-      if (commandName === 'jumpToObservedState') {
-        const key = String(event['payload'] ?? '').trim()
-        if (key.length === 0) return
-        const record = this.obsListStore.recordByKey(key)
-        if (record === null || record.observedAt < 0) return
-        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
-        this.jumpToObservedState(record)
-        return
-      }
-      if (commandName === 'removeObservingTarget') {
-        const key = String(event['payload'] ?? '').trim()
-        if (key.length === 0 || this.obsListStore.recordByKey(key) === null) return
-        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
-        this.removeObservingTarget(key)
-        return
-      }
-      if (commandName === 'clearObservingTimestamps') {
-        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
-        this.clearObservingTimestamps()
-        return
-      }
-      if (commandName === 'addObservingCustomTarget') {
-        const parts = String(event['payload'] ?? '').split('|')
-        if (parts.length < 3 || parts.length > 4) return
-        const name = parts[0].trim()
-        if (name.length === 0) return
-        const input: ObservingCustomTargetInput = {
-          name: name,
-          raText: parts[1],
-          decText: parts[2],
-          mode: parts.length > 3 ? parts[3].trim() : 'j2000',
-          notes: '',
-          centerAfter: false,
-          overrideKey: ''
-        }
-        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
-        this.submitObservingCustomTarget(input, (ok: boolean, errorCode: string) => {
-          if (!ok) {
-            this.flashHint(errorCode === 'convert' ? I18n.t('obs_convert_unavailable')
-              : (errorCode === 'dec' ? I18n.t('obs_custom_bad_dec') : I18n.t('obs_custom_bad_ra')))
-          }
-        })
-        return
-      }
-      if (commandName === 'exportObservingJson') {
-        this.resolveObservingLocation((location: ObservingLocationSnapshot) => {
-          const now = new Date()
-          const json = buildObservingExportJson(this.obsListStore.records, this.obsListStore.heroKey, location, now,
-            I18n.t('obs_copied_title'))
-          try {
-            const path = this.writeObservingExportCache(json)
-            const bytes = fileIo.statSync(path).size
-            AppStorage.setOrCreate('stellariumObservingExportState', JSON.stringify({
-              ok: true, requestId: requestId, path: path, bytes: bytes
-            }))
-          } catch (e) {
-            AppStorage.setOrCreate('stellariumObservingExportState', JSON.stringify({
-              ok: false, requestId: requestId, error: String(e)
-            }))
-          }
-        })
-        return
-      }
-      if (commandName === 'exportObservingShareCard') {
-        this.renderObservingShareCard(true, true, requestId)
-        return
-      }
-      if (commandName === 'setObservingHero') {
-        const key = String(event['payload'] ?? '').trim()
-        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
-        this.obsListStore.setHeroKey(key)
+      if (this.observingListCtl().handleUiCommand(commandName, String(event['payload'] ?? ''), requestId)) {
         return
       }
       if (commandName === 'setOcularsScroll') {
@@ -9548,7 +9412,13 @@ export struct WindowNativeNode {
             planet: string, after: () => void): void => {
             this.locationCtl().setLocation(name, latitude, longitude, altitude, planet, true, 'named', after)
           },
-          displayName: (record: ObservingTargetRecord): string => this.observingShareName(record)
+          displayName: (record: ObservingTargetRecord): string => this.observingShareName(record),
+          ensureObservingPanel: (): void => {
+            if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
+          },
+          publishExportState: (json: string): void => {
+            AppStorage.setOrCreate('stellariumObservingExportState', json)
+          }
         })
     }
     return this.observingListControllerImpl
