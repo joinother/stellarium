@@ -1,5 +1,13 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-08] 卡片/通知落地编排并入 CalendarLandingController（§17 P2.2）
+
+- **修改文件：** 新增 `harmonyos/ets-source/capability/CalendarLandingController.ets`；修改 `harmonyos/ets-source/common/derive/calendarLanding.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-calendar-landing.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** `consumeCardRoute` 的 `notification-settings`、`sky` / `satellites`、`calendar`、`astro` 四个落地分支迁入控制器：星图选星/居中、陀螺仪找星、过期提醒保持实时、时间胶囊回退、卫星实时窗口与 live 交接；日历事件定位与推送类别筛选；天文计算页签/坐标模式与时间过渡。控制器只依赖 `CommandPort` 与 hooks，面板、横幅、`@State`、桥调用仍由宿主执行。路由纯函数新增 `observerPlanet` / `tab` / `positionMode` / `hasEventAt` 字段，避免控制器回读原始 JSON。
+- **修改原因：** §17 P2：落地编排不再堆在 `consumeCardRoute`；路由解析与时效决策已由 P2.1 单测覆盖，本次保持面板开关、时间跳转、卫星窗口与横幅顺序不变。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（58 s）。
+- **验证结果：** `test-ohos-calendar-landing.mjs` 6/6（新增宿主委托/无 UI 依赖断言）、`check-ohos-ui-contract.mjs` 通过（180 锚点）。宿主 13,534 → 13,400 行，控制器 295 行。真机安装成功，但设备处于锁屏且开发者模式禁止自动解锁，启动冒烟未执行；解锁后补跑。
+
 ## [2026-12-08] 时空文化推荐并入 SkyCultureController（§17 P5.2）
 
 - **修改文件：** `harmonyos/ets-source/capability/SkyCultureController.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。

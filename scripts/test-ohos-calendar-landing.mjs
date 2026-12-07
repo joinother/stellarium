@@ -24,9 +24,16 @@ test('parses card route fields and Sun focus fallback', () => {
   assert.equal(route.panel, 'sky');
   assert.equal(route.target, 'Sun');
   assert.equal(route.routePlanet, 'Earth');
+  assert.equal(route.observerPlanet, 'Sun');
   assert.equal(route.eventId, 'ev-1');
+  assert.equal(route.hasEventAt, true);
+  assert.ok(Number.isNaN(route.tab));
   assert.ok(Math.abs(route.targetJd - (NOW / 86400000 + 2440587.5)) < 1e-9);
   assert.equal(m.parseCalendarCardRoute('{bad'), null);
+  const astro = m.parseCalendarCardRoute(JSON.stringify({ panel: 'astro', tab: 7, positionMode: 1 }));
+  assert.equal(astro.tab, 7);
+  assert.equal(astro.positionMode, 1);
+  assert.equal(astro.hasEventAt, false);
 });
 
 test('extracts satellite NORAD id and cardinal directions', () => {
@@ -63,4 +70,28 @@ test('far future event shifts time', () => {
     (NOW + 2 * 60 * MIN) / 86400000 + 2440587.5, NOW + 2 * 60 * MIN, NOW);
   assert.equal(timing.notificationExpired, false);
   assert.equal(timing.shouldShiftTime, true);
+});
+
+test('host delegates sky, calendar and astro landing to the controller', () => {
+  const host = read('pages/MainWindowNativeNode.ets');
+  const controller = read('capability/CalendarLandingController.ets');
+  const sky = host.match(/if \(panel === 'sky'[\s\S]*?\n      \}/)?.[0] ?? '';
+  assert.match(sky, /calendarLandingCtl\(\)\.handle\(card, this\.calendarStore\.events\)/);
+  assert.doesNotMatch(sky, /setJD|moveToSelected|showLandingBanner|handleSatelliteLandingLiveView/);
+  assert.match(host, /calendarLandingCtl\(\)\.handleCalendar\(card\)/);
+  assert.match(host, /calendarLandingCtl\(\)\.handleAstro\(card\)/);
+  assert.match(host, /calendarLandingCtl\(\)\.handleNotificationSettings\(\)/);
+  const consume = host.match(/private consumeCardRoute\(\)[\s\S]*?\n  \}/)?.[0] ?? '';
+  assert.doesNotMatch(consume, /actionMessage = I18n|selectAstroTab|setTimeout\(applyAstroRoute|this\.configTab = -1/);
+  // 通知设置直达同样由控制器收口。
+  assert.match(controller, /handleNotificationSettings\(\)/);
+  // 星图落地的时间/卫星窗口决策与实时升起提示都在控制器内。
+  assert.match(controller, /decideCalendarLandingTiming/);
+  assert.match(controller, /satelliteLiveRisingHint/);
+  assert.match(controller, /setSatelliteHints\(\)/);
+  assert.match(controller, /enableSatelliteOrbitLines\(\)/);
+  assert.match(controller, /enableAurora\(\)/);
+  assert.match(controller, /handleCalendar\(card/);
+  assert.match(controller, /handleAstro\(card/);
+  assert.doesNotMatch(controller, /@kit\.|@ohos\./);
 });

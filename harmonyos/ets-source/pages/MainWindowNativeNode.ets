@@ -12,6 +12,7 @@ import { hasCurrentPrivacyConsent } from '../qability/PrivacyConsent'
 import { HapticFeedback, DEFAULT_HAPTIC_ENABLED, DEFAULT_HAPTIC_INTENSITY } from '../capability/HapticFeedback'
 import { createHapticFeedback } from '../capability/HarmonyHapticFeedback'
 import { AstronomyCalendarController, AstronomyCalendarHostHooks, AstronomyCalendarReminderResult } from '../capability/AstronomyCalendarController'
+import { CalendarLandingController, CalendarLandingHostHooks } from '../capability/CalendarLandingController'
 import { AstronomyCalendarStore } from '../state/AstronomyCalendarStore'
 import { AstronomyCalendarCache } from '../state/AstronomyCalendarCache'
 import { AstronomyCalendarEvent, EclipseLocalProbeResult, MeteorShowerForecastResult } from '../state/AstronomyCalendarEvent'
@@ -76,12 +77,7 @@ import {
   observingExportFileName, parseObservingImportText, ObservingImportResult
 } from '../common/derive/observingExport'
 import { nearestCityName } from '../common/derive/location'
-import {
-  calendarRouteCardinalAltAz,
-  calendarRouteSatelliteId,
-  decideCalendarLandingTiming,
-  parseCalendarCardRoute
-} from '../common/derive/calendarLanding'
+import { parseCalendarCardRoute } from '../common/derive/calendarLanding'
 import {
   buildSatellitePassPreview,
   isSatellitePassInLiveWindow,
@@ -814,6 +810,7 @@ export struct WindowNativeNode {
   @State private hapticIntensity: number = DEFAULT_HAPTIC_INTENSITY
   @State private calendarStore: AstronomyCalendarStore = new AstronomyCalendarStore()
   private calendarController: AstronomyCalendarController | undefined = undefined
+  private calendarLandingControllerImpl: CalendarLandingController | undefined = undefined
   private pendingCalendarEvent: string = ''
   // The gyro control itself becomes a live compass while it is enabled.
   @State private currentFovText: string = '--'
@@ -2926,6 +2923,117 @@ export struct WindowNativeNode {
     return this.calendarController
   }
 
+  // 天象卡片/通知的星图落地分支：控制器负责选星、居中、时间校验与实时卫星窗口，
+  // 宿主只提供面板、横幅、陀螺仪、存储写回等 UI/桥动作。
+  private calendarLandingCtl(): CalendarLandingController {
+    if (this.calendarLandingControllerImpl === undefined) {
+      const hooks: CalendarLandingHostHooks = {
+        clearRoute: (): void => { this.clearConsumedCardRoute() },
+        closePanelsAndShowSky: (): void => { this.setPanel('', true, true) },
+        setPendingCalendarEvent: (json: string): void => { this.pendingCalendarEvent = json },
+        openPanel: (panel: string): void => { this.openPanelFromCli(panel) },
+        refreshState: (): void => { this.refreshState() },
+        flashHint: (text: ResourceStr): void => {
+          if (this.flashHint !== undefined) this.flashHint(text)
+        },
+        dismissLandingBanner: (): void => {
+          if (this.dismissLandingBanner !== undefined) this.dismissLandingBanner()
+        },
+        setConfigTab: (tab: number): void => { this.configTab = tab },
+        setSatelliteHints: (): void => { this.satelliteCtl().setSatelliteFlag('hints', true) },
+        satelliteOrbitLines: (): boolean =>
+          this.satelliteStore !== undefined && this.satelliteStore.satOrbitLines,
+        enableSatelliteOrbitLines: (): void => { this.satelliteCtl().setSatelliteFlag('orbitLines', true) },
+        auroraEnabled: (): boolean => this.layerStore.auroraEnabled,
+        enableAurora: (): void => {
+          this.layerStore.auroraEnabled = true
+          this.commandPort().fire('setSkyDisplaySetting', 'auroraEnabled|1')
+        },
+        applySelectedObject: (response: StellariumBridgeResponse): void => {
+          this.applySelectedObject(response, false, '', true)
+        },
+        toggleGyroscope: (enabled: boolean): void => { this.gyroCtl().toggleGyroscope(enabled) },
+        gyroscopeEnabled: (): boolean =>
+          this.gyroStore !== undefined && this.gyroStore.gyroscopeEnabled === true,
+        setLandingBannerTitle: (title: string): void => { this.landingBannerTitle = title },
+        observerPlanet: (): string =>
+          this.sessionToolStore !== undefined ? (this.sessionToolStore.observerPlanet?.trim() || 'Earth') : 'Earth',
+        setObserverPlanet: (name: string, after: () => void): void => {
+          this.callInteractive('setObserverPlanet', name, () => {
+            if (this.sessionToolStore !== undefined) this.sessionToolStore.observerPlanet = name
+            after()
+          })
+        },
+        calendarShowMonth: (): void => { this.calendarCtl().showMonthEvents() },
+        calendarLoadMonth: (year: number, month: number): void => {
+          this.calendarCtl().loadMonth(year, month)
+        },
+        setCalendarActionMessage: (message: string): void => {
+          this.calendarStore.actionMessage = message
+        },
+        applyCalendarCategory: (category: string): void => {
+          this.calendarStore.selectedCategories = [category]
+          this.calendarStore.highlightOnly = false
+          this.calendarStore.searchQuery = ''
+          this.calendarStore.filterRevision += 1
+        },
+        syncRemoteCalendarFeed: (force: boolean): void => { this.syncRemoteCalendarFeed(force) },
+        prepareAstroRoute: (tab: number, posMode: number): void => {
+          const targetGroup = (tab === 0 || tab === 1 || tab === 6) ? 1 : ((tab === 3 || tab === 7 || tab === 8) ? 2 : 0)
+          if (Number.isInteger(posMode) && posMode >= 0 && posMode <= 2) {
+            this.astroStore.positionMode = posMode
+          }
+          if (Number.isInteger(tab) && tab >= 0 && tab <= 9) {
+            this.astroStore.astroTab = tab
+            this.astroStore.astroGroup = targetGroup
+          }
+        },
+        applyAstroRoute: (tab: number, posMode: number): void => {
+          const targetGroup = (tab === 0 || tab === 1 || tab === 6) ? 1 : ((tab === 3 || tab === 7 || tab === 8) ? 2 : 0)
+          if (Number.isInteger(posMode) && posMode >= 0 && posMode <= 2) {
+            this.astroStore.positionMode = posMode
+          }
+          if (Number.isInteger(tab) && tab >= 0 && tab <= 9) {
+            this.astroStore.astroTab = tab
+            this.astroStore.astroGroup = targetGroup
+            this.astroCalcCtl().selectAstroTab(tab)
+          }
+          if (posMode === 1) {
+            this.astroCalcCtl().loadHeliocentricPositions()
+          }
+        },
+        animateAstro: (targetJd: number, title: string, after: () => void): void => {
+          this.timeTransitionCtl().animate(targetJd, title, after)
+        },
+        schedule: (delayMs: number, action: () => void): void => {
+          setTimeout(action, delayMs)
+        },
+        refreshDockClock: (): void => {
+          if (this.refreshDockClock !== undefined) this.refreshDockClock()
+        },
+        syncSimulatedDateLabel: (jd: number): void => {
+          if (this.syncSimulatedDateLabel !== undefined) this.syncSimulatedDateLabel(jd)
+        },
+        resetRateToRealTime: (): void => { this.timeCtl().resetRateToRealTime() },
+        hasLandingTimeShift: (): boolean => this.landingBannerHasTimeShift,
+        setLandingTimeShift: (value: boolean): void => { this.landingBannerHasTimeShift = value },
+        showLandingBanner: (title: string, source: string, target: string, shifted: boolean,
+          eventId: string, eventAtIso: string): void => {
+          if (this.showLandingBanner !== undefined) {
+            this.showLandingBanner(title, source, target, shifted, eventId, eventAtIso)
+          }
+        },
+        handleSatelliteLiveView: (eventId: string, satId: string, eventAtMs: number,
+          source: string): void => {
+          this.handleSatelliteLandingLiveView(eventId, satId, eventAtMs, source)
+        }
+      }
+      this.calendarLandingControllerImpl = new CalendarLandingController()
+      this.calendarLandingControllerImpl.attach(this.commandPort(), hooks)
+    }
+    return this.calendarLandingControllerImpl
+  }
+
   private isFeatureCliCommand(name: string): boolean {
     return ['getHapticState', 'setHapticEnabled', 'playHapticFeedback', 'getCalendarState',
       'setCalendarMonth', 'selectCalendarDay', 'selectCalendarEvent', 'remindCalendarEvent', 'viewCalendarEvent',
@@ -4984,7 +5092,6 @@ export struct WindowNativeNode {
         panel, kind, landingSource)
       const target = card.target
       const routePlanet = card.routePlanet
-      const landingTitle = card.landingTitle
       if (routePlanet.length > 0) {
         // 卡片显式携带星球视角时始终切换并立即同步刷新该星球桌面卡片缓存
         this.callInteractive('setObserverPlanet', routePlanet, () => {
@@ -4995,182 +5102,13 @@ export struct WindowNativeNode {
       } else if (this.scheduleCardSnapshotSync !== undefined) {
         this.scheduleCardSnapshotSync(450)
       }
-      const eventAtIso = card.eventAtIso
-      const eventAtMs = card.eventAtMs
-      const targetJd = card.targetJd
-
       // 扩展落地页：通知设置直达、星图直飞 / 找星（陀螺仪）、卫星过境直达目标卫星与过境时刻。
       if (panel === 'notification-settings') {
-        this.clearConsumedCardRoute()
-        this.pendingCalendarEvent = ''
-        if (this.dismissLandingBanner !== undefined) this.dismissLandingBanner()
-        this.configTab = -1
-        this.openPanelFromCli('settings')
+        this.calendarLandingCtl().handleNotificationSettings()
         return
       }
-      const hasValidTargetJd = Number.isFinite(targetJd) && targetJd > 0
       if (panel === 'sky' || (panel === 'satellites' && kind === 'satellite-pass' && target.length > 0)) {
-        this.clearConsumedCardRoute()
-        this.pendingCalendarEvent = ''
-        this.setPanel('', true, true)
-        const eventId = card.eventId
-        const satId = calendarRouteSatelliteId(eventId, target)
-        const isSatelliteLanding = panel === 'satellites' || kind === 'satellite-pass'
-        const cardinalAltAz = calendarRouteCardinalAltAz(target)
-        const searchArg = cardinalAltAz.length > 0 ? ''
-          : ((isSatelliteLanding && satId.length > 0) ? `object|Satellite|${satId}` : target)
-        if (isSatelliteLanding) {
-          this.satelliteCtl().setSatelliteFlag('hints', true)
-          if (this.satelliteStore !== undefined && !this.satelliteStore.satOrbitLines) {
-            this.satelliteCtl().setSatelliteFlag('orbitLines', true)
-          }
-        } else if (kind === 'aurora-alert' && !this.layerStore.auroraEnabled) {
-          this.layerStore.auroraEnabled = true
-          this.commandPort().fire('setSkyDisplaySetting', 'auroraEnabled|1')
-        }
-        const focusTarget = (liveRisingHint: string): void => {
-          if (searchArg.length > 0) {
-            this.callInteractive('searchObject', searchArg, (response: StellariumBridgeResponse) => {
-              this.applySelectedObject(response, false, '', true)
-              // 若着陆横幅标题仍是纯 NORAD 编号（如桌面卡片路由 target=20580），回填本地化卫星名。
-              if (isSatelliteLanding && landingTitle.length === 0 && typeof response.name === 'string' && response.name.trim().length > 0) {
-                this.landingBannerTitle = '卫星过境 · ' + response.name.trim()
-              }
-              if (kind === 'find') {
-                this.gyroCtl().toggleGyroscope(true)
-                this.refreshState()
-              } else {
-                const gyroActive = this.gyroStore !== undefined && this.gyroStore.gyroscopeEnabled === true
-                if (!gyroActive && response.found !== false) {
-                  // 通知/卡片/日历天象落地主动把相关星体平滑居中聚焦到画面中心；不调用 setTracking(1)，
-                  // 以保留鸿蒙版默认的「固定星体」（s_viewLock）在居中动画结束后自动锁定目标位置。
-                  this.callInteractive('moveToSelected', '', () => {
-                    if (isSatelliteLanding && response.aboveHorizon === false && this.flashHint !== undefined) {
-                      this.flashHint(liveRisingHint.length > 0
-                        ? liveRisingHint
-                        : (I18n.getLanguage().startsWith('zh')
-                          ? '该卫星当前位于地平线以下，可点击下方详情预演下次过境'
-                          : 'Satellite is currently below the horizon; open details to preview its next pass'))
-                    }
-                    this.refreshState()
-                  })
-                } else {
-                  // 若云端推送的目标星体（如 MPC 新收录亮彗星）暂不在本机星表中，自动回退打开天象日历并定位该事件
-                  if (response.found === false && landingSource === 'push') {
-                    const calendar = this.calendarCtl()
-                    calendar.showMonthEvents()
-                    this.calendarStore.selectedCategories = ['dynamic']
-                    this.calendarStore.highlightOnly = false
-                    this.calendarStore.searchQuery = ''
-                    this.calendarStore.filterRevision += 1
-                    const at = Number.isFinite(eventAtMs) ? eventAtMs : Date.now()
-                    const date = new Date(at)
-                    if (eventId.length > 0) {
-                      this.pendingCalendarEvent = JSON.stringify({
-                        eventId: eventId,
-                        eventAt: at,
-                        kind: kind,
-                        target: target,
-                        landingSource: 'push',
-                        waitingRemote: true
-                      })
-                    }
-                    calendar.loadMonth(date.getFullYear(), date.getMonth() + 1)
-                    this.syncRemoteCalendarFeed(true)
-                    this.openPanelFromCli('calendar')
-                  }
-                  this.refreshState()
-                }
-              }
-            })
-          } else if (cardinalAltAz.length > 0 && !(this.gyroStore !== undefined && this.gyroStore.gyroscopeEnabled === true)) {
-            this.callNativeFire('moveToAltAz', cardinalAltAz)
-            this.refreshState()
-          } else {
-            if (kind === 'find') this.gyroCtl().toggleGyroscope(true)
-            this.refreshState()
-          }
-        }
-        // 通知落地时间校验：
-        // - 若通知对应的天象/卫星过境时效已过（超过宽限窗口），保持实时星空，不再把时间倒回过去，也不弹出「时间已更改」胶囊；
-        // - 卫星过境在实时观测窗口内（正在过境中，或距升起 ≤ 15 分钟 / 距最高点 ≤ 20 分钟，完整覆盖提前 5/10/15 分钟提醒）
-        //   或普通天象在 ±5 分钟内，保持真实实时星空，不改仿真时间、不弹「时间已更改」胶囊，并正常露出实时倒计时引导卡；
-        // - 仅当需要跳往较远的未来预演时刻时才调用 setJD 并展示「时间已更改」胶囊。
-        const targetMsForMatch = Number.isFinite(eventAtMs)
-          ? eventAtMs
-          : (hasValidTargetJd ? (targetJd - 2440587.5) * 86400000 : NaN)
-        const matchedSatPass = isSatelliteLanding
-          ? this.calendarStore.events.find((ev: AstronomyCalendarEvent) =>
-              ev.kind === 'satellite-pass' && (ev.id === eventId ||
-                (satId.length > 0 && ev.satCatalogId === satId && Number.isFinite(targetMsForMatch) &&
-                  Math.abs(ev.at - targetMsForMatch) < 3600000)))
-          : undefined
-        const satEndMs = matchedSatPass?.satEndAt
-        const timing = decideCalendarLandingTiming(landingSource, isSatelliteLanding,
-          hasValidTargetJd, targetJd, eventAtMs, Date.now(),
-          matchedSatPass?.satStartAt, satEndMs)
-        const notificationExpired = timing.notificationExpired
-        const satInLiveWindow = timing.satInLiveWindow
-        const shouldShiftTime = timing.shouldShiftTime
-        const nowMs = Date.now()
-        const targetMs = timing.targetMs
-        const liveRisingHint = satInLiveWindow
-          ? this.satelliteLiveRisingHint(nowMs, matchedSatPass?.satStartAt, targetMs)
-          : ''
-        const runSkyLanding = (): void => {
-          if (shouldShiftTime) {
-            // 直接跳转至事件时刻，不做缓慢的时间旋转动画，随后立即选中并平滑居中目标星体。
-            this.callInteractive('setJD', targetJd.toString(), () => {
-              if (this.refreshDockClock !== undefined) this.refreshDockClock()
-              if (this.syncSimulatedDateLabel !== undefined) this.syncSimulatedDateLabel(targetJd)
-              focusTarget('')
-            })
-          } else {
-            if (notificationExpired && this.flashHint !== undefined) {
-              this.flashHint(I18n.getLanguage().startsWith('zh')
-                ? '该提醒事件已过，当前显示实时星空'
-                : 'This reminder has passed; showing live sky')
-            }
-            if (this.landingBannerHasTimeShift) {
-              this.landingBannerHasTimeShift = false
-              this.callInteractive('triggerAction', 'actionReturn_To_Current_Time', () => {
-                this.timeCtl().resetRateToRealTime()
-                if (this.refreshDockClock !== undefined) this.refreshDockClock()
-                focusTarget(liveRisingHint)
-              })
-            } else {
-              focusTarget(liveRisingHint)
-            }
-          }
-        }
-        const targetPlanet = typeof route['observerPlanet'] === 'string' ? String(route['observerPlanet']).trim() : ''
-        const currentPlanet = this.sessionToolStore !== undefined ? (this.sessionToolStore.observerPlanet?.trim() || 'Earth') : 'Earth'
-        if (targetPlanet.length > 0 && targetPlanet.toLowerCase() !== currentPlanet.toLowerCase()) {
-          this.callInteractive('setObserverPlanet', targetPlanet, () => {
-            if (this.sessionToolStore !== undefined) {
-              this.sessionToolStore.observerPlanet = targetPlanet
-            }
-            runSkyLanding()
-          })
-        } else {
-          runSkyLanding()
-        }
-        if (this.showLandingBanner !== undefined) {
-          const fallbackTitle = landingTitle.length > 0
-            ? landingTitle
-            : (isSatelliteLanding ? ('卫星过境 · ' + target) : target)
-          this.showLandingBanner(
-            fallbackTitle,
-            landingSource.length > 0 ? landingSource : (isSatelliteLanding ? 'reminder' : 'card'),
-            target,
-            shouldShiftTime,
-            eventId,
-            eventAtIso
-          )
-        }
-        if (satInLiveWindow) {
-          this.handleSatelliteLandingLiveView(eventId, satId, targetMs, landingSource)
-        }
+        this.calendarLandingCtl().handle(card, this.calendarStore.events)
         return
       }
 
@@ -5178,89 +5116,17 @@ export struct WindowNativeNode {
         this.clearConsumedCardRoute()
         return
       }
-      this.clearConsumedCardRoute()
-      const tab = route['tab'] === undefined ? NaN : Number(String(route['tab']))
-      this.pendingCalendarEvent = ''
       if (panel === 'calendar') {
-        const at = eventAtMs
-        const id = typeof route['eventId'] === 'string' ? String(route['eventId']).trim() : ''
-        const calendar = this.calendarCtl()
-        calendar.showMonthEvents()
-        if (id.length > 0 && Number.isFinite(at)) {
-          const date = new Date(at)
-          this.pendingCalendarEvent = JSON.stringify({
-            eventId: id,
-            eventAt: at,
-            kind: kind,
-            target: target,
-            landingSource: landingSource,
-            waitingRemote: landingSource === 'push'
-          })
-          calendar.loadMonth(date.getFullYear(), date.getMonth() + 1)
-        } else if (landingSource === 'push') {
-          const now = new Date()
-          calendar.loadMonth(now.getFullYear(), now.getMonth() + 1)
-        } else if (id.length > 0 || route['eventAt'] !== undefined) {
-          this.calendarStore.actionMessage = I18n.getLanguage().startsWith('zh')
-            ? '通知缺少有效事件信息，请查看天象列表。' : 'This notification has incomplete event details. Please check the event list.'
-        }
-        if (landingSource === 'push') {
-          if (kind === 'spaceflight' || kind === 'rocket') {
-            this.calendarStore.selectedCategories = ['rocket']
-            this.calendarStore.highlightOnly = false
-            this.calendarStore.searchQuery = ''
-            this.calendarStore.filterRevision += 1
-          } else if (kind === 'comet-alert' || kind === 'aurora-alert' || kind === 'transient') {
-            this.calendarStore.selectedCategories = ['dynamic']
-            this.calendarStore.highlightOnly = false
-            this.calendarStore.searchQuery = ''
-            this.calendarStore.filterRevision += 1
-          } else if (kind === 'meteor-peak') {
-            this.calendarStore.selectedCategories = ['meteor']
-            this.calendarStore.highlightOnly = false
-            this.calendarStore.searchQuery = ''
-            this.calendarStore.filterRevision += 1
-          }
-          this.syncRemoteCalendarFeed(true)
-          if (landingTitle.length > 0) {
-            this.flashHint(landingTitle)
-          }
-        }
+        this.calendarLandingCtl().handleCalendar(card)
+        return
       }
       if (panel === 'astro') {
-        const posMode = route['positionMode'] === undefined ? NaN : Number(String(route['positionMode']))
-        const targetGroup = (tab === 0 || tab === 1 || tab === 6) ? 1 : ((tab === 3 || tab === 7 || tab === 8) ? 2 : 0)
-        if (Number.isInteger(posMode) && posMode >= 0 && posMode <= 2) {
-          this.astroStore.positionMode = posMode
-        }
-        if (Number.isInteger(tab) && tab >= 0 && tab <= 9) {
-          this.astroStore.astroTab = tab
-          this.astroStore.astroGroup = targetGroup
-        }
-        this.openPanelFromCli(panel)
-        const applyAstroRoute = (): void => {
-          if (Number.isInteger(posMode) && posMode >= 0 && posMode <= 2) {
-            this.astroStore.positionMode = posMode
-          }
-          if (Number.isInteger(tab) && tab >= 0 && tab <= 9) {
-            this.astroStore.astroTab = tab
-            this.astroStore.astroGroup = targetGroup
-            this.astroCalcCtl().selectAstroTab(tab)
-          }
-          if (posMode === 1) {
-            this.astroCalcCtl().loadHeliocentricPositions()
-          }
-        }
-        if (Number.isFinite(targetJd) && targetJd > 0) {
-          this.timeTransitionCtl().animate(targetJd, landingTitle.length > 0 ? landingTitle : '太阳系日心轨盘', () => {
-            setTimeout(applyAstroRoute, 200)
-          })
-        } else {
-          setTimeout(applyAstroRoute, 260)
-        }
-      } else {
-        this.openPanelFromCli(panel)
+        this.calendarLandingCtl().handleAstro(card)
+        return
       }
+      this.clearConsumedCardRoute()
+      this.pendingCalendarEvent = ''
+      this.openPanelFromCli(panel)
     } catch (error) {
       this.clearConsumedCardRoute()
       hilog.warn(0x0000, 'StellariumArkUI', '[form-route] ignored malformed route: %{public}s', String(error))

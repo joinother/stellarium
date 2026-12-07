@@ -8,12 +8,16 @@ export interface CalendarCardRoute {
   kind: string
   landingSource: string
   target: string
+  observerPlanet: string
   routePlanet: string
   landingTitle: string
   eventId: string
   eventAtIso: string
   eventAtMs: number
   targetJd: number
+  tab: number
+  positionMode: number
+  hasEventAt: boolean
 }
 
 export function parseCalendarCardRoute(raw: string): CalendarCardRoute | null {
@@ -40,17 +44,23 @@ export function parseCalendarCardRoute(raw: string): CalendarCardRoute | null {
   const rawJd = route['jd'] === undefined ? NaN : Number(route['jd'])
   const targetJd = Number.isFinite(rawJd) && rawJd > 0 ? rawJd
     : (Number.isFinite(eventAtMs) ? eventAtMs / 86400000 + 2440587.5 : NaN)
+  const tab = route['tab'] === undefined ? NaN : Number(String(route['tab']))
+  const positionMode = route['positionMode'] === undefined ? NaN : Number(String(route['positionMode']))
   return {
     panel: panel,
     kind: kind,
     landingSource: landingSource,
     target: target,
+    observerPlanet: rawRoutePlanet,
     routePlanet: routePlanet,
     landingTitle: landingTitle,
     eventId: eventId,
     eventAtIso: eventAtIso,
     eventAtMs: eventAtMs,
-    targetJd: targetJd
+    targetJd: targetJd,
+    tab: tab,
+    positionMode: positionMode,
+    hasEventAt: route['eventAt'] !== undefined
   }
 }
 
