@@ -1642,6 +1642,13 @@ void Satellite::recomputeSatData()
 	calculateSatDataFromLine2(tleElements.second);
 }
 
+// Share-card capture only: multiply the orbit ribbon thickness so the
+// trajectory stays legible on the exported card.
+void Satellite::setOrbitLineThicknessMultiplier(float mul)
+{
+	orbitLineThicknessMultiplier = qBound(1.0f, mul, 6.0f);
+}
+
 // Replace the cached Sun/Moon pointers after SolarSystem::reloadPlanets().
 void Satellite::refreshSolarSystemPointers(const PlanetP& sunNow, const PlanetP& moonNow)
 {
@@ -2446,7 +2453,8 @@ void Satellite::drawOrbit(StelCore *core, StelPainter& painter)
 	const int vpH = prj ? prj->getViewportHeight() : 1080;
 	const double radPerPx = (fovDeg * M_PI / 180.0) / qMax(360.0, static_cast<double>(vpH));
 	const double screenScale = qBound(1.0, static_cast<double>(StelApp::getInstance().getScreenScale()), 3.5);
-	const double thicknessMul = qBound(1.0, static_cast<double>(orbitLineThickness), 4.0);
+	const double thicknessMul = qBound(1.0, static_cast<double>(orbitLineThickness), 4.0) *
+		static_cast<double>(orbitLineThicknessMultiplier);
 	const double baseCoreW = qBound(1e-7, (isPreview ? 1.05 : 0.82) * screenScale * thicknessMul * radPerPx, 0.0042);
 
 	QVector<Vec3d> j2kPts(size);

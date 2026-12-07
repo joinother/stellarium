@@ -1,5 +1,19 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-07] 观测分享图卫星轨迹线增粗系数
+
+- **修改文件：** `plugins/Satellites/src/Satellite.hpp`、`plugins/Satellites/src/Satellite.cpp`、`src/StelMainView.cpp`、`docs/harmonyos/CLI.md`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. `Satellite` 新增 `setOrbitLineThicknessMultiplier()` / `getOrbitLineThicknessMultiplier()`（默认 1.0，范围 1–6）；`drawOrbit()` 把该系数乘到轨迹 Ribbon 基础线宽上，实时星图默认不受影响。
+  2. `captureOhosSkyHero()` 对目标卫星临时设置 `3.0` 倍线宽（`kSatelliteOrbitCaptureThicknessMul`），保存原值并在 `restoreState` 中恢复；仅本次离屏捕获生效，线色、alpha、虚实分段均不变。
+  3. 同步更新 `CLI.md` 与 `OBSERVING-LIST-RECORD-SHARE.md` §8.7.1 中“捕获不改变线宽、不叠加强调系数”的原约定。
+- **修改原因：** 分享卡捕获时 `setDevicePixelsPerPixel(1.0)`，而轨迹 Ribbon 宽度依赖 `getScreenScale()`（真机约 3.25），导致 1080×2160 分享图中的轨迹线比实时画面细约 3 倍。此前决定不额外加粗；现确认分享图中过细、影响可读性，改为仅对分享捕获的目标卫星轨迹加粗。
+- **构建结果：** 引擎 + ArkTS `BUILD SUCCESSFUL`，signed HAP 818.8 MB，已覆盖安装到 192.168.1.4:36717。
+- **验证结果：**
+  1. 使用同一 JD、同一 ISS (ZARYA) 目标生成 1080×2160 分享图对比：修改前轨迹线在图上约 1–1.5 px，修改后约 3–4 px，轨迹可见性明显提升；线色、实线/虚线分段与准星保持不变。
+  2. 调用 `captureObservingHero` 返回 `ok:true`、`objectFound:true`、`fovDegrees:30`；截图已拉回本地核对。
+- **备注：** 增粗系数为固定常量 `kSatelliteOrbitCaptureThicknessMul = 3.0f`；只作用于分享卡捕获，不影响实时星图的卫星轨迹线宽。
+
 ## [2026-12-07] 修复小天体导入后人造卫星搜索/跳转失效
 
 - **修改文件：** `plugins/Satellites/src/Satellites.hpp`、`plugins/Satellites/src/Satellites.cpp`、`plugins/Satellites/src/Satellite.hpp`、`plugins/Satellites/src/Satellite.cpp`、`docs/harmonyos/CHANGELOG.md`。
