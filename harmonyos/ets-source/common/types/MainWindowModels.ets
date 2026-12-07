@@ -692,6 +692,13 @@ export interface SatelliteListItem {
   complexMembers?: StationComplexMember[]
   deployedFrom?: string
   deploymentDate?: string
+  ownerShort?: string
+  owner?: string
+  ownerCode?: string
+  craftType?: string
+  craftArchetype?: string
+  orbitRegime?: string
+  launchSite?: string
 }
 export interface SatelliteSource {
   index: number

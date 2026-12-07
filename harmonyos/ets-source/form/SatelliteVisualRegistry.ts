@@ -3,7 +3,7 @@
 // and in-app Satellite Panels / Object Inspector.
 
 export type SatelliteArchetype =
-  'iss' | 'tiangong' | 'telescope' | 'comms' | 'earth_obs' | 'constellation' | 'rocket' | 'debris' | 'derelict'
+  'iss' | 'tiangong' | 'telescope' | 'navigation' | 'weather' | 'earth_obs' | 'comms' | 'science' | 'constellation' | 'rocket' | 'debris' | 'derelict'
 
 // Pre-architected contract for future 3D satellite .glb / procedural mesh rendering
 // inside DetailModelRenderClient & ObjectInspectorModelOverlay.
@@ -79,21 +79,37 @@ export function classifySatelliteArchetype(
     hay.includes('chandra') || hay.includes('telescope') || hay.includes('observatory')) {
     return 'telescope'
   }
-  // Earth observation, weather & remote sensing
+  // Navigation / GNSS (BeiDou, GPS, GLONASS, Galileo, QZSS, NavIC)
+  if (hay.includes('beidou') || hay.includes('北斗') || hay.includes('navstar') || hay.includes('gps') ||
+    hay.includes('glonass') || hay.includes('galileo') || hay.includes('gsat0') || hay.includes('qzs-') ||
+    hay.includes('irnss') || hay.includes('nvs-') || hay.includes('navigation') || hay.includes('gnss')) {
+    return 'navigation'
+  }
+  // Weather & meteorology
   if (hay.includes('noaa') || hay.includes('fengyun') || hay.includes('fy-') || hay.includes('风云') ||
-    hay.includes('landsat') || hay.includes('sentinel') || hay.includes('terra') || hay.includes('aqua') ||
     hay.includes('metop') || hay.includes('goes') || hay.includes('himawari') || hay.includes('weather') ||
-    hay.includes('earth') || hay.includes('gaofen') || hay.includes('高分') || hay.includes('气象')) {
+    hay.includes('气象') || hay.includes('meteosat') || hay.includes('jpss')) {
+    return 'weather'
+  }
+  // Earth observation & remote sensing
+  if (hay.includes('landsat') || hay.includes('sentinel') || hay.includes('terra') || hay.includes('aqua') ||
+    hay.includes('earth') || hay.includes('gaofen') || hay.includes('高分') || hay.includes('yaogan') ||
+    hay.includes('遥感') || hay.includes('jilin-1') || hay.includes('吉林') || hay.includes('ludi tance')) {
     return 'earth_obs'
+  }
+  // Science, engineering & education
+  if (hay.includes('science') || hay.includes('scientific') || hay.includes('cubesat') ||
+    hay.includes('shiyan') || hay.includes('shijian') || hay.includes('试验') || hay.includes('实践')) {
+    return 'science'
   }
   // Comms, broadcast & relay
   if (hay.includes('intelsat') || hay.includes('ses') || hay.includes('eutelsat') || hay.includes('inmarsat') ||
     hay.includes('iridium') || hay.includes('铱星') || hay.includes('tianlian') || hay.includes('天链') ||
     hay.includes('amateur') || hay.includes('oscar') || hay.includes('comms') || hay.includes('通信') ||
-    hay.includes('chinasat') || hay.includes('中星')) {
+    hay.includes('chinasat') || hay.includes('中星') || hay.includes('o3b')) {
     return 'comms'
   }
-  // LEO constellations, navigation (GPS / BeiDou / Galileo / Starlink) & bright rocket bodies
+  // LEO broadband constellations (Starlink / OneWeb / Qianfan / Guowang)
   return 'constellation'
 }
 
@@ -193,6 +209,63 @@ export function satelliteVisualProfile(archetype: SatelliteArchetype): Satellite
       }
     }
   }
+  if (archetype === 'navigation') {
+    return {
+      archetype: 'navigation',
+      categoryLabelZh: '导航卫星',
+      iconKey: 'navigation',
+      accentHex: '#6EE7B7',
+      secondaryHex: '#22C55E',
+      glowHex: '#554ADE80',
+      model3d: {
+        modelId: 'gnss_v1',
+        assetPath: 'rawfile://models/satellites/gnss_v1.glb',
+        ready: false,
+        defaultYawDeg: -30,
+        defaultPitchDeg: 18,
+        solarPanelAxis: 'X',
+        supportsSunGlint: true
+      }
+    }
+  }
+  if (archetype === 'weather') {
+    return {
+      archetype: 'weather',
+      categoryLabelZh: '气象卫星',
+      iconKey: 'weather',
+      accentHex: '#5CE6FF',
+      secondaryHex: '#38BDF8',
+      glowHex: '#5538BDF8',
+      model3d: {
+        modelId: 'weather_v1',
+        assetPath: 'rawfile://models/satellites/weather_v1.glb',
+        ready: false,
+        defaultYawDeg: 35,
+        defaultPitchDeg: 22,
+        solarPanelAxis: 'Y',
+        supportsSunGlint: true
+      }
+    }
+  }
+  if (archetype === 'science') {
+    return {
+      archetype: 'science',
+      categoryLabelZh: '科学试验',
+      iconKey: 'science',
+      accentHex: '#A5B4FC',
+      secondaryHex: '#818CF8',
+      glowHex: '#55818CF8',
+      model3d: {
+        modelId: 'science_v1',
+        assetPath: 'rawfile://models/satellites/science_v1.glb',
+        ready: false,
+        defaultYawDeg: -26,
+        defaultPitchDeg: 20,
+        solarPanelAxis: 'X',
+        supportsSunGlint: true
+      }
+    }
+  }
   if (archetype === 'rocket') {
     return {
       archetype: 'rocket',
@@ -252,7 +325,7 @@ export function satelliteVisualProfile(archetype: SatelliteArchetype): Satellite
   }
   return {
     archetype: 'constellation',
-    categoryLabelZh: '低轨亮星',
+    categoryLabelZh: '低轨星座',
     iconKey: 'constellation',
     accentHex: '#8CD8FF',
     secondaryHex: '#4B7CFF',

@@ -20,6 +20,7 @@
 #include "StelProjector.hpp"
 #include "StelPainter.hpp"
 #include "StelApp.hpp"
+#include "StelLocaleMgr.hpp"
 #include "StelCore.hpp"
 #include "StelGui.hpp"
 #include "StelGuiItems.hpp"
@@ -149,7 +150,10 @@ bool satelliteMatchesSearch(const Satellite& satellite, const QString& query)
 		return true;
 
 	QStringList names = {
-		satellite.getID(), satellite.getEnglishName(), satellite.getNameI18n()
+		satellite.getID(), satellite.getEnglishName(), satellite.getNameI18n(),
+		satellite.getOwnerCode(), satellite.getOwnerLabel(true), satellite.getOwnerLabel(false),
+		satellite.getCraftTypeLabel(true), satellite.getCraftTypeLabel(false),
+		satellite.getLaunchSiteLabel(true)
 	};
 	if (satellite.isStationComplexPrimary() && !satellite.getStationComplexName().isEmpty())
 		names.append(satellite.getStationComplexName());
@@ -2617,6 +2621,9 @@ QVariantMap Satellites::getCatalogSummary(const QString& group, const QString& q
 	const QString normalizedQuery = query.trimmed();
 	const double currentJD = StelApp::getInstance().getCore()->getJD();
 
+	const bool chinaFilter = (group == QLatin1String("china"));
+	const bool zhUi = StelApp::getInstance().getLocaleMgr().getAppLanguage().startsWith(QLatin1String("zh"), Qt::CaseInsensitive);
+
 	QSet<QString> activePrimaries;
 	QHash<QString, QString> primaryNames;
 	for (const SatelliteP& sat : satellites)
@@ -2624,7 +2631,7 @@ QVariantMap Satellites::getCatalogSummary(const QString& group, const QString& q
 		if (sat.isNull() || !sat->initialized || !sat->isStationComplexPrimary())
 			continue;
 		primaryNames.insert(sat->id, sat->getNameI18n());
-		if (group.isEmpty() || sat->groups.contains(group))
+		if (group.isEmpty() || (chinaFilter ? sat->isChineseSpacecraft() : sat->groups.contains(group)))
 			activePrimaries.insert(sat->id);
 	}
 
@@ -2641,7 +2648,7 @@ QVariantMap Satellites::getCatalogSummary(const QString& group, const QString& q
 		const bool outdated = qAbs(currentJD - satellite->tleEpochJD) > Satellite::tleEpochAge;
 		if (outdated)
 			outdatedCount++;
-		if (!group.isEmpty() && !satellite->groups.contains(group))
+		if (!group.isEmpty() && !(chinaFilter ? satellite->isChineseSpacecraft() : satellite->groups.contains(group)))
 			continue;
 
 		// When browsing without a search query, fold docked modules & visiting spacecraft
@@ -2672,6 +2679,21 @@ QVariantMap Satellites::getCatalogSummary(const QString& group, const QString& q
 		item.insert("tleEpoch", satellite->tleEpoch);
 		item.insert("lastUpdated", lastUpdated.toUTC().toString(Qt::ISODate));
 		if (satellite->orbitValid) item.insert("heightKm", satellite->height);
+		const QString ownerShort = satellite->getOwnerShortLabel(zhUi);
+		if (!ownerShort.isEmpty())
+		{
+			item.insert("ownerShort", ownerShort);
+			item.insert("owner", satellite->getOwnerLabel(zhUi));
+			item.insert("ownerCode", satellite->getOwnerCode());
+		}
+		item.insert("craftType", satellite->getCraftTypeLabel(zhUi));
+		item.insert("craftArchetype", satellite->getCraftArchetypeKey());
+		const QString regime = satellite->getOrbitRegimeLabel(zhUi);
+		if (!regime.isEmpty())
+			item.insert("orbitRegime", regime);
+		const QString launchSite = satellite->getLaunchSiteLabel(zhUi);
+		if (!launchSite.isEmpty())
+			item.insert("launchSite", launchSite);
 
 		if (satellite->isStationComplexPrimary())
 		{
@@ -4762,6 +4784,44 @@ void Satellites::loadExtraData()
 			if (!srcs.isEmpty())
 				rcsList.insert(noradID, srcs.toDouble());
 		}
+	}
+
+	// Load compact CelesTrak SATCAT metadata (owner, launch site, object type, launch date, ops status)
+	QFile metaFile(":/satellites/satcat_meta.dat");
+	Satellite::satcatMeta.clear();
+	if (metaFile.open(QIODevice::ReadOnly))
+	{
+		QByteArray data = StelUtils::uncompress(metaFile);
+		metaFile.close();
+		Satellite::satcatMeta.reserve(38000);
+		const char* ptr = data.constData();
+		const char* end = ptr + data.size();
+		while (ptr < end)
+		{
+			const char* nl = static_cast<const char*>(memchr(ptr, '\n', static_cast<size_t>(end - ptr)));
+			const char* lineEnd = nl ? nl : end;
+			if (lineEnd > ptr && *(lineEnd - 1) == '\r')
+				--lineEnd;
+			const QByteArray line = QByteArray::fromRawData(ptr, static_cast<int>(lineEnd - ptr));
+			ptr = nl ? (nl + 1) : end;
+			if (line.isEmpty() || line.at(0) == '#')
+				continue;
+			const QList<QByteArray> cols = line.split('\t');
+			if (cols.size() < 2)
+				continue;
+			bool ok = false;
+			const int noradID = cols.at(0).toInt(&ok);
+			if (!ok || noradID <= 0)
+				continue;
+			Satellite::SatcatEntry entry;
+			entry.ownerCode = QString::fromLatin1(cols.at(1));
+			if (cols.size() > 2) entry.launchSiteCode = QString::fromLatin1(cols.at(2));
+			if (cols.size() > 3) entry.objectType     = QString::fromLatin1(cols.at(3));
+			if (cols.size() > 4) entry.launchDate     = QString::fromLatin1(cols.at(4));
+			if (cols.size() > 5) entry.opsStatus      = QString::fromLatin1(cols.at(5));
+			Satellite::satcatMeta.insert(noradID, entry);
+		}
+		qInfo() << "[Satellites] loaded SATCAT metadata entries:" << Satellite::satcatMeta.size();
 	}
 
 	QFile commFile(":/satellites/communications.json");

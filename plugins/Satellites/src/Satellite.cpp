@@ -50,6 +50,7 @@ const QString Satellite::SATELLITE_TYPE = QStringLiteral("Satellite");
 // static data members - will be initialised in the Satellites class (the StelObjectMgr)
 StelTextureSP Satellite::hintTexture;
 StelTextureSP Satellite::hintTextures[Satellite::IconCategoryCount];
+QHash<int, Satellite::SatcatEntry> Satellite::satcatMeta;
 bool Satellite::showLabels = true;
 bool Satellite::markerLayerEnabled = false;
 bool Satellite::stationComplexesEnabled = false;
@@ -231,6 +232,32 @@ Satellite::Satellite(const QString& identifier, const QVariantMap& map)
 	initialized = true;
 	isISS = (id == QStringLiteral("25544"));
 	isStarlink = (name.startsWith("STARLINK"));
+	bool noradOk = false;
+	const int noradNum = id.toInt(&noradOk);
+	if (noradOk)
+	{
+		const auto itMeta = satcatMeta.constFind(noradNum);
+		if (itMeta != satcatMeta.constEnd())
+		{
+			const SatcatEntry& meta = itMeta.value();
+			ownerCode = meta.ownerCode;
+			launchSiteCode = meta.launchSiteCode;
+			satcatObjectType = meta.objectType;
+			if (launchDate.isEmpty() && !meta.launchDate.isEmpty())
+				launchDate = meta.launchDate;
+			if (status == StatusUnknown && !meta.opsStatus.isEmpty())
+			{
+				const QChar ch = meta.opsStatus.at(0);
+				if (ch == QLatin1Char('+'))      status = StatusOperational;
+				else if (ch == QLatin1Char('-')) status = StatusNonoperational;
+				else if (ch == QLatin1Char('P')) status = StatusPartiallyOperational;
+				else if (ch == QLatin1Char('B')) status = StatusStandby;
+				else if (ch == QLatin1Char('S')) status = StatusSpare;
+				else if (ch == QLatin1Char('X')) status = StatusExtendedMission;
+				else if (ch == QLatin1Char('D')) status = StatusDecayed;
+			}
+		}
+	}
 	recomputeIconCategory();
 	moon = GETSTELMODULE(SolarSystem)->getMoon();
 	sun = GETSTELMODULE(SolarSystem)->getSun();
@@ -836,6 +863,26 @@ QVariantMap Satellite::getInfoMap(const StelCore *core) const
 		map.insert("mission", mission);
 	if (!payloadType.isEmpty())
 		map.insert("payload-type", payloadType);
+	const bool zhUi = StelApp::getInstance().getLocaleMgr().getAppLanguage().startsWith(QLatin1String("zh"), Qt::CaseInsensitive);
+	const QString ownerFull = getOwnerLabel(zhUi);
+	if (!ownerFull.isEmpty())
+	{
+		map.insert("owner", ownerFull);
+		map.insert("owner-short", getOwnerShortLabel(zhUi));
+		map.insert("owner-code", ownerCode);
+	}
+	const QString siteLabel = getLaunchSiteLabel(zhUi);
+	if (!siteLabel.isEmpty())
+		map.insert("launch-site", siteLabel);
+	const QString craftLabel = getCraftTypeLabel(zhUi);
+	if (!craftLabel.isEmpty())
+	{
+		map.insert("craft-type", craftLabel);
+		map.insert("craft-archetype", getCraftArchetypeKey());
+	}
+	const QString regimeLabel = getOrbitRegimeLabel(zhUi);
+	if (!regimeLabel.isEmpty())
+		map.insert("orbit-regime", regimeLabel);
 
 	if (stdMag>98.) // replace whatever has been computed
 	{
@@ -1653,7 +1700,6 @@ void Satellite::recomputeIconCategory()
 		return groups.contains(key);
 	};
 
-	// 1. Orbital debris (DEB)
 	const bool isStation = isISS
 		|| id == QLatin1String("25544")
 		|| id == QLatin1String("48274")
@@ -1665,15 +1711,19 @@ void Satellite::recomputeIconCategory()
 		|| upper.startsWith(QLatin1String("CSS ("))
 		|| upper.startsWith(QLatin1String("ISS ("));
 
-	if (!isStation && (upper.contains(QLatin1String(" DEB")) || upper.endsWith(QLatin1String("DEB"))
+	// 1. Orbital debris (DEB - SATCAT object type or name/group)
+	if (!isStation && (satcatObjectType == QLatin1String("DEB")
+		|| upper.contains(QLatin1String(" DEB")) || upper.endsWith(QLatin1String("DEB"))
 		|| upper.contains(QLatin1String("DEBRIS")) || hasGroup(QStringLiteral("debris"))))
 	{
 		iconCategory = IconDebris;
+		craftType = CraftDebris;
 		return;
 	}
 
-	// 2. Spent rocket bodies / upper stages (R/B)
-	if (!isStation && (upper.contains(QLatin1String(" R/B")) || upper.endsWith(QLatin1String("R/B"))
+	// 2. Spent rocket bodies / upper stages (R/B - SATCAT object type or name)
+	if (!isStation && (satcatObjectType == QLatin1String("R/B")
+		|| upper.contains(QLatin1String(" R/B")) || upper.endsWith(QLatin1String("R/B"))
 		|| upper.contains(QLatin1String("ROCKET"))
 		|| upper.contains(QLatin1String("CENTAUR"))
 		|| upper.contains(QLatin1String("FREGAT"))
@@ -1681,6 +1731,7 @@ void Satellite::recomputeIconCategory()
 		|| upper.contains(QLatin1String("BRIZ-M"))))
 	{
 		iconCategory = IconRocketBody;
+		craftType = CraftRocketBody;
 		return;
 	}
 
@@ -1688,6 +1739,7 @@ void Satellite::recomputeIconCategory()
 	if (isStation)
 	{
 		iconCategory = IconStation;
+		craftType = CraftStation;
 		return;
 	}
 
@@ -1720,6 +1772,7 @@ void Satellite::recomputeIconCategory()
 		|| upper.contains(QLatin1String("TELESCOPE")))
 	{
 		iconCategory = IconTelescope;
+		craftType = CraftTelescope;
 		return;
 	}
 
@@ -1728,34 +1781,362 @@ void Satellite::recomputeIconCategory()
 		|| hasGroup(QStringLiteral("non-operational")))
 	{
 		iconCategory = IconDerelict;
+		craftType = CraftDerelict;
 		return;
 	}
 
 	// 6. LEO broadband mega-constellations (Starlink / OneWeb / Qianfan / Guowang / Kuiper)
-	if (isStarlink
+	const bool isConstellation = isStarlink
 		|| hasGroup(QStringLiteral("starlink"))
 		|| hasGroup(QStringLiteral("oneweb"))
+		|| hasGroup(QStringLiteral("qianfan"))
+		|| hasGroup(QStringLiteral("hulianwang"))
+		|| hasGroup(QStringLiteral("kuiper"))
 		|| upper.startsWith(QLatin1String("STARLINK"))
 		|| upper.startsWith(QLatin1String("ONEWEB"))
 		|| upper.startsWith(QLatin1String("QIANFAN"))
 		|| upper.startsWith(QLatin1String("HULIANWANG"))
 		|| upper.startsWith(QLatin1String("G60"))
-		|| upper.startsWith(QLatin1String("KUIPER")))
-	{
-		iconCategory = IconConstellation;
-		return;
-	}
+		|| upper.startsWith(QLatin1String("KUIPER"));
 
-	// 7. Geostationary belt satellites (GEO comms / weather / relay)
-	if (hasGroup(QStringLiteral("geostationary"))
+	const bool isGeoOrbit = hasGroup(QStringLiteral("geostationary"))
 		|| hasGroup(QStringLiteral("geo"))
-		|| (perigee > 32000.0 && apogee < 40000.0 && eccentricity < 0.08))
-	{
-		iconCategory = IconGeo;
-		return;
-	}
+		|| (perigee > 32000.0 && apogee < 40000.0 && eccentricity < 0.08);
 
-	iconCategory = IconGeneric;
+	// 7. Navigation / GNSS (BeiDou, GPS, GLONASS, Galileo, QZSS, IRNSS/NavIC, SBAS)
+	const bool isNav = hasGroup(QStringLiteral("navigation"))
+		|| hasGroup(QStringLiteral("gnss"))
+		|| hasGroup(QStringLiteral("beidou"))
+		|| hasGroup(QStringLiteral("gps"))
+		|| hasGroup(QStringLiteral("gps-ops"))
+		|| hasGroup(QStringLiteral("glonass"))
+		|| hasGroup(QStringLiteral("glo-ops"))
+		|| hasGroup(QStringLiteral("galileo"))
+		|| hasGroup(QStringLiteral("sbas"))
+		|| upper.contains(QLatin1String("BEIDOU"))
+		|| upper.contains(QLatin1String("NAVSTAR"))
+		|| upper.contains(QLatin1String("GLONASS"))
+		|| upper.contains(QLatin1String("GALILEO"))
+		|| upper.contains(QLatin1String("GSAT0"))
+		|| upper.startsWith(QLatin1String("QZS-"))
+		|| upper.contains(QLatin1String("IRNSS"))
+		|| upper.contains(QLatin1String("NVS-"));
+
+	// 8. Weather & meteorology
+	const bool isWeather = hasGroup(QStringLiteral("weather"))
+		|| upper.startsWith(QLatin1String("FENGYUN"))
+		|| upper.startsWith(QLatin1String("FY-"))
+		|| upper.startsWith(QLatin1String("NOAA"))
+		|| upper.startsWith(QLatin1String("GOES"))
+		|| upper.startsWith(QLatin1String("HIMAWARI"))
+		|| upper.startsWith(QLatin1String("METEOSAT"))
+		|| upper.startsWith(QLatin1String("METOP"))
+		|| upper.startsWith(QLatin1String("METEOR-M"))
+		|| upper.startsWith(QLatin1String("ELEKTRO-L"))
+		|| upper.startsWith(QLatin1String("JPSS"));
+
+	// 9. Earth observation & remote sensing
+	const bool isEarthObs = hasGroup(QStringLiteral("earth resources"))
+		|| hasGroup(QStringLiteral("resource"))
+		|| hasGroup(QStringLiteral("planet"))
+		|| hasGroup(QStringLiteral("spire"))
+		|| hasGroup(QStringLiteral("dmc"))
+		|| hasGroup(QStringLiteral("radar"))
+		|| hasGroup(QStringLiteral("geodetic"))
+		|| upper.startsWith(QLatin1String("GAOFEN"))
+		|| upper.startsWith(QLatin1String("YAOGAN"))
+		|| upper.startsWith(QLatin1String("JILIN-1"))
+		|| upper.startsWith(QLatin1String("SENTINEL-"))
+		|| upper.startsWith(QLatin1String("LANDSAT"))
+		|| upper.startsWith(QLatin1String("LUDI TANCE"))
+		|| upper.startsWith(QLatin1String("ZIYUAN"))
+		|| upper.startsWith(QLatin1String("HAIYANG"))
+		|| upper.startsWith(QLatin1String("HUANJING"))
+		|| upper.startsWith(QLatin1String("FLOCK"))
+		|| upper.startsWith(QLatin1String("SKYSAT"))
+		|| upper.startsWith(QLatin1String("ICEYE"))
+		|| upper.startsWith(QLatin1String("CAPELLA"))
+		|| upper.startsWith(QLatin1String("TERRA"))
+		|| upper.startsWith(QLatin1String("AQUA"));
+
+	// 10. Science, engineering & education / CubeSats
+	const bool isScience = hasGroup(QStringLiteral("scientific"))
+		|| hasGroup(QStringLiteral("science"))
+		|| hasGroup(QStringLiteral("engineering"))
+		|| hasGroup(QStringLiteral("education"))
+		|| hasGroup(QStringLiteral("cubesat"))
+		|| upper.startsWith(QLatin1String("SHIYAN"))
+		|| upper.startsWith(QLatin1String("SHIJIAN"));
+
+	// 11. Communications, broadcast, relay & amateur radio
+	const bool isComms = hasGroup(QStringLiteral("communications"))
+		|| hasGroup(QStringLiteral("other-comm"))
+		|| hasGroup(QStringLiteral("x-comm"))
+		|| hasGroup(QStringLiteral("tv"))
+		|| hasGroup(QStringLiteral("intelsat"))
+		|| hasGroup(QStringLiteral("ses"))
+		|| hasGroup(QStringLiteral("eutelsat"))
+		|| hasGroup(QStringLiteral("iridium next"))
+		|| hasGroup(QStringLiteral("iridium-NEXT"))
+		|| hasGroup(QStringLiteral("globalstar"))
+		|| hasGroup(QStringLiteral("orbcomm"))
+		|| hasGroup(QStringLiteral("tdrss"))
+		|| hasGroup(QStringLiteral("amateur"))
+		|| hasGroup(QStringLiteral("satnogs"))
+		|| upper.startsWith(QLatin1String("CHINASAT"))
+		|| upper.startsWith(QLatin1String("TIANLIAN"))
+		|| upper.startsWith(QLatin1String("INTELSAT"))
+		|| upper.startsWith(QLatin1String("EUTELSAT"))
+		|| upper.startsWith(QLatin1String("INMARSAT"))
+		|| upper.startsWith(QLatin1String("IRIDIUM"))
+		|| upper.startsWith(QLatin1String("O3B"))
+		|| upper.startsWith(QLatin1String("TDRS"));
+
+	// Assign sky icon silhouette
+	if (isConstellation)      iconCategory = IconConstellation;
+	else if (isGeoOrbit)      iconCategory = IconGeo;
+	else                      iconCategory = IconGeneric;
+
+	// Assign fine-grained spacecraft type
+	if (isConstellation)      craftType = CraftConstellation;
+	else if (isNav)           craftType = CraftNavigation;
+	else if (isWeather)       craftType = CraftWeather;
+	else if (isEarthObs)      craftType = CraftEarthObs;
+	else if (isScience)       craftType = CraftScience;
+	else if (isComms || isGeoOrbit) craftType = CraftComms;
+	else                      craftType = CraftGeneric;
+}
+
+bool Satellite::isChineseSpacecraft() const
+{
+	if (ownerCode == QLatin1String("PRC") || ownerCode == QLatin1String("HK")
+		|| ownerCode == QLatin1String("MAC") || ownerCode == QLatin1String("ROC"))
+		return true;
+	const QString upper = name.trimmed().toUpper();
+	return id == QLatin1String("48274")
+		|| upper.startsWith(QLatin1String("CSS ("))
+		|| upper.contains(QLatin1String("TIANHE"))
+		|| upper.contains(QLatin1String("TIANGONG"))
+		|| upper.startsWith(QLatin1String("BEIDOU"))
+		|| upper.startsWith(QLatin1String("FENGYUN"))
+		|| upper.startsWith(QLatin1String("GAOFEN"))
+		|| upper.startsWith(QLatin1String("YAOGAN"))
+		|| upper.startsWith(QLatin1String("TIANLIAN"))
+		|| upper.startsWith(QLatin1String("CHINASAT"))
+		|| upper.startsWith(QLatin1String("QIANFAN"))
+		|| upper.startsWith(QLatin1String("HULIANWANG"))
+		|| upper.startsWith(QLatin1String("SHIYAN"))
+		|| upper.startsWith(QLatin1String("SHIJIAN"))
+		|| upper.startsWith(QLatin1String("JILIN-1"))
+		|| upper.startsWith(QLatin1String("CZ-"));
+}
+
+QString Satellite::localizedOwnerName(const QString& code, bool zh, bool shortForm)
+{
+	const QString c = code.trimmed().toUpper();
+	if (c.isEmpty() || c == QLatin1String("TBD") || c == QLatin1String("UNKNOWN"))
+		return QString();
+
+	struct OwnerEntry { const char* code; const char* zhFull; const char* zhShort; const char* enFull; const char* enShort; };
+	static constexpr OwnerEntry kOwners[] = {
+		{ "PRC",  "中国", "中国", "China", "China" },
+		{ "US",   "美国", "美国", "United States", "US" },
+		{ "CIS",  "俄罗斯 / 独联体", "俄罗斯", "Russia / CIS", "Russia" },
+		{ "ESA",  "欧空局 (ESA)", "欧空局", "ESA", "ESA" },
+		{ "ISS",  "多国联合 (ISS)", "多国", "International (ISS)", "Intl" },
+		{ "JPN",  "日本", "日本", "Japan", "Japan" },
+		{ "IND",  "印度", "印度", "India", "India" },
+		{ "FR",   "法国", "法国", "France", "France" },
+		{ "UK",   "英国", "英国", "United Kingdom", "UK" },
+		{ "GER",  "德国", "德国", "Germany", "Germany" },
+		{ "IT",   "意大利", "意大利", "Italy", "Italy" },
+		{ "CA",   "加拿大", "加拿大", "Canada", "Canada" },
+		{ "SKOR", "韩国", "韩国", "South Korea", "South Korea" },
+		{ "AUS",  "澳大利亚", "澳大利亚", "Australia", "Australia" },
+		{ "SPN",  "西班牙", "西班牙", "Spain", "Spain" },
+		{ "BRAZ", "巴西", "巴西", "Brazil", "Brazil" },
+		{ "ARGN", "阿根廷", "阿根廷", "Argentina", "Argentina" },
+		{ "TURK", "土耳其", "土耳其", "Turkey", "Turkey" },
+		{ "ISRA", "以色列", "以色列", "Israel", "Israel" },
+		{ "UAE",  "阿联酋", "阿联酋", "UAE", "UAE" },
+		{ "SAUD", "沙特阿拉伯", "沙特", "Saudi Arabia", "Saudi Arabia" },
+		{ "SWED", "瑞典", "瑞典", "Sweden", "Sweden" },
+		{ "NOR",  "挪威", "挪威", "Norway", "Norway" },
+		{ "FIN",  "芬兰", "芬兰", "Finland", "Finland" },
+		{ "NETH", "荷兰", "荷兰", "Netherlands", "Netherlands" },
+		{ "LUXE", "卢森堡", "卢森堡", "Luxembourg", "Luxembourg" },
+		{ "SWTZ", "瑞士", "瑞士", "Switzerland", "Switzerland" },
+		{ "BEL",  "比利时", "比利时", "Belgium", "Belgium" },
+		{ "POL",  "波兰", "波兰", "Poland", "Poland" },
+		{ "CZE",  "捷克", "捷克", "Czechia", "Czechia" },
+		{ "GREC", "希腊", "希腊", "Greece", "Greece" },
+		{ "DEN",  "丹麦", "丹麦", "Denmark", "Denmark" },
+		{ "POR",  "葡萄牙", "葡萄牙", "Portugal", "Portugal" },
+		{ "UKR",  "乌克兰", "乌克兰", "Ukraine", "Ukraine" },
+		{ "KAZ",  "哈萨克斯坦", "哈萨克斯坦", "Kazakhstan", "Kazakhstan" },
+		{ "SING", "新加坡", "新加坡", "Singapore", "Singapore" },
+		{ "INDO", "印度尼西亚", "印尼", "Indonesia", "Indonesia" },
+		{ "THAI", "泰国", "泰国", "Thailand", "Thailand" },
+		{ "MALA", "马来西亚", "马来西亚", "Malaysia", "Malaysia" },
+		{ "VTNM", "越南", "越南", "Vietnam", "Vietnam" },
+		{ "PHIL", "菲律宾", "菲律宾", "Philippines", "Philippines" },
+		{ "MEX",  "墨西哥", "墨西哥", "Mexico", "Mexico" },
+		{ "NZ",   "新西兰", "新西兰", "New Zealand", "New Zealand" },
+		{ "SAFR", "南非", "南非", "South Africa", "South Africa" },
+		{ "EGYP", "埃及", "埃及", "Egypt", "Egypt" },
+		{ "IRAN", "伊朗", "伊朗", "Iran", "Iran" },
+		{ "PAKI", "巴基斯坦", "巴基斯坦", "Pakistan", "Pakistan" },
+		{ "NIG",  "尼日利亚", "尼日利亚", "Nigeria", "Nigeria" },
+		{ "ALG",  "阿尔及利亚", "阿尔及利亚", "Algeria", "Algeria" },
+		{ "CHLE", "智利", "智利", "Chile", "Chile" },
+		{ "COL",  "哥伦比亚", "哥伦比亚", "Colombia", "Colombia" },
+		{ "PER",  "秘鲁", "秘鲁", "Peru", "Peru" },
+		{ "ROC",  "中国台湾", "中国台湾", "Taiwan, China", "Taiwan, China" },
+		{ "HK",   "中国香港", "中国香港", "Hong Kong, China", "Hong Kong, China" },
+		{ "MAC",  "中国澳门", "中国澳门", "Macao, China", "Macao, China" },
+		{ "EUME", "欧洲气象卫星组织", "欧洲", "EUMETSAT", "EUMETSAT" },
+		{ "EUTE", "欧洲通信卫星组织", "欧洲", "EUTELSAT", "EUTELSAT" },
+		{ "ITSO", "国际通信卫星组织", "国际组织", "INTELSAT", "INTELSAT" },
+		{ "IM",   "国际海事卫星组织", "国际组织", "INMARSAT", "INMARSAT" },
+		{ "SES",  "欧洲卫星公司 (SES)", "欧洲", "SES", "SES" },
+		{ "O3B",  "O3b 国际通信", "国际组织", "O3b Networks", "O3b" },
+		{ "GLOB", "全球星 (Globalstar)", "国际组织", "Globalstar", "Globalstar" },
+		{ "ORB",  "轨道通信 (ORBCOMM)", "美国", "ORBCOMM", "ORBCOMM" },
+		{ "SEAL", "海上发射联盟", "多国", "Sea Launch", "Intl" },
+		{ "ARAB", "阿拉伯卫星组织", "国际组织", "ARABSAT", "ARABSAT" },
+		{ "ASCO", "亚太卫星", "国际组织", "ABS / AsiaSat", "Intl" },
+		{ "AB",   "阿拉伯卫星组织", "国际组织", "ARABSAT", "ARABSAT" },
+		{ "AC",   "亚太卫星", "国际组织", "AsiaSat", "Intl" },
+		{ "NATO", "北约组织", "多国", "NATO", "NATO" },
+		{ "FGER", "法德联合", "法德", "France / Germany", "FR/DE" },
+		{ "FRIT", "法意联合", "法意", "France / Italy", "FR/IT" },
+		{ "USBZ", "美巴联合", "美巴", "US / Brazil", "US/BR" },
+		{ "PRC2", "中国", "中国", "China", "China" }
+	};
+	for (const auto& entry : kOwners)
+	{
+		if (c == QLatin1String(entry.code))
+			return QString::fromUtf8(zh ? (shortForm ? entry.zhShort : entry.zhFull) : (shortForm ? entry.enShort : entry.enFull));
+	}
+	return c;
+}
+
+QString Satellite::localizedLaunchSiteName(const QString& code, bool zh)
+{
+	const QString c = code.trimmed().toUpper();
+	if (c.isEmpty() || c == QLatin1String("UNK") || c == QLatin1String("UNKNOWN"))
+		return QString();
+
+	struct SiteEntry { const char* code; const char* zhName; const char* enName; };
+	static constexpr SiteEntry kSites[] = {
+		{ "JSC",   "酒泉卫星发射中心", "Jiuquan Satellite Launch Center" },
+		{ "TAISC", "太原卫星发射中心", "Taiyuan Satellite Launch Center" },
+		{ "XICLF", "西昌卫星发射中心", "Xichang Satellite Launch Center" },
+		{ "WSC",   "文昌航天发射场", "Wenchang Space Launch Site" },
+		{ "YSLA",  "中国黄海海上发射平台", "Yellow Sea Launch Platform" },
+		{ "SCSLA", "中国南海海上发射平台", "South China Sea Launch Platform" },
+		{ "AFETR", "卡纳维拉尔角 / 肯尼迪航天中心", "Cape Canaveral / KSC" },
+		{ "AFWTR", "范登堡太空军基地", "Vandenberg SFB" },
+		{ "STARB", "星舰基地 (Starbase)", "Starbase, Boca Chica" },
+		{ "WLPIS", "瓦勒普斯飞行设施", "Wallops Flight Facility" },
+		{ "KODAK", "科迪亚克发射场", "Pacific Spaceport Complex, Kodiak" },
+		{ "ERAS",  "美东靶场空中发射", "Eastern Range Air Launch" },
+		{ "WRAS",  "美西靶场空中发射", "Western Range Air Launch" },
+		{ "TYMSC", "拜科努尔发射场", "Baikonur Cosmodrome" },
+		{ "PLMSC", "普列谢茨克发射场", "Plesetsk Cosmodrome" },
+		{ "VOSTO", "东方航天发射场", "Vostochny Cosmodrome" },
+		{ "DLS",   "栋巴罗夫斯基 / 亚斯内发射场", "Dombarovsky / Yasny" },
+		{ "FRGUI", "库鲁圭亚那航天中心", "Guiana Space Centre, Kourou" },
+		{ "SRILR", "萨蒂什·达万航天中心", "Satish Dhawan Space Centre" },
+		{ "TANSC", "种子岛宇宙中心", "Tanegashima Space Center" },
+		{ "KSCUT", "内之浦宇宙空间观测所", "Uchinoura Space Center" },
+		{ "RLLB",  "玛希亚半岛发射场 (新西兰)", "Rocket Lab LC-1, Mahia" },
+		{ "SEAL",  "海上发射平台 (Sea Launch)", "Sea Launch Platform" },
+		{ "NSC",   "罗老宇航中心", "Naro Space Center" },
+		{ "HGSTR", "哈马吉尔发射场", "Hammaguir" },
+		{ "YAVNE", "帕勒马希姆空军基地", "Palmachim Airbase" },
+		{ "SEM",   "塞姆南航天中心", "Semnan Space Center" },
+		{ "SNMLP", "圣马可海上平台", "San Marco Platform" }
+	};
+	for (const auto& entry : kSites)
+	{
+		if (c == QLatin1String(entry.code))
+			return QString::fromUtf8(zh ? entry.zhName : entry.enName);
+	}
+	return c;
+}
+
+QString Satellite::getObjectTypeI18n(void) const
+{
+	const bool zh = StelApp::getInstance().getLocaleMgr().getAppLanguage().startsWith(QLatin1String("zh"), Qt::CaseInsensitive);
+	const QString craft = getCraftTypeLabel(zh);
+	const QString owner = getOwnerShortLabel(zh);
+	if (!owner.isEmpty())
+		return QStringLiteral("%1 · %2").arg(owner, craft);
+	if (craftType != CraftGeneric)
+		return craft;
+	return q_(getObjectType());
+}
+
+QString Satellite::getCraftTypeLabel(bool zh) const
+{
+	switch (craftType)
+	{
+		case CraftStation:       return zh ? QStringLiteral("空间站") : QStringLiteral("Space Station");
+		case CraftTelescope:     return zh ? QStringLiteral("空间望远镜") : QStringLiteral("Space Telescope");
+		case CraftNavigation:    return zh ? QStringLiteral("导航卫星") : QStringLiteral("Navigation");
+		case CraftWeather:       return zh ? QStringLiteral("气象卫星") : QStringLiteral("Weather");
+		case CraftEarthObs:      return zh ? QStringLiteral("对地观测") : QStringLiteral("Earth Obs");
+		case CraftConstellation: return zh ? QStringLiteral("低轨星座") : QStringLiteral("LEO Constellation");
+		case CraftComms:         return zh ? QStringLiteral("通信卫星") : QStringLiteral("Communications");
+		case CraftScience:       return zh ? QStringLiteral("科学试验") : QStringLiteral("Science & Tech");
+		case CraftRocketBody:    return zh ? QStringLiteral("火箭箭体") : QStringLiteral("Rocket Body");
+		case CraftDebris:        return zh ? QStringLiteral("太空碎片") : QStringLiteral("Orbital Debris");
+		case CraftDerelict:      return zh ? QStringLiteral("退役卫星") : QStringLiteral("Derelict");
+		case CraftGeneric:
+		default:                 return zh ? QStringLiteral("人造卫星") : QStringLiteral("Satellite");
+	}
+}
+
+QString Satellite::getCraftArchetypeKey() const
+{
+	if (craftType == CraftStation)
+		return (id == QLatin1String("48274") || isChineseSpacecraft()) ? QStringLiteral("tiangong") : QStringLiteral("iss");
+	switch (craftType)
+	{
+		case CraftTelescope:     return QStringLiteral("telescope");
+		case CraftNavigation:    return QStringLiteral("navigation");
+		case CraftWeather:       return QStringLiteral("weather");
+		case CraftEarthObs:      return QStringLiteral("earth_obs");
+		case CraftConstellation: return QStringLiteral("constellation");
+		case CraftComms:         return QStringLiteral("comms");
+		case CraftScience:       return QStringLiteral("science");
+		case CraftRocketBody:    return QStringLiteral("rocket");
+		case CraftDebris:        return QStringLiteral("debris");
+		case CraftDerelict:      return QStringLiteral("derelict");
+		default:                 return QStringLiteral("constellation");
+	}
+}
+
+QString Satellite::getOrbitRegimeLabel(bool zh) const
+{
+	if (apogee <= 0.0 && perigee <= 0.0)
+		return QString();
+	if (perigee > 33000.0 && apogee < 39000.0 && eccentricity < 0.05 && inclination < 10.0)
+		return zh ? QStringLiteral("地球静止轨道 (GEO)") : QStringLiteral("Geostationary (GEO)");
+	if (perigee > 30000.0 && apogee < 42000.0 && eccentricity < 0.15)
+		return zh ? QStringLiteral("地球同步轨道 (GSO)") : QStringLiteral("Geosynchronous (GSO)");
+	if (eccentricity >= 0.25)
+		return zh ? QStringLiteral("大椭圆轨道 (HEO)") : QStringLiteral("Highly Elliptical (HEO)");
+	if (apogee < 2000.0)
+	{
+		if (inclination >= 95.0 && inclination <= 103.0)
+			return zh ? QStringLiteral("太阳同步近地轨道 (SSO)") : QStringLiteral("Sun-Synchronous LEO (SSO)");
+		return zh ? QStringLiteral("近地轨道 (LEO)") : QStringLiteral("Low Earth Orbit (LEO)");
+	}
+	if (perigee >= 2000.0 && apogee <= 33000.0)
+		return zh ? QStringLiteral("中地球轨道 (MEO)") : QStringLiteral("Medium Earth Orbit (MEO)");
+	return zh ? QStringLiteral("高地球轨道 (HEO)") : QStringLiteral("High Earth Orbit");
 }
 
 void Satellite::update(const StelCore *core, const double JD, bool updateOrbit)

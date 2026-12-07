@@ -4,6 +4,7 @@ import { fileIo } from '@kit.CoreFileKit'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
 import { AstronomyCalendarEvent } from '../../state/AstronomyCalendarEvent'
 import { UI_RADIUS_PILL } from '../../common/ui/UiTokens'
+import { classifySatelliteArchetype, satelliteVisualProfile } from '../../form/SatelliteVisualRegistry'
 
 // 应用内卫星过境立体地球弹出卡片：
 // 1. 复刻深空黑圆角弹窗 + 超大细体实时倒计时 + 3D 正射球面地球 + 真实太阳晨昏线 + 夜间微光城市灯；
@@ -957,15 +958,62 @@ export struct SatellitePassAlertCard {
     return this.isZh() ? `星等 ${mag.toFixed(1)}` : `Mag ${mag.toFixed(1)}`
   }
 
+  private passCategoryBadge(): string {
+    const raw = (this.event?.target ?? '') + ' ' + (this.event?.title ?? '')
+    const arch = classifySatelliteArchetype(raw, this.event?.satCatalogId ?? '')
+    const zh = this.isZh()
+    if (arch === 'tiangong') return zh ? '中国 · 中国空间站' : 'China · Space Station'
+    if (arch === 'iss') return zh ? '多国 · 国际空间站' : 'Intl · Space Station'
+    if (arch === 'telescope') {
+      const upper = raw.toUpperCase()
+      if (upper.indexOf('HST') >= 0 || upper.indexOf('HUBBLE') >= 0 || raw.indexOf('哈勃') >= 0) {
+        return zh ? '美国 / 欧空局 · 空间望远镜' : 'US / ESA · Space Telescope'
+      }
+      return zh ? '空间望远镜' : 'Space Telescope'
+    }
+    const labelZh = satelliteVisualProfile(arch).categoryLabelZh
+    const upper = raw.toUpperCase()
+    let owner = ''
+    if (upper.indexOf('NOAA') >= 0 || upper.indexOf('STARLINK') >= 0 || upper.indexOf('LANDSAT') >= 0 ||
+      upper.indexOf('TERRA') >= 0 || upper.indexOf('AQUA') >= 0 || upper.indexOf('JPSS') >= 0) {
+      owner = zh ? '美国' : 'US'
+    } else if (upper.indexOf('FENGYUN') >= 0 || upper.indexOf('FY-') >= 0 || raw.indexOf('风云') >= 0 ||
+      upper.indexOf('BEIDOU') >= 0 || raw.indexOf('北斗') >= 0 || upper.indexOf('GAOFEN') >= 0 || raw.indexOf('高分') >= 0) {
+      owner = zh ? '中国' : 'China'
+    } else if (upper.indexOf('SENTINEL') >= 0 || upper.indexOf('METOP') >= 0 || upper.indexOf('GALILEO') >= 0) {
+      owner = zh ? '欧空局' : 'ESA'
+    } else if (upper.indexOf('HIMAWARI') >= 0 || upper.indexOf('ALOS') >= 0 || upper.indexOf('QZS') >= 0) {
+      owner = zh ? '日本' : 'Japan'
+    } else if (upper.indexOf('COSMOS') >= 0 || upper.indexOf('METEOR-M') >= 0 || upper.indexOf('GLONASS') >= 0) {
+      owner = zh ? '俄罗斯' : 'Russia'
+    }
+    if (!zh) {
+      const enMap: Record<string, string> = {
+        'weather': 'Weather Satellite', 'earth_obs': 'Earth Observation',
+        'navigation': 'Navigation', 'comms': 'Communications',
+        'science': 'Science & Tech', 'constellation': 'LEO Constellation',
+        'rocket': 'Rocket Body', 'debris': 'Orbital Debris', 'derelict': 'Derelict'
+      }
+      const enLabel = enMap[arch] ?? 'Satellite'
+      return owner.length > 0 ? (owner + ' · ' + enLabel) : enLabel
+    }
+    return owner.length > 0 ? (owner + ' · ' + labelZh) : labelZh
+  }
+
   build() {
     Column({ space: 0 }) {
-      // 顶部：居中卫星名 + 超大细体倒计时 + 右上角关闭圆钮
+      // 顶部：居中卫星名 + 归属/类型副标 + 超大细体倒计时 + 右上角关闭圆钮
       Stack({ alignContent: Alignment.TopEnd }) {
-        Column({ space: 4 }) {
+        Column({ space: 3 }) {
           Text(this.cleanSatelliteTitle())
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
-            .fontColor(this.c.isNight ? '#E89B8B' : 'rgba(232, 238, 248, 0.82)')
+            .fontColor(this.c.isNight ? '#E89B8B' : 'rgba(232, 238, 248, 0.88)')
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(this.passCategoryBadge())
+            .fontSize(10.5)
+            .fontColor(this.c.isNight ? '#C28276' : 'rgba(176, 194, 220, 0.78)')
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
           Text(this.countdownText())

@@ -13,6 +13,7 @@
         <file>satellites.json</file>
         <file>communications.json</file>
         <file>satellites.dat</file>
+        <file>satcat_meta.dat</file>
         <file>bt_comms_sat.png</file>
     </qresource>
 </RCC>

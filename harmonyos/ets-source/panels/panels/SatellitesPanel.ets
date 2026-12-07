@@ -12,7 +12,7 @@ import {
 } from '../../common/ui/ModalDialog'
 import { SatelliteStore } from '../../state/SatelliteStore'
 import { isCustomSatelliteSource, satelliteSourceHost, satelliteSourceLabel } from '../../state/SatelliteSourceText'
-import { classifySatelliteArchetype, satelliteVisualProfile } from '../../form/SatelliteVisualRegistry'
+import { SatelliteArchetype, classifySatelliteArchetype, satelliteVisualProfile } from '../../form/SatelliteVisualRegistry'
 import { satelliteIconResource } from '../../form/WidgetVisuals'
 
 // 卫星面板，对应 `activePanel === 'satellites'`。
@@ -587,6 +587,33 @@ export struct SatellitesPanel {
       .border({ width: 0.6, color: this.c.border }).borderRadius(UI_RADIUS_CARD)
   }
 
+  private itemArchetype(item: SatelliteListItem): SatelliteArchetype {
+    const raw = (item.craftArchetype ?? '').trim().toLowerCase()
+    if (raw === 'iss' || raw === 'tiangong' || raw === 'telescope' || raw === 'navigation' ||
+      raw === 'weather' || raw === 'earth_obs' || raw === 'comms' || raw === 'science' ||
+      raw === 'constellation' || raw === 'rocket' || raw === 'debris' || raw === 'derelict') {
+      return raw as SatelliteArchetype
+    }
+    return classifySatelliteArchetype(item.englishName + ' ' + item.name, item.id, this.satelliteStore.activeSatGroup)
+  }
+
+  private itemBadgeText(item: SatelliteListItem): string {
+    const nativeType = (item.craftType ?? '').trim()
+    if (nativeType.length > 0 && nativeType !== '人造卫星' && nativeType !== 'Satellite') {
+      return nativeType
+    }
+    return satelliteVisualProfile(this.itemArchetype(item)).categoryLabelZh
+  }
+
+  private itemSubtitleText(item: SatelliteListItem): string {
+    const parts: string[] = ['NORAD ' + item.id]
+    if (item.heightKm > 0) parts.push((this.isZh() ? '轨道 ' : 'Alt ') + item.heightKm.toFixed(0) + ' km')
+    const owner = (item.ownerShort ?? '').trim()
+    if (owner.length > 0) parts.push(owner)
+    if (item.englishName !== item.name) parts.push(item.englishName)
+    return parts.join(' · ')
+  }
+
   @Builder
   catalogContent() {
     Column({ space: 10 }) {
@@ -594,7 +621,7 @@ export struct SatellitesPanel {
       Row({ space: 6 }) {
         TextInput({
           text: this.satelliteStore.satQuery,
-          placeholder: this.isZh() ? '搜索空间站、卫星名称或 NORAD 编号' : 'Search station, satellite or NORAD ID'
+          placeholder: this.isZh() ? '搜索空间站、卫星、国家/地区或 NORAD 编号' : 'Search station, satellite, country or NORAD ID'
         })
           .height(38)
           .fontSize(13)
@@ -644,9 +671,9 @@ export struct SatellitesPanel {
                 Circle()
                   .width(38)
                   .height(38)
-                  .fill(satelliteVisualProfile(classifySatelliteArchetype(item.englishName + ' ' + item.name, item.id, this.satelliteStore.activeSatGroup)).glowHex)
+                  .fill(satelliteVisualProfile(this.itemArchetype(item)).glowHex)
                   .opacity(0.24)
-                Image(satelliteIconResource(classifySatelliteArchetype(item.englishName + ' ' + item.name, item.id, this.satelliteStore.activeSatGroup)))
+                Image(satelliteIconResource(this.itemArchetype(item)))
                   .width(26)
                   .height(26)
                   .objectFit(ImageFit.Contain)
@@ -664,9 +691,9 @@ export struct SatellitesPanel {
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .layoutWeight(1)
-                  Text(satelliteVisualProfile(classifySatelliteArchetype(item.englishName + ' ' + item.name, item.id, this.satelliteStore.activeSatGroup)).categoryLabelZh)
+                  Text(this.itemBadgeText(item))
                     .fontSize(10)
-                    .fontColor(satelliteVisualProfile(classifySatelliteArchetype(item.englishName + ' ' + item.name, item.id, this.satelliteStore.activeSatGroup)).accentHex)
+                    .fontColor(satelliteVisualProfile(this.itemArchetype(item)).accentHex)
                     .padding({ left: 7, right: 7, top: 2, bottom: 2 })
                     .backgroundColor(this.c.input)
                     .borderRadius(UI_RADIUS_PILL)
@@ -680,7 +707,7 @@ export struct SatellitesPanel {
                   }
                 }.width('100%').alignItems(VerticalAlign.Center)
 
-                Text('NORAD ' + item.id + (item.heightKm > 0 ? ' · 轨道 ' + item.heightKm.toFixed(0) + ' km' : '') + (item.englishName !== item.name ? (' · ' + item.englishName) : ''))
+                Text(this.itemSubtitleText(item))
                   .fontSize(11)
                   .fontColor(this.c.sub)
                   .maxLines(1)

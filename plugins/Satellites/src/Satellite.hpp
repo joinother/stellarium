@@ -192,8 +192,47 @@ public:
 		IconCategoryCount = 8
 	};
 
+	//! 10+ fine-grained spacecraft categories for badges, catalog list & detail inspector.
+	enum CraftType
+	{
+		CraftGeneric       = 0,
+		CraftStation       = 1,
+		CraftTelescope     = 2,
+		CraftNavigation    = 3,
+		CraftWeather       = 4,
+		CraftEarthObs      = 5,
+		CraftConstellation = 6,
+		CraftComms         = 7,
+		CraftScience       = 8,
+		CraftRocketBody    = 9,
+		CraftDebris        = 10,
+		CraftDerelict      = 11
+	};
+
+	struct SatcatEntry
+	{
+		QString ownerCode;
+		QString launchSiteCode;
+		QString objectType;   // PAY / R/B / DEB / UNK
+		QString launchDate;   // YYYY-MM-DD
+		QString opsStatus;    // + / - / P / B / S / X / D / ?
+	};
+
+	static QHash<int, SatcatEntry> satcatMeta;
+	static QString localizedOwnerName(const QString& code, bool zh, bool shortForm = false);
+	static QString localizedLaunchSiteName(const QString& code, bool zh);
+
 	IconCategory getIconCategory() const { return iconCategory; }
+	CraftType getCraftType() const { return craftType; }
 	bool isDebrisOrRocketBody() const { return iconCategory == IconRocketBody || iconCategory == IconDebris; }
+	bool isChineseSpacecraft() const;
+	QString getOwnerCode() const { return ownerCode; }
+	QString getOwnerLabel(bool zh) const { return localizedOwnerName(ownerCode, zh, false); }
+	QString getOwnerShortLabel(bool zh) const { return localizedOwnerName(ownerCode, zh, true); }
+	QString getLaunchSiteLabel(bool zh) const { return localizedLaunchSiteName(launchSiteCode, zh); }
+	QString getCraftTypeLabel(bool zh) const;
+	QString getCraftArchetypeKey() const;
+	QString getOrbitRegimeLabel(bool zh) const;
 	void recomputeIconCategory();
 	Q_ENUM(OptStatus)
 
@@ -216,10 +255,7 @@ public:
 	{
 		return N_("artificial satellite");
 	}
-	QString getObjectTypeI18n(void) const override
-	{
-		return q_(getObjectType());
-	}
+	QString getObjectTypeI18n(void) const override;
 
 	QString getID(void) const override
 	{
@@ -504,6 +540,10 @@ private:
 	bool isISS;
 	bool isStarlink;
 	IconCategory iconCategory = IconGeneric;
+	CraftType craftType = CraftGeneric;
+	QString ownerCode;
+	QString launchSiteCode;
+	QString satcatObjectType;
 	QString stationComplexId;
 	QString stationComplexName;
 	QString stationComplexParentId;

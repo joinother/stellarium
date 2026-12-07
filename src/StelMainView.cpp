@@ -5157,6 +5157,10 @@ QJsonObject selectedObjectJson(StelCore* core = nullptr, bool includeDetails = f
 						.arg(stationComplexInfo.value(QStringLiteral("memberCount")).toInt());
 					appendField(QStringLiteral("stationComplex"), QStringLiteral("satellite"), complexSummary);
 				}
+				appendText(QStringLiteral("owner"), QStringLiteral("satellite"), QStringLiteral("owner"));
+				appendText(QStringLiteral("craftType"), QStringLiteral("satellite"), QStringLiteral("craft-type"));
+				appendText(QStringLiteral("orbitRegime"), QStringLiteral("satellite"), QStringLiteral("orbit-regime"));
+				appendText(QStringLiteral("launchSite"), QStringLiteral("satellite"), QStringLiteral("launch-site"));
 				appendText(QStringLiteral("deployedFrom"), QStringLiteral("satellite"), QStringLiteral("deployed-from"));
 				appendText(QStringLiteral("deploymentDate"), QStringLiteral("satellite"), QStringLiteral("deployment-date"));
 				appendLocalizedText(QStringLiteral("description"), QStringLiteral("satellite"), QStringLiteral("description"));
@@ -21824,7 +21828,12 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			StelCore* core = StelApp::getInstance().getCore();
 			QJsonObject s;
 			QJsonArray groups;
-			for (const QString& g : sats->getGroupIdList()) groups.append(g);
+			groups.append(QStringLiteral("china"));
+			for (const QString& g : sats->getGroupIdList())
+			{
+				if (g != QLatin1String("china"))
+					groups.append(g);
+			}
 			s["groups"] = groups;
 			s["labels"] = sats->getFlagLabelsVisible();
 			s["orbitLines"] = sats->getFlagOrbitLines();
