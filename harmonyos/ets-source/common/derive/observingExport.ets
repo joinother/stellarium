@@ -22,6 +22,8 @@ export interface ObservingImportResult {
   records: ObservingTargetRecord[]
   heroKey: string
   skipped: number
+  // 文件含我们的 records 块时才支持“完整观测记录”导入；桌面/QR 只能导入目标。
+  hasRecordsBlock: boolean
 }
 
 function exportPadTwo(value: number): string {
@@ -71,6 +73,12 @@ function portableRecord(record: ObservingTargetRecord): Record<string, Object> {
   raw['observedTimeZone'] = record.observedTimeZone
   raw['observedJd'] = record.observedJd
   raw['observedTimeMode'] = record.observedTimeMode
+  raw['hasObservedLocation'] = record.hasObservedLocation
+  raw['observedLatitude'] = record.observedLatitude
+  raw['observedLongitude'] = record.observedLongitude
+  raw['observedAltitude'] = record.observedAltitude
+  raw['observedLocationName'] = record.observedLocationName
+  raw['observedPlanet'] = record.observedPlanet
   raw['notes'] = record.notes
   raw['addedAt'] = record.addedAt
   raw['heroImagePath'] = ''
@@ -182,7 +190,7 @@ function rawObject(raw: Record<string, Object>, key: string): Record<string, Obj
 
 // 桌面兼容块 / 纯桌面 .sol/.ol/.json 的对象 → 本地记录。
 function importDesktopObjects(list: Record<string, Object>): ObservingImportResult {
-  const result: ObservingImportResult = { ok: true, error: '', records: [], heroKey: '', skipped: 0 }
+  const result: ObservingImportResult = { ok: true, error: '', records: [], heroKey: '', skipped: 0, hasRecordsBlock: false }
   const rawObjects = list['objects']
   if (!Array.isArray(rawObjects)) return result
   let sequence = 0
@@ -236,6 +244,12 @@ function importDesktopObjects(list: Record<string, Object>): ObservingImportResu
         observedTimeZone: '',
         observedJd: -1,
         observedTimeMode: 'live',
+        hasObservedLocation: false,
+        observedLatitude: 0,
+        observedLongitude: 0,
+        observedAltitude: 0,
+        observedLocationName: '',
+        observedPlanet: '',
         notes: '',
         addedAt: Date.now(),
         heroImagePath: ''
@@ -267,6 +281,12 @@ function importDesktopObjects(list: Record<string, Object>): ObservingImportResu
       observedTimeZone: '',
       observedJd: -1,
       observedTimeMode: 'live',
+      hasObservedLocation: false,
+      observedLatitude: 0,
+      observedLongitude: 0,
+      observedAltitude: 0,
+      observedLocationName: '',
+      observedPlanet: '',
       notes: '',
       addedAt: Date.now(),
       heroImagePath: ''
@@ -295,7 +315,7 @@ function firstDesktopList(container: Record<string, Object>): Record<string, Obj
 // ① 我们的 format → records；② stellariumCompatible → 逆映射；
 // ③ 顶层 observingLists（桌面 .sol/.ol/.json）→ 逆映射；④ 其余报错。
 export function parseObservingImportText(text: string): ObservingImportResult {
-  const empty: ObservingImportResult = { ok: false, error: 'unrecognized', records: [], heroKey: '', skipped: 0 }
+  const empty: ObservingImportResult = { ok: false, error: 'unrecognized', records: [], heroKey: '', skipped: 0, hasRecordsBlock: false }
   const trimmed = text.trim()
   if (isObservingShareLink(trimmed)) {
     return parseObservingShareLink(trimmed)
@@ -313,10 +333,10 @@ export function parseObservingImportText(text: string): ObservingImportResult {
     const versionRaw = payload['formatVersion']
     const version = typeof versionRaw === 'number' ? versionRaw : OBSERVING_EXPORT_VERSION
     if (version > OBSERVING_EXPORT_VERSION) {
-      return { ok: false, error: 'newer_version', records: [], heroKey: '', skipped: 0 }
+      return { ok: false, error: 'newer_version', records: [], heroKey: '', skipped: 0, hasRecordsBlock: false }
     }
     const rawRecords = payload['records']
-    const result: ObservingImportResult = { ok: true, error: '', records: [], heroKey: '', skipped: 0 }
+    const result: ObservingImportResult = { ok: true, error: '', records: [], heroKey: '', skipped: 0, hasRecordsBlock: true }
     if (Array.isArray(rawRecords)) {
       for (const item of rawRecords as Object[]) {
         if (item === null || typeof item !== 'object') {
@@ -380,6 +400,12 @@ export function mergeImportedRecords(local: ObservingTargetRecord[],
       observedTimeZone: base.observedAt >= 0 ? base.observedTimeZone : incoming.observedTimeZone,
       observedJd: base.observedAt >= 0 ? base.observedJd : incoming.observedJd,
       observedTimeMode: base.observedAt >= 0 ? base.observedTimeMode : incoming.observedTimeMode,
+      hasObservedLocation: base.observedAt >= 0 ? base.hasObservedLocation : incoming.hasObservedLocation,
+      observedLatitude: base.observedAt >= 0 ? base.observedLatitude : incoming.observedLatitude,
+      observedLongitude: base.observedAt >= 0 ? base.observedLongitude : incoming.observedLongitude,
+      observedAltitude: base.observedAt >= 0 ? base.observedAltitude : incoming.observedAltitude,
+      observedLocationName: base.observedAt >= 0 ? base.observedLocationName : incoming.observedLocationName,
+      observedPlanet: base.observedAt >= 0 ? base.observedPlanet : incoming.observedPlanet,
       notes: base.notes.length > 0 ? base.notes : incoming.notes,
       addedAt: base.addedAt > 0 ? base.addedAt : incoming.addedAt,
       heroImagePath: base.heroImagePath
@@ -544,7 +570,7 @@ function extractQueryParam(uri: string, key: string): string {
 }
 
 function parseObservingShareLink(uri: string): ObservingImportResult {
-  const empty: ObservingImportResult = { ok: false, error: 'unrecognized', records: [], heroKey: '', skipped: 0 }
+  const empty: ObservingImportResult = { ok: false, error: 'unrecognized', records: [], heroKey: '', skipped: 0, hasRecordsBlock: false }
   const encoded = extractQueryParam(uri, 'd')
   if (encoded.length === 0) return empty
   const decoded = decodeBase64UrlUtf8(encoded)
@@ -560,7 +586,7 @@ function parseObservingShareLink(uri: string): ObservingImportResult {
   const versionRaw = payload['v']
   const version = typeof versionRaw === 'number' ? versionRaw : 1
   if (version > 1) {
-    return { ok: false, error: 'newer_version', records: [], heroKey: '', skipped: 0 }
+    return { ok: false, error: 'newer_version', records: [], heroKey: '', skipped: 0, hasRecordsBlock: false }
   }
   const rawItems = payload['o']
   if (!Array.isArray(rawItems)) return empty

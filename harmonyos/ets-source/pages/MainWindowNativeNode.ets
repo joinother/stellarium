@@ -70,7 +70,7 @@ import { gyroRotateAboutAxis, gyroMultiplyQuaternions, gyroFilterDeviceVector, g
 import { dateToJD, jdToLocalTimeText, graphModeLabel, graphStartOptionLabel, planetMetricUnit, planetPairBodyName, phenomenonCaption, hecPointColor, hecLayoutPositions, hecPointLeft, hecPointTop, messierNumberOf, minorPlanetNumberOf, fmtDegMin, clamp, distance } from '../common/derive/astro'
 import { resourceText, describeDecodeError, zhNameOf, zhType, planetZh, sensZh, scriptZh, scriptDesc, pluginZh, pluginDesc, pluginHostName, pluginFeatureRoute, approximateTimeZoneDisplay, panelTitleFor, celestialTitle, quickLocationLabel } from '../common/derive/labels'
 import { isSafeSkyCultureArtPath, cleanSkyCultureDescription, cleanSkyCultureNarration, isCliPanelName, formatRate, configDitheringLabel, isRecordable } from '../common/derive/skycult'
-import { formatObservedFullDateTime, formatObservedTime, formatObservedTimeForShare, selectObservingShareTargets } from '../common/derive/observing'
+import { formatObservedFullDateTime, formatObservedTime, formatObservedTimeForShare, latestObservedRecordWithLocation, observedStateJd, selectObservingShareTargets, stripObservedRecordState } from '../common/derive/observing'
 import {
   buildObservingCopyText, buildObservingExportJson, mergeImportedRecords,
   observingExportFileName, parseObservingImportText, ObservingImportResult
@@ -3118,6 +3118,40 @@ export struct WindowNativeNode {
         this.obsListStore.setNotes(key, notes.trim())
         return
       }
+      if (commandName === 'importObservingLog') {
+        // CLI 测试入口：{ text, strategy: 'merge'|'replace', content: 'targets'|'full' }
+        try {
+          const parsed = JSON.parse(String(event['payload'] ?? '')) as Record<string, Object>
+          const text = parsed['text'] !== undefined && parsed['text'] !== null ? String(parsed['text']) : ''
+          const strategy = parsed['strategy'] !== undefined && parsed['strategy'] !== null
+            ? String(parsed['strategy']).trim() : 'merge'
+          const content = parsed['content'] !== undefined && parsed['content'] !== null
+            ? String(parsed['content']).trim() : 'targets'
+          if (text.length === 0 || (strategy !== 'merge' && strategy !== 'replace') ||
+            (content !== 'targets' && content !== 'full')) return
+          if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
+          this.applyObservingImportText(text, strategy, content)
+        } catch (_e) {
+          return
+        }
+        return
+      }
+      if (commandName === 'jumpToObservedState') {
+        const key = String(event['payload'] ?? '').trim()
+        if (key.length === 0) return
+        const record = this.obsListStore.recordByKey(key)
+        if (record === null || record.observedAt < 0) return
+        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
+        this.jumpToObservedState(record)
+        return
+      }
+      if (commandName === 'removeObservingTarget') {
+        const key = String(event['payload'] ?? '').trim()
+        if (key.length === 0 || this.obsListStore.recordByKey(key) === null) return
+        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
+        this.removeObservingTarget(key)
+        return
+      }
       if (commandName === 'clearObservingTimestamps') {
         if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
         this.clearObservingTimestamps()
@@ -3228,6 +3262,18 @@ export struct WindowNativeNode {
       }
       if (commandName === 'refreshSatelliteCatalog' || commandName === 'importSatelliteTle') {
         this.satelliteStore.loadSatellites(true, true)
+      }
+      if (commandName === 'applyObserverLocation') {
+        // UI 命令：name|lat|lon|alt；经 LocationController 同步面板状态与持久化位置。
+        const parts = String(event['payload'] ?? '').split('|')
+        if (parts.length < 4) return
+        const latitude = Number(parts[1])
+        const longitude = Number(parts[2])
+        const altitude = Number(parts[3])
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !Number.isFinite(altitude)) return
+        const name = parts[0].trim().length > 0 ? parts[0].trim() : I18n.t('m_current_location')
+        this.locationCtl().setLocation(name, latitude, longitude, altitude, 'Earth')
+        return
       }
       if (commandName === 'setLocationMapProvider') {
         this.locationCtl().setLocationMapProvider(String(event['payload'] ?? '').trim())
@@ -10989,6 +11035,50 @@ export struct WindowNativeNode {
     this.searchObject(record.englishName.length > 0 ? record.englishName : record.key)
   }
 
+  // 应用记录中的观测地点；无地点/非法坐标时直接继续后续动作。
+  private applyObservedLocation(record: ObservingTargetRecord, after: () => void): void {
+    if (!record.hasObservedLocation || !Number.isFinite(record.observedLatitude) ||
+      !Number.isFinite(record.observedLongitude) || !Number.isFinite(record.observedAltitude) ||
+      record.observedLatitude < -90 || record.observedLatitude > 90 ||
+      record.observedLongitude < -180 || record.observedLongitude > 180) {
+      after()
+      return
+    }
+    const name = record.observedLocationName.length > 0 ? record.observedLocationName : I18n.t('m_current_location')
+    const planet = record.observedPlanet.length > 0 ? record.observedPlanet : 'Earth'
+    this.locationCtl().setLocation(name, record.observedLatitude, record.observedLongitude,
+      record.observedAltitude, planet, true, 'named', after)
+  }
+
+  // 回到观测时：观测地点 + 记录时刻 + 选中并居中目标。
+  private jumpToObservedState(record: ObservingTargetRecord): void {
+    if (record.observedAt < 0) return
+    const jd = observedStateJd(record)
+    const finish = (): void => {
+      if (jd > 0) {
+        this.callNativeWhenReady('setJD', jd.toString(), () => {
+          this.refreshDockClock()
+          this.centerObservingRecord(record)
+          this.flashHint(I18n.format('obs_jump_state_done', [this.observingShareName(record)]))
+        })
+        return
+      }
+      this.centerObservingRecord(record)
+      this.flashHint(I18n.format('obs_jump_state_done', [this.observingShareName(record)]))
+    }
+    this.applyObservedLocation(record, finish)
+  }
+
+  // 完整记录导入后跳转到最新的观测地点，并居中该条记录的目标。
+  private jumpToImportedObservation(records: ObservingTargetRecord[]): void {
+    const latest = latestObservedRecordWithLocation(records)
+    if (latest === null) return
+    this.applyObservedLocation(latest, () => {
+      this.centerObservingRecord(latest)
+      this.flashHint(I18n.format('obs_import_jumped', [this.observingShareName(latest)]))
+    })
+  }
+
   private newCustomObservingKey(): string {
     return 'custom:' + Date.now().toString(36) + Math.floor(Math.random() * 1679616).toString(36)
   }
@@ -11043,6 +11133,12 @@ export struct WindowNativeNode {
           observedTimeZone: '',
           observedJd: -1,
           observedTimeMode: 'live',
+          hasObservedLocation: false,
+          observedLatitude: 0,
+          observedLongitude: 0,
+          observedAltitude: 0,
+          observedLocationName: '',
+          observedPlanet: '',
           notes: input.notes,
           addedAt: Date.now(),
           heroImagePath: ''
@@ -11186,7 +11282,8 @@ export struct WindowNativeNode {
   }
 
   // 导入 JSON：格式检测与对象逆映射在纯函数，宿主负责 picker/扫码、合并策略与提示。
-  private applyObservingImportText(text: string, mode: string): void {
+  // content = 'targets'（仅目标）| 'full'（完整记录，含观测地点/时间/备注）。
+  private applyObservingImportText(text: string, strategy: string, content: string): void {
     let parsed: ObservingImportResult
     try {
       parsed = parseObservingImportText(text)
@@ -11198,31 +11295,47 @@ export struct WindowNativeNode {
       this.flashHint(parsed.error === 'newer_version' ? I18n.t('obs_import_newer') : I18n.t('obs_import_failed'))
       return
     }
+    const fullRequested = content === 'full'
+    const fullAvailable = parsed.hasRecordsBlock
+    const targetsOnly = !fullRequested || !fullAvailable
+    const incoming = targetsOnly
+      ? parsed.records.map((record: ObservingTargetRecord) => stripObservedRecordState(record))
+      : parsed.records
+    const importedHeroKey = targetsOnly ? '' : parsed.heroKey
     this.flashHint(I18n.t('obs_import_resolving'))
-    this.observingListCtl().resolveImportedRecords(parsed.records,
+    this.observingListCtl().resolveImportedRecords(incoming,
       (imported: ObservingTargetRecord[], _resolvedCount: number, skippedByResolver: number) => {
         try {
-          if (mode === 'replace') {
-            const heroKey = parsed.heroKey.length > 0 && imported.some((record: ObservingTargetRecord) =>
-              record.key === parsed.heroKey) ? parsed.heroKey : ''
+          if (strategy === 'replace') {
+            const heroKey = importedHeroKey.length > 0 && imported.some((record: ObservingTargetRecord) =>
+              record.key === importedHeroKey) ? importedHeroKey : ''
             this.obsListStore.replaceAll(imported, heroKey)
           } else {
             const merged = mergeImportedRecords(this.obsListStore.records, imported)
             const currentHero = this.obsListStore.heroKey
             const heroExists = currentHero.length > 0 && merged.some((record: ObservingTargetRecord) =>
               record.key === currentHero)
-            this.obsListStore.replaceAll(merged, heroExists ? currentHero : parsed.heroKey)
+            this.obsListStore.replaceAll(merged, heroExists ? currentHero : importedHeroKey)
           }
           const skipped = parsed.skipped + skippedByResolver
           const suffix = skipped > 0 ? '，' + I18n.format('obs_import_skipped', [skipped.toString()]) : ''
           this.flashHint(I18n.format('obs_imported', [imported.length.toString()]) + suffix)
+          if (fullRequested && !fullAvailable) {
+            this.flashHint(I18n.t('obs_import_full_unavailable'))
+          } else if (!targetsOnly) {
+            // 合并时本地已观测记录会保留本地地点/时间；跳转以最终落库的记录为准。
+            const importedKeys = new Set<string>(imported.map((record: ObservingTargetRecord) => record.key))
+            const landed = this.obsListStore.records.filter((record: ObservingTargetRecord) =>
+              importedKeys.has(record.key))
+            this.jumpToImportedObservation(landed)
+          }
         } catch (_e) {
           this.flashHint(I18n.t('obs_import_failed'))
         }
       })
   }
 
-  private importObservingJsonFromFile(mode: string): void {
+  private importObservingJsonFromFile(strategy: string, content: string): void {
     this.hostMediaPort.pickDocumentToDir('observing-imports',
       ['JSON|.json', 'Stellarium 观测列表|.sol', 'Stellarium 观测列表|.ol'], 'observing-log.json')
       .then((result: MediaImportResult) => {
@@ -11230,7 +11343,7 @@ export struct WindowNativeNode {
         try {
           const text = this.hostMediaPort.readTextFile(result.path, 1048576, 'observing list')
           this.hostMediaPort.deleteFile(result.path)
-          this.applyObservingImportText(text, mode)
+          this.applyObservingImportText(text, strategy, content)
         } catch (_e) {
           this.flashHint(I18n.t('obs_import_failed'))
         }
@@ -11238,7 +11351,7 @@ export struct WindowNativeNode {
   }
 
   // 扫码导入：系统 ScanKit 默认 UI，扫分享卡二维码后复用同一 JSON 解析/合并管线。
-  private scanObservingImportQr(mode: string): void {
+  private scanObservingImportQr(strategy: string, content: string): void {
     this.requestCameraPermission().then((granted: boolean) => {
       if (!granted) {
         this.flashHint(I18n.t('obs_import_permission_denied'))
@@ -11254,7 +11367,7 @@ export struct WindowNativeNode {
               this.flashHint(I18n.t('obs_import_scan_failed'))
               return
             }
-            this.applyObservingImportText(text, mode)
+            this.applyObservingImportText(text, strategy, content)
           })
           .catch((error: BusinessError) => {
             if (error.code === 1000500002) {
@@ -11346,6 +11459,11 @@ export struct WindowNativeNode {
       if (r.ok !== true) return
       const timeZone = r.timeZone !== undefined && r.timeZone !== null ? String(r.timeZone) : ''
       if (timeZone.length > 0) this.obsListStore.setObservedTimeZone(key, observedAt, timeZone)
+      // 记录观测时的观测地点，供“回到观测时”和完整记录导入后跳转。
+      this.obsListStore.setObservedLocation(key, observedAt,
+        Number(r.latitude), Number(r.longitude), Number(r.altitude),
+        r.name !== undefined && r.name !== null ? String(r.name) : '',
+        r.planet !== undefined && r.planet !== null ? String(r.planet) : 'Earth')
     })
   }
 
@@ -15339,6 +15457,7 @@ export struct WindowNativeNode {
         onAddTarget: (target: WutTarget) => { this.addWutTargetToObservingList(target) },
         onRemoveTarget: (key: string) => { this.removeObservingTarget(key) },
         onCenterRecord: (record: ObservingTargetRecord) => { this.centerObservingRecord(record) },
+        onJumpObserved: (record: ObservingTargetRecord) => { this.jumpToObservedState(record) },
         onToggleObserved: (key: string, observed: boolean, timestamp: number) => {
           this.markObservingTargetObserved(key, observed, timestamp)
         },
@@ -15346,8 +15465,8 @@ export struct WindowNativeNode {
         onClearObservedTimes: () => { this.clearObservingTimestamps() },
         onCopyList: () => { this.copyObservingList() },
         onExportJson: () => { this.exportObservingJsonToUser() },
-        onImportJson: (mode: string) => { this.importObservingJsonFromFile(mode) },
-        onScanImport: (mode: string) => { this.scanObservingImportQr(mode) },
+        onImportJson: (strategy: string, content: string) => { this.importObservingJsonFromFile(strategy, content) },
+        onScanImport: (strategy: string, content: string) => { this.scanObservingImportQr(strategy, content) },
         onSetTab: (tab: string) => { this.obsListStore.setActiveTab(tab) },
         onSetHero: (key: string) => {
           this.obsListStore.setHeroKey(key)

@@ -393,7 +393,9 @@ export default class QAbility extends UIAbility {
     if (commandName === 'setObjectModelView') return true;
     if (commandName === 'setObservingTab' || commandName === 'setObservingTargetObserved' ||
       commandName === 'clearObservingTimestamps' || commandName === 'addObservingCustomTarget' ||
-      commandName === 'setObservingHero' || commandName === 'setObservingNotes') return true;
+      commandName === 'setObservingHero' || commandName === 'setObservingNotes' ||
+      commandName === 'importObservingLog' || commandName === 'jumpToObservedState' ||
+      commandName === 'removeObservingTarget' || commandName === 'applyObserverLocation') return true;
     if (commandName === 'setOcularsTab' || commandName === 'setOcularsScroll' ||
       commandName === 'openOcularEquipmentEditor' || commandName === 'closeOcularEquipmentEditor') return true;
     return commandName === 'openUiPanel' || commandName === 'openPluginFeature' || commandName === 'closeUiPanel' || commandName === 'backUiPanel' ||
@@ -846,6 +848,39 @@ export default class QAbility extends UIAbility {
         if (parts.length < 3 || parts.length > 4 || parts[0].trim().length === 0 ||
           (parts.length === 4 && !['j2000', 'date', 'hourangle'].includes(parts[3].trim()))) {
           this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected name|ra|dec[|j2000|date|hourangle]' }));
+          return;
+        }
+      }
+      if (request.commandName === 'importObservingLog') {
+        try {
+          const payload = JSON.parse(value) as Record<string, Object>;
+          const text = payload['text'] !== undefined && payload['text'] !== null ? String(payload['text']) : ''
+          const strategy = payload['strategy'] !== undefined && payload['strategy'] !== null
+            ? String(payload['strategy']) : 'merge';
+          const content = payload['content'] !== undefined && payload['content'] !== null
+            ? String(payload['content']) : 'targets';
+          if (text.length === 0 || (strategy !== 'merge' && strategy !== 'replace') ||
+            (content !== 'targets' && content !== 'full')) {
+            this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected {text, strategy: merge|replace, content: targets|full}' }));
+            return;
+          }
+        } catch (_e) {
+          this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'invalid import JSON payload' }));
+          return;
+        }
+        // Do not echo the (possibly large) document in the accepted response.
+        this.finishCliRequest(request, JSON.stringify({ ok: true, accepted: true }));
+        return;
+      }
+      if (request.commandName === 'jumpToObservedState' && value.length === 0) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'record key is required' }));
+        return;
+      }
+      if (request.commandName === 'applyObserverLocation') {
+        const parts = value.split('|');
+        if (parts.length !== 4 || !Number.isFinite(Number(parts[1])) || !Number.isFinite(Number(parts[2])) ||
+          !Number.isFinite(Number(parts[3]))) {
+          this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected name|lat|lon|alt' }));
           return;
         }
       }

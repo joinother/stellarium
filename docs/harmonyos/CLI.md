@@ -5,15 +5,19 @@
 观测列表面板升级为双页签与记录模型。以下为 UI 语义命令（`QAbility.isUiCliCommand` 白名单 + 宿主张开/更新面板状态）；状态由宿主发布到 AppStorage `stellariumObservingListState`。
 
 - `setObservingTab list|tonight`：切换「观测列表 / 今晚推荐」页签；面板未打开时先打开。
-- `setObservingTargetObserved key|0|1|<epochMs>`：撤销 / 标记为已观测 / 以指定时间戳标记。标记后宿主 best-effort 补写模拟时间 `observedJd`、模式 `observedTimeMode`（由 `getSimulationTime.isTimeNow` 判定 `live`/`simulated`）与地点时区 `observedTimeZone`；桥不可达时保持 `-1`/`live`/`''`，不阻塞标记。key 含 `|` 时按最后一个 `|` 分割。
+- `setObservingTargetObserved key|0|1|<epochMs>`：撤销 / 标记为已观测 / 以指定时间戳标记。标记后宿主 best-effort 补写模拟时间 `observedJd`、模式 `observedTimeMode`（由 `getSimulationTime.isTimeNow` 判定 `live`/`simulated`）、地点时区 `observedTimeZone` 以及观测地点 `hasObservedLocation/observedLatitude/observedLongitude/observedAltitude/observedLocationName/observedPlanet`；桥不可达时保持 `-1`/`live`/`''`/`false`，不阻塞标记。key 含 `|` 时按最后一个 `|` 分割。
 - `clearObservingTimestamps`：清空全部记录时间（列表、备注、配图保留；`heroKey` 保留，分享时回退自动主目标）。
 - `addObservingCustomTarget name|ra|dec[|mode]`：新增自定义目标；`mode` ∈ `j2000`（默认）/`date`/`hourangle`，`ra`/`dec` 支持十进制、冒号、`5h35m17s`/`-5d23m28s`、空格分隔。名称中的 `|` 不受支持（按分隔符拒绝）。`date`/`hourangle` 由桥命令 `convertCoords` 换算为 J2000；桥不可达时新增失败并提示。
 - `setObservingHero key`：指定分享图主目标；空字符串 = 自动（最早有效观测时间）。
 - `setObservingNotes key|notes`：为任意记录（已知/自定义、已观测/未观测）设置观测备注；按**第一个** `|` 分割，备注可含 `|`。复杂文本可用 JSON：`--payload-json '{"key":"M 31","notes":"..."}'`。空备注表示清除。
-- `getObservingListState` 的 records 摘要新增 `notes`，可直接断言备注是否落地。
+- `getObservingListState` 的 records 摘要新增 `notes` 与观测地点字段，可直接断言备注/地点是否落地。
+- `jumpToObservedState key`：回到该已观测记录的观测地点与记录时刻，并选中居中目标；旧记录缺地点时仅恢复时刻/居中。
+- `removeObservingTarget key`：按 key 删除记录（含配图清理），供自动化清理测试数据。
+- `importObservingLog`（JSON payload）：`{text, strategy:'merge'|'replace', content:'targets'|'full'}`，走与 UI 相同的解析、方式选择、合并/替换与完整记录导入后跳转逻辑。
+- `applyObserverLocation name|lat|lon|alt`：经 `LocationController` 应用观测地点（同步位置面板状态并持久化），供自动化恢复测试前的观测点。
 - `exportObservingShareCard`：渲染 1080×2160 PNG 到 `cacheDir/observing-share/observing-share.png`（不弹分享面板），回包 `{ok, requestId, path, bytes}`；无已观测记录或渲染失败返回 `ok:false/error`。冷启动后立即导出可能等待引擎/天图，建议 `--timeout 60000`；宿主 35s 看门狗，QAbility 轮询 40s。
-- `getObservingListState`：只读回读 `{ok, activeTab, total, observedCount, heroKey, records:[{key,displayName,notes,observedAt,observedAtOffsetMinutes,observedJd,observedTimeMode,coordSource,magnitude,constellation}]}`。
-- 导入入口：`···` 菜单「导入观测列表」与列表页可见的「导入」按钮均先弹出来源单（文件 / 扫码 / 取消）。扫码使用 `@kit.ScanKit` 的 `scanBarcode.startScanForResult` 读取 QR，再与文件导入共用解析/合并逻辑；首次使用时申请 `ohos.permission.CAMERA`，拒绝或取消不会修改现有列表。
+- `getObservingListState`：只读回读 `{ok, activeTab, total, observedCount, heroKey, records:[{key,displayName,notes,observedAt,observedAtOffsetMinutes,observedJd,observedTimeMode,hasObservedLocation,observedLatitude,observedLongitude,observedAltitude,observedLocationName,observedPlanet,coordSource,magnitude,constellation}]}`。
+- 导入入口：`···` 菜单「导入观测列表」与列表页可见的「导入」按钮均先弹出来源单（文件 / 扫码 / 取消），选择来源后再询问导入方式（`仅导入观测目标列表` / `完整观测记录`），最后选择合并策略。扫码使用 `@kit.ScanKit` 的 `scanBarcode.startScanForResult` 读取 QR，再与文件导入共用解析/合并逻辑；首次使用时申请 `ohos.permission.CAMERA`，拒绝或取消不会修改现有列表。完整记录导入完成后会把星图移到最新观测记录的观测地点并居中其目标。
 - 观测列表持久化负载由 `string[]` 升级为 `{version:1, records:[...], heroKey:''}`，Preferences 键仍为 `observingList`；旧数组首次读取时自动迁移并写回。记录字段与迁移规则见 `specs/OBSERVING-LIST-RECORD-SHARE.md` §3。
 
 桥命令：

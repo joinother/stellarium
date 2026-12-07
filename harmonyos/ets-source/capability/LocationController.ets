@@ -407,10 +407,17 @@ export class LocationController {
   }
 
   setLocation(name: string, latitude: number, longitude: number, altitude: number,
-    planet: string = 'Earth', silent: boolean = false, source: string = 'named'): void {
-    if (this.sessionToolStore.observerPlanetPending) return
+    planet: string = 'Earth', silent: boolean = false, source: string = 'named',
+    onComplete?: () => void): void {
+    if (this.sessionToolStore.observerPlanetPending) {
+      if (onComplete !== undefined) onComplete()
+      return
+    }
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !Number.isFinite(altitude) ||
-      latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return
+      latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+      if (onComplete !== undefined) onComplete()
+      return
+    }
     const targetPlanet = planet.length > 0 ? planet : 'Earth'
     const isPlanetChange = targetPlanet !== this.sessionToolStore.observerPlanet
     if (source !== 'gps') {
@@ -440,6 +447,7 @@ export class LocationController {
           this.hooks.flashHint(I18n.t('loc_apply_failed'))
         }
         this.hooks.loadObserverInfo()
+        if (onComplete !== undefined) onComplete()
         return
       }
       const appliedName = response.locationName ?? name
@@ -457,6 +465,7 @@ export class LocationController {
         this.locationStore.recordRecentLocation(appliedName, appliedLat, appliedLon, appliedAlt, appliedPlanet)
         this.hooks.flashHint(I18n.t('i0073').replace('%s', this.pickerStore.locationDisplayName(appliedName)))
       }
+      if (onComplete !== undefined) onComplete()
     }
     this.port.requestWhenReady('setObserverPlanet',
       `${targetPlanet}|${latitude}|${longitude}|${Math.round(normalizedAltitude)}|${name.replace(/\|/g, ' ')}`,

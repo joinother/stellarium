@@ -1,5 +1,25 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-07] 观测记录导入方式与观测时一键跳转
+
+- **修改文件：** `harmonyos/ets-source/common/types/StellariumTypes.ets`、`common/derive/observing.ets`、`common/derive/observingExport.ets`、`common/derive/skycult.ets`、`state/ObservingListStore.ets`、`capability/LocationController.ets`、`capability/I18n.ets`、`panels/panels/ObservingPanel.ets`、`pages/MainWindowNativeNode.ets`、`qability/QAbility.ets`、`scripts/test-ohos-observing-list.mjs`、`scripts/test-ohos-observing-share-controller.mjs`、`docs/harmonyos/CLI.md`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/json/ui-contract-baseline.json`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 观测记录新增标记时的观测地点快照字段（`hasObservedLocation/observedLatitude/observedLongitude/observedAltitude/observedLocationName/observedPlanet`）；`setObserved` 标记后由 `getObserverInfo` best-effort 补写，撤销/清空时一并清除。解析、克隆、合并、JSON 导出均携带这些字段（`formatVersion` 仍为 2，向后兼容增量）。
+  2. 导入流程在来源选择（文件/扫码）与合并策略之间新增“导入方式”：`仅导入观测目标列表`（清除时间/地点/备注/配图，保留目标与手动坐标）或 `完整观测记录`（保留全部记录字段）。完整记录导入完成后，取最新且带地点的观测记录，应用其观测地点并居中目标；二维码/桌面 JSON 无 records 块时自动回退为仅目标并提示。
+  3. 已观测记录的观测时间与「观测时」按钮内置到条目内容区：应用记录中的观测地点、记录时刻（`observedJd`，旧实时记录由 `observedAt` 换算）并选中居中目标；行内时间文本同时显示观测地点名。条目行内移除「居中」「删除」按钮：点击条目内容区居中，删除移入 `···` 菜单，减少行内空间占用。
+  4. 新增 CLI：`importObservingLog`、`jumpToObservedState`、`removeObservingTarget`、`applyObserverLocation`；`getObservingListState` 的 records 摘要增加观测地点字段。
+- **修改原因：** 用户要求导入时可选“仅目标”或“完整记录”，并能在导入后直接回到观测地点；已观测记录需要一键回到观测时的时间、地点与目标居中状态，而不是只做当前时刻的居中。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（引擎未改），signed HAP 818.8 MB，已覆盖安装到 192.168.1.4:36717。
+- **验证结果：**
+  1. 单测：`test-ohos-observing-list.mjs` 22/22（新增完整记录地点往返、仅目标剥离、`observedStateJd`、最新地点选择、合并地点保留）、`test-ohos-observing-share-controller.mjs` 8/8。
+  2. 标记：新增 `JumpTest` 并标记已观测后，`getObservingListState` 返回 `hasObservedLocation=true`、`22.9121/113.2054/0`、`当前位置`、`Earth`。
+  3. 观测时跳转：先把观测点改为 `Away(35,139,10)`、JD 改为 2461400；`jumpToObservedState custom:...` 后 `getObserverInfo` 恢复 `22.9121/113.2054`，`getAppState.jd` 回到 2461382.0943。
+  4. 完整导入：`importObservingLog`（merge/full）后记录保留 `上海 31.23/121.47/12`、`observedJd=2461380.5`、备注；星图观测点自动变为上海。再次跳转后 JD 恢复 2461380.5。
+  5. 仅目标导入：同一记录以 targets 方式导入后，`observedAt=-1`、`hasObservedLocation=false`、备注为空，手动坐标保留，观测点保持 `Away2(10,20,5)` 未被改动。
+  6. 清理：删除 3 条测试记录后列表恢复 7 条 / 3 条已观测 / heroKey `ISS (ZARYA)`；观测点与实时时间已恢复。
+  7. 界面：观测条目行内仅保留标记与 `···`，居中改为点击条目（实测选中并居中 Sun），删除移入 `···` 菜单（`obs-rowmenu-remove-*`）；4 条已观测条目的观测时间与「观测时」按钮均在条目卡片内。`check-ohos-ui-contract.mjs` 通过（126 静态 id / 180 锚点）。
+- **备注：** 完整记录导入只恢复观测地点（不改变模拟时间）；时间+地点+目标的完整恢复由「观测时」按钮完成。桌面兼容块不写入逐条观测时间/地点，保持与桌面 ObsList 的既有 schema 一致。
+
 ## [2026-12-07] 观测分享图卫星轨迹线增粗系数
 
 - **修改文件：** `plugins/Satellites/src/Satellite.hpp`、`plugins/Satellites/src/Satellite.cpp`、`src/StelMainView.cpp`、`docs/harmonyos/CLI.md`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。

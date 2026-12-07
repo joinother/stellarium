@@ -81,6 +81,12 @@ export function observingRecordFromLegacyName(name: string): ObservingTargetReco
     observedTimeZone: '',
     observedJd: -1,
     observedTimeMode: 'live',
+    hasObservedLocation: false,
+    observedLatitude: 0,
+    observedLongitude: 0,
+    observedAltitude: 0,
+    observedLocationName: '',
+    observedPlanet: '',
     notes: '',
     addedAt: 0,
     heroImagePath: ''
@@ -102,6 +108,11 @@ export function observingRecordFromRaw(raw: Record<string, Object>): ObservingTa
   const coordSource = coordSourceRaw === 'j2000' || coordSourceRaw === 'date' || coordSourceRaw === 'hourangle'
     ? coordSourceRaw : 'none'
   const designation = observingRawString(raw, 'designation', '')
+  const observedLatitude = observingRawNumber(raw, 'observedLatitude', 0)
+  const observedLongitude = observingRawNumber(raw, 'observedLongitude', 0)
+  const hasObservedLocation = observingRawBoolean(raw, 'hasObservedLocation', false) &&
+    Number.isFinite(observedLatitude) && observedLatitude >= -90 && observedLatitude <= 90 &&
+    Number.isFinite(observedLongitude) && observedLongitude >= -180 && observedLongitude <= 180
   return {
     key: key,
     englishName: englishName,
@@ -122,6 +133,12 @@ export function observingRecordFromRaw(raw: Record<string, Object>): ObservingTa
     observedTimeZone: observingRawString(raw, 'observedTimeZone', ''),
     observedJd: observingRawNumber(raw, 'observedJd', -1),
     observedTimeMode: observingRawString(raw, 'observedTimeMode', '') === 'simulated' ? 'simulated' : 'live',
+    hasObservedLocation: hasObservedLocation,
+    observedLatitude: observedLatitude,
+    observedLongitude: observedLongitude,
+    observedAltitude: observingRawNumber(raw, 'observedAltitude', 0),
+    observedLocationName: observingRawString(raw, 'observedLocationName', ''),
+    observedPlanet: observingRawString(raw, 'observedPlanet', ''),
     notes: observingRawString(raw, 'notes', ''),
     addedAt: observingRawNumber(raw, 'addedAt', 0),
     heroImagePath: observingRawString(raw, 'heroImagePath', '')
