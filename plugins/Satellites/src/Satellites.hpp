@@ -336,6 +336,9 @@ public:
 	
 	//! Returns a list of all satellite IDs.
 	QStringList listAllIds() const;
+
+	//! Returns a direct const reference to the loaded satellite catalog (O(1) access for batch scans).
+	const QList<SatelliteP>& getAllSatellites() const { return satellites; }
 	
 	//! Add to the current collection the satellites described by the data list.
 	//! The changes are not saved to file.

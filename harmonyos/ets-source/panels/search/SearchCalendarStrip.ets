@@ -85,7 +85,7 @@ export struct SearchCalendarStrip {
     // 避免高频普通卫星过境挤占搜索页的近期天象精选位。
     const celestial = pool.filter((ev: AstronomyCalendarEvent) => ev.kind !== 'satellite-pass')
     const featuredSat = pool.find((ev: AstronomyCalendarEvent) =>
-      ev.kind === 'satellite-pass' && (ev.satArchetype === 'iss' || ev.satArchetype === 'tiangong' || ev.satArchetype === 'telescope'))
+      ev.kind === 'satellite-pass' && (ev.satArchetype === 'iss' || ev.satArchetype === 'tiangong' || ev.satArchetype === 'starlink_train' || ev.satArchetype === 'telescope'))
     const picked = featuredSat !== undefined ? celestial.concat([featuredSat]) : celestial
     const source = picked.length > 0 ? picked : pool
     return source

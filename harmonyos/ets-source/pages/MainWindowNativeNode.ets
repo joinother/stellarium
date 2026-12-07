@@ -108,7 +108,7 @@ import { StartupBridge, StartupHooks } from '../capability/StartupBridge'
 import { SensorController, GyroGuideLayout, SensorHostHooks } from '../capability/SensorController'
 import { NotificationController, NotificationHostHooks, SyncedWidgetReminderEntry, CloudPushSyncPayload, CloudPushSyncOutcome } from '../capability/NotificationController'
 import { AstronomyQuietHours } from '../qability/AstronomyNotificationPolicy'
-import { AstronomySubscriptionFeedLoader, SubscriptionNativeResponse, SubscriptionObserver, decodeSubscriptionNativeResponse } from '../capability/AstronomySubscriptionFeed'
+import { AstronomySubscriptionFeedLoader, SubscriptionNativeResponse, SubscriptionObserver, SubscriptionStarlinkTrainPass, decodeSubscriptionNativeResponse } from '../capability/AstronomySubscriptionFeed'
 import { PushTokenFetcher, PushTokenResult } from '../capability/PushTokenFetcher'
 import { CloudPushSubscriptionService } from '../capability/CloudPushSubscriptionService'
 import {
@@ -3955,6 +3955,17 @@ export struct WindowNativeNode {
           const dir = this.stellariumFilesDir()
           if (dir.length > 0) RemoteCalendarFeedService.getInstance().initDir(dir)
           return RemoteCalendarFeedService.getInstance().getEntries()
+        },
+        starlinkTrainPasses: async (fromMs: number): Promise<SubscriptionStarlinkTrainPass[]> => {
+          const resp = await request('getStarlinkTrainPasses', JSON.stringify({
+            hours: 48,
+            minElevation: 20,
+            startJD: fromMs / 86400000 + 2440587.5
+          }))
+          if (resp.ok === true && Array.isArray(resp.starlinkTrainPasses)) {
+            return resp.starlinkTrainPasses
+          }
+          return []
         }
       })
       let lastSyncedWidgetRemindersJson = ''

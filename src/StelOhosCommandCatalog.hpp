@@ -30,7 +30,7 @@ inline QStringList names()
 		"getNightMode,getObjectCatalogCategories,getObjectInfo,getObjectPositions,getObjectSpokenText,getObservabilityCalendar,getObserverInfo,"
 		"getObserverPlanetList,getOculars,exportOcularEquipment,getMosaicCamera,getEquationOfTime,getArchaeoLines,getNavStars,getOrbitDisplaySettings,getPhenomena,getPlanetCalc,getPlanetPairDistanceCurve,"
 		"getPlanetPositions,getPlanetTimeSeries,getPlanetaryTransits,getPluginList,getPointerCoordinates,getPolarScopeData,getProjectionInfo,getProjectionList,"
-		"getRTS,getRTSCalendar,getSatellites,getSatelliteSources,getSatelliteDetail,getSatellitePasses,getScreenInfo,getScriptList,getScriptRate,getScriptStatus,getScriptCaptions,"
+		"getRTS,getRTSCalendar,getSatellites,getSatelliteSources,getSatelliteDetail,getSatellitePasses,getStarlinkTrainPasses,getScreenInfo,getScriptList,getScriptRate,getScriptStatus,getScriptCaptions,"
 		"getSelectedObjectInfo,getSelectedObjects,getSelectedType,getObjectDetailModel,getCollaborationState,getSessionState,getSiderealTime,getSimulationTime,"
 		"getSkyCultureDetails,getSkyCultureInfo,getSkyCultureList,getSkyCultureMakerDraft,getSkyCultureState,getSkyCultureTerritoryGeometry,getSkyCultureVisualSettings,getLocationMapState,"
 		"getSkyCultures,getSolarElongation,getSolarSystemFlags,getStarCatalogStatus,getStarCatalogs,getStarCount,"
@@ -215,6 +215,11 @@ inline QJsonObject item(const QString& name)
 	{
 		value["description"] = QStringLiteral("使用本地 TLE 计算指定卫星未来过境；不下载数据");
 		value["examplePayload"] = "{\"id\":\"25544\",\"hours\":24,\"limit\":5,\"minElevation\":10,\"visibleOnly\":true}";
+	}
+	else if (name == "getStarlinkTrainPasses")
+	{
+		value["description"] = QStringLiteral("基于本地星历实时检测新发射的紧致星链列车编队并计算高仰角可见过境；不下载数据");
+		value["examplePayload"] = "{\"hours\":48,\"minElevation\":20}";
 	}
 	else if (name == "getSatelliteSources")
 	{

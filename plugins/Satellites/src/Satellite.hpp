@@ -283,6 +283,8 @@ public:
 	QString getTleEpoch() const {return tleEpoch;}
 	//! Returns the parsed TLE epoch as Julian Day (UTC).
 	double getTleEpochJD() const {return tleEpochJD;}
+	//! Returns TLE line 2 directly (zero-copy for fast orbital-element clustering).
+	const QString& getTleLine2() const {return tleElements.second;}
 	//! Returns the maximum TLE epoch age in days before marking stale.
 	static int getTleEpochAge() {return tleEpochAge;}
 	//! Returns locally propagated passes above the requested elevation.

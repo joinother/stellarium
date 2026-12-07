@@ -20,6 +20,7 @@ import {
   getUpcomingPassesForGrid,
   gridKeyFor5km,
   hasCachedGrid,
+  loadActiveStarlinkTrains,
 } from './satellite-pass.mjs';
 
 const HOST = process.env.HOST || '127.0.0.1';
@@ -679,10 +680,23 @@ async function runDispatchPass(nowMs = Date.now()) {
           const windowEnd = Math.min(pass.peakMs - 60000, targetFireMs + 4 * 60000);
           if (nowMs < windowStart || nowMs > windowEnd) continue;
 
-          // 5-minute bucket dedup key prevents double-send even if TLE shifts peak by a few seconds
+          // Dedup key:
+          // - Bright space stations: 5-minute bucket prevents double-send if TLE shifts peak by a few seconds.
+          // - Starlink Trains: 16-hour night window per batch + recent-send guard ensures at most 1 alert per night per batch.
+          const isTrain = pass.isStarlinkTrain === true;
           const passBucket = Math.round(pass.peakMs / 300000);
-          const dedupKey = `sat:${pass.norad}:${passBucket}|${sub.tokenHash}`;
+          const trainNightBucket = Math.floor(pass.peakMs / (16 * 3600000));
+          const dedupKey = isTrain
+            ? `train:${pass.trainBatch}:${trainNightBucket}|${sub.tokenHash}`
+            : `sat:${pass.norad}:${passBucket}|${sub.tokenHash}`;
           if (sentLog[dedupKey]) continue;
+          if (isTrain) {
+            const prevTrainKey = `train:${pass.trainBatch}:${trainNightBucket - 1}|${sub.tokenHash}`;
+            const prevEntry = sentLog[prevTrainKey];
+            if (prevEntry && Number.isFinite(prevEntry.sentAt) && nowMs - prevEntry.sentAt < 14 * 3600000) {
+              continue;
+            }
+          }
 
           const remainMin = Math.max(1, Math.round((pass.peakMs - nowMs) / 60000));
           const peakClock = formatTimeInOffset(pass.peakMs, utcOff).slice(6); // HH:mm
@@ -691,22 +705,44 @@ async function runDispatchPass(nowMs = Date.now()) {
           const setDir = compassDirection(pass.setAzDeg, !isEn);
           const maxEl = Math.round(pass.maxElDeg);
 
-          const title = isEn
-            ? `Subscribed Pass · ${pass.enName}`
-            : `空间站过境订阅 · ${pass.zhName}`;
-          const body = isEn
-            ? `Subscribed ${pass.enName} pass peaks in ${remainMin} min (${peakClock}, max el ${maxEl}°, ${riseDir}→${setDir}). Tap to track live.`
-            : `您订阅的${pass.zhName}将于 ${remainMin} 分钟后达到最高点（${peakClock}，仰角 ${maxEl}°，${riseDir}→${setDir}），点击在星图实时追踪。`;
+          let title;
+          let body;
+          let eventId;
+          let notifyId;
+          let landingTitle;
+          if (isTrain) {
+            const trainCount = pass.trainCount || 10;
+            const spanSec = pass.trainSpanSec || 120;
+            const spanTextZh = spanSec >= 90 ? `${Math.max(1, Math.round(spanSec / 60))} 分钟` : `${spanSec} 秒`;
+            const spanTextEn = spanSec >= 90 ? `${Math.max(1, Math.round(spanSec / 60))} min` : `${spanSec} s`;
+            title = isEn
+              ? `Starlink Train Pass · ${trainCount} Sats`
+              : `星链列车过境 · ${trainCount} 颗编队`;
+            body = isEn
+              ? `Fresh Starlink Train (batch ${pass.trainBatch}, ${trainCount} sats) peaks in ${remainMin} min (${peakClock}, max el ${maxEl}°, ${riseDir}→${setDir}, span ~${spanTextEn}). Tap to track live.`
+              : `刚发射的星链列车（批次 ${pass.trainBatch}，${trainCount} 颗连珠）将于 ${remainMin} 分钟后达最高点（${peakClock}，仰角 ${maxEl}°，${riseDir}→${setDir}，全列历时约 ${spanTextZh}），点击在星图实时追踪。`;
+            eventId = `train:${pass.trainBatch}:${Math.floor(pass.peakMs / 1000)}`;
+            notifyId = stableNotifyId(`train:${pass.trainBatch}:${trainNightBucket}`);
+            landingTitle = isEn ? `Starlink Train (${trainCount})` : `星链列车过境（${trainCount} 颗）`;
+          } else {
+            title = isEn
+              ? `Subscribed Pass · ${pass.enName}`
+              : `空间站过境订阅 · ${pass.zhName}`;
+            body = isEn
+              ? `Subscribed ${pass.enName} pass peaks in ${remainMin} min (${peakClock}, max el ${maxEl}°, ${riseDir}→${setDir}). Tap to track live.`
+              : `您订阅的${pass.zhName}将于 ${remainMin} 分钟后达到最高点（${peakClock}，仰角 ${maxEl}°，${riseDir}→${setDir}），点击在星图实时追踪。`;
+            eventId = `pass:${pass.norad}:${Math.floor(pass.peakMs / 1000)}`;
+            notifyId = stableNotifyId(`sat:${pass.norad}:${passBucket}`);
+            landingTitle = isEn ? `${pass.enName} Pass` : `${pass.zhName} 过境`;
+          }
 
-          const eventId = `pass:${pass.norad}:${Math.floor(pass.peakMs / 1000)}`;
-          const notifyId = stableNotifyId(`sat:${pass.norad}:${passBucket}`);
           const clickData = {
             panel: 'sky',
             eventId,
             kind: 'satellite-pass',
             target: pass.englishName,
             eventAt: new Date(pass.peakMs).toISOString(),
-            landingTitle: isEn ? `${pass.enName} Pass` : `${pass.zhName} 过境`,
+            landingTitle,
             landingSource: 'push',
           };
 
@@ -1101,6 +1137,7 @@ const server = http.createServer(async (req, res) => {
         pushCredentialsLoaded: Boolean(serviceAccount),
         subscriberCount: allSubs.length,
         satelliteSubscriberCount,
+        activeStarlinkTrainCount: loadActiveStarlinkTrains().trains.length,
         blockedIpCount,
         upcomingEventCount: cachedEvents.length,
         lastEventRefreshAt,
@@ -1169,9 +1206,19 @@ const server = http.createServer(async (req, res) => {
       const passes = getUpcomingPassesForGrid(fLat, fLon, Date.now(), {
         horizonHours: Math.min(72, Math.max(1, hours)),
       });
+      const activeTrains = loadActiveStarlinkTrains().trains.map((t) => ({
+        batch: t.batch,
+        leadNorad: t.leadNorad,
+        leadName: t.leadName,
+        trainCount: t.trainCount,
+        trainSpanSec: t.trainSpanSec,
+        arcSpanDeg: t.arcSpanDeg,
+        minRev: t.minRev,
+      }));
       return sendJson(res, 200, {
         ok: true,
         grid: gridKeyFor5km(fLat, fLon),
+        activeStarlinkTrains: activeTrains,
         count: passes.length,
         passes,
       });

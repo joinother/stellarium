@@ -322,6 +322,7 @@ export struct AstronomyCalendarPanel {
   private satelliteArchetypeLabel(archetype: string | undefined): string {
     if (archetype === 'iss') return this.t('国际空间站', 'ISS')
     if (archetype === 'tiangong') return this.t('中国空间站', 'Tiangong')
+    if (archetype === 'starlink_train') return this.t('星链列车', 'Starlink Train')
     if (archetype === 'telescope') return this.t('空间望远镜', 'Telescope')
     if (archetype === 'comms') return this.t('通信卫星', 'Comms')
     if (archetype === 'earth_obs') return this.t('对地观测', 'Earth Obs')

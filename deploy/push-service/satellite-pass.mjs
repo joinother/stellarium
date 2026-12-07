@@ -19,6 +19,20 @@ const MIN_PER_DAY = 1440.0;
 
 export const DEFAULT_STATIONS_TLE_PATH = '/srv/tle-mirror/v1/catalogs/satellites/stations.3le';
 export const DEFAULT_VISUAL_TLE_PATH = '/srv/tle-mirror/v1/catalogs/satellites/visual.3le';
+export const DEFAULT_STARLINK_CSV_PATH = '/srv/tle-mirror/v1/catalogs/satellites/starlink.csv';
+export const DEFAULT_LAST30_CSV_PATH = '/srv/tle-mirror/v1/catalogs/satellites/last-30-days.csv';
+
+export const STARLINK_TRAIN_DEFAULTS = {
+  maxActiveTrains: 2,
+  minClusterCount: 8,
+  maxRevAtEpoch: 160,
+  maxEpochAgeDays: 7,
+  maxIncSpreadDeg: 1.0,
+  maxRaanSpreadDeg: 4.0,
+  maxAlongTrackArcDeg: 45.0,
+  minPassElevationDeg: 20.0,
+  nightWindowMs: 16 * 3600 * 1000,
+};
 
 // Tracked bright space stations (matches HarmonyOS app client ['25544', '48274'] & Sky Guide bright stations)
 export const TRACKED_STATIONS = [
@@ -79,30 +93,31 @@ function tleEpochToJd(year2, dayOfYear) {
 }
 
 /**
- * Parse a TLE pair into an SGP4 near-Earth satellite record (Vallado sgp4init).
+ * Initialize an SGP4 near-Earth satellite record (Vallado 2006) from orbital elements.
  */
-export function parseTleToSatrec(name, line1, line2) {
-  if (!line1 || !line2 || !line1.startsWith('1 ') || !line2.startsWith('2 ')) {
-    return null;
-  }
-  const norad = line1.slice(2, 7).trim();
-  const epochYr = Number(line1.slice(18, 20).trim());
-  const epochDays = Number(line1.slice(20, 32).trim());
-  const bstar = parseTleExponential(line1.slice(53, 61));
-
-  const inclo = Number(line2.slice(8, 16).trim()) * DEG2RAD;
-  const nodeo = Number(line2.slice(17, 25).trim()) * DEG2RAD;
-  const ecco = Number(`0.${line2.slice(26, 33).trim()}`);
-  const argpo = Number(line2.slice(34, 42).trim()) * DEG2RAD;
-  const mo = Number(line2.slice(43, 51).trim()) * DEG2RAD;
-  const noKozai = (Number(line2.slice(52, 63).trim()) * TWO_PI) / MIN_PER_DAY; // rad/min
-
+export function initSatrecFromElements({
+  name,
+  norad,
+  jdsatepoch,
+  epochMs,
+  bstar,
+  inclo,
+  nodeo,
+  ecco,
+  argpo,
+  mo,
+  noKozai,
+}) {
   if (
-    !Number.isFinite(epochYr) ||
-    !Number.isFinite(epochDays) ||
+    !norad ||
+    !Number.isFinite(jdsatepoch) ||
+    !Number.isFinite(epochMs) ||
+    !Number.isFinite(bstar) ||
     !Number.isFinite(inclo) ||
     !Number.isFinite(nodeo) ||
     !Number.isFinite(ecco) ||
+    ecco < 0 ||
+    ecco >= 1 ||
     !Number.isFinite(argpo) ||
     !Number.isFinite(mo) ||
     !Number.isFinite(noKozai) ||
@@ -110,8 +125,6 @@ export function parseTleToSatrec(name, line1, line2) {
   ) {
     return null;
   }
-
-  const { jd: jdsatepoch, epochMs } = tleEpochToJd(epochYr, epochDays);
 
   // SGP4 initialization (Vallado 2006, near-Earth path: period < 225 min)
   const eccsq = ecco * ecco;
@@ -278,6 +291,330 @@ export function parseTleToSatrec(name, line1, line2) {
     d4,
     isimp,
   };
+}
+
+/**
+ * Parse a TLE pair into an SGP4 near-Earth satellite record (Vallado sgp4init).
+ */
+export function parseTleToSatrec(name, line1, line2) {
+  if (!line1 || !line2 || !line1.startsWith('1 ') || !line2.startsWith('2 ')) {
+    return null;
+  }
+  const norad = line1.slice(2, 7).trim();
+  const epochYr = Number(line1.slice(18, 20).trim());
+  const epochDays = Number(line1.slice(20, 32).trim());
+  const bstar = parseTleExponential(line1.slice(53, 61));
+
+  const inclo = Number(line2.slice(8, 16).trim()) * DEG2RAD;
+  const nodeo = Number(line2.slice(17, 25).trim()) * DEG2RAD;
+  const ecco = Number(`0.${line2.slice(26, 33).trim()}`);
+  const argpo = Number(line2.slice(34, 42).trim()) * DEG2RAD;
+  const mo = Number(line2.slice(43, 51).trim()) * DEG2RAD;
+  const noKozai = (Number(line2.slice(52, 63).trim()) * TWO_PI) / MIN_PER_DAY; // rad/min
+
+  if (!Number.isFinite(epochYr) || !Number.isFinite(epochDays)) {
+    return null;
+  }
+  const { jd: jdsatepoch, epochMs } = tleEpochToJd(epochYr, epochDays);
+  return initSatrecFromElements({
+    name,
+    norad,
+    jdsatepoch,
+    epochMs,
+    bstar,
+    inclo,
+    nodeo,
+    ecco,
+    argpo,
+    mo,
+    noKozai,
+  });
+}
+
+/**
+ * Parse a CelesTrak GP CSV row object into an SGP4 near-Earth satellite record.
+ */
+export function parseGpCsvRowToSatrec(row) {
+  if (!row || !row.norad || !Number.isFinite(row.epochMs)) return null;
+  return initSatrecFromElements({
+    name: row.name,
+    norad: row.norad,
+    jdsatepoch: epochMsToJd(row.epochMs),
+    epochMs: row.epochMs,
+    bstar: Number.isFinite(row.bstar) ? row.bstar : 0,
+    inclo: row.incDeg * DEG2RAD,
+    nodeo: row.raanDeg * DEG2RAD,
+    ecco: row.ecc,
+    argpo: row.argpDeg * DEG2RAD,
+    mo: row.maDeg * DEG2RAD,
+    noKozai: (row.meanMotion * TWO_PI) / MIN_PER_DAY,
+  });
+}
+
+/**
+ * Parse CelesTrak GP CSV text (starlink.csv / last-30-days.csv) into structured orbital records.
+ */
+export function parseGpCsvText(csvText) {
+  const lines = String(csvText || '').split(/\r?\n/);
+  if (lines.length < 2) return [];
+  const header = lines[0].split(',').map((h) => h.trim().toUpperCase());
+  const idx = {
+    name: header.indexOf('OBJECT_NAME'),
+    objectId: header.indexOf('OBJECT_ID'),
+    epoch: header.indexOf('EPOCH'),
+    meanMotion: header.indexOf('MEAN_MOTION'),
+    ecc: header.indexOf('ECCENTRICITY'),
+    inc: header.indexOf('INCLINATION'),
+    raan: header.indexOf('RA_OF_ASC_NODE'),
+    argp: header.indexOf('ARG_OF_PERICENTER'),
+    ma: header.indexOf('MEAN_ANOMALY'),
+    norad: header.indexOf('NORAD_CAT_ID'),
+    rev: header.indexOf('REV_AT_EPOCH'),
+    bstar: header.indexOf('BSTAR'),
+  };
+  if (idx.name < 0 || idx.objectId < 0 || idx.epoch < 0 || idx.norad < 0 || idx.meanMotion < 0) {
+    return [];
+  }
+
+  const out = [];
+  for (let i = 1; i < lines.length; i++) {
+    const raw = lines[i].trim();
+    if (!raw) continue;
+    const cols = raw.split(',');
+    const name = (cols[idx.name] || '').trim();
+    if (!name.toUpperCase().startsWith('STARLINK-')) continue;
+    const objectId = (cols[idx.objectId] || '').trim();
+    const epochStr = (cols[idx.epoch] || '').trim();
+    const epochMs = Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/.test(epochStr) ? epochStr : `${epochStr}Z`);
+    const norad = (cols[idx.norad] || '').trim();
+    const meanMotion = Number(cols[idx.meanMotion]);
+    const ecc = Number(cols[idx.ecc]);
+    const incDeg = Number(cols[idx.inc]);
+    const raanDeg = Number(cols[idx.raan]);
+    const argpDeg = Number(cols[idx.argp]);
+    const maDeg = Number(cols[idx.ma]);
+    const rev = idx.rev >= 0 ? Number(cols[idx.rev]) : Number.NaN;
+    const bstar = idx.bstar >= 0 ? Number(cols[idx.bstar]) : 0;
+
+    if (
+      !norad ||
+      !Number.isFinite(epochMs) ||
+      !Number.isFinite(meanMotion) ||
+      meanMotion <= 0 ||
+      !Number.isFinite(ecc) ||
+      !Number.isFinite(incDeg) ||
+      !Number.isFinite(raanDeg) ||
+      !Number.isFinite(argpDeg) ||
+      !Number.isFinite(maDeg)
+    ) {
+      continue;
+    }
+    out.push({
+      name,
+      objectId,
+      epochMs,
+      norad,
+      meanMotion,
+      ecc,
+      incDeg,
+      raanDeg,
+      argpDeg,
+      maDeg,
+      rev: Number.isFinite(rev) ? rev : 99999,
+      bstar: Number.isFinite(bstar) ? bstar : 0,
+    });
+  }
+  return out;
+}
+
+function circularAngleDiffDeg(a, b) {
+  let d = ((a - b) % 360 + 540) % 360 - 180;
+  if (d < -180) d += 360;
+  return Math.abs(d);
+}
+
+function circularSpanDeg(anglesDeg) {
+  if (anglesDeg.length <= 1) return 0;
+  const sorted = anglesDeg.map((a) => ((a % 360) + 360) % 360).sort((x, y) => x - y);
+  let maxGap = 0;
+  for (let i = 0; i < sorted.length; i++) {
+    const next = i + 1 < sorted.length ? sorted[i + 1] : sorted[0] + 360;
+    const gap = next - sorted[i];
+    if (gap > maxGap) maxGap = gap;
+  }
+  return Math.max(0, 360 - maxGap);
+}
+
+/**
+ * Detect active, freshly-launched Starlink Trains by physics-based common-epoch orbital clustering.
+ * Only genuine tight "string of pearls" deployments qualify; dispersed operational shells are excluded.
+ */
+export function detectStarlinkTrains(rows, nowMs = Date.now(), opts = {}) {
+  const cfg = { ...STARLINK_TRAIN_DEFAULTS, ...opts };
+  // Deduplicate by NORAD keeping the freshest epoch
+  const byNorad = new Map();
+  for (const row of rows || []) {
+    if (!row || !row.norad) continue;
+    const prev = byNorad.get(row.norad);
+    if (!prev || row.epochMs > prev.epochMs) {
+      byNorad.set(row.norad, row);
+    }
+  }
+
+  // Group STARLINK-* by COSPAR launch batch prefix (YYYY-NNN)
+  const batches = new Map();
+  for (const row of byNorad.values()) {
+    if (!String(row.name || '').toUpperCase().startsWith('STARLINK-')) continue;
+    const m = String(row.objectId || '').trim().match(/^(\d{4}-\d{3})[A-Z]+$/i);
+    if (!m) continue;
+    const batch = m[1];
+    let list = batches.get(batch);
+    if (!list) {
+      list = [];
+      batches.set(batch, list);
+    }
+    list.push(row);
+  }
+
+  const detected = [];
+  const maxAgeMs = cfg.maxEpochAgeDays * 86400000;
+
+  for (const [batch, list] of batches.entries()) {
+    if (list.length < cfg.minClusterCount) continue;
+
+    let latestEpochMs = -Infinity;
+    let minRev = Infinity;
+    for (const r of list) {
+      if (r.epochMs > latestEpochMs) latestEpochMs = r.epochMs;
+      if (r.rev < minRev) minRev = r.rev;
+    }
+    if (minRev > cfg.maxRevAtEpoch) continue;
+    if (!Number.isFinite(latestEpochMs) || Math.abs(nowMs - latestEpochMs) > maxAgeMs) continue;
+
+    // Median inclination & circular mean RAAN to reject stray non-coplanar pieces
+    const incs = list.map((r) => r.incDeg).sort((a, b) => a - b);
+    const medInc = incs[Math.floor(incs.length / 2)];
+    let sinRaan = 0;
+    let cosRaan = 0;
+    for (const r of list) {
+      sinRaan += Math.sin(r.raanDeg * DEG2RAD);
+      cosRaan += Math.cos(r.raanDeg * DEG2RAD);
+    }
+    const meanRaanDeg = ((Math.atan2(sinRaan, cosRaan) * RAD2DEG) % 360 + 360) % 360;
+
+    const coplanar = list.filter(
+      (r) =>
+        Math.abs(r.incDeg - medInc) <= cfg.maxIncSpreadDeg &&
+        circularAngleDiffDeg(r.raanDeg, meanRaanDeg) <= cfg.maxRaanSpreadDeg,
+    );
+    if (coplanar.length < cfg.minClusterCount) continue;
+
+    // Propagate every member's argument of latitude u = (argp + ma + n*360*dt) mod 360 to common t_ref
+    const phased = coplanar
+      .map((r) => {
+        const dtDays = (latestEpochMs - r.epochMs) / 86400000.0;
+        const uDeg = (((r.argpDeg + r.maDeg + r.meanMotion * 360.0 * dtDays) % 360) + 360) % 360;
+        return { row: r, uDeg };
+      })
+      .sort((a, b) => a.uDeg - b.uDeg);
+
+    // Circular sliding window for densest contiguous arc <= maxAlongTrackArcDeg
+    const k = phased.length;
+    const doubled = phased.concat(phased.map((p) => ({ row: p.row, uDeg: p.uDeg + 360.0 })));
+    let bestCount = 0;
+    let bestSpanDeg = Infinity;
+    let bestStart = 0;
+    let bestEnd = 0;
+
+    let j = 0;
+    for (let i = 0; i < k; i++) {
+      if (j < i) j = i;
+      while (j + 1 < i + k && doubled[j + 1].uDeg - doubled[i].uDeg <= cfg.maxAlongTrackArcDeg) {
+        j += 1;
+      }
+      const count = j - i + 1;
+      const spanDeg = doubled[j].uDeg - doubled[i].uDeg;
+      if (count > bestCount || (count === bestCount && spanDeg < bestSpanDeg)) {
+        bestCount = count;
+        bestSpanDeg = spanDeg;
+        bestStart = i;
+        bestEnd = j;
+      }
+    }
+
+    if (bestCount < cfg.minClusterCount) continue;
+
+    const cluster = doubled.slice(bestStart, bestEnd + 1).map((p) => p.row);
+    const clusterIncMin = Math.min(...cluster.map((r) => r.incDeg));
+    const clusterIncMax = Math.max(...cluster.map((r) => r.incDeg));
+    const clusterIncSpan = clusterIncMax - clusterIncMin;
+    const clusterRaanSpan = circularSpanDeg(cluster.map((r) => r.raanDeg));
+    if (clusterIncSpan > cfg.maxIncSpreadDeg || clusterRaanSpan > cfg.maxRaanSpreadDeg) continue;
+
+    // Lead satellite is furthest ahead along-track (largest u in the contiguous window)
+    const leadRow = doubled[bestEnd].row;
+    const satrec = parseGpCsvRowToSatrec(leadRow);
+    if (!satrec) continue;
+
+    const degPerSec = (leadRow.meanMotion * 360.0) / 86400.0;
+    const trainSpanSec = degPerSec > 0 ? Math.max(10, Math.round(bestSpanDeg / degPerSec)) : 60;
+
+    detected.push({
+      batch,
+      leadNorad: leadRow.norad,
+      leadName: leadRow.name,
+      trainCount: bestCount,
+      trainSpanSec,
+      arcSpanDeg: Number(bestSpanDeg.toFixed(2)),
+      incSpanDeg: Number(clusterIncSpan.toFixed(2)),
+      raanSpanDeg: Number(clusterRaanSpan.toFixed(2)),
+      minRev,
+      latestEpochMs,
+      satrec,
+      meta: {
+        norad: leadRow.norad,
+        englishName: leadRow.name,
+        zhName: `星链列车 (${bestCount} 颗)`,
+        enName: `Starlink Train (${bestCount})`,
+        stdMag: 2.5,
+        isStarlinkTrain: true,
+        trainBatch: batch,
+        trainCount: bestCount,
+        trainSpanSec,
+      },
+    });
+  }
+
+  detected.sort((a, b) => {
+    if (a.minRev !== b.minRev) return a.minRev - b.minRev;
+    if (a.arcSpanDeg !== b.arcSpanDeg) return a.arcSpanDeg - b.arcSpanDeg;
+    return b.trainCount - a.trainCount;
+  });
+
+  return detected.slice(0, cfg.maxActiveTrains);
+}
+
+/**
+ * Keep at most 1 best (highest peak elevation) visible pass per batch within each night window (default 16h).
+ */
+export function selectBestTrainPassesPerNight(passes, windowMs = STARLINK_TRAIN_DEFAULTS.nightWindowMs) {
+  const sorted = (passes || []).slice().sort((a, b) => a.peakMs - b.peakMs);
+  const kept = [];
+  for (const pass of sorted) {
+    if (kept.length === 0) {
+      kept.push(pass);
+      continue;
+    }
+    const prev = kept[kept.length - 1];
+    if (pass.peakMs - prev.peakMs < windowMs) {
+      if (pass.maxElDeg > prev.maxElDeg) {
+        kept[kept.length - 1] = pass;
+      }
+    } else {
+      kept.push(pass);
+    }
+  }
+  return kept;
 }
 
 /**
@@ -583,6 +920,53 @@ export function loadTrackedStationSatrecs(
   return cachedTleState;
 }
 
+let cachedStarlinkTrainState = {
+  mtimeKey: '',
+  computedAt: 0,
+  trains: [],
+};
+const TRAIN_CACHE_TTL_MS = 15 * 60 * 1000;
+
+export function loadActiveStarlinkTrains(
+  starlinkPath = DEFAULT_STARLINK_CSV_PATH,
+  last30Path = DEFAULT_LAST30_CSV_PATH,
+  nowMs = Date.now(),
+) {
+  let mtimeKey = '';
+  for (const p of [starlinkPath, last30Path]) {
+    try {
+      const st = fs.statSync(p);
+      mtimeKey += `${p}:${st.mtimeMs}|`;
+    } catch {
+      mtimeKey += `${p}:missing|`;
+    }
+  }
+  if (
+    mtimeKey === cachedStarlinkTrainState.mtimeKey &&
+    nowMs - cachedStarlinkTrainState.computedAt < TRAIN_CACHE_TTL_MS
+  ) {
+    return cachedStarlinkTrainState;
+  }
+
+  const rows = [];
+  for (const p of [starlinkPath, last30Path]) {
+    try {
+      if (!fs.existsSync(p)) continue;
+      rows.push(...parseGpCsvText(fs.readFileSync(p, 'utf8')));
+    } catch {
+      // ignore missing/unreadable file
+    }
+  }
+
+  const trains = detectStarlinkTrains(rows, nowMs);
+  cachedStarlinkTrainState = {
+    mtimeKey,
+    computedAt: nowMs,
+    trains,
+  };
+  return cachedStarlinkTrainState;
+}
+
 /**
  * Evaluate a satellite at ms from observer (latDeg, lonDeg).
  */
@@ -709,7 +1093,7 @@ function refineVisiblePass(meta, satrec, obsEcef, latRad, lonRad, segStartMs, se
     }
   }
 
-  return {
+  const passOut = {
     norad: meta.norad,
     englishName: meta.englishName,
     zhName: meta.zhName,
@@ -724,6 +1108,13 @@ function refineVisiblePass(meta, satrec, obsEcef, latRad, lonRad, segStartMs, se
     estMag: Number(exactPeak.estMag.toFixed(1)),
     sunElDeg: Number(exactPeak.sunElDeg.toFixed(1)),
   };
+  if (meta.isStarlinkTrain) {
+    passOut.isStarlinkTrain = true;
+    passOut.trainBatch = meta.trainBatch;
+    passOut.trainCount = meta.trainCount;
+    passOut.trainSpanSec = meta.trainSpanSec;
+  }
+  return passOut;
 }
 
 const gridPassCache = new Map();
@@ -741,15 +1132,19 @@ export function getUpcomingPassesForGrid(
 
   const stationsPath = opts.stationsPath || DEFAULT_STATIONS_TLE_PATH;
   const visualPath = opts.visualPath || DEFAULT_VISUAL_TLE_PATH;
+  const starlinkPath = opts.starlinkPath !== undefined ? opts.starlinkPath : DEFAULT_STARLINK_CSV_PATH;
+  const last30Path = opts.last30Path !== undefined ? opts.last30Path : DEFAULT_LAST30_CSV_PATH;
   const horizonHours = opts.horizonHours || 26;
   const tleState = loadTrackedStationSatrecs(stationsPath, visualPath);
-  if (tleState.satrecs.size === 0) return [];
+  const trainState = loadActiveStarlinkTrains(starlinkPath, last30Path, nowMs);
+  if (tleState.satrecs.size === 0 && trainState.trains.length === 0) return [];
 
+  const combinedMtimeKey = `${tleState.mtimeKey}#${trainState.mtimeKey}`;
   const key = gridKeyFor5km(fLat, fLon);
   const cached = gridPassCache.get(key);
   if (
     cached &&
-    cached.tleKey === tleState.mtimeKey &&
+    cached.tleKey === combinedMtimeKey &&
     nowMs - cached.computedAt < GRID_CACHE_TTL_MS
   ) {
     return cached.passes.filter((p) => p.peakMs > nowMs - 5 * 60000);
@@ -768,10 +1163,29 @@ export function getUpcomingPassesForGrid(
     );
     passes.push(...satPasses);
   }
+
+  // Active Starlink Trains: strict visible >= 20° threshold, max 1 best pass per batch per 16h night window
+  for (const train of trainState.trains) {
+    const rawTrainPasses = computeVisiblePassesForSatellite(
+      train.meta,
+      train.satrec,
+      fLat,
+      fLon,
+      nowMs,
+      horizonHours,
+      STARLINK_TRAIN_DEFAULTS.minPassElevationDeg,
+    );
+    const bestTrainPasses = selectBestTrainPassesPerNight(
+      rawTrainPasses,
+      STARLINK_TRAIN_DEFAULTS.nightWindowMs,
+    );
+    passes.push(...bestTrainPasses);
+  }
+
   passes.sort((a, b) => a.peakMs - b.peakMs);
 
   gridPassCache.set(key, {
-    tleKey: tleState.mtimeKey,
+    tleKey: combinedMtimeKey,
     computedAt: nowMs,
     passes,
   });
@@ -791,15 +1205,20 @@ export function hasCachedGrid(latDeg, lonDeg, nowMs = Date.now(), opts = {}) {
   if (fLat === null || fLon === null) return false;
   const stationsPath = opts.stationsPath || DEFAULT_STATIONS_TLE_PATH;
   const visualPath = opts.visualPath || DEFAULT_VISUAL_TLE_PATH;
+  const starlinkPath = opts.starlinkPath !== undefined ? opts.starlinkPath : DEFAULT_STARLINK_CSV_PATH;
+  const last30Path = opts.last30Path !== undefined ? opts.last30Path : DEFAULT_LAST30_CSV_PATH;
   const tleState = loadTrackedStationSatrecs(stationsPath, visualPath);
+  const trainState = loadActiveStarlinkTrains(starlinkPath, last30Path, nowMs);
+  const combinedMtimeKey = `${tleState.mtimeKey}#${trainState.mtimeKey}`;
   const cached = gridPassCache.get(gridKeyFor5km(fLat, fLon));
   return Boolean(
     cached &&
-    cached.tleKey === tleState.mtimeKey &&
+    cached.tleKey === combinedMtimeKey &&
     nowMs - cached.computedAt < GRID_CACHE_TTL_MS,
   );
 }
 
 export function clearGridPassCache() {
   gridPassCache.clear();
+  cachedStarlinkTrainState = { mtimeKey: '', computedAt: 0, trains: [] };
 }

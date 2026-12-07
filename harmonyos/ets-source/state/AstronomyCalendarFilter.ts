@@ -115,6 +115,10 @@ export interface NativeSatellitePassRecord {
   rangeKm?: number
   durationSec?: number
   visible?: boolean
+  isTrain?: boolean
+  trainBatch?: string
+  trainCount?: number
+  trainSpanSec?: number
 }
 
 export const EARTH_CALENDAR_CATEGORIES: CalendarFilterCategoryMeta[] = [
@@ -171,7 +175,7 @@ export function isHighlightCalendarEvent(event: CalendarFilterableEvent): boolea
   }
   if (event.kind === 'satellite-pass') {
     const arch = event.satArchetype ?? ''
-    if (arch === 'iss' || arch === 'tiangong') return true
+    if (arch === 'iss' || arch === 'tiangong' || arch === 'starlink_train') return true
     return event.satVisible === true && (event.satMaxAlt ?? 0) >= 30
   }
   return false
@@ -318,8 +322,17 @@ export function parseTonightSatellitePassesToCalendarEvents(
     const rawName = typeof item.name === 'string' ? item.name : ''
     const englishName = typeof item.englishName === 'string' && item.englishName.trim().length > 0
       ? item.englishName.trim() : rawName
-    const displayName = localizedSatellitePassName(rawName, englishName, catalogId, zh)
-    const archetype = classifySatellitePassArchetype(englishName + ' ' + rawName, catalogId)
+    const isTrain = item.isTrain === true
+    const trainCount = typeof item.trainCount === 'number' && Number.isFinite(item.trainCount) && item.trainCount > 0
+      ? Math.round(item.trainCount) : 10
+    const trainBatch = typeof item.trainBatch === 'string' && item.trainBatch.trim().length > 0
+      ? item.trainBatch.trim() : ''
+    const trainSpanSec = typeof item.trainSpanSec === 'number' && Number.isFinite(item.trainSpanSec) && item.trainSpanSec > 0
+      ? Math.round(item.trainSpanSec) : 120
+    const displayName = isTrain
+      ? (zh ? `星链列车（${trainCount} 颗）` : `Starlink Train (${trainCount})`)
+      : localizedSatellitePassName(rawName, englishName, catalogId, zh)
+    const archetype = isTrain ? 'starlink_train' : classifySatellitePassArchetype(englishName + ' ' + rawName, catalogId)
     const maxAlt = typeof item.maxAlt === 'number' && Number.isFinite(item.maxAlt) ? Math.round(item.maxAlt) : 20
     const startAz = typeof item.startAz === 'number' && Number.isFinite(item.startAz) ? item.startAz : 240
     const endAz = typeof item.endAz === 'number' && Number.isFinite(item.endAz) ? item.endAz : 60
@@ -329,9 +342,9 @@ export function parseTonightSatellitePassesToCalendarEvents(
     const mag = typeof item.mag === 'number' && Number.isFinite(item.mag) && item.mag < 30 ? item.mag : undefined
     const azSummary = compassLabel(startAz, zh) + ' → ' + compassLabel(endAz, zh)
 
-    const title = zh
-      ? `${displayName} 过境 · 最高 ${maxAlt}°`
-      : `${displayName} Pass · Max ${maxAlt}°`
+    const title = isTrain
+      ? (zh ? `星链列车过境（${trainCount} 颗）· 最高 ${maxAlt}°` : `Starlink Train (${trainCount}) · Max ${maxAlt}°`)
+      : (zh ? `${displayName} 过境 · 最高 ${maxAlt}°` : `${displayName} Pass · Max ${maxAlt}°`)
     const magTextZh = mag !== undefined ? `，峰值亮度约 ${mag.toFixed(1)} 等` : ''
     const magTextEn = mag !== undefined ? `, peak mag ${mag.toFixed(1)}` : ''
     const rangeTextZh = rangeKm > 0 ? `，最近距地约 ${rangeKm} km` : ''
@@ -339,10 +352,18 @@ export function parseTonightSatellitePassesToCalendarEvents(
     const visTextZh = visible ? '卫星处于阳光照射且地面夜空较暗，适合肉眼寻找。' : '本次过境处于地影或较亮天光下，建议配合星图追踪。'
     const visTextEn = visible ? 'Sunlit against a darker sky — favorable for naked-eye spotting.' : 'Low optical contrast or in Earth shadow — best tracked on the star map.'
     const durMin = Math.max(1, Math.round(durationSec / 60))
+    const spanTextZh = trainSpanSec >= 90 ? `${Math.max(1, Math.round(trainSpanSec / 60))} 分钟` : `${trainSpanSec} 秒`
+    const spanTextEn = trainSpanSec >= 90 ? `${Math.max(1, Math.round(trainSpanSec / 60))} min` : `${trainSpanSec} s`
+    const batchTextZh = trainBatch.length > 0 ? `批次 ${trainBatch}，` : ''
+    const batchTextEn = trainBatch.length > 0 ? `batch ${trainBatch}, ` : ''
 
-    const body = zh
-      ? `${displayName}（NORAD ${catalogId}）将于 ${formatPassClock(startAt)}–${formatPassClock(endAt)} 掠过当地上空（持续约 ${durMin} 分钟），航迹方向 ${azSummary}，最高仰角 ${maxAlt}°${magTextZh}${rangeTextZh}。${visTextZh}`
-      : `${displayName} (NORAD ${catalogId}) passes overhead from ${formatPassClock(startAt)} to ${formatPassClock(endAt)} (~${durMin} min), traveling ${azSummary} with a peak elevation of ${maxAlt}°${magTextEn}${rangeTextEn}. ${visTextEn}`
+    const body = isTrain
+      ? (zh
+        ? `新发射的星链列车编队（${batchTextZh}约 ${trainCount} 颗连珠，领航星 ${englishName || catalogId} / NORAD ${catalogId}）将于 ${formatPassClock(startAt)}–${formatPassClock(endAt)} 掠过当地夜空，全列过境历时约 ${spanTextZh}，航迹方向 ${azSummary}，最高仰角 ${maxAlt}°${magTextZh}${rangeTextZh}。编队处于阳光照射且夜空较暗，肉眼可见一串移动光点。`
+        : `Fresh Starlink Train (${batchTextEn}~${trainCount} satellites led by ${englishName || catalogId} / NORAD ${catalogId}) crosses the sky from ${formatPassClock(startAt)} to ${formatPassClock(endAt)} (train span ~${spanTextEn}), moving ${azSummary} with a peak elevation of ${maxAlt}°${magTextEn}${rangeTextEn}. Sunlit against a dark sky — look for a moving string of pearls.`)
+      : (zh
+        ? `${displayName}（NORAD ${catalogId}）将于 ${formatPassClock(startAt)}–${formatPassClock(endAt)} 掠过当地上空（持续约 ${durMin} 分钟），航迹方向 ${azSummary}，最高仰角 ${maxAlt}°${magTextZh}${rangeTextZh}。${visTextZh}`
+        : `${displayName} (NORAD ${catalogId}) passes overhead from ${formatPassClock(startAt)} to ${formatPassClock(endAt)} (~${durMin} min), traveling ${azSummary} with a peak elevation of ${maxAlt}°${magTextEn}${rangeTextEn}. ${visTextEn}`)
 
     out.push({
       id: id,

@@ -30,9 +30,26 @@ export interface SubscriptionSatelliteResponse {
   passes: SubscriptionSatellitePass[]
 }
 
+export interface SubscriptionStarlinkTrainPass {
+  id: string
+  name?: string
+  englishName?: string
+  startAt: number
+  peakAt: number
+  endAt?: number
+  peakJd?: number
+  maxAlt?: number
+  visible: boolean
+  isTrain?: boolean
+  trainBatch?: string
+  trainCount?: number
+  trainSpanSec?: number
+}
+
 export interface SubscriptionNativeResponse extends CalendarNativeResponse {
   reason?: string
   satellitePasses?: SubscriptionSatelliteResponse
+  starlinkTrainPasses?: SubscriptionStarlinkTrainPass[]
   latitude?: number
   longitude?: number
   altitude?: number
@@ -59,6 +76,7 @@ export interface SubscriptionNativeHooks {
   request(command: string, payload: string): Promise<SubscriptionNativeResponse>
   observer(): Promise<SubscriptionObserver | undefined>
   remoteEntries?(): RemoteCalendarEntry[]
+  starlinkTrainPasses?(fromMs: number): Promise<SubscriptionStarlinkTrainPass[]>
 }
 
 interface SubscriptionMonthCacheEntry {
@@ -188,6 +206,55 @@ export class AstronomySubscriptionFeedLoader {
           target: data.englishName || id, panel: 'satellites', tab: 0,
           satMaxAlt: satMaxAlt, satStartAt: satStartAt, satEndAt: satEndAt
         })
+      }
+    }
+    // 同步活跃的新发射「星链列车」高仰角可见过境（>= 20°，每批次至多保留 1 场最佳过境，严格不干扰空间站主链）
+    if (this.hooks.starlinkTrainPasses !== undefined) {
+      try {
+        const trainPasses = await this.hooks.starlinkTrainPasses(from)
+        if (Array.isArray(trainPasses) && trainPasses.length > 0) {
+          const isZh = I18n.getLanguage().toLowerCase().startsWith('zh')
+          const bestByBatch: Map<string, SubscriptionStarlinkTrainPass> = new Map()
+          for (const tp of trainPasses) {
+            if (!tp || tp.isTrain !== true || tp.visible !== true) continue
+            const alt = typeof tp.maxAlt === 'number' && Number.isFinite(tp.maxAlt) ? tp.maxAlt : 0
+            if (alt < 20) continue
+            const peakAt = typeof tp.peakAt === 'number' && Number.isFinite(tp.peakAt) ? Math.round(tp.peakAt) : 0
+            if (peakAt <= from || peakAt >= until) continue
+            const batchKey = (typeof tp.trainBatch === 'string' && tp.trainBatch.trim().length > 0)
+              ? tp.trainBatch.trim()
+              : tp.id
+            const prev = bestByBatch.get(batchKey)
+            if (prev === undefined || alt > (prev.maxAlt ?? 0)) {
+              bestByBatch.set(batchKey, tp)
+            }
+          }
+          for (const best of bestByBatch.values()) {
+            const peakAt = Math.round(best.peakAt)
+            const targetJD = peakAt / 86400000 + 2440587.5
+            const count = typeof best.trainCount === 'number' && Number.isFinite(best.trainCount) && best.trainCount > 0
+              ? Math.round(best.trainCount) : 10
+            const title = isZh ? `星链列车（${count} 颗）` : `Starlink Train (${count})`
+            events.push({
+              id: 'pass:' + best.id + ':' + observer.key + ':' + Math.floor(peakAt / 1000),
+              kind: 'satellite-pass',
+              title: title,
+              body: '',
+              at: peakAt,
+              jd: targetJD,
+              target: best.englishName || best.id,
+              panel: 'satellites',
+              tab: 0,
+              satArchetype: 'starlink_train',
+              satVisible: true,
+              satMaxAlt: best.maxAlt,
+              satStartAt: typeof best.startAt === 'number' && Number.isFinite(best.startAt) ? Math.round(best.startAt) : undefined,
+              satEndAt: typeof best.endAt === 'number' && Number.isFinite(best.endAt) ? Math.round(best.endAt) : undefined
+            })
+          }
+        }
+      } catch (_err) {
+        // Train detection is additive; never block ISS / Tiangong station reminders.
       }
     }
     if ((await this.hooks.observer())?.key !== observer.key) throw new Error('Observer changed during prediction')

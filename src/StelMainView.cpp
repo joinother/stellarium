@@ -288,6 +288,294 @@ static std::atomic<bool> s_ohosSelectedScreenVisible{false};
 // Monotonic cache epoch for satellite pass predictions; incremented on TLE import / catalog refresh.
 static std::atomic<uint64_t> s_ohosSatPassCacheEpoch{0};
 
+// Physics-based Starlink Train detector & visible pass predictor shared by getTonightEvents
+// (Astronomy Calendar) and getStarlinkTrainPasses (local offline pass reminders).
+// Only freshly launched, tightly clustered "string of pearls" deployments qualify.
+static QJsonArray computeOhosStarlinkTrainPasses(
+	StelCore* core,
+	Satellites* sats,
+	double startJD,
+	double hours,
+	double minElevation,
+	int maxTrains,
+	bool useExplicitEpoch)
+{
+	QJsonArray out;
+	if (!core || !sats || !std::isfinite(startJD) || maxTrains <= 0)
+		return out;
+
+	struct TrainMember
+	{
+		SatelliteP sat;
+		double epochJD = 0.0;
+		double incDeg = 0.0;
+		double raanDeg = 0.0;
+		double argpDeg = 0.0;
+		double maDeg = 0.0;
+		double meanMotion = 0.0;
+		int rev = 99999;
+	};
+	struct PhasedMember
+	{
+		const TrainMember* member = nullptr;
+		double uDeg = 0.0;
+	};
+	struct DetectedTrain
+	{
+		QString batch;
+		SatelliteP leadSat;
+		int trainCount = 0;
+		int trainSpanSec = 60;
+		double arcSpanDeg = 0.0;
+		int minRev = 99999;
+	};
+
+	auto circDiffDeg = [](double a, double b) -> double {
+		double d = std::fmod(a - b + 540.0, 360.0) - 180.0;
+		if (d < -180.0) d += 360.0;
+		return std::abs(d);
+	};
+	auto circSpanDeg = [](const QVector<double>& angles) -> double {
+		if (angles.size() <= 1) return 0.0;
+		QVector<double> s;
+		s.reserve(angles.size());
+		for (double a : angles)
+		{
+			double v = std::fmod(a, 360.0);
+			if (v < 0.0) v += 360.0;
+			s.append(v);
+		}
+		std::sort(s.begin(), s.end());
+		double maxGap = 0.0;
+		for (int i = 0; i < s.size(); ++i)
+		{
+			const double next = (i + 1 < s.size()) ? s[i + 1] : (s[0] + 360.0);
+			const double gap = next - s[i];
+			if (gap > maxGap) maxGap = gap;
+		}
+		return std::max(0.0, 360.0 - maxGap);
+	};
+
+	QHash<QString, QVector<TrainMember>> batches;
+	const QList<SatelliteP>& allSats = sats->getAllSatellites();
+	for (const SatelliteP& sat : allSats)
+	{
+		if (sat.isNull() || !sat->isOrbitValid()) continue;
+		const QString en = sat->getEnglishName();
+		if (!en.startsWith(QLatin1String("STARLINK-"), Qt::CaseInsensitive)) continue;
+		const QString desig = sat->getInternationalDesignator().trimmed().toUpper();
+		if (desig.size() < 9 || desig.at(4) != QLatin1Char('-')) continue;
+		bool digitsOk = true;
+		for (int idx : {0, 1, 2, 3, 5, 6, 7})
+		{
+			if (!desig.at(idx).isDigit()) { digitsOk = false; break; }
+		}
+		if (!digitsOk) continue;
+		const double epochJD = sat->getTleEpochJD();
+		if (!std::isfinite(epochJD) || epochJD < 2458000.0) continue;
+		const QString& l2 = sat->getTleLine2();
+		if (l2.size() < 68 || !l2.startsWith(QLatin1String("2 "))) continue;
+
+		bool ok1 = false, ok2 = false, ok3 = false, ok4 = false, ok5 = false, ok6 = false;
+		const double incDeg = l2.mid(8, 8).trimmed().toDouble(&ok1);
+		const double raanDeg = l2.mid(17, 8).trimmed().toDouble(&ok2);
+		const double argpDeg = l2.mid(34, 8).trimmed().toDouble(&ok3);
+		const double maDeg = l2.mid(43, 8).trimmed().toDouble(&ok4);
+		const double meanMotion = l2.mid(52, 11).trimmed().toDouble(&ok5);
+		const int rev = l2.mid(63, 5).trimmed().toInt(&ok6);
+		if (!ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 || meanMotion <= 0.0) continue;
+
+		TrainMember m;
+		m.sat = sat;
+		m.epochJD = epochJD;
+		m.incDeg = incDeg;
+		m.raanDeg = raanDeg;
+		m.argpDeg = argpDeg;
+		m.maDeg = maDeg;
+		m.meanMotion = meanMotion;
+		m.rev = rev;
+		batches[desig.left(8)].append(m);
+	}
+
+	QVector<DetectedTrain> detected;
+	for (auto it = batches.constBegin(); it != batches.constEnd(); ++it)
+	{
+		const QVector<TrainMember>& list = it.value();
+		if (list.size() < 8) continue;
+
+		double latestEpochJD = -1e12;
+		int minRev = 999999;
+		for (const TrainMember& m : list)
+		{
+			if (m.epochJD > latestEpochJD) latestEpochJD = m.epochJD;
+			if (m.rev < minRev) minRev = m.rev;
+		}
+		if (minRev > 160) continue;
+		if (std::abs(startJD - latestEpochJD) > 7.0) continue;
+
+		QVector<double> incs;
+		incs.reserve(list.size());
+		double sinRaan = 0.0, cosRaan = 0.0;
+		constexpr double kDeg2Rad = 3.14159265358979323846 / 180.0;
+		for (const TrainMember& m : list)
+		{
+			incs.append(m.incDeg);
+			sinRaan += std::sin(m.raanDeg * kDeg2Rad);
+			cosRaan += std::cos(m.raanDeg * kDeg2Rad);
+		}
+		std::sort(incs.begin(), incs.end());
+		const double medInc = incs[incs.size() / 2];
+		double meanRaanDeg = std::fmod(std::atan2(sinRaan, cosRaan) / kDeg2Rad + 360.0, 360.0);
+		if (meanRaanDeg < 0.0) meanRaanDeg += 360.0;
+
+		QVector<PhasedMember> phased;
+		phased.reserve(list.size());
+		for (const TrainMember& m : list)
+		{
+			if (std::abs(m.incDeg - medInc) > 1.0) continue;
+			if (circDiffDeg(m.raanDeg, meanRaanDeg) > 4.0) continue;
+			const double dtDays = latestEpochJD - m.epochJD;
+			double uDeg = std::fmod(m.argpDeg + m.maDeg + m.meanMotion * 360.0 * dtDays, 360.0);
+			if (uDeg < 0.0) uDeg += 360.0;
+			phased.append(PhasedMember{&m, uDeg});
+		}
+		if (phased.size() < 8) continue;
+
+		std::sort(phased.begin(), phased.end(), [](const PhasedMember& a, const PhasedMember& b) {
+			return a.uDeg < b.uDeg;
+		});
+		const int k = phased.size();
+		QVector<PhasedMember> doubled;
+		doubled.reserve(k * 2);
+		for (const PhasedMember& p : phased) doubled.append(p);
+		for (const PhasedMember& p : phased) doubled.append(PhasedMember{p.member, p.uDeg + 360.0});
+
+		int bestCount = 0;
+		double bestSpanDeg = 1e9;
+		int bestStart = 0;
+		int bestEnd = 0;
+		int j = 0;
+		for (int i = 0; i < k; ++i)
+		{
+			if (j < i) j = i;
+			while (j + 1 < i + k && doubled[j + 1].uDeg - doubled[i].uDeg <= 45.0)
+				++j;
+			const int count = j - i + 1;
+			const double spanDeg = doubled[j].uDeg - doubled[i].uDeg;
+			if (count > bestCount || (count == bestCount && spanDeg < bestSpanDeg))
+			{
+				bestCount = count;
+				bestSpanDeg = spanDeg;
+				bestStart = i;
+				bestEnd = j;
+			}
+		}
+		if (bestCount < 8) continue;
+
+		double minInc = 1e9, maxInc = -1e9;
+		QVector<double> clusterRaans;
+		clusterRaans.reserve(bestCount);
+		for (int idx = bestStart; idx <= bestEnd; ++idx)
+		{
+			const TrainMember* m = doubled[idx].member;
+			if (m->incDeg < minInc) minInc = m->incDeg;
+			if (m->incDeg > maxInc) maxInc = m->incDeg;
+			clusterRaans.append(m->raanDeg);
+		}
+		if ((maxInc - minInc) > 1.0 || circSpanDeg(clusterRaans) > 4.0) continue;
+
+		const TrainMember* lead = doubled[bestEnd].member;
+		const double degPerSec = (lead->meanMotion * 360.0) / 86400.0;
+		const int trainSpanSec = degPerSec > 0.0 ? std::max(10, static_cast<int>(std::round(bestSpanDeg / degPerSec))) : 60;
+
+		DetectedTrain dt;
+		dt.batch = it.key();
+		dt.leadSat = lead->sat;
+		dt.trainCount = bestCount;
+		dt.trainSpanSec = trainSpanSec;
+		dt.arcSpanDeg = bestSpanDeg;
+		dt.minRev = minRev;
+		detected.append(dt);
+	}
+
+	std::sort(detected.begin(), detected.end(), [](const DetectedTrain& a, const DetectedTrain& b) {
+		if (a.minRev != b.minRev) return a.minRev < b.minRev;
+		if (std::abs(a.arcSpanDeg - b.arcSpanDeg) > 1e-6) return a.arcSpanDeg < b.arcSpanDeg;
+		return a.trainCount > b.trainCount;
+	});
+	if (detected.size() > maxTrains)
+		detected.resize(maxTrains);
+
+	constexpr double kNightWindowMs = 16.0 * 3600.0 * 1000.0;
+	for (const DetectedTrain& train : detected)
+	{
+		const QVariantList plist = useExplicitEpoch
+			? train.leadSat->getPassPredictionsAtEpoch(core, startJD, hours, 6, minElevation)
+			: train.leadSat->getPassPredictions(core, hours, 6, minElevation);
+
+		QList<QJsonObject> visibleBatchPasses;
+		for (const QVariant& pv : plist)
+		{
+			const QJsonObject pm = QJsonObject::fromVariantMap(pv.toMap());
+			if (!pm.value("visible").toBool(false)) continue;
+			if (useExplicitEpoch && pm.value("ongoing").toBool(false)) continue;
+			const double pStartJD = pm.value("startJD").toDouble(0.0);
+			const double pPeakJD = pm.value("peakJD").toDouble(0.0);
+			const double pEndJD = pm.value("endJD").toDouble(0.0);
+			if (!std::isfinite(pStartJD) || pStartJD <= 0.0 || !std::isfinite(pPeakJD) || pPeakJD <= 0.0) continue;
+
+			QJsonObject po;
+			po["id"] = train.leadSat->getCatalogNumberString();
+			po["name"] = train.leadSat->getNameI18n();
+			po["englishName"] = train.leadSat->getEnglishName();
+			po["startAt"] = std::round((pStartJD - 2440587.5) * 86400000.0);
+			po["peakAt"] = std::round((pPeakJD - 2440587.5) * 86400000.0);
+			po["endAt"] = std::round((pEndJD - 2440587.5) * 86400000.0);
+			po["peakJd"] = std::round(pPeakJD * 100000.0) / 100000.0;
+			po["maxAlt"] = std::round(pm.value("maxAltitude").toDouble(20.0) * 10.0) / 10.0;
+			po["startAz"] = std::round(pm.value("startAzimuth").toDouble(240.0));
+			po["peakAz"] = std::round(pm.value("peakAzimuth").toDouble(315.0));
+			po["endAz"] = std::round(pm.value("endAzimuth").toDouble(50.0));
+			const double rawMag = pm.value("maxMagnitude").toDouble(99.0);
+			po["mag"] = std::isfinite(rawMag) && rawMag < 30.0 ? (std::round(rawMag * 10.0) / 10.0) : 99.0;
+			po["rangeKm"] = std::round(pm.value("peakRangeKm").toDouble(500.0));
+			po["durationSec"] = std::round(pm.value("durationSeconds").toDouble(300.0));
+			po["visible"] = true;
+			po["isTrain"] = true;
+			po["trainBatch"] = train.batch;
+			po["trainCount"] = train.trainCount;
+			po["trainSpanSec"] = train.trainSpanSec;
+			visibleBatchPasses.append(po);
+		}
+		std::sort(visibleBatchPasses.begin(), visibleBatchPasses.end(), [](const QJsonObject& a, const QJsonObject& b) {
+			return a.value("peakAt").toDouble() < b.value("peakAt").toDouble();
+		});
+		// Keep at most 1 best (highest elevation) visible pass per batch per 16-hour night window
+		QList<QJsonObject> bestPerNight;
+		for (const QJsonObject& pass : visibleBatchPasses)
+		{
+			if (bestPerNight.isEmpty())
+			{
+				bestPerNight.append(pass);
+				continue;
+			}
+			const QJsonObject& prev = bestPerNight.last();
+			if (pass.value("peakAt").toDouble() - prev.value("peakAt").toDouble() < kNightWindowMs)
+			{
+				if (pass.value("maxAlt").toDouble() > prev.value("maxAlt").toDouble())
+					bestPerNight.last() = pass;
+			}
+			else
+			{
+				bestPerNight.append(pass);
+			}
+		}
+		for (const QJsonObject& kept : bestPerNight)
+			out.append(kept);
+	}
+	return out;
+}
+
 // The polar-scope reticle is rendered after StelApp::draw() on the Qt render
 // thread. This keeps it in the same frame and projection as the native sky;
 // ArkUI only owns the controls and status text.
@@ -21718,6 +22006,42 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			}
 			return result;
 		}
+		if (commandName == "getStarlinkTrainPasses")
+		{
+			StelCore* core = StelApp::getInstance().getCore();
+			Satellites* sats = static_cast<Satellites*>(StelApp::getInstance().getModuleMgr().getModule(QStringLiteral("Satellites"), true));
+			if (!core || !sats)
+			{
+				result["ok"] = false;
+				result["error"] = "Satellites plugin not loaded";
+				return result;
+			}
+			const QString obsPlanetEn = core->getCurrentLocation().planetName;
+			if (!obsPlanetEn.isEmpty() && obsPlanetEn.compare(QStringLiteral("Earth"), Qt::CaseInsensitive) != 0)
+			{
+				result["ok"] = true;
+				result["starlinkTrainPasses"] = QJsonArray();
+				return result;
+			}
+			double hours = 48.0;
+			double minElevation = 20.0;
+			double explicitStartJD = StelUtils::getJDFromSystem();
+			const QJsonDocument reqDoc = QJsonDocument::fromJson(arg.toUtf8());
+			if (reqDoc.isObject())
+			{
+				const QJsonObject reqObj = reqDoc.object();
+				hours = qBound(1.0, reqObj.value("hours").toDouble(48.0), 72.0);
+				minElevation = qBound(5.0, reqObj.value("minElevation").toDouble(20.0), 85.0);
+				const double reqStart = reqObj.value("startJD").toDouble(0.0);
+				if (std::isfinite(reqStart) && reqStart > 2400000.0)
+					explicitStartJD = reqStart;
+			}
+			const QJsonArray trainPasses = computeOhosStarlinkTrainPasses(core, sats, explicitStartJD, hours, minElevation, 2, true);
+			result["ok"] = true;
+			result["calculatedAt"] = StelUtils::julianDayToISO8601String(explicitStartJD);
+			result["starlinkTrainPasses"] = trainPasses;
+			return result;
+		}
 		if (commandName == "setSatellitesFlag")
 		{
 			Satellites* sats = static_cast<Satellites*>(StelApp::getInstance().getModuleMgr().getModule(QStringLiteral("Satellites"), true));
@@ -22469,6 +22793,13 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 						satellitePasses.append(item);
 						if (satellitePasses.size() >= 6) break;
 					}
+				}
+				// 追加活跃的「星链列车」可见过境（仅 freshly-launched 紧致编队、严格 visible=true、每批次每晚至多 1 场最佳过境）
+				const QJsonArray trainPasses = computeOhosStarlinkTrainPasses(core, sats, nowJD, 48.0, 15.0, 2, false);
+				for (const QJsonValue& tv : trainPasses)
+				{
+					if (tv.isObject())
+						satellitePasses.append(tv.toObject());
 				}
 				s_cachedSatPassKey = satKey;
 				s_cachedSatPasses = satellitePasses;
