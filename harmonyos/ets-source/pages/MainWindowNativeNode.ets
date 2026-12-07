@@ -6855,8 +6855,39 @@ export struct WindowNativeNode {
     const focusTarget = parseObservingFocusLink(uri)
     if (focusTarget !== null) {
       this.setPanel('', true, false)
-      this.searchObject(focusTarget.query)
-      this.flashHint(I18n.format('obj_share_focus_toast', [focusTarget.displayName]))
+      const nowJd = Date.now() / 86400000.0 + 2440587.5
+      const focusNow = (): void => {
+        this.searchObject(focusTarget.query)
+        this.flashHint(I18n.format('obj_share_focus_toast', [focusTarget.displayName]))
+      }
+      const hasRemoteSimTime = focusTarget.jd > 2000000 &&
+        Math.abs(focusTarget.jd - nowJd) * 86400.0 > 120.0
+      if (hasRemoteSimTime) {
+        const targetJd = focusTarget.jd
+        this.callInteractive('setJD', targetJd.toString(), () => {
+          this.refreshDockClock()
+          this.syncSimulatedDateLabel(targetJd)
+          focusNow()
+        })
+        const eventAtIso = new Date((targetJd - 2440587.5) * 86400000).toISOString()
+        this.showLandingBanner(focusTarget.displayName, 'share_focus', focusTarget.query, true, '', eventAtIso)
+      } else {
+        // 发送端处于实时星空：先收起旧的「时间已更改」胶囊；若接收端自身停在模拟时间，静默对齐回实时。
+        const receiverWasShifted = this.landingBannerHasTimeShift ||
+          (Number.isFinite(this.lastSimulationJd) && this.lastSimulationJd > 2000000 &&
+            Math.abs(this.lastSimulationJd - nowJd) * 86400.0 > 120.0)
+        this.dismissLandingBanner()
+        this.landingBannerHasTimeShift = false
+        if (receiverWasShifted) {
+          this.callInteractive('triggerAction', 'actionReturn_To_Current_Time', () => {
+            this.timeCtl().resetRateToRealTime()
+            this.refreshDockClock()
+            focusNow()
+          })
+        } else {
+          focusNow()
+        }
+      }
       return
     }
     this.openPanelFromCli('observing')
@@ -11354,6 +11385,12 @@ export struct WindowNativeNode {
     if (mag.length > 0 && mag !== '--') {
       metaParts.push(I18n.format('obs_share_magnitude', [mag]))
     }
+    const nowJd = Date.now() / 86400000.0 + 2440587.5
+    const hasValidSimJd = Number.isFinite(this.lastSimulationJd) && this.lastSimulationJd > 2000000
+    // 与真实当前时刻偏差超过 2 分钟才携带模拟儒略日；实时星空不带 j，接收端保持实时且不弹「时间已更改」。
+    const simJd = (hasValidSimJd && Math.abs(this.lastSimulationJd - nowJd) * 86400.0 > 120.0)
+      ? this.lastSimulationJd
+      : -1
     return buildObjectShareLinkPayload(
       query,
       displayName,
@@ -11362,7 +11399,8 @@ export struct WindowNativeNode {
       (name: string, typeText: string): string => typeText.length > 0
         ? I18n.format('obj_share_title_with_type', [name, typeText])
         : I18n.format('obj_share_title', [name]),
-      I18n.t('obj_share_desc_prefix')
+      I18n.t('obj_share_desc_prefix'),
+      simJd
     )
   }
 

@@ -250,11 +250,23 @@
     var listName = (parsed && typeof parsed.n === 'string' && parsed.n.trim())
       ? parsed.n.trim() : (isSingleObj ? '天体目标' : '观测记录');
     var objType = (parsed && typeof parsed.t === 'string' && parsed.t.trim()) ? parsed.t.trim() : '';
+    var simJd = (parsed && typeof parsed.j === 'number' && isFinite(parsed.j) && parsed.j > 2000000) ? parsed.j : -1;
+    var simLabel = '';
+    if (simJd > 0) {
+      var sd = new Date((simJd - 2440587.5) * 86400000);
+      function pad2(v) { return v < 10 ? '0' + v : '' + v; }
+      simLabel = sd.getFullYear() + '-' + pad2(sd.getMonth() + 1) + '-' + pad2(sd.getDate()) + ' ' +
+        pad2(sd.getHours()) + ':' + pad2(sd.getMinutes());
+    }
     var rawItems = (parsed && Array.isArray(parsed.o)) ? parsed.o : [];
     titleEl.textContent = listName;
-    metaEl.textContent = isSingleObj
-      ? (objType ? ('天体分享 · ' + objType) : '天体定位分享')
-      : ('包含 ' + rawItems.length + ' 个观测目标');
+    if (isSingleObj) {
+      var parts = [objType ? ('天体分享 · ' + objType) : '天体定位分享'];
+      if (simLabel) parts.push('模拟时刻 ' + simLabel);
+      metaEl.textContent = parts.join(' · ');
+    } else {
+      metaEl.textContent = '包含 ' + rawItems.length + ' 个观测目标';
+    }
 
     openAppBtn.textContent = isSingleObj ? '在「星象仪」中定位查看' : '在「星象仪」中打开并导入';
     openAppBtn.href = 'skyinstrument://obs?d=' + encodeURIComponent(encoded);

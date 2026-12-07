@@ -484,6 +484,23 @@ test('single object focus share link encodes m=obj and round-trips to focus targ
   assert.equal(focus.query, 'Saturn')
   assert.equal(focus.displayName, '土星')
   assert.equal(focus.objectType, '行星')
+  assert.equal(focus.jd, -1)
+
+  // 带模拟儒略日 j 时完整往返保留（用于日食/过境等模拟时刻跨端同步）
+  const simJd = 2461017.50764
+  const simPayload = m.buildObjectShareLinkPayload(
+    'Hubble Space Telescope',
+    '哈勃空间望远镜',
+    '人造卫星',
+    [],
+    (name, typeText) => `${name} · ${typeText}`,
+    '星象仪天体定位分享',
+    simJd
+  )
+  const simFocus = m.parseObservingFocusLink(simPayload.url)
+  assert.ok(simFocus !== null)
+  assert.equal(simFocus.query, 'Hubble Space Telescope')
+  assert.ok(Math.abs(simFocus.jd - simJd) < 0.00002)
 
   // 普通观测列表链接不误判为单天体定位
   const listQr = m.buildObservingQrContent([legacy('M 42')], 'M 42', '观测记录')

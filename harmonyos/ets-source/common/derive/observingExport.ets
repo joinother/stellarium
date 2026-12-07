@@ -631,6 +631,7 @@ export interface ObservingFocusLinkTarget {
   query: string
   displayName: string
   objectType: string
+  jd: number
 }
 
 function encodeObservingLinkRecords(ordered: ObservingTargetRecord[], heroKey: string,
@@ -761,15 +762,17 @@ export function buildObservingShareLinkPayload(
   }
 }
 
-// 单个天体分享负载（https://skyinstrument.cn/obs?d=<base64url({"v":1,"m":"obj","n":...,"t":...,"o":[query]})>）：
+// 单个天体分享负载（https://skyinstrument.cn/obs?d=<base64url({"v":1,"m":"obj","n":...,"t":...,"o":[query],"j"?:jd})>）：
 // 复用同一 /obs 路径，保证 AGC 单条直达规则即可同时覆盖观测列表与天体定位分享。
+// 仅在发送端处于模拟时间时携带 j（儒略日，保留 5 位小数约 0.86 秒精度）；实时星空省略 j。
 export function buildObjectShareLinkPayload(
   queryName: string,
   displayName: string,
   objectType: string,
   metaParts: string[],
   formatTitle: (name: string, typeText: string) => string,
-  descriptionPrefix: string
+  descriptionPrefix: string,
+  simulatedJd: number = -1
 ): ObservingShareLinkPayload | null {
   const query = queryName.trim()
   const shownName = displayName.trim().length > 0 ? displayName.trim() : query
@@ -781,6 +784,9 @@ export function buildObjectShareLinkPayload(
   payload['n'] = shownName
   if (typeText.length > 0) payload['t'] = typeText
   payload['o'] = [query]
+  if (Number.isFinite(simulatedJd) && simulatedJd > 2000000) {
+    payload['j'] = Math.round(simulatedJd * 100000) / 100000
+  }
   const url = OBSERVING_SHARE_LINK_BASE + '?d=' + encodeBase64UrlUtf8(JSON.stringify(payload))
   const title = formatTitle(shownName, typeText)
   const descSegments: string[] = []
@@ -826,9 +832,12 @@ export function parseObservingFocusLink(uri: string): ObservingFocusLinkTarget |
   if (query.length === 0) return null
   const displayName = rawString(payload, 'n')
   const objectType = rawString(payload, 't')
+  const rawJd = payload['j']
+  const jd = (typeof rawJd === 'number' && Number.isFinite(rawJd) && rawJd > 2000000) ? rawJd : -1
   return {
     query: query,
     displayName: displayName.length > 0 ? displayName : query,
-    objectType: objectType
+    objectType: objectType,
+    jd: jd
   }
 }
