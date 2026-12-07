@@ -1,5 +1,13 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-08] 星图悬停探针并入 SkyHoverController（§17 P6.1）
+
+- **修改文件：** 新增 `harmonyos/ets-source/capability/SkyHoverController.ets`、`scripts/test-ohos-sky-hover.mjs`；修改 `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 悬停 260ms 防抖、单飞保护、200ms 静止复检、请求序号与浮标几何估算迁入控制器；`skyHoverPeek*` 等 `@State`、`isUiPoint` 命中测试、拖动/极轴镜/量角/红光禁用条件经 `SkyHoverHostHooks` 注入。宿主只保留 `handleSkyHoverMove` / `clearSkyHoverPeek` 两个入口与生命周期取消。
+- **修改原因：** §17 P6.1：探针定时器与在途回包不再散落宿主；动画/可见性仍由宿主 `@State` 驱动，保持现有交互与几何。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（57 s）。
+- **验证结果：** 新增 `test-ohos-sky-hover.mjs` 1/1（宿主无探针命令/序号/定时器，控制器无 ArkUI/NAPI 依赖）；`check-ohos-ui-contract.mjs` 待 P6.2/P6.3 后统一跑。宿主 13,407 → 13,290 行，控制器 187 行。真机仍锁屏。
+
 ## [2026-12-08] 星表域去桥并入 StarCatalogController（§17 P5.1 / §16 边界）
 
 - **修改文件：** 新增 `harmonyos/ets-source/capability/StarCatalogController.ets`、`harmonyos/ets-source/common/derive/starCatalogPolicy.ets`、`scripts/test-ohos-star-catalog-controller.mjs`；修改 `harmonyos/ets-source/state/CatalogStore.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。

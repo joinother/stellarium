@@ -14,6 +14,7 @@ import { createHapticFeedback } from '../capability/HarmonyHapticFeedback'
 import { AstronomyCalendarController, AstronomyCalendarHostHooks, AstronomyCalendarReminderResult } from '../capability/AstronomyCalendarController'
 import { CalendarLandingController, CalendarLandingHostHooks } from '../capability/CalendarLandingController'
 import { StarCatalogController, StarCatalogHostHooks } from '../capability/StarCatalogController'
+import { SkyHoverController, SkyHoverHostHooks } from '../capability/SkyHoverController'
 import { AstronomyCalendarStore } from '../state/AstronomyCalendarStore'
 import { AstronomyCalendarCache } from '../state/AstronomyCalendarCache'
 import { AstronomyCalendarEvent, EclipseLocalProbeResult, MeteorShowerForecastResult } from '../state/AstronomyCalendarEvent'
@@ -537,12 +538,7 @@ export struct WindowNativeNode {
   @State private skyHoverPeekMeta: string = ''
   @State private skyHoverPeekX: number = 0
   @State private skyHoverPeekY: number = 0
-  private skyHoverTimer: number = -1
-  private skyHoverRefreshTimer: number = -1
-  private skyHoverProbeInFlight: boolean = false
-  private skyHoverReqSeq: number = 0
-  private skyHoverAnchorX: number = -1000
-  private skyHoverAnchorY: number = -1000
+  private skyHoverControllerImpl: SkyHoverController | null = null
   // 位置域端口适配器（aboutToAppear 里 configure UI 上下文）。
   private hostLocationPort: HostLocationPort = new HostLocationPort()
   private hostLocationSharePort: HostLocationSharePort = new HostLocationSharePort()
@@ -2076,11 +2072,7 @@ export struct WindowNativeNode {
       clearTimeout(this.quickWheelResetTimer)
       this.quickWheelResetTimer = -1
     }
-    if (this.skyHoverTimer >= 0) {
-      clearTimeout(this.skyHoverTimer)
-      this.skyHoverTimer = -1
-    }
-    this.stopSkyHoverRefresh()
+    this.skyHoverCtl().cancelPending()
     this.stopStartupChoreographyTimer()
     if (this.sharedLocationRetryTimer >= 0) {
       clearTimeout(this.sharedLocationRetryTimer)
@@ -3291,6 +3283,34 @@ export struct WindowNativeNode {
   // /天空输入控制器惰性构造。桥 fire 经同一 HostCommandPort；宿主保留动作（isUiPoint /
   // skyZoomButtonAt / dockActionAt 热路径、路由/选中/缩放/详情刷新收放/Dock/陀螺退出/面板拖动落盘）
   // 经 SkyInputHostHooks 具名注入，控制器不 import NAPI/UI。
+  // 悬停探针：防抖/复检/单飞与浮标几何在控制器；@State 与 UI 命中测试经 hooks 注入。
+  private skyHoverCtl(): SkyHoverController {
+    if (this.skyHoverControllerImpl === null) {
+      const hooks: SkyHoverHostHooks = {
+        isPeekVisible: (): boolean => this.skyHoverPeekVisible,
+        setPeekVisible: (visible: boolean): void => { this.skyHoverPeekVisible = visible },
+        peekName: (): string => this.skyHoverPeekName,
+        setPeekName: (name: string): void => { this.skyHoverPeekName = name },
+        peekMeta: (): string => this.skyHoverPeekMeta,
+        setPeekMeta: (meta: string): void => { this.skyHoverPeekMeta = meta },
+        setPeekPosition: (x: number, y: number): void => {
+          this.skyHoverPeekX = x
+          this.skyHoverPeekY = y
+        },
+        skyWidth: (): number => this.skyWidth,
+        skyHeight: (): number => this.skyHeight,
+        blocked: (): boolean => this.polarScopeStore.polarScopeVisible || this.tools.angleMeasureEnabled ||
+          this.redLightOn || this.skyDragging,
+        skyDragging: (): boolean => this.skyDragging,
+        isUiPoint: (x: number, y: number): boolean => this.isUiPoint(x, y),
+        selectedName: (): string => this.objectDetailStore.selectedName,
+        infoWindowVisible: (): boolean => this.infoWindowStore.infoWinVisible
+      }
+      this.skyHoverControllerImpl = new SkyHoverController(this.commandPort(), hooks)
+    }
+    return this.skyHoverControllerImpl
+  }
+
   private skyInputCtl(): SkyInputController {
     if (this.skyInputControllerImpl === null) {
       const hooks: SkyInputHostHooks = {
@@ -6617,135 +6637,10 @@ export struct WindowNativeNode {
  * 这两项是观星高频功能，手机端保留顶部快捷入口；它们与底部 Dock
  * 共享同一状态和命令，不再依赖已经弃用的左侧栏。
  */
-  private stopSkyHoverRefresh(): void {
-    if (this.skyHoverRefreshTimer >= 0) {
-      clearInterval(this.skyHoverRefreshTimer)
-      this.skyHoverRefreshTimer = -1
-    }
-    this.skyHoverProbeInFlight = false
-  }
+  private clearSkyHoverPeek(): void { this.skyHoverCtl().clear() }
 
-  private startSkyHoverRefresh(probeX: number, probeY: number, seq: number): void {
-    if (this.skyHoverRefreshTimer >= 0) return
-    // 浮标显示期间每 200ms 在静止光标处轻量复检：卫星等移动目标离开鼠标尖后立即消隐（或切换为新目标）。
-    this.skyHoverRefreshTimer = setInterval(() => {
-      if (seq !== this.skyHoverReqSeq || !this.skyHoverPeekVisible || this.skyDragging ||
-        this.polarScopeStore.polarScopeVisible || this.tools.angleMeasureEnabled ||
-        this.redLightOn || this.isUiPoint(probeX, probeY)) {
-        this.stopSkyHoverRefresh()
-        if (this.skyHoverPeekVisible && (this.skyDragging || this.isUiPoint(probeX, probeY))) {
-          this.skyHoverPeekVisible = false
-        }
-        return
-      }
-      this.probeSkyHoverAt(probeX, probeY, seq, true)
-    }, 200) as number
-  }
+  private handleSkyHoverMove(x: number, y: number): void { this.skyHoverCtl().handleMove(x, y) }
 
-  private probeSkyHoverAt(probeX: number, probeY: number, seq: number, isRefresh: boolean): void {
-    if (isRefresh && this.skyHoverProbeInFlight) return
-    if (seq !== this.skyHoverReqSeq || this.skyDragging || this.isUiPoint(probeX, probeY)) return
-    this.skyHoverProbeInFlight = true
-    const payload = probeX.toString() + '|' + probeY.toString() + '|' +
-      Math.round(this.skyWidth).toString() + '|' + Math.round(this.skyHeight).toString() + '|mouse'
-    this.commandPort().requestInteractive('probeSelectAt', payload, (raw: StellariumBridgeResponse) => {
-      this.skyHoverProbeInFlight = false
-      if (seq !== this.skyHoverReqSeq || this.skyDragging || this.isUiPoint(probeX, probeY)) return
-      const r = raw as SkyHoverProbeResponse
-      const list = r.pickCandidates
-      if (r.ok !== true || r.found !== true || list === undefined || list.length === 0) {
-        this.skyHoverPeekVisible = false
-        this.stopSkyHoverRefresh()
-        return
-      }
-      const first = list[0]
-      const rawName = (first.name && first.name.trim().length > 0)
-        ? first.name.trim()
-        : (first.englishName ? first.englishName.trim() : '')
-      if (rawName.length === 0) {
-        this.skyHoverPeekVisible = false
-        this.stopSkyHoverRefresh()
-        return
-      }
-      // 已选中并展开详情卡的同一天体不再重复叠加微预览气泡。
-      if (this.infoWindowStore.infoWinVisible &&
-        (this.objectDetailStore.selectedName === rawName ||
-          (first.englishName !== undefined && this.objectDetailStore.selectedName === first.englishName))) {
-        this.skyHoverPeekVisible = false
-        this.stopSkyHoverRefresh()
-        return
-      }
-      const displayName = zhNameOf(rawName)
-      const typeLabel = zhType((first.type && first.type.length > 0) ? first.type : (first.objectType ?? ''))
-      let meta = typeLabel
-      if (typeof first.magnitude === 'number' && Number.isFinite(first.magnitude) && first.magnitude < 30) {
-        const magText = first.magnitude.toFixed(1) + ' 等'
-        meta = meta.length > 0 ? (meta + ' · ' + magText) : magText
-      }
-      this.skyHoverAnchorX = probeX
-      this.skyHoverAnchorY = probeY
-      if (this.skyHoverPeekName !== displayName) this.skyHoverPeekName = displayName
-      if (this.skyHoverPeekMeta !== meta) this.skyHoverPeekMeta = meta
-      // 按中英文字符宽度估算浮标实际宽度，近右缘时自动翻到光标左侧，避免长星名（如 Gaia DR3 19 位编号）被窗口右缘挤裁。
-      const maxTextW = Math.min(340, Math.max(200, this.skyWidth - 48))
-      let nameEst = 0
-      for (let i = 0; i < displayName.length; i++) {
-        nameEst += displayName.charCodeAt(i) > 255 ? 13.0 : 7.8
-      }
-      let metaEst = 0
-      for (let i = 0; i < meta.length; i++) {
-        metaEst += meta.charCodeAt(i) > 255 ? 11.0 : 6.6
-      }
-      const estPillW = Math.min(maxTextW + 36, Math.max(104, Math.max(nameEst, metaEst) + 38))
-      const preferRightX = probeX + 16
-      const rawX = (preferRightX + estPillW <= this.skyWidth - 12) ? preferRightX : (probeX - estPillW - 14)
-      this.skyHoverPeekX = clamp(rawX, 12, Math.max(12, this.skyWidth - estPillW - 12))
-      this.skyHoverPeekY = clamp(probeY - 48, 14, Math.max(14, this.skyHeight - 108))
-      this.skyHoverPeekVisible = true
-      this.startSkyHoverRefresh(probeX, probeY, seq)
-    }, () => {
-      this.skyHoverProbeInFlight = false
-    })
-  }
-
-  private clearSkyHoverPeek(): void {
-    this.skyHoverReqSeq += 1
-    if (this.skyHoverTimer >= 0) {
-      clearTimeout(this.skyHoverTimer)
-      this.skyHoverTimer = -1
-    }
-    this.stopSkyHoverRefresh()
-    if (this.skyHoverPeekVisible) {
-      this.skyHoverPeekVisible = false
-    }
-  }
-
-  private handleSkyHoverMove(x: number, y: number): void {
-    if (this.polarScopeStore.polarScopeVisible || this.tools.angleMeasureEnabled ||
-      this.redLightOn || this.skyDragging ||
-      this.skyWidth <= 0 || this.skyHeight <= 0) {
-      this.clearSkyHoverPeek()
-      return
-    }
-    if (this.skyHoverPeekVisible && distance(x, y, this.skyHoverAnchorX, this.skyHoverAnchorY) > 16) {
-      this.skyHoverPeekVisible = false
-      this.stopSkyHoverRefresh()
-    }
-    if (this.skyHoverTimer >= 0) {
-      clearTimeout(this.skyHoverTimer)
-      this.skyHoverTimer = -1
-    }
-    const probeX = Math.round(x)
-    const probeY = Math.round(y)
-    const seq = ++this.skyHoverReqSeq
-    this.stopSkyHoverRefresh()
-    this.skyHoverTimer = setTimeout(() => {
-      this.skyHoverTimer = -1
-      this.probeSkyHoverAt(probeX, probeY, seq, false)
-    }, 260) as number
-  }
-
-  // 常驻时钟胶囊悬停滚轮微调时间（±10 分钟 / 格），实时更新时钟显示与星空姿态。
   private scrubTimeByMinutes(deltaMinutes: number): void {
     this.clearSkyHoverPeek()
     const baseJd = this.lastSimulationJd > 2000000 ? this.lastSimulationJd : (Date.now() / 86400000.0 + 2440587.5)
@@ -7371,11 +7266,7 @@ export struct WindowNativeNode {
       clearTimeout(this.quickWheelResetTimer)
       this.quickWheelResetTimer = -1
     }
-    if (this.skyHoverTimer >= 0) {
-      clearTimeout(this.skyHoverTimer)
-      this.skyHoverTimer = -1
-    }
-    this.stopSkyHoverRefresh()
+    this.skyHoverCtl().cancelPending()
     this.quickWheelAccum = 0
     this.quickTouchActive = false
     this.quickTouchSnapped = false
@@ -7388,11 +7279,7 @@ export struct WindowNativeNode {
       clearTimeout(this.quickWheelResetTimer)
       this.quickWheelResetTimer = -1
     }
-    if (this.skyHoverTimer >= 0) {
-      clearTimeout(this.skyHoverTimer)
-      this.skyHoverTimer = -1
-    }
-    this.stopSkyHoverRefresh()
+    this.skyHoverCtl().cancelPending()
     this.quickWheelAccum = 0
     if (this.quickDampOffset === 0 && this.quickDampProgress === 0) return
     this.getUIContext().animateTo({
@@ -7408,11 +7295,7 @@ export struct WindowNativeNode {
       clearTimeout(this.quickWheelResetTimer)
       this.quickWheelResetTimer = -1
     }
-    if (this.skyHoverTimer >= 0) {
-      clearTimeout(this.skyHoverTimer)
-      this.skyHoverTimer = -1
-    }
-    this.stopSkyHoverRefresh()
+    this.skyHoverCtl().cancelPending()
     this.quickWheelAccum = 0
     void this.haptics().menu()
     this.getUIContext().animateTo({
