@@ -2256,5 +2256,7 @@ AR/录屏/详情/彗星/AstroCalc 薄胶水、panelContent 各面板装配。
 
 **第一轮结论**：P0、P1（4/4）、P3.1、P4.1、P5.3 已完成；宿主 15,543 → **13,573 行（−1,970，−12.7%）**。新增 2 个端口、1 个位置分享控制器、1 个观测导入端口、7 项卫星过境单测。剩余 P2 / P5.1–P5.2 / P5.4 / P6 / P7 未开始，按原顺序续作。
 
+**第一轮真机冒烟（2026-12-07，192.168.1.4:36717）**：安装当前 HAP 后冷启动；`getAppState` 观测点异步恢复为 22.9121/113.2054、FPS 正常；`getObservingListState` 返回 7 条 / 4 条已观测 / heroKey `ISS (ZARYA)`；`openUiPanel observing/layers/place` + `getUiPanelState` 正常；`getSkyCultureState`、`getSkyCultureVisualSettings`、`getLocationMapState` 正常返回；`pidof` 30269 存活，`hilog -T ArkTS` 无 jscrash/exception。文件 picker、扫码、系统分享/导航、花瓣/百度出口等需人工触发的路径未覆盖，留待 P2 前手动冒烟。
+
 收口时在本文回填每片实际提交、宿主行数与新增测试数；CHANGELOG 记“宿主模块化（§16 边界 + §17）”。V2 翻代仍另立项，不混入本队列。
 
