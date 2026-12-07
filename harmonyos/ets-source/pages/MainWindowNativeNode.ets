@@ -91,6 +91,7 @@ import { HostMediaPort } from '../bridge/ohos/HostMediaPort'
 import { HostPlatformPort } from '../bridge/ohos/HostPlatformPort'
 import { HostSensorPort } from '../bridge/ohos/HostSensorPort'
 import { HostObservingSharePort } from '../bridge/ohos/HostObservingSharePort'
+import { HostObservingImportPort } from '../bridge/ohos/HostObservingImportPort'
 import { HostLocationPort } from '../bridge/ohos/HostLocationPort'
 import { HostSettingsPort } from '../bridge/ohos/HostSettingsPort'
 import { HostObservingImportPort } from '../bridge/ohos/HostObservingImportPort'
@@ -534,6 +535,8 @@ export struct WindowNativeNode {
   private hostLocationPort: HostLocationPort = new HostLocationPort()
   private hostObservingSharePort: HostObservingSharePort =
     new HostObservingSharePort(this.hostMediaPort, this.hostPlatformPort)
+  private hostObservingImportPort: HostObservingImportPort =
+    new HostObservingImportPort(this.hostMediaPort)
   @State private observingShareCard: ObservingShareCardModel = new ObservingShareCardModel()
   // 隐藏分享卡仅在渲染期间挂载，避免常驻布局/合成开销（§16.2.9）。
   @State private observingShareCardMounted: boolean = false
@@ -1280,6 +1283,8 @@ export struct WindowNativeNode {
       (): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext,
       (): UIContext => this.getUIContext(),
       (): boolean => this.isExpandedLayout)
+    this.hostObservingImportPort.configure(
+      (): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext)
     // 配置统一设置持久化端口，并异步加载上次保存的 UI 偏好（引擎权威项不在此列）。
     this.hostSettingsPort.configure((): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext)
     this.settingsRepository.attachPort(this.hostSettingsPort)
@@ -9610,7 +9615,8 @@ export struct WindowNativeNode {
     if (this.observingListControllerImpl === null) {
       this.observingListControllerImpl = new ObservingListController()
       this.observingListControllerImpl.attach(this.commandPort(), this.obsListStore,
-        this.locationPickerStore, {
+        this.locationPickerStore, this.hostObservingImportPort, this.hostMediaPort,
+        this.hostPlatformPort, this.hostLocationPort, {
           flashHint: (text: ResourceStr): void => this.flashHint(text),
           refreshDockClock: (): void => this.refreshDockClock(),
           searchObject: (name: string): void => this.searchObject(name),
@@ -9664,234 +9670,38 @@ export struct WindowNativeNode {
   // 地点快照（§7）：source 取持久化观测点来源；GPS 优先用已持久化的县区名，
   // 缺失时才调用系统逆地理编码；其余来源走本地城市库，非地球只显示引擎名。
   private resolveObservingLocation(onDone: (snapshot: ObservingLocationSnapshot) => void): void {
-    // 必须恰好收口一次：getObserverInfo 在渲染泵忙碌/启动期可能超过交互式轮询预算，
-    // 若不交回常规就绪轮询并给出最终兜底，分享/导出管线会静默悬挂。
-    const deliver = (r: StellariumBridgeResponse): void => {
-      const latitude = Number(r.latitude)
-      const longitude = Number(r.longitude)
-      const altitude = Number(r.altitude)
-      const planet = r.planet !== undefined && r.planet !== null && String(r.planet).length > 0 ? String(r.planet) : 'Earth'
-      const engineName = r.name !== undefined && r.name !== null ? String(r.name).trim() : ''
-      const source = this.locationPickerStore.locationSource.length > 0 ? this.locationPickerStore.locationSource : 'named'
-      const done = (name: string, countyName: string): void => {
-        onDone({
-          source: source,
-          name: name,
-          countyName: countyName,
-          latitude: Number.isFinite(latitude) ? latitude : 0,
-          longitude: Number.isFinite(longitude) ? longitude : 0,
-          altitude: Number.isFinite(altitude) ? altitude : 0,
-          planet: planet
-        })
-      }
-      if (planet !== 'Earth') {
-        // 非地球只显示引擎名；名称为空时仅显示坐标，不伪造地点名。
-        done(engineName, '')
-        return
-      }
-      const engineNameUsable = engineName.length > 0 && engineName !== I18n.t('custom_location') &&
-        engineName !== I18n.t('m_current_location')
-      if (source !== 'gps' && engineNameUsable) {
-        done(engineName, '')
-        return
-      }
-      const localFallback = (): void => {
-        const city = nearestCityName(latitude, longitude)
-        done(city.length > 0 ? city : (engineNameUsable ? engineName : ''), '')
-      }
-      if (source === 'gps') {
-        const storedCounty = this.locationPickerStore.gpsPlaceDetail.trim()
-        if (storedCounty.length > 0) {
-          done(storedCounty + I18n.t('obs_location_gps_suffix'), storedCounty)
-          return
-        }
-        this.hostLocationPort.reverseGeocodeCountyName(latitude, longitude).then((county: string) => {
-          if (county.length > 0) {
-            done(county + I18n.t('obs_location_gps_suffix'), county)
-          } else {
-            localFallback()
-          }
-        }).catch(() => { localFallback() })
-        return
-      }
-      localFallback()
-    }
-    this.callInteractive('getObserverInfo', '', deliver, () => {
-      // 交互式预算耗尽后改用常规就绪轮询（约 6s）；仍失败则用位置面板缓存坐标收口。
-      this.callNativeWhenReady('getObserverInfo', '', deliver, 0, 200, 30, () => {
-        const source = this.locationPickerStore.locationSource.length > 0 ? this.locationPickerStore.locationSource : 'named'
-        onDone({
-          source: source,
-          name: '',
-          countyName: '',
-          latitude: this.locationPickerStore.locationPickerLatitude,
-          longitude: this.locationPickerStore.locationPickerLongitude,
-          altitude: this.locationPickerStore.locationPickerAltitude,
-          planet: 'Earth'
-        })
-      })
-    })
+    this.observingListCtl().resolveLocation(onDone)
   }
 
   private copyObservingList(): void {
-    const records = this.obsListStore.records
-    if (records.length === 0) return
-    this.resolveObservingLocation((location: ObservingLocationSnapshot) => {
-      const text = buildObservingCopyText(records, location, new Date(), I18n.t('obs_unobserved'),
-        (record: ObservingTargetRecord): string => record.displayName.length > 0 ? record.displayName
-          : this.wutStore.observingDisplayName(record.englishName.length > 0 ? record.englishName : record.key),
-        I18n.t('obs_copied_title'), I18n.t('obs_copy_location_label'), I18n.t('obs_location_unknown'))
-      copyTextToClipboard(this.hostPlatformPort, text, I18n.format('obs_copied', [records.length.toString()]),
-        { flashHint: (hint: ResourceStr): void => this.flashHint(hint) })
-    })
+    this.observingListCtl().copyList()
   }
 
   // 导出 JSON（「另存为」）：完整记录块 + 桌面兼容块。
   private exportObservingJsonToUser(): void {
-    this.resolveObservingLocation((location: ObservingLocationSnapshot) => {
-      const now = new Date()
-      const json = buildObservingExportJson(this.obsListStore.records, this.obsListStore.heroKey, location, now,
-            I18n.t('obs_copied_title'))
-      this.hostMediaPort.saveTextFileAs(json, observingExportFileName(now), 'JSON|.json', (result: MediaSaveResult) => {
-        if (result === MediaSaveResult.Saved) this.flashHint(I18n.t('obs_exported'))
-        else if (result === MediaSaveResult.Failed) this.flashHint(I18n.t('obs_share_failed'))
-      })
-    })
+    this.observingListCtl().exportJson()
   }
 
   // CLI exportObservingJson 固定缓存路径（不弹 picker）。
   private writeObservingExportCache(json: string): string {
-    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext
-    const dir = ctx.cacheDir + '/observing-share'
-    try {
-      fileIo.mkdirSync(dir, true)
-    } catch (_e) {
-      // 目录已存在时 mkdirSync 会抛 EEXIST；继续写入。
-    }
-    const path = dir + '/observing-log.json'
-    const file = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY)
-    try {
-      fileIo.writeSync(file.fd, json)
-    } finally {
-      fileIo.closeSync(file)
-    }
-    return path
+    return this.observingListCtl().writeExportCache(json)
   }
 
   // 导入 JSON：格式检测与对象逆映射在纯函数，宿主负责 picker/扫码、合并策略与提示。
   // content = 'targets'（仅目标）| 'full'（完整记录，含观测地点/时间/备注）。
   private applyObservingImportText(text: string, strategy: string, content: string): void {
-    let parsed: ObservingImportResult
-    try {
-      parsed = parseObservingImportText(text)
-    } catch (_e) {
-      this.flashHint(I18n.t('obs_import_failed'))
-      return
-    }
-    if (!parsed.ok) {
-      this.flashHint(parsed.error === 'newer_version' ? I18n.t('obs_import_newer') : I18n.t('obs_import_failed'))
-      return
-    }
-    const fullRequested = content === 'full'
-    const fullAvailable = parsed.hasRecordsBlock
-    const targetsOnly = !fullRequested || !fullAvailable
-    const incoming = targetsOnly
-      ? parsed.records.map((record: ObservingTargetRecord) => stripObservedRecordState(record))
-      : parsed.records
-    const importedHeroKey = targetsOnly ? '' : parsed.heroKey
-    this.flashHint(I18n.t('obs_import_resolving'))
-    this.observingListCtl().resolveImportedRecords(incoming,
-      (imported: ObservingTargetRecord[], _resolvedCount: number, skippedByResolver: number) => {
-        try {
-          if (strategy === 'replace') {
-            const heroKey = importedHeroKey.length > 0 && imported.some((record: ObservingTargetRecord) =>
-              record.key === importedHeroKey) ? importedHeroKey : ''
-            this.obsListStore.replaceAll(imported, heroKey)
-          } else {
-            const merged = mergeImportedRecords(this.obsListStore.records, imported)
-            const currentHero = this.obsListStore.heroKey
-            const heroExists = currentHero.length > 0 && merged.some((record: ObservingTargetRecord) =>
-              record.key === currentHero)
-            this.obsListStore.replaceAll(merged, heroExists ? currentHero : importedHeroKey)
-          }
-          const skipped = parsed.skipped + skippedByResolver
-          const suffix = skipped > 0 ? '，' + I18n.format('obs_import_skipped', [skipped.toString()]) : ''
-          this.flashHint(I18n.format('obs_imported', [imported.length.toString()]) + suffix)
-          if (fullRequested && !fullAvailable) {
-            this.flashHint(I18n.t('obs_import_full_unavailable'))
-          } else if (!targetsOnly) {
-            // 合并时本地已观测记录会保留本地地点/时间；跳转以最终落库的记录为准。
-            const importedKeys = new Set<string>(imported.map((record: ObservingTargetRecord) => record.key))
-            const landed = this.obsListStore.records.filter((record: ObservingTargetRecord) =>
-              importedKeys.has(record.key))
-            this.jumpToImportedObservation(landed)
-          }
-        } catch (_e) {
-          this.flashHint(I18n.t('obs_import_failed'))
-        }
-      })
+    this.observingListCtl().applyImportText(text, strategy, content)
   }
 
   private importObservingJsonFromFile(strategy: string, content: string): void {
-    this.hostMediaPort.pickDocumentToDir('observing-imports',
-      ['JSON|.json', 'Stellarium 观测列表|.sol', 'Stellarium 观测列表|.ol'], 'observing-log.json')
-      .then((result: MediaImportResult) => {
-        if (result.cancelled) return
-        try {
-          const text = this.hostMediaPort.readTextFile(result.path, 1048576, 'observing list')
-          this.hostMediaPort.deleteFile(result.path)
-          this.applyObservingImportText(text, strategy, content)
-        } catch (_e) {
-          this.flashHint(I18n.t('obs_import_failed'))
-        }
-      })
+    this.observingListCtl().importFromFile(strategy, content)
   }
 
   // 扫码导入：系统 ScanKit 默认 UI，扫分享卡二维码后复用同一 JSON 解析/合并管线。
   private scanObservingImportQr(strategy: string, content: string): void {
-    this.requestCameraPermission().then((granted: boolean) => {
-      if (!granted) {
-        this.flashHint(I18n.t('obs_import_permission_denied'))
-        return
-      }
-      try {
-        const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-        scanBarcode.startScanForResult(context, { scanTypes: [scanCore.ScanType.QR_CODE] })
-          .then((result: scanBarcode.ScanResult) => {
-            const text = result.originalValue !== undefined && result.originalValue !== null
-              ? String(result.originalValue) : ''
-            if (text.length === 0) {
-              this.flashHint(I18n.t('obs_import_scan_failed'))
-              return
-            }
-            this.applyObservingImportText(text, strategy, content)
-          })
-          .catch((error: BusinessError) => {
-            if (error.code === 1000500002) {
-              this.flashHint(I18n.t('obs_import_scan_cancelled'))
-            } else {
-              this.flashHint(I18n.t('obs_import_scan_failed'))
-            }
-          })
-      } catch (_e) {
-        this.flashHint(I18n.t('obs_import_scan_failed'))
-      }
-    }).catch(() => {
-      this.flashHint(I18n.t('obs_import_scan_failed'))
-    })
+    this.observingListCtl().scanImport(strategy, content)
   }
 
-  private async requestCameraPermission(): Promise<boolean> {
-    try {
-      const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-      const atManager = abilityAccessCtrl.createAtManager()
-      const permissions: Array<Permissions> = ['ohos.permission.CAMERA']
-      const result = await atManager.requestPermissionsFromUser(context, permissions)
-      return result.authResults.length > 0 && result.authResults[0] === 0
-    } catch (_e) {
-      return false
-    }
-  }
 
   // ---- 观测记录分享图（§8.6–§8.9）----
 
@@ -9943,25 +9753,7 @@ export struct WindowNativeNode {
   // 标记后的 best-effort 元数据补写（getSimulationTime / getObserverInfo）。
   // 桥不可达（UI-only 模拟器）时保持 -1/''，不阻塞标记；store 会校验 observedAt 未变才写。
   private enrichObservedRecord(key: string, observedAt: number, detectTimeMode: boolean = true): void {
-    this.callInteractive('getSimulationTime', '', (r: StellariumBridgeResponse) => {
-      if (r.ok !== true) return
-      const jd = Number(r.jd)
-      if (Number.isFinite(jd)) this.obsListStore.setObservedJd(key, observedAt, jd)
-      // 核心判据：isRealtime 容忍启动时钟偏移；字段缺失（旧引擎）按实时处理，
-      // 显式时间戳（CLI/恢复数据）强制实时。
-      this.obsListStore.setObservedTimeMode(key, observedAt,
-        detectTimeMode && r.isRealtime === false ? 'simulated' : 'live')
-    })
-    this.callInteractive('getObserverInfo', '', (r: StellariumBridgeResponse) => {
-      if (r.ok !== true) return
-      const timeZone = r.timeZone !== undefined && r.timeZone !== null ? String(r.timeZone) : ''
-      if (timeZone.length > 0) this.obsListStore.setObservedTimeZone(key, observedAt, timeZone)
-      // 记录观测时的观测地点，供“回到观测时”和完整记录导入后跳转。
-      this.obsListStore.setObservedLocation(key, observedAt,
-        Number(r.latitude), Number(r.longitude), Number(r.altitude),
-        r.name !== undefined && r.name !== null ? String(r.name) : '',
-        r.planet !== undefined && r.planet !== null ? String(r.planet) : 'Earth')
-    })
+    this.observingListCtl().enrichObservedRecord(key, observedAt, detectTimeMode)
   }
 
   // 精确到角秒：地球自转约 15″/秒，300ms 刷新时用户能直接看到坐标连续变化。

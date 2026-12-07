@@ -1,7 +1,12 @@
 import { CommandPort } from '../bridge/CommandPort'
+import { LocationPort } from '../bridge/LocationPort'
+import { MediaImportResult, MediaPort, MediaSaveResult } from '../bridge/MediaPort'
+import { ObservingImportPort } from '../bridge/ObservingImportPort'
+import { PlatformPort } from '../bridge/PlatformPort'
 import { ObservingListStore } from '../state/ObservingListStore'
 import { LocationPickerStore } from '../state/LocationPickerStore'
 import {
+  ObservingLocationSnapshot,
   ObservingTargetRecord,
   ObservingTargetMeta,
   ObservingCustomTargetInput,
@@ -12,8 +17,17 @@ import {
   cloneObservingRecord,
   formatObservedTime,
   latestObservedRecordWithLocation,
-  observedStateJd
+  observedStateJd,
+  stripObservedRecordState
 } from '../common/derive/observing'
+import {
+  buildObservingCopyText,
+  buildObservingExportJson,
+  mergeImportedRecords,
+  observingExportFileName,
+  parseObservingImportText,
+  ObservingImportResult
+} from '../common/derive/observingExport'
 import {
   isValidDecDegrees,
   isValidHourAngleHours,
@@ -21,6 +35,8 @@ import {
   parseDegreesValue,
   parseHoursValue
 } from '../common/derive/coords'
+import { nearestCityName } from '../common/derive/location'
+import { copyTextToClipboard } from '../common/platform/Clipboard'
 import { I18n } from './I18n'
 
 // 宿主注入的跨域动作：观测列表控制器不 import UI / ArkUI 状态。
@@ -41,6 +57,10 @@ export class ObservingListController {
   private port: CommandPort | null = null
   private store: ObservingListStore | null = null
   private locationPicker: LocationPickerStore | null = null
+  private importPort: ObservingImportPort | null = null
+  private mediaPort: MediaPort | null = null
+  private platformPort: PlatformPort | null = null
+  private locationPort: LocationPort | null = null
   private hooks: ObservingListHostHooks | null = null
 
   attachPort(port: CommandPort): void {
@@ -48,10 +68,15 @@ export class ObservingListController {
   }
 
   attach(port: CommandPort, store: ObservingListStore, locationPicker: LocationPickerStore,
-    hooks: ObservingListHostHooks): void {
+    importPort: ObservingImportPort, mediaPort: MediaPort, platformPort: PlatformPort,
+    locationPort: LocationPort, hooks: ObservingListHostHooks): void {
     this.port = port
     this.store = store
     this.locationPicker = locationPicker
+    this.importPort = importPort
+    this.mediaPort = mediaPort
+    this.platformPort = platformPort
+    this.locationPort = locationPort
     this.hooks = hooks
   }
 
@@ -71,6 +96,30 @@ export class ObservingListController {
     const hooks = this.hooks
     if (hooks === null) throw new Error('ObservingListController not attached')
     return hooks
+  }
+
+  private requireImportPort(): ObservingImportPort {
+    const port = this.importPort
+    if (port === null) throw new Error('ObservingListController not attached')
+    return port
+  }
+
+  private requireMediaPort(): MediaPort {
+    const port = this.mediaPort
+    if (port === null) throw new Error('ObservingListController not attached')
+    return port
+  }
+
+  private requirePlatformPort(): PlatformPort {
+    const port = this.platformPort
+    if (port === null) throw new Error('ObservingListController not attached')
+    return port
+  }
+
+  private requireLocationPort(): LocationPort {
+    const port = this.locationPort
+    if (port === null) throw new Error('ObservingListController not attached')
+    return port
   }
 
   // 当年赤道坐标 / 时角 → J2000。mode = 'date' | 'hourangle'；
@@ -365,5 +414,238 @@ export class ObservingListController {
       setTimeout(() => { step(index + 1) }, 0)
     }
     step(0)
+  }
+
+  // 地点快照：source 取持久化观测点来源；GPS 优先用已持久化的县区名，
+  // 缺失时才调用系统逆地理编码；其余来源走本地城市库，非地球只显示引擎名。
+  resolveLocation(onDone: (snapshot: ObservingLocationSnapshot) => void): void {
+    const picker = this.locationPicker
+    if (picker === null) throw new Error('ObservingListController not attached')
+    const port = this.requirePort()
+    const locationPort = this.requireLocationPort()
+    // 必须恰好收口一次：getObserverInfo 在渲染泵忙碌/启动期可能超过交互式轮询预算，
+    // 若不交回常规就绪轮询并给出最终兜底，分享/导出管线会静默悬挂。
+    const deliver = (r: StellariumBridgeResponse): void => {
+      const latitude = Number(r.latitude)
+      const longitude = Number(r.longitude)
+      const altitude = Number(r.altitude)
+      const planet = r.planet !== undefined && r.planet !== null && String(r.planet).length > 0 ? String(r.planet) : 'Earth'
+      const engineName = r.name !== undefined && r.name !== null ? String(r.name).trim() : ''
+      const source = picker.locationSource.length > 0 ? picker.locationSource : 'named'
+      const done = (name: string, countyName: string): void => {
+        onDone({
+          source: source,
+          name: name,
+          countyName: countyName,
+          latitude: Number.isFinite(latitude) ? latitude : 0,
+          longitude: Number.isFinite(longitude) ? longitude : 0,
+          altitude: Number.isFinite(altitude) ? altitude : 0,
+          planet: planet
+        })
+      }
+      if (planet !== 'Earth') {
+        // 非地球只显示引擎名；名称为空时仅显示坐标，不伪造地点名。
+        done(engineName, '')
+        return
+      }
+      const engineNameUsable = engineName.length > 0 && engineName !== I18n.t('custom_location') &&
+        engineName !== I18n.t('m_current_location')
+      if (source !== 'gps' && engineNameUsable) {
+        done(engineName, '')
+        return
+      }
+      const localFallback = (): void => {
+        const city = nearestCityName(latitude, longitude)
+        done(city.length > 0 ? city : (engineNameUsable ? engineName : ''), '')
+      }
+      if (source === 'gps') {
+        const storedCounty = picker.gpsPlaceDetail.trim()
+        if (storedCounty.length > 0) {
+          done(storedCounty + I18n.t('obs_location_gps_suffix'), storedCounty)
+          return
+        }
+        const reverse = locationPort.reverseGeocodeCountyName
+        if (reverse === undefined) {
+          localFallback()
+          return
+        }
+        reverse(latitude, longitude).then((county: string) => {
+          if (county.length > 0) {
+            done(county + I18n.t('obs_location_gps_suffix'), county)
+          } else {
+            localFallback()
+          }
+        }).catch(() => { localFallback() })
+        return
+      }
+      localFallback()
+    }
+    port.requestInteractive('getObserverInfo', '', deliver, () => {
+      // 交互式预算耗尽后改用常规就绪轮询（约 6s）；仍失败则用位置面板缓存坐标收口。
+      port.requestWhenReady('getObserverInfo', '', deliver, () => {
+        const source = picker.locationSource.length > 0 ? picker.locationSource : 'named'
+        onDone({
+          source: source,
+          name: '',
+          countyName: '',
+          latitude: picker.locationPickerLatitude,
+          longitude: picker.locationPickerLongitude,
+          altitude: picker.locationPickerAltitude,
+          planet: 'Earth'
+        })
+      }, 0, 200, 30)
+    })
+  }
+
+  copyList(): void {
+    const store = this.requireStore()
+    const hooks = this.requireHooks()
+    const records = store.records
+    if (records.length === 0) return
+    this.resolveLocation((location: ObservingLocationSnapshot) => {
+      const text = buildObservingCopyText(records, location, new Date(), I18n.t('obs_unobserved'),
+        (record: ObservingTargetRecord): string => hooks.displayName(record),
+        I18n.t('obs_copied_title'), I18n.t('obs_copy_location_label'), I18n.t('obs_location_unknown'))
+      copyTextToClipboard(this.requirePlatformPort(), text,
+        I18n.format('obs_copied', [records.length.toString()]),
+        { flashHint: (hint: ResourceStr): void => hooks.flashHint(hint) })
+    })
+  }
+
+  exportJson(): void {
+    const store = this.requireStore()
+    const hooks = this.requireHooks()
+    this.resolveLocation((location: ObservingLocationSnapshot) => {
+      const now = new Date()
+      const json = buildObservingExportJson(store.records, store.heroKey, location, now,
+        I18n.t('obs_copied_title'))
+      this.requireMediaPort().saveTextFileAs(json, observingExportFileName(now), 'JSON|.json',
+        (result: MediaSaveResult) => {
+          if (result === MediaSaveResult.Saved) hooks.flashHint(I18n.t('obs_exported'))
+          else if (result === MediaSaveResult.Failed) hooks.flashHint(I18n.t('obs_share_failed'))
+        })
+    })
+  }
+
+  // CLI exportObservingJson 固定缓存路径（不弹 picker）。
+  writeExportCache(json: string): string {
+    return this.requireImportPort().writeCacheText('observing-log.json', json)
+  }
+
+  // 导入 JSON：格式检测与对象逆映射在纯函数；控制器负责合并策略与提示。
+  // content = 'targets'（仅目标）| 'full'（完整记录，含观测地点/时间/备注）。
+  applyImportText(text: string, strategy: string, content: string): void {
+    const store = this.requireStore()
+    const hooks = this.requireHooks()
+    let parsed: ObservingImportResult
+    try {
+      parsed = parseObservingImportText(text)
+    } catch (_e) {
+      hooks.flashHint(I18n.t('obs_import_failed'))
+      return
+    }
+    if (!parsed.ok) {
+      hooks.flashHint(parsed.error === 'newer_version' ? I18n.t('obs_import_newer') : I18n.t('obs_import_failed'))
+      return
+    }
+    const fullRequested = content === 'full'
+    const fullAvailable = parsed.hasRecordsBlock
+    const targetsOnly = !fullRequested || !fullAvailable
+    const incoming = targetsOnly
+      ? parsed.records.map((record: ObservingTargetRecord) => stripObservedRecordState(record))
+      : parsed.records
+    const importedHeroKey = targetsOnly ? '' : parsed.heroKey
+    hooks.flashHint(I18n.t('obs_import_resolving'))
+    this.resolveImportedRecords(incoming,
+      (imported: ObservingTargetRecord[], _resolvedCount: number, skippedByResolver: number) => {
+        try {
+          if (strategy === 'replace') {
+            const heroKey = importedHeroKey.length > 0 && imported.some((record: ObservingTargetRecord) =>
+              record.key === importedHeroKey) ? importedHeroKey : ''
+            store.replaceAll(imported, heroKey)
+          } else {
+            const merged = mergeImportedRecords(store.records, imported)
+            const currentHero = store.heroKey
+            const heroExists = currentHero.length > 0 && merged.some((record: ObservingTargetRecord) =>
+              record.key === currentHero)
+            store.replaceAll(merged, heroExists ? currentHero : importedHeroKey)
+          }
+          const skipped = parsed.skipped + skippedByResolver
+          const suffix = skipped > 0 ? '，' + I18n.format('obs_import_skipped', [skipped.toString()]) : ''
+          hooks.flashHint(I18n.format('obs_imported', [imported.length.toString()]) + suffix)
+          if (fullRequested && !fullAvailable) {
+            hooks.flashHint(I18n.t('obs_import_full_unavailable'))
+          } else if (!targetsOnly) {
+            // 合并时本地已观测记录会保留本地地点/时间；跳转以最终落库的记录为准。
+            const importedKeys = new Set<string>(imported.map((record: ObservingTargetRecord) => record.key))
+            const landed = store.records.filter((record: ObservingTargetRecord) =>
+              importedKeys.has(record.key))
+            this.jumpToImportedObservation(landed)
+          }
+        } catch (_e) {
+          hooks.flashHint(I18n.t('obs_import_failed'))
+        }
+      })
+  }
+
+  importFromFile(strategy: string, content: string): void {
+    const importPort = this.requireImportPort()
+    importPort.pickJsonFile().then((result: MediaImportResult) => {
+      if (result.cancelled) return
+      try {
+        const text = importPort.readTextFile(result.path, 1048576, 'observing list')
+        importPort.deleteFile(result.path)
+        this.applyImportText(text, strategy, content)
+      } catch (_e) {
+        this.requireHooks().flashHint(I18n.t('obs_import_failed'))
+      }
+    })
+  }
+
+  scanImport(strategy: string, content: string): void {
+    const hooks = this.requireHooks()
+    this.requireImportPort().scanQr().then((result) => {
+      if (result.status === 'permission') {
+        hooks.flashHint(I18n.t('obs_import_permission_denied'))
+        return
+      }
+      if (result.status === 'cancelled') {
+        hooks.flashHint(I18n.t('obs_import_scan_cancelled'))
+        return
+      }
+      if (result.status !== 'ok' || result.text.length === 0) {
+        hooks.flashHint(I18n.t('obs_import_scan_failed'))
+        return
+      }
+      this.applyImportText(result.text, strategy, content)
+    }).catch(() => {
+      hooks.flashHint(I18n.t('obs_import_scan_failed'))
+    })
+  }
+
+  // 标记后的 best-effort 元数据补写（getSimulationTime / getObserverInfo）。
+  // 桥不可达（UI-only 模拟器）时保持 -1/''，不阻塞标记；store 会校验 observedAt 未变才写。
+  enrichObservedRecord(key: string, observedAt: number, detectTimeMode: boolean = true): void {
+    const store = this.requireStore()
+    const port = this.requirePort()
+    port.requestInteractive('getSimulationTime', '', (r: StellariumBridgeResponse) => {
+      if (r.ok !== true) return
+      const jd = Number(r.jd)
+      if (Number.isFinite(jd)) store.setObservedJd(key, observedAt, jd)
+      // 核心判据：isRealtime 容忍启动时钟偏移；字段缺失（旧引擎）按实时处理，
+      // 显式时间戳（CLI/恢复数据）强制实时。
+      store.setObservedTimeMode(key, observedAt,
+        detectTimeMode && r.isRealtime === false ? 'simulated' : 'live')
+    })
+    port.requestInteractive('getObserverInfo', '', (r: StellariumBridgeResponse) => {
+      if (r.ok !== true) return
+      const timeZone = r.timeZone !== undefined && r.timeZone !== null ? String(r.timeZone) : ''
+      if (timeZone.length > 0) store.setObservedTimeZone(key, observedAt, timeZone)
+      // 记录观测时的观测地点，供“回到观测时”和完整记录导入后跳转。
+      store.setObservedLocation(key, observedAt,
+        Number(r.latitude), Number(r.longitude), Number(r.altitude),
+        r.name !== undefined && r.name !== null ? String(r.name) : '',
+        r.planet !== undefined && r.planet !== null ? String(r.planet) : 'Earth')
+    })
   }
 }

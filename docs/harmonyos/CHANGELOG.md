@@ -1,5 +1,13 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-07] 观测导入/导出/地点快照下沉（§17 P1.2–P1.3）
+
+- **修改文件：** `harmonyos/ets-source/bridge/ObservingImportPort.ets`、`harmonyos/ets-source/bridge/ohos/HostObservingImportPort.ets`、`harmonyos/ets-source/capability/ObservingListController.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 新增 `ObservingImportPort`（文件 picker、文本读取、删除、固定缓存写出、扫码与相机权限归一化）及宿主实现；`ObservingListController` 接管观测地点快照、复制/导出、固定缓存导出、targets/full 导入、扫码导入与标记后的元数据补写。宿主保留薄转发与端口实例。逆地理编码 4s 超时、导入合并/替换、观测后跳转顺序与全部 toast 文案不变。
+- **修改原因：** §17 P1：观测域不再直接依赖 CoreFileKit / ScanKit / AbilityKit / preferences；控制器只依赖端口与 hooks。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（51 s）。
+- **验证结果：** `test-ohos-observing-list.mjs` 22/22、`test-ohos-observing-share-controller.mjs` 8/8、`check-ohos-ui-contract.mjs` 通过（388 文件 / 180 锚点）。宿主 14,055 → 13,847 行。
+
 ## [2026-12-07] 观测列表动作下沉 ObservingListController（§17 P1.1）
 
 - **修改文件：** `harmonyos/ets-source/capability/ObservingListController.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
