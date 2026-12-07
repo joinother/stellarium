@@ -15,6 +15,8 @@ import { AstronomyCalendarController, AstronomyCalendarHostHooks, AstronomyCalen
 import { CalendarLandingController, CalendarLandingHostHooks } from '../capability/CalendarLandingController'
 import { StarCatalogController, StarCatalogHostHooks } from '../capability/StarCatalogController'
 import { SkyHoverController, SkyHoverHostHooks } from '../capability/SkyHoverController'
+import { RedLightController, RedLightHostHooks } from '../capability/RedLightController'
+import { QuickPanelInteractionController, QuickPanelInteractionHostHooks } from '../capability/QuickPanelInteractionController'
 import { AstronomyCalendarStore } from '../state/AstronomyCalendarStore'
 import { AstronomyCalendarCache } from '../state/AstronomyCalendarCache'
 import { AstronomyCalendarEvent, EclipseLocalProbeResult, MeteorShowerForecastResult } from '../state/AstronomyCalendarEvent'
@@ -426,8 +428,7 @@ export struct WindowNativeNode {
   // 快速面板「红光手电」：全屏纯红叠层 + 可调应用窗口亮度 + 常亮。
   @State private redLightOn: boolean = false
   @State private redLightBrightness: number = 1.0
-  private redLightWindowChain: Promise<void> = Promise.resolve()
-  private redLightBrightnessTimer: number = -1
+  private redLightControllerImpl: RedLightController | null = null
   @State private landingBannerVisible: boolean = false
   // 日食/月食沙盘地图临时试看位置状态（不覆写持久化常用观测点，不触发云端推送位置同步，一键还原）
   @State private eclipsePreviewActive: boolean = false
@@ -2060,18 +2061,8 @@ export struct WindowNativeNode {
 
   // 启动期自动定位（只触发一次）。GPS 可用时更新为真实位置，不可用时回退到已保存/默认位置。
   aboutToDisappear(): void {
-    if (this.redLightOn) {
-      this.redLightOn = false
-      void this.applyRedLightWindow(false)
-    }
-    if (this.redLightBrightnessTimer >= 0) {
-      clearTimeout(this.redLightBrightnessTimer)
-      this.redLightBrightnessTimer = -1
-    }
-    if (this.quickWheelResetTimer >= 0) {
-      clearTimeout(this.quickWheelResetTimer)
-      this.quickWheelResetTimer = -1
-    }
+    this.redLightCtl().dispose()
+    this.quickPanelCtl().cancelPending()
     this.skyHoverCtl().cancelPending()
     this.stopStartupChoreographyTimer()
     if (this.sharedLocationRetryTimer >= 0) {
@@ -5294,40 +5285,31 @@ export struct WindowNativeNode {
     return I18n.t('loc_shared_point')
   }
 
-  // 红光手电：纯红全屏叠层 + 可调窗口亮度 + 屏幕常亮；关闭时恢复系统亮度。
-  // 亮度写入串行化，避免快速开关/拖动滑块时旧请求最后落地。
-  private setRedLight(enabled: boolean): void {
-    if (this.redLightOn === enabled) return
-    this.redLightOn = enabled
-    if (!enabled && this.redLightBrightnessTimer >= 0) {
-      clearTimeout(this.redLightBrightnessTimer)
-      this.redLightBrightnessTimer = -1
+  // 红光手电：纯红全屏叠层 + 可调窗口亮度 + 屏幕常亮；窗口写入串行链在控制器。
+  private redLightCtl(): RedLightController {
+    if (this.redLightControllerImpl === null) {
+      const hooks: RedLightHostHooks = {
+        isOn: (): boolean => this.redLightOn,
+        setOn: (on: boolean): void => { this.redLightOn = on },
+        setBrightness: (value: number): void => { this.redLightBrightness = value },
+        applyWindow: (enabled: boolean): Promise<void> => this.applyRedLightWindow(enabled),
+        applyBrightness: (): Promise<void> => this.applyRedLightBrightness(),
+        persistBrightness: (): void => { this.saveRedLightBrightness() },
+        logFailure: (message: string): void => {
+          hilog.warn(0x0000, 'StellariumArkUI', '%{public}s', message)
+        }
+      }
+      this.redLightControllerImpl = new RedLightController(hooks)
     }
-    this.redLightWindowChain = this.redLightWindowChain
-      .then(() => this.applyRedLightWindow(enabled))
-      .catch((error: Error): void => {
-        hilog.warn(0x0000, 'StellariumArkUI', `[red-light] window update failed: ${error.message}`)
-      })
+    return this.redLightControllerImpl
+  }
+
+  private setRedLight(enabled: boolean): void {
+    this.redLightCtl().setEnabled(enabled)
   }
 
   private changeRedLightBrightness(value: number, mode: SliderChangeMode): void {
-    this.redLightBrightness = Math.max(0.05, Math.min(1.0, value))
-    if (this.redLightOn) this.scheduleRedLightBrightness()
-    if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) this.saveRedLightBrightness()
-  }
-
-  // 拖动时以约 30 ms 合并一次窗口亮度写入，避免每帧都跨线程设置亮度。
-  private scheduleRedLightBrightness(): void {
-    if (!this.redLightOn || this.redLightBrightnessTimer >= 0) return
-    this.redLightBrightnessTimer = setTimeout(() => {
-      this.redLightBrightnessTimer = -1
-      if (!this.redLightOn) return
-      this.redLightWindowChain = this.redLightWindowChain
-        .then(() => this.applyRedLightBrightness())
-        .catch((error: Error): void => {
-          hilog.warn(0x0000, 'StellariumArkUI', `[red-light] brightness update failed: ${error.message}`)
-        })
-    }, 32) as number
+    this.redLightCtl().changeBrightness(value, mode === SliderChangeMode.End || mode === SliderChangeMode.Click)
   }
 
   private async applyRedLightBrightness(): Promise<void> {
@@ -7250,37 +7232,38 @@ export struct WindowNativeNode {
   @State private quickPulsarsOn: boolean = false
   @State private quickQuasarsOn: boolean = false
   @StorageProp('stellariumDesktopFullscreen') private desktopFullscreenOn: boolean = false
-  private quickWheelAccum: number = 0
-  private quickWheelResetTimer: number = -1
-  private quickTouchActive: boolean = false
-  private quickTouchStartY: number = 0
-  private quickTouchSnapped: boolean = false
+  private quickPanelInteractionImpl: QuickPanelInteractionController | null = null
 
   private quickRubberBand(raw: number, maxSpan: number, coeff: number): number {
     if (raw <= 0) return 0
     return maxSpan * (1 - Math.exp(-raw / coeff))
   }
 
-  private resetQuickDampingImmediate(): void {
-    if (this.quickWheelResetTimer >= 0) {
-      clearTimeout(this.quickWheelResetTimer)
-      this.quickWheelResetTimer = -1
+  private quickPanelCtl(): QuickPanelInteractionController {
+    if (this.quickPanelInteractionImpl === null) {
+      const hooks: QuickPanelInteractionHostHooks = {
+        expanded: (): boolean => this.quickPanelStore.expanded,
+        candidateAtTop: (): boolean => this.isQuickCandidateAtTop(),
+        setDampOffset: (value: number): void => { this.quickDampOffset = value },
+        setDampProgress: (value: number): void => { this.quickDampProgress = value },
+        commitExpanded: (expanded: boolean): void => { this.commitQuickExpandState(expanded) },
+        snapBack: (): void => { this.snapQuickDampingBack() }
+      }
+      this.quickPanelInteractionImpl = new QuickPanelInteractionController(hooks)
     }
+    return this.quickPanelInteractionImpl
+  }
+
+  private resetQuickDampingImmediate(): void {
+    this.quickPanelCtl().resetImmediate()
     this.skyHoverCtl().cancelPending()
-    this.quickWheelAccum = 0
-    this.quickTouchActive = false
-    this.quickTouchSnapped = false
     this.quickDampOffset = 0
     this.quickDampProgress = 0
   }
 
   private snapQuickDampingBack(): void {
-    if (this.quickWheelResetTimer >= 0) {
-      clearTimeout(this.quickWheelResetTimer)
-      this.quickWheelResetTimer = -1
-    }
+    this.quickPanelCtl().cancelPending()
     this.skyHoverCtl().cancelPending()
-    this.quickWheelAccum = 0
     if (this.quickDampOffset === 0 && this.quickDampProgress === 0) return
     this.getUIContext().animateTo({
       duration: 280, curve: curves.springMotion(0.46, 0.86)
@@ -7291,12 +7274,8 @@ export struct WindowNativeNode {
   }
 
   private commitQuickExpandState(expanded: boolean): void {
-    if (this.quickWheelResetTimer >= 0) {
-      clearTimeout(this.quickWheelResetTimer)
-      this.quickWheelResetTimer = -1
-    }
+    this.quickPanelCtl().cancelPending()
     this.skyHoverCtl().cancelPending()
-    this.quickWheelAccum = 0
     void this.haptics().menu()
     this.getUIContext().animateTo({
       duration: 340, curve: curves.springMotion(0.46, 0.86),
@@ -7326,49 +7305,10 @@ export struct WindowNativeNode {
   private handleQuickPanelAxis(event: AxisEvent): void {
     if (this.activePanel !== 'quick' || this.quickPanelStore.editable) return
     if (event.action === AxisAction.CANCEL || event.action === AxisAction.END) {
-      this.snapQuickDampingBack()
+      this.quickPanelCtl().endAxis()
       return
     }
-    const vertical = event.getVerticalAxisValue()
-    if (!Number.isFinite(vertical) || Math.abs(vertical) < 0.001) return
-    const EXPAND_THRESHOLD = 42
-    const COLLAPSE_THRESHOLD = 52
-    if (!this.quickPanelStore.expanded) {
-      if (vertical > 0) {
-        this.quickWheelAccum += vertical
-        const progress = clamp(this.quickWheelAccum / EXPAND_THRESHOLD, 0, 1)
-        if (this.quickWheelAccum >= EXPAND_THRESHOLD) {
-          this.commitQuickExpandState(true)
-          return
-        }
-        this.quickDampOffset = this.quickRubberBand(this.quickWheelAccum * 0.65, 28, 30)
-        this.quickDampProgress = progress
-        if (this.quickWheelResetTimer >= 0) clearTimeout(this.quickWheelResetTimer)
-        this.quickWheelResetTimer = setTimeout(() => {
-          this.quickWheelResetTimer = -1
-          this.snapQuickDampingBack()
-        }, 280) as number
-      } else if (this.quickWheelAccum > 0) {
-        this.snapQuickDampingBack()
-      }
-      return
-    }
-    // 展开态：候选区在顶部且继续向上回滚时给反向阻尼，越过阈值收起。
-    if (vertical < 0 && this.isQuickCandidateAtTop()) {
-      this.quickWheelAccum += Math.abs(vertical)
-      if (this.quickWheelAccum >= COLLAPSE_THRESHOLD) {
-        this.commitQuickExpandState(false)
-        return
-      }
-      this.quickDampOffset = -this.quickRubberBand(this.quickWheelAccum * 0.45, 22, 28)
-      if (this.quickWheelResetTimer >= 0) clearTimeout(this.quickWheelResetTimer)
-      this.quickWheelResetTimer = setTimeout(() => {
-        this.quickWheelResetTimer = -1
-        this.snapQuickDampingBack()
-      }, 280) as number
-    } else if (vertical > 0 && this.quickWheelAccum > 0) {
-      this.snapQuickDampingBack()
-    }
+    this.quickPanelCtl().handleAxis(event.getVerticalAxisValue())
   }
 
   // 触屏上滑/下滑阻尼限位（面板正文内任意位置上滑即可越过阻尼展开，无需精准抓顶部细条）。
@@ -7378,39 +7318,11 @@ export struct WindowNativeNode {
     if (points.length === 0) return
     const y = touchWindowY(points[0])
     if (event.type === TouchType.Down) {
-      this.quickTouchActive = true
-      this.quickTouchStartY = y
-      this.quickTouchSnapped = false
-      return
-    }
-    if (event.type === TouchType.Move && this.quickTouchActive && !this.quickTouchSnapped) {
-      const dy = y - this.quickTouchStartY
-      if (!this.quickPanelStore.expanded && dy < -6) {
-        const raw = -dy - 6
-        if (raw >= 44) {
-          this.quickTouchSnapped = true
-          this.commitQuickExpandState(true)
-          return
-        }
-        this.quickDampOffset = this.quickRubberBand(raw, 28, 34)
-        this.quickDampProgress = clamp(raw / 44, 0, 1)
-      } else if (this.quickPanelStore.expanded && dy > 10 && this.isQuickCandidateAtTop()) {
-        const raw = dy - 10
-        if (raw >= 52) {
-          this.quickTouchSnapped = true
-          this.commitQuickExpandState(false)
-          return
-        }
-        this.quickDampOffset = -this.quickRubberBand(raw, 22, 34)
-      }
-      return
-    }
-    if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-      this.quickTouchActive = false
-      if (!this.quickTouchSnapped) {
-        this.snapQuickDampingBack()
-      }
-      this.quickTouchSnapped = false
+      this.quickPanelCtl().touchDown(y)
+    } else if (event.type === TouchType.Move) {
+      this.quickPanelCtl().touchMove(y)
+    } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+      this.quickPanelCtl().touchEnd()
     }
   }
 

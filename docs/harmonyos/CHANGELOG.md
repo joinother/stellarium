@@ -1,5 +1,21 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-08] 红光窗口亮度链并入 RedLightController（§17 P6.3）
+
+- **修改文件：** 新增 `harmonyos/ets-source/capability/RedLightController.ets`、`scripts/test-ohos-red-light.mjs`；修改 `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 红光窗口亮度串行链、32ms 拖动合并定时器、开关/销毁恢复顺序迁入控制器；`redLightOn` / `redLightBrightness` `@State`、`window.setWindowBrightness` / `setWindowKeepScreenOn` 与 Preferences 持久化经 hooks 保留宿主。拖动结束/点击仍持久化，销毁时先熄灭叠层再恢复系统亮度。
+- **修改原因：** §17 P6.3：旧亮度请求不再可能在快速开关/拖动后最后落地；窗口 API 与 UI 状态仍归宿主。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（55 s）。
+- **验证结果：** 新增 `test-ohos-red-light.mjs` 3/3（亮度钳制、串行窗口更新、dispose 幂等恢复）；`check-ohos-ui-contract.mjs` 通过（180 锚点）。
+
+## [2026-12-08] 快捷面板阻尼并入 QuickPanelInteractionController（§17 P6.2）
+
+- **修改文件：** 新增 `harmonyos/ets-source/capability/QuickPanelInteractionController.ets`、`scripts/test-ohos-quick-panel-interaction.mjs`；修改 `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 滚轮累积、42/52 阈值、触屏 44/52 阈值、280ms 回弹定时器与触摸起点迁入控制器；`quickDampOffset` / `quickDampProgress` `@State`、像素阻尼动画、展开/收起提交与持久化仍由宿主 hooks 执行。抓手拖动路径继续复用宿主 `quickRubberBand`。
+- **修改原因：** §17 P6.2：阈值与累积逻辑可单测，像素动画与面板高度计算留在宿主。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（55 s）。
+- **验证结果：** 新增 `test-ohos-quick-panel-interaction.mjs` 4/4（滚轮展开/收起、触屏拉伸/回推、宿主委托）；`check-ohos-ui-contract.mjs` 通过。宿主 13,290 → 13,202 行（P6.2+P6.3 合计）。
+
 ## [2026-12-08] 星图悬停探针并入 SkyHoverController（§17 P6.1）
 
 - **修改文件：** 新增 `harmonyos/ets-source/capability/SkyHoverController.ets`、`scripts/test-ohos-sky-hover.mjs`；修改 `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
