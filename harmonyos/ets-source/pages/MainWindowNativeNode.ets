@@ -102,7 +102,6 @@ import { HostObservingImportPort } from '../bridge/ohos/HostObservingImportPort'
 import { HostLocationPort } from '../bridge/ohos/HostLocationPort'
 import { HostLocationSharePort } from '../bridge/ohos/HostLocationSharePort'
 import { HostSettingsPort } from '../bridge/ohos/HostSettingsPort'
-import { HostObservingImportPort } from '../bridge/ohos/HostObservingImportPort'
 import { CommandPort } from '../bridge/CommandPort'
 import { RocketCatalogData, RocketSimulationData, RocketSimulationRequest } from '../state/RocketLaunchTypes'
 import { MediaPort, MediaSaveResult, ScreenCaptureState, MediaImportResult } from '../bridge/MediaPort'
@@ -5308,7 +5307,7 @@ export struct WindowNativeNode {
     }
     if (uri.length === 0) return
     this.openPanelFromCli('observing')
-    this.applyObservingImportText(uri, 'merge')
+    this.applyObservingImportText(uri, 'merge', 'targets')
   }
 
   // 地图 → 星象仪：消费 QAbility 解析出的观测点，直接切到地球并注入星图。
