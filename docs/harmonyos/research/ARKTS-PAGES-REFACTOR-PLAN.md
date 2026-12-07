@@ -2258,7 +2258,7 @@ AR/录屏/详情/彗星/AstroCalc 薄胶水、panelContent 各面板装配。
 
 **2026-12-08 rebase**：ohos-dev 已 rebase 到 `e20450e0e1`（joinother/ohos-master），上表提交号为 rebase 后新号；冲突按上游 App Linking 分享链接/单二维码与端口改动合并。上表行数为 rebase 前基线；rebase 后上游宿主 15,463 → 当前 13,596 行（−1,867）。
 
-**第一轮结论**：P0、P1（4/4）、P3.1、P4.1、P5.3 已完成；宿主 15,543 → **13,573 行（−1,970，−12.7%）**。新增 2 个端口、1 个位置分享控制器、1 个观测导入端口、7 项卫星过境单测。剩余 P2 / P5.1–P5.2 / P5.4 / P6 / P7 未开始，按原顺序续作。
+**第一轮结论**：P0、P1（4/4）、P3.1、P4.1、P5.3 已完成；宿主 15,543 → **13,534 行（−2,009，−12.9%）**。新增 2 个端口、1 个位置分享控制器、1 个观测导入端口、7 项卫星过境单测。剩余 P2 / P5.1–P5.2 / P5.4 / P6 / P7 未开始，按原顺序续作。
 
 **第一轮真机冒烟（2026-12-07，192.168.1.4:36717）**：安装当前 HAP 后冷启动；`getAppState` 观测点异步恢复为 22.9121/113.2054、FPS 正常；`getObservingListState` 返回 7 条 / 4 条已观测 / heroKey `ISS (ZARYA)`；`openUiPanel observing/layers/place` + `getUiPanelState` 正常；`getSkyCultureState`、`getSkyCultureVisualSettings`、`getLocationMapState` 正常返回；`pidof` 30269 存活，`hilog -T ArkTS` 无 jscrash/exception。文件 picker、扫码、系统分享/导航、花瓣/百度出口等需人工触发的路径未覆盖，留待 P2 前手动冒烟。
 
