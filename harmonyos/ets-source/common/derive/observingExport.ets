@@ -623,6 +623,14 @@ export interface ObservingShareLinkPayload {
   included: number
   total: number
   truncated: boolean
+  kind: 'list' | 'object'
+  leadName: string
+}
+
+export interface ObservingFocusLinkTarget {
+  query: string
+  displayName: string
+  objectType: string
 }
 
 function encodeObservingLinkRecords(ordered: ObservingTargetRecord[], heroKey: string,
@@ -747,6 +755,80 @@ export function buildObservingShareLinkPayload(
     description: description,
     included: encoded.included,
     total: encoded.total,
-    truncated: encoded.truncated
+    truncated: encoded.truncated,
+    kind: 'list',
+    leadName: leadName
+  }
+}
+
+// 单个天体分享负载（https://skyinstrument.cn/obs?d=<base64url({"v":1,"m":"obj","n":...,"t":...,"o":[query]})>）：
+// 复用同一 /obs 路径，保证 AGC 单条直达规则即可同时覆盖观测列表与天体定位分享。
+export function buildObjectShareLinkPayload(
+  queryName: string,
+  displayName: string,
+  objectType: string,
+  metaParts: string[],
+  formatTitle: (name: string, typeText: string) => string,
+  descriptionPrefix: string
+): ObservingShareLinkPayload | null {
+  const query = queryName.trim()
+  const shownName = displayName.trim().length > 0 ? displayName.trim() : query
+  if (query.length === 0 || shownName.length === 0) return null
+  const typeText = objectType.trim()
+  const payload: Record<string, Object> = {}
+  payload['v'] = 1
+  payload['m'] = 'obj'
+  payload['n'] = shownName
+  if (typeText.length > 0) payload['t'] = typeText
+  payload['o'] = [query]
+  const url = OBSERVING_SHARE_LINK_BASE + '?d=' + encodeBase64UrlUtf8(JSON.stringify(payload))
+  const title = formatTitle(shownName, typeText)
+  const descSegments: string[] = []
+  if (descriptionPrefix.length > 0) descSegments.push(descriptionPrefix)
+  if (typeText.length > 0) descSegments.push(typeText)
+  for (const part of metaParts) {
+    const trimmed = part.trim()
+    if (trimmed.length > 0) descSegments.push(trimmed)
+  }
+  return {
+    url: url,
+    title: title,
+    description: descSegments.join(' · '),
+    included: 1,
+    total: 1,
+    truncated: false,
+    kind: 'object',
+    leadName: shownName
+  }
+}
+
+// 识别单个天体定位分享链接（m === 'obj'）；普通观测列表分享返回 null。
+export function parseObservingFocusLink(uri: string): ObservingFocusLinkTarget | null {
+  if (!isObservingShareLink(uri)) return null
+  const encoded = extractQueryParam(uri, 'd')
+  if (encoded.length === 0) return null
+  const decoded = decodeBase64UrlUtf8(encoded)
+  if (decoded === null) return null
+  let parsed: Object
+  try {
+    parsed = JSON.parse(decoded) as Object
+  } catch (_e) {
+    return null
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+  const payload = parsed as Record<string, Object>
+  if (rawString(payload, 'm') !== 'obj') return null
+  const rawItems = payload['o']
+  if (!Array.isArray(rawItems) || rawItems.length === 0) return null
+  const first: Object = (rawItems as Object[])[0]
+  if (typeof first !== 'string') return null
+  const query = first.trim()
+  if (query.length === 0) return null
+  const displayName = rawString(payload, 'n')
+  const objectType = rawString(payload, 't')
+  return {
+    query: query,
+    displayName: displayName.length > 0 ? displayName : query,
+    objectType: objectType
   }
 }

@@ -246,11 +246,17 @@
       return;
     }
 
-    var listName = (parsed && typeof parsed.n === 'string' && parsed.n.trim()) ? parsed.n.trim() : '观测记录';
+    var isSingleObj = !!(parsed && parsed.m === 'obj');
+    var listName = (parsed && typeof parsed.n === 'string' && parsed.n.trim())
+      ? parsed.n.trim() : (isSingleObj ? '天体目标' : '观测记录');
+    var objType = (parsed && typeof parsed.t === 'string' && parsed.t.trim()) ? parsed.t.trim() : '';
     var rawItems = (parsed && Array.isArray(parsed.o)) ? parsed.o : [];
     titleEl.textContent = listName;
-    metaEl.textContent = '包含 ' + rawItems.length + ' 个观测目标';
+    metaEl.textContent = isSingleObj
+      ? (objType ? ('天体分享 · ' + objType) : '天体定位分享')
+      : ('包含 ' + rawItems.length + ' 个观测目标');
 
+    openAppBtn.textContent = isSingleObj ? '在「星象仪」中定位查看' : '在「星象仪」中打开并导入';
     openAppBtn.href = 'skyinstrument://obs?d=' + encodeURIComponent(encoded);
     openAppBtn.classList.remove('hidden');
 

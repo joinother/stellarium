@@ -74,7 +74,8 @@ import { formatObservedFullDateTime, formatObservedTime, formatObservedTimeForSh
 import {
   buildObservingCopyText, buildObservingExportJson, mergeImportedRecords,
   observingExportFileName, parseObservingImportText, ObservingImportResult,
-  buildObservingShareLinkPayload, ObservingShareLinkPayload
+  buildObservingShareLinkPayload, buildObjectShareLinkPayload,
+  parseObservingFocusLink, ObservingShareLinkPayload
 } from '../common/derive/observingExport'
 import { nearestCityName } from '../common/derive/location'
 import {
@@ -2659,7 +2660,12 @@ export struct WindowNativeNode {
       (): boolean => this.isExpandedLayout)
     this.observingProximityShare.configure(
       (): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext,
-      (): ObservingShareLinkPayload | null => this.currentObservingShareLinkPayload()
+      (): ObservingShareLinkPayload | null => this.currentProximitySharePayload(),
+      (source: 'knockShare' | 'gesturesShare', payload: ObservingShareLinkPayload): void => {
+        void this.haptics().confirmation()
+        const key = source === 'gesturesShare' ? 'obs_share_gesture_dispatched' : 'obs_share_knock_dispatched'
+        this.flashHint(I18n.format(key, [payload.leadName]))
+      }
     )
     // 配置统一设置持久化端口，并异步加载上次保存的 UI 偏好（引擎权威项不在此列）。
     this.hostSettingsPort.configure((): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext)
@@ -6846,6 +6852,13 @@ export struct WindowNativeNode {
       uri = raw.trim()
     }
     if (uri.length === 0) return
+    const focusTarget = parseObservingFocusLink(uri)
+    if (focusTarget !== null) {
+      this.setPanel('', true, false)
+      this.searchObject(focusTarget.query)
+      this.flashHint(I18n.format('obj_share_focus_toast', [focusTarget.displayName]))
+      return
+    }
     this.openPanelFromCli('observing')
     this.applyObservingImportText(uri, 'merge')
   }
@@ -10695,6 +10708,7 @@ export struct WindowNativeNode {
       this.objectDetailStore.selectedInfo = '当前位置没有可选天体，请放大或使用搜索'
       this.astroCalcCtl().clearRtsSelectionResults()
     }
+    this.syncObservingProximityShare()
   }
 
   /** 儒略日 -> 'YYYY-MM-DD HH:mm:ss' 本地显示文本（入参需已含 UTC 偏移）。 */
@@ -10749,6 +10763,7 @@ export struct WindowNativeNode {
     }
     // Closing the inspector must not alter the camera mode. Tracking and
     // fixed-position anchoring are independent of the card's visibility.
+    this.syncObservingProximityShare()
   }
 
   private showFullObjectInspector(): void {
@@ -10762,6 +10777,7 @@ export struct WindowNativeNode {
     this.resetPanelIdle()
     this.refreshSelectedObject()
     this.scheduleSelectedObjectForUiChange(320)
+    this.syncObservingProximityShare()
   }
 
   private toggleObjectInspector(): void {
@@ -11316,12 +11332,55 @@ export struct WindowNativeNode {
     )
   }
 
+  private currentSelectedObjectSharePayload(): ObservingShareLinkPayload | null {
+    if (this.objectDetailStore.selectedStatus !== 'Selected' || !this.infoWindowStore.infoWinVisible) {
+      return null
+    }
+    const query = this.objectDetailStore.selectedEnglishName.trim().length > 0
+      ? this.objectDetailStore.selectedEnglishName.trim()
+      : (this.objectDetailStore.selectedCatalogId.trim().length > 0
+        ? this.objectDetailStore.selectedCatalogId.trim()
+        : this.objectDetailStore.selectedName.trim())
+    const displayName = this.objectDetailStore.selectedName.trim().length > 0
+      ? this.objectDetailStore.selectedName.trim()
+      : query
+    if (query.length === 0) return null
+    const objectType = this.objectDetailStore.selectedType.trim()
+    const metaParts: string[] = []
+    if (this.objectDetailStore.selectedConstellation.trim().length > 0) {
+      metaParts.push(this.objectDetailStore.selectedConstellation.trim())
+    }
+    const mag = this.objectDetailStore.selectedMagnitude.trim()
+    if (mag.length > 0 && mag !== '--') {
+      metaParts.push(I18n.format('obs_share_magnitude', [mag]))
+    }
+    return buildObjectShareLinkPayload(
+      query,
+      displayName,
+      objectType,
+      metaParts,
+      (name: string, typeText: string): string => typeText.length > 0
+        ? I18n.format('obj_share_title_with_type', [name, typeText])
+        : I18n.format('obj_share_title', [name]),
+      I18n.t('obj_share_desc_prefix')
+    )
+  }
+
+  private currentProximitySharePayload(): ObservingShareLinkPayload | null {
+    if (this.panelVisible && this.activePanel === 'observing' && this.obsListStore.records.length > 0) {
+      return this.currentObservingShareLinkPayload()
+    }
+    return this.currentSelectedObjectSharePayload()
+  }
+
   private syncObservingProximityShare(): void {
+    const observingReady = this.panelVisible && this.activePanel === 'observing' && this.obsListStore.records.length > 0
+    const objectCardReady = this.objectDetailStore.selectedStatus === 'Selected' &&
+      this.infoWindowStore.infoWinVisible &&
+      (this.objectDetailStore.selectedEnglishName.trim().length > 0 || this.objectDetailStore.selectedName.trim().length > 0)
     const active = this.applicationInForeground &&
-      this.panelVisible &&
-      this.activePanel === 'observing' &&
-      this.obsListStore.records.length > 0 &&
-      hasCurrentPrivacyConsent()
+      hasCurrentPrivacyConsent() &&
+      (observingReady || objectCardReady)
     this.observingProximityShare.syncProximityListeners(active)
   }
 
@@ -11332,6 +11391,19 @@ export struct WindowNativeNode {
       return
     }
     this.observingProximityShare.shareLink(payload, 'obs-share', this.isExpandedLayout, (ok: boolean) => {
+      if (!ok) {
+        this.flashHint(I18n.t('obs_share_link_failed'))
+      }
+    })
+  }
+
+  private shareSelectedObjectLink(): void {
+    const payload = this.currentSelectedObjectSharePayload()
+    if (payload === null) {
+      this.flashHint(I18n.t('center_requires_selection'))
+      return
+    }
+    this.observingProximityShare.shareLink(payload, 'obj-share-link', this.isExpandedLayout, (ok: boolean) => {
       if (!ok) {
         this.flashHint(I18n.t('obs_share_link_failed'))
       }
@@ -13034,7 +13106,8 @@ export struct WindowNativeNode {
                 onToggleObserving: () => { this.toggleSelectedObservingList() },
                 onRefresh: () => { this.refreshSelectedObject(); this.refreshState() },
                 onReselect: () => { this.triggerAction('actionGoto_ReSelect_Last_Selected_Object'); this.refreshSelectedObject() },
-                onSpeak: () => { speakSelectedObject(this.commandPort(), { flashHint: (text: ResourceStr): void => this.flashHint(text), setSpeechStatus: (text: string): void => { this.guideStore.speechStatus = text } }) }
+                onSpeak: () => { speakSelectedObject(this.commandPort(), { flashHint: (text: ResourceStr): void => this.flashHint(text), setSpeechStatus: (text: string): void => { this.guideStore.speechStatus = text } }) },
+                onShareObject: () => { this.shareSelectedObjectLink() }
               })
               if (this.panelVisible) {
                 Stack() { this.compactPanel() }
@@ -13165,7 +13238,8 @@ export struct WindowNativeNode {
                 onToggleObserving: () => { this.toggleSelectedObservingList() },
                 onRefresh: () => { this.refreshSelectedObject(); this.refreshState() },
                 onReselect: () => { this.triggerAction('actionGoto_ReSelect_Last_Selected_Object'); this.refreshSelectedObject() },
-                onSpeak: () => { speakSelectedObject(this.commandPort(), { flashHint: (text: ResourceStr): void => this.flashHint(text), setSpeechStatus: (text: string): void => { this.guideStore.speechStatus = text } }) }
+                onSpeak: () => { speakSelectedObject(this.commandPort(), { flashHint: (text: ResourceStr): void => this.flashHint(text), setSpeechStatus: (text: string): void => { this.guideStore.speechStatus = text } }) },
+                onShareObject: () => { this.shareSelectedObjectLink() }
               })
               if (this.panelVisible) {
                 Stack({ alignContent: Alignment.TopStart }) { this.floatingPanel() }
@@ -13298,7 +13372,8 @@ export struct WindowNativeNode {
                 onToggleObserving: () => { this.toggleSelectedObservingList() },
                 onRefresh: () => { this.refreshSelectedObject(); this.refreshState() },
                 onReselect: () => { this.triggerAction('actionGoto_ReSelect_Last_Selected_Object'); this.refreshSelectedObject() },
-                onSpeak: () => { speakSelectedObject(this.commandPort(), { flashHint: (text: ResourceStr): void => this.flashHint(text), setSpeechStatus: (text: string): void => { this.guideStore.speechStatus = text } }) }
+                onSpeak: () => { speakSelectedObject(this.commandPort(), { flashHint: (text: ResourceStr): void => this.flashHint(text), setSpeechStatus: (text: string): void => { this.guideStore.speechStatus = text } }) },
+                onShareObject: () => { this.shareSelectedObjectLink() }
               })
               if (this.panelVisible) {
                 Stack({ alignContent: Alignment.Bottom }) {

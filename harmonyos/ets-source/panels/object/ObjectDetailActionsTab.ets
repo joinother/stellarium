@@ -24,6 +24,7 @@ export struct ObjectDetailActionsTab {
   onRefresh: () => void = () => {}
   onReselect: () => void = () => {}
   onSpeak: () => void = () => {}
+  onShareObject: () => void = () => {}
   onJumpToCometTail: () => void = () => {}
 
   onWillApplyTheme(theme: Theme) { this.c = slotsFromTheme(theme) }
@@ -54,6 +55,11 @@ export struct ObjectDetailActionsTab {
         .fontSize(12).fontColor(this.c.textStrong).backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL).height(34).width('100%')
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
         .onClick(() => { this.onToggleObserving() })
+      Button(I18n.t('obj_share_link'))
+        .fontSize(12).fontColor(this.c.accent).backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL).height(34).width('100%')
+        .id('obj-share-link')
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+        .onClick(() => { this.onShareObject() })
       Row({ space: 8 }) {
         Button(I18n.t('s0721'))
           .fontSize(12).fontColor(this.c.textStrong).backgroundColor(this.c.soft).borderRadius(UI_RADIUS_CONTROL).height(34).layoutWeight(1)

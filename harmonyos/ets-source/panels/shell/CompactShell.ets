@@ -131,6 +131,7 @@ export struct CompactShell {
   onRefresh: () => void = () => {}
   onReselect: () => void = () => {}
   onSpeak: () => void = () => {}
+  onShareObject: () => void = () => {}
 
   onWillApplyTheme(theme: Theme): void {
     this.c = slotsFromTheme(theme)
@@ -274,7 +275,8 @@ export struct CompactShell {
             onToggleObserving: () => { this.onToggleObserving() },
             onRefresh: () => { this.onRefresh() },
             onReselect: () => { this.onReselect() },
-            onSpeak: () => { this.onSpeak() }
+            onSpeak: () => { this.onSpeak() },
+            onShareObject: () => { this.onShareObject() }
           })
         }
           .position({ x: this.detailX, y: this.detailY })

@@ -462,3 +462,30 @@ test('share link payload includes planned targets, prioritizes observed, and rou
   assert.equal(parsed.records[0].designation, 'M 31')
   assert.equal(parsed.records[1].designation, 'M 42')
 })
+
+test('single object focus share link encodes m=obj and round-trips to focus target', () => {
+  const payload = m.buildObjectShareLinkPayload(
+    'Saturn',
+    '土星',
+    '行星',
+    ['双鱼座', '星等 0.6'],
+    (name, typeText) => `${name} · ${typeText}`,
+    '星象仪天体定位分享'
+  )
+  assert.ok(payload !== null)
+  assert.equal(payload.kind, 'object')
+  assert.equal(payload.leadName, '土星')
+  assert.equal(payload.title, '土星 · 行星')
+  assert.equal(payload.description, '星象仪天体定位分享 · 行星 · 双鱼座 · 星等 0.6')
+  assert.ok(payload.url.startsWith(m.OBSERVING_SHARE_LINK_BASE + '?d='))
+
+  const focus = m.parseObservingFocusLink(payload.url)
+  assert.ok(focus !== null)
+  assert.equal(focus.query, 'Saturn')
+  assert.equal(focus.displayName, '土星')
+  assert.equal(focus.objectType, '行星')
+
+  // 普通观测列表链接不误判为单天体定位
+  const listQr = m.buildObservingQrContent([legacy('M 42')], 'M 42', '观测记录')
+  assert.equal(m.parseObservingFocusLink(listQr.content), null)
+})

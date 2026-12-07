@@ -79,6 +79,7 @@ export struct UnifiedObjectDetailCard {
   onRefresh: () => void = () => {}
   onReselect: () => void = () => {}
   onSpeak: () => void = () => {}
+  onShareObject: () => void = () => {}
 
   onWillApplyTheme(theme: Theme) { this.c = slotsFromTheme(theme) }
 
@@ -186,6 +187,7 @@ export struct UnifiedObjectDetailCard {
                   onRefresh: () => { this.onRefresh() },
                   onReselect: () => { this.onReselect() },
                   onSpeak: () => { this.onSpeak() },
+                  onShareObject: () => { this.onShareObject() },
                   onJumpToCometTail: () => { this.onJumpToCometTail() }
                 })
               }

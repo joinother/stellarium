@@ -1,4 +1,5 @@
 import common from '@ohos.app.ability.common'
+import window from '@ohos.window'
 import hilog from '@ohos.hilog'
 import { fileIo, fileUri } from '@kit.CoreFileKit'
 import { image } from '@kit.ImageKit'
@@ -9,25 +10,33 @@ import { ObservingShareLinkPayload } from '../common/derive/observingExport'
 const TAG = 'StellariumObsShare'
 const MAX_INLINE_THUMBNAIL_BYTES = 30 * 1024
 
-// 观测列表链接分享与近场协同分享（畅连 / 华为分享 / 碰一碰 / 隔空传送）：
+// 观测列表 & 选中天体链接分享与近场协同分享（畅连 / 华为分享 / 碰一碰 / 隔空传送）：
 // - 全部基于 @kit.ShareKit + App Linking（https://skyinstrument.cn/obs?d=...），免权限、免 ACL。
-// - 仅在观测列表面板可见、应用前台、已同意隐私且列表非空时注册 knockShare / gesturesShare 监听，
-//   切走面板或退后台立即注销，避免影响其他界面和系统手势。
+// - 仅在观测列表面板可见且非空、或选中天体详情卡可见，且应用前台、已同意隐私时注册
+//   knockShare / gesturesShare 监听；切离页面或退后台立即注销，避免影响系统默认隔空截屏。
+// - 平板与电脑多窗口模式通过 window.getLastWindow 获取 windowId，使用带 SendCapabilityRegistry
+//   的重载注册监听，确保窗口焦点匹配可靠触发。
 export class ObservingProximityShare {
   private contextFactory: (() => common.UIAbilityContext) | null = null
   private payloadProvider: (() => ObservingShareLinkPayload | null) | null = null
+  private onDispatched: ((source: 'knockShare' | 'gesturesShare', payload: ObservingShareLinkPayload) => void) | null = null
+  private desiredActive: boolean = false
   private knockRegistered: boolean = false
   private gesturesRegistered: boolean = false
+  private registeredWindowId: number = -1
+  private registerSeq: number = 0
   private thumbBytes: Uint8Array | undefined = undefined
   private thumbFileUri: string = ''
   private thumbPreparePromise: Promise<void> | null = null
 
   configure(
     contextFactory: () => common.UIAbilityContext,
-    payloadProvider: () => ObservingShareLinkPayload | null
+    payloadProvider: () => ObservingShareLinkPayload | null,
+    onDispatched?: (source: 'knockShare' | 'gesturesShare', payload: ObservingShareLinkPayload) => void
   ): void {
     this.contextFactory = contextFactory
     this.payloadProvider = payloadProvider
+    this.onDispatched = onDispatched ?? null
   }
 
   private async ensureThumbnail(context: common.UIAbilityContext): Promise<void> {
@@ -106,7 +115,7 @@ export class ObservingProximityShare {
     return new systemShare.SharedData(record)
   }
 
-  // 拉起系统分享面板发送观测列表 App Linking 链接卡片（畅连 / 华为分享 / 备忘录等）。
+  // 拉起系统分享面板发送观测列表或单个天体的 App Linking 链接卡片（畅连 / 华为分享 / 备忘录等）。
   shareLink(
     payload: ObservingShareLinkPayload,
     anchorId: string,
@@ -152,14 +161,17 @@ export class ObservingProximityShare {
     void run()
   }
 
-  private handleProximityShare(source: string, sharableTarget: harmonyShare.SharableTarget): void {
+  private handleProximityShare(
+    source: 'knockShare' | 'gesturesShare',
+    sharableTarget: harmonyShare.SharableTarget
+  ): void {
     const provider = this.payloadProvider
     const payload = provider !== null ? provider() : null
     if (payload === null) {
       try {
         void sharableTarget.reject(harmonyShare.SharableErrorCode.NO_CONTENT_ERROR)
       } catch (_ignored) {}
-      hilog.info(0x0000, TAG, '[obs-share] %{public}s rejected: empty observing list', source)
+      hilog.info(0x0000, TAG, '[obs-share] %{public}s rejected: no sharable target', source)
       return
     }
     try {
@@ -167,7 +179,11 @@ export class ObservingProximityShare {
       void sharableTarget.share(data).catch((error: Error) => {
         hilog.warn(0x0000, TAG, '[obs-share] %{public}s share failed: %{public}s', source, error.message)
       })
-      hilog.info(0x0000, TAG, '[obs-share] %{public}s dispatched %{public}d targets', source, payload.included)
+      if (this.onDispatched !== null) {
+        this.onDispatched(source, payload)
+      }
+      hilog.info(0x0000, TAG, '[obs-share] %{public}s dispatched kind=%{public}s targets=%{public}d',
+        source, payload.kind, payload.included)
     } catch (error) {
       hilog.warn(0x0000, TAG, '[obs-share] %{public}s error: %{public}s', source, String(error))
     }
@@ -181,17 +197,80 @@ export class ObservingProximityShare {
     this.handleProximityShare('gesturesShare', sharableTarget)
   }
 
-  // 根据面板可见性、前台状态与隐私门禁同步注册/注销碰一碰分享与隔空传送。
+  private registerWithWindowId(windowId: number): void {
+    const useWindowRegistry = windowId >= 0
+    const capability: harmonyShare.SendCapabilityRegistry = { windowId: windowId }
+    if (!this.knockRegistered) {
+      try {
+        if (useWindowRegistry) {
+          harmonyShare.on('knockShare', capability, this.onKnockShare)
+        } else {
+          harmonyShare.on('knockShare', this.onKnockShare)
+        }
+        this.knockRegistered = true
+        this.registeredWindowId = useWindowRegistry ? windowId : -1
+        hilog.info(0x0000, TAG, '[obs-share] knockShare registered windowId=%{public}d', this.registeredWindowId)
+      } catch (error) {
+        if (useWindowRegistry) {
+          try {
+            harmonyShare.on('knockShare', this.onKnockShare)
+            this.knockRegistered = true
+            this.registeredWindowId = -1
+            hilog.info(0x0000, TAG, '[obs-share] knockShare fallback registered')
+          } catch (fallbackErr) {
+            hilog.info(0x0000, TAG, '[obs-share] knockShare unavailable: %{public}s', String(fallbackErr))
+          }
+        } else {
+          hilog.info(0x0000, TAG, '[obs-share] knockShare unavailable: %{public}s', String(error))
+        }
+      }
+    }
+    if (!this.gesturesRegistered) {
+      try {
+        if (useWindowRegistry) {
+          harmonyShare.on('gesturesShare', capability, this.onGesturesShare)
+        } else {
+          harmonyShare.on('gesturesShare', this.onGesturesShare)
+        }
+        this.gesturesRegistered = true
+        if (useWindowRegistry && this.registeredWindowId < 0) {
+          this.registeredWindowId = windowId
+        }
+        hilog.info(0x0000, TAG, '[obs-share] gesturesShare registered windowId=%{public}d',
+          useWindowRegistry ? windowId : -1)
+      } catch (error) {
+        if (useWindowRegistry) {
+          try {
+            harmonyShare.on('gesturesShare', this.onGesturesShare)
+            this.gesturesRegistered = true
+            hilog.info(0x0000, TAG, '[obs-share] gesturesShare fallback registered')
+          } catch (fallbackErr) {
+            hilog.info(0x0000, TAG, '[obs-share] gesturesShare unavailable: %{public}s', String(fallbackErr))
+          }
+        } else {
+          hilog.info(0x0000, TAG, '[obs-share] gesturesShare unavailable: %{public}s', String(error))
+        }
+      }
+    }
+  }
+
+  // 根据面板/天体详情卡可见性、前台状态与隐私门禁同步注册/注销碰一碰分享与隔空传送。
   syncProximityListeners(active: boolean): void {
+    this.desiredActive = active
     if (!active) {
+      this.registerSeq += 1
       this.unregisterAll()
       return
     }
     const factory = this.contextFactory
+    let context: common.UIAbilityContext | null = null
     if (factory !== null) {
       try {
-        void this.ensureThumbnail(factory())
-      } catch (_ignored) {}
+        context = factory()
+        void this.ensureThumbnail(context)
+      } catch (_ignored) {
+        context = null
+      }
     }
     let supported = false
     try {
@@ -200,39 +279,49 @@ export class ObservingProximityShare {
       supported = false
     }
     if (!supported) return
+    if (this.knockRegistered && this.gesturesRegistered) return
 
-    if (!this.knockRegistered) {
-      try {
-        harmonyShare.on('knockShare', this.onKnockShare)
-        this.knockRegistered = true
-        hilog.info(0x0000, TAG, '[obs-share] knockShare listener registered')
-      } catch (error) {
-        hilog.info(0x0000, TAG, '[obs-share] knockShare unavailable: %{public}s', String(error))
-      }
+    const seq = ++this.registerSeq
+    if (context === null) {
+      this.registerWithWindowId(-1)
+      return
     }
-    if (!this.gesturesRegistered) {
+    window.getLastWindow(context).then((win: window.Window) => {
+      if (seq !== this.registerSeq || !this.desiredActive) return
+      let winId = -1
       try {
-        harmonyShare.on('gesturesShare', this.onGesturesShare)
-        this.gesturesRegistered = true
-        hilog.info(0x0000, TAG, '[obs-share] gesturesShare listener registered')
-      } catch (error) {
-        hilog.info(0x0000, TAG, '[obs-share] gesturesShare unavailable: %{public}s', String(error))
+        winId = win.getWindowProperties().id
+      } catch (_e) {
+        winId = -1
       }
-    }
+      this.registerWithWindowId(winId)
+    }).catch(() => {
+      if (seq !== this.registerSeq || !this.desiredActive) return
+      this.registerWithWindowId(-1)
+    })
   }
 
   unregisterAll(): void {
+    const winId = this.registeredWindowId
+    const capability: harmonyShare.SendCapabilityRegistry = { windowId: winId }
     if (this.knockRegistered) {
       try {
-        harmonyShare.off('knockShare', this.onKnockShare)
-      } catch (_ignored) {}
+        if (winId >= 0) harmonyShare.off('knockShare', capability, this.onKnockShare)
+        else harmonyShare.off('knockShare', this.onKnockShare)
+      } catch (_ignored) {
+        try { harmonyShare.off('knockShare', this.onKnockShare) } catch (_e) {}
+      }
       this.knockRegistered = false
     }
     if (this.gesturesRegistered) {
       try {
-        harmonyShare.off('gesturesShare', this.onGesturesShare)
-      } catch (_ignored) {}
+        if (winId >= 0) harmonyShare.off('gesturesShare', capability, this.onGesturesShare)
+        else harmonyShare.off('gesturesShare', this.onGesturesShare)
+      } catch (_ignored) {
+        try { harmonyShare.off('gesturesShare', this.onGesturesShare) } catch (_e) {}
+      }
       this.gesturesRegistered = false
     }
+    this.registeredWindowId = -1
   }
 }

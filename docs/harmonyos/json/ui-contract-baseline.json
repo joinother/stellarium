@@ -454,6 +454,7 @@
     "nomenclature-toggle-craters",
     "nomenclature-toggle-labels",
     "nomenclature-toggle-terminator",
+    "obj-share-link",
     "object-detail-content-scroll",
     "object-detail-observe-center",
     "object-detail-observe-collapse",
@@ -600,11 +601,11 @@
     "satellites-",
     "search-category-"
   ],
-  "totalIdAnchors": 180,
+  "totalIdAnchors": 181,
   "count": {
     "panels": 41,
-    "staticIds": 126,
+    "staticIds": 127,
     "dynamicIdPrefixes": 45,
-    "totalIdAnchors": 180
+    "totalIdAnchors": 181
   }
 }
