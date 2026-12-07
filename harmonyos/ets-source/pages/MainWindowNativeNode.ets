@@ -9609,186 +9609,56 @@ export struct WindowNativeNode {
   private observingListCtl(): ObservingListController {
     if (this.observingListControllerImpl === null) {
       this.observingListControllerImpl = new ObservingListController()
-      this.observingListControllerImpl.attachPort(this.commandPort())
+      this.observingListControllerImpl.attach(this.commandPort(), this.obsListStore,
+        this.locationPickerStore, {
+          flashHint: (text: ResourceStr): void => this.flashHint(text),
+          refreshDockClock: (): void => this.refreshDockClock(),
+          searchObject: (name: string): void => this.searchObject(name),
+          setLocation: (name: string, latitude: number, longitude: number, altitude: number,
+            planet: string, after: () => void): void => {
+            this.locationCtl().setLocation(name, latitude, longitude, altitude, planet, true, 'named', after)
+          },
+          displayName: (record: ObservingTargetRecord): string => this.observingShareName(record)
+        })
     }
     return this.observingListControllerImpl
   }
 
   private addWutTargetToObservingList(target: WutTarget): void {
-    const name = (target.englishName ?? '').trim()
-    if (name.length === 0 || this.obsListStore.hasTarget(name)) { return }
-    const type = target.type ?? ''
-    const meta: ObservingTargetMeta = {
-      catalogId: '',
-      objectType: type,
-      objectTypeI18n: type.length > 0 ? zhType(type) : '',
-      magnitude: target.magnitude ?? -999,
-      constellation: target.constellation ?? ''
-    }
-    this.obsListStore.addKnownTarget(name, target.name ?? '', meta)
-    this.flashHint(I18n.t('i0080'))
+    this.observingListCtl().addWutTarget(target, (type: string): string => zhType(type))
   }
 
   private removeObservingTarget(name: string): void {
-    this.obsListStore.removeTargetByName(name)
-    this.flashHint(I18n.t('i0079'))
+    this.observingListCtl().removeTarget(name)
   }
 
-  // 标记/撤销已观测：单条写入 + toast；随后 best-effort 补写模拟时间与地点时区。
-  // 观测时间用记录时区偏移（东正）显示，不随设备之后改时区而漂移。
   private markObservingTargetObserved(key: string, observed: boolean, timestamp: number): void {
-    const at = this.obsListStore.setObserved(key, observed, timestamp)
-    if (at < 0) return
-    const offset = -new Date(at).getTimezoneOffset()
-    this.flashHint(I18n.format('obs_observed_toast', [formatObservedTime(at, offset)]))
+    this.observingListCtl().markObserved(key, observed, timestamp)
   }
 
   private clearObservingTimestamps(): void {
-    this.obsListStore.clearObservedTimestamps()
-    this.flashHint(I18n.t('obs_times_cleared'))
+    this.observingListCtl().clearTimestamps()
   }
 
-  // 观测列表行居中：已知目标走 searchObject；自定义/带记录坐标的目标走 gotoRADec（J2000），
-  // 固定第三参 0 关闭 select_nearest，并先清旧选中，避免视角移到空白天区后旧目标仍高亮。
   private centerObservingRecord(record: ObservingTargetRecord): void {
-    if (record.custom || record.hasManualCoords) {
-      this.callInteractive('clearSelection', '', () => {})
-      const payload = record.raHours.toString() + '|' + record.decDegrees.toString() + '|0'
-      this.callInteractive('gotoRADec', payload, (r: StellariumBridgeResponse) => {
-        this.flashHint(r.ok === true ? I18n.t('msg_goto_coord') : I18n.t('msg_navigation_failed'))
-      })
-      return
-    }
-    this.searchObject(record.englishName.length > 0 ? record.englishName : record.key)
+    this.observingListCtl().centerRecord(record)
   }
 
-  // 应用记录中的观测地点；无地点/非法坐标时直接继续后续动作。
   private applyObservedLocation(record: ObservingTargetRecord, after: () => void): void {
-    if (!record.hasObservedLocation || !Number.isFinite(record.observedLatitude) ||
-      !Number.isFinite(record.observedLongitude) || !Number.isFinite(record.observedAltitude) ||
-      record.observedLatitude < -90 || record.observedLatitude > 90 ||
-      record.observedLongitude < -180 || record.observedLongitude > 180) {
-      after()
-      return
-    }
-    const name = record.observedLocationName.length > 0 ? record.observedLocationName : I18n.t('m_current_location')
-    const planet = record.observedPlanet.length > 0 ? record.observedPlanet : 'Earth'
-    this.locationCtl().setLocation(name, record.observedLatitude, record.observedLongitude,
-      record.observedAltitude, planet, true, 'named', after)
+    this.observingListCtl().applyObservedLocation(record, after)
   }
 
-  // 回到观测时：观测地点 + 记录时刻 + 选中并居中目标。
   private jumpToObservedState(record: ObservingTargetRecord): void {
-    if (record.observedAt < 0) return
-    const jd = observedStateJd(record)
-    const finish = (): void => {
-      if (jd > 0) {
-        this.callNativeWhenReady('setJD', jd.toString(), () => {
-          this.refreshDockClock()
-          this.centerObservingRecord(record)
-          this.flashHint(I18n.format('obs_jump_state_done', [this.observingShareName(record)]))
-        })
-        return
-      }
-      this.centerObservingRecord(record)
-      this.flashHint(I18n.format('obs_jump_state_done', [this.observingShareName(record)]))
-    }
-    this.applyObservedLocation(record, finish)
+    this.observingListCtl().jumpToObservedState(record)
   }
 
-  // 完整记录导入后跳转到最新的观测地点，并居中该条记录的目标。
   private jumpToImportedObservation(records: ObservingTargetRecord[]): void {
-    const latest = latestObservedRecordWithLocation(records)
-    if (latest === null) return
-    this.applyObservedLocation(latest, () => {
-      this.centerObservingRecord(latest)
-      this.flashHint(I18n.format('obs_import_jumped', [this.observingShareName(latest)]))
-    })
+    this.observingListCtl().jumpToImportedObservation(records)
   }
 
-  private newCustomObservingKey(): string {
-    return 'custom:' + Date.now().toString(36) + Math.floor(Math.random() * 1679616).toString(36)
-  }
-
-  // 自定义目标 / 已知目标记录实际坐标：面板已做纯语法校验，这里再次解析并负责换算与写入。
-  // mode=date/hourangle 经 ObservingListController.convertCoords 转为 J2000；
-  // 桥不可达时回 'convert'，面板提示「坐标换算需要引擎支持」。
   private submitObservingCustomTarget(input: ObservingCustomTargetInput,
     onResult: (ok: boolean, errorCode: string) => void): void {
-    const raValue = parseHoursValue(input.raText)
-    const decValue = parseDegreesValue(input.decText)
-    const mode = input.mode === 'date' || input.mode === 'hourangle' ? input.mode : 'j2000'
-    if (mode === 'hourangle') {
-      if (!isValidHourAngleHours(raValue)) {
-        onResult(false, 'ra')
-        return
-      }
-    } else if (!isValidRaHours(raValue)) {
-      onResult(false, 'ra')
-      return
-    }
-    if (!isValidDecDegrees(decValue)) {
-      onResult(false, 'dec')
-      return
-    }
-    const apply = (raJ2000: number, decJ2000: number, coordSource: string): void => {
-      let target: ObservingTargetRecord | null = null
-      if (input.overrideKey.length > 0) {
-        this.obsListStore.setManualCoords(input.overrideKey, raJ2000, decJ2000, coordSource)
-        target = this.obsListStore.recordByKey(input.overrideKey)
-        this.flashHint(I18n.t('obs_custom_coords_saved'))
-      } else {
-        const name = input.name.trim()
-        const key = this.newCustomObservingKey()
-        const record: ObservingTargetRecord = {
-          key: key,
-          englishName: '',
-          displayName: name,
-          custom: true,
-          designation: name,
-          catalogId: '',
-          objectType: 'custom',
-          objectTypeI18n: I18n.t('obs_custom_type'),
-          magnitude: -999,
-          constellation: '',
-          raHours: raJ2000,
-          decDegrees: decJ2000,
-          hasManualCoords: true,
-          coordSource: coordSource,
-          observedAt: -1,
-          observedAtOffsetMinutes: -1,
-          observedTimeZone: '',
-          observedJd: -1,
-          observedTimeMode: 'live',
-          hasObservedLocation: false,
-          observedLatitude: 0,
-          observedLongitude: 0,
-          observedAltitude: 0,
-          observedLocationName: '',
-          observedPlanet: '',
-          notes: input.notes,
-          addedAt: Date.now(),
-          heroImagePath: ''
-        }
-        this.obsListStore.addCustomTarget(record)
-        target = this.obsListStore.recordByKey(key)
-        this.flashHint(I18n.format('obs_custom_added', [name]))
-      }
-      if (input.centerAfter && target !== null) this.centerObservingRecord(target)
-      onResult(true, '')
-    }
-    if (mode === 'j2000') {
-      apply(raValue, decValue, 'j2000')
-      return
-    }
-    this.observingListCtl().convertCoords(mode, raValue, decValue,
-      (ok: boolean, raJ2000: number, decJ2000: number) => {
-        if (!ok) {
-          onResult(false, 'convert')
-          return
-        }
-        apply(raJ2000, decJ2000, mode)
-      })
+    this.observingListCtl().submitCustomTarget(input, onResult)
   }
 
   // 地点快照（§7）：source 取持久化观测点来源；GPS 优先用已持久化的县区名，

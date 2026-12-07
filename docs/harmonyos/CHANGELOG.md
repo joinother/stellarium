@@ -1,5 +1,13 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-07] 观测列表动作下沉 ObservingListController（§17 P1.1）
+
+- **修改文件：** `harmonyos/ets-source/capability/ObservingListController.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 把观测列表的加入/删除、标记/撤销、清空时间、居中、观测地点应用、观测时回放、导入后跳转、自定义目标坐标换算与写入迁入控制器；控制器新增 `ObservingListHostHooks`（toast / 刷新时钟 / 搜索 / 设置位置 / 显示名）。宿主只保留薄转发与 `attach()` 注入，`convertCoords` / `resolveImportedRecords` 原行为不变。
+- **修改原因：** §17 P1：观测列表领域逻辑不再堆在宿主；控制器只依赖 `CommandPort`、`ObservingListStore`、`LocationPickerStore` 与 hooks，不 import UI。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（56 s）。
+- **验证结果：** `test-ohos-observing-list.mjs` 22/22、`test-ohos-observing-share-controller.mjs` 8/8、`check-ohos-ui-contract.mjs` 通过（180 锚点）。宿主 14,186 → 14,055 行。
+
 ## [2026-12-07] 宿主端口适配器迁入 bridge/ohos（§17 P0）
 
 - **修改文件：** `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、新增 `harmonyos/ets-source/bridge/ohos/HostCommandPort.ets`、`HostMediaPort.ets`、`HostPlatformPort.ets`、`HostSensorPort.ets`、`HostLocationPort.ets`、`HostSettingsPort.ets`、`HostObservingSharePort.ets`、`docs/harmonyos/research/ARKTS-PAGES-REFACTOR-PLAN.md`、`docs/harmonyos/CHANGELOG.md`。
