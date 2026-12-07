@@ -1,4 +1,4 @@
-import { abilityAccessCtrl, bundleManager, common, Permissions, Want } from '@kit.AbilityKit'
+import { abilityAccessCtrl, common, Permissions, Want } from '@kit.AbilityKit'
 import { geoLocationManager } from '@kit.LocationKit'
 import { sensor } from '@kit.SensorServiceKit'
 import { curves, UIContext, window } from '@kit.ArkUI'
@@ -6536,6 +6536,7 @@ export struct WindowNativeNode {
   }
 
   private handleSkyKeyboard(event: KeyEvent, panelOnly: boolean = false): boolean {
+    if (this.keyboardTextInputFocused) return false
     if (event.type === KeyType.Down && event.keyCode === 2070 && this.scriptStore.screenVideoRecording) {
       void this.recordingCtl().stopScreenVideoRecording()
       return true

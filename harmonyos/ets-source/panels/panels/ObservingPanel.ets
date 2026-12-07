@@ -312,7 +312,7 @@ export struct ObservingPanel {
           .onClick(() => { this.rowMenuKey = ''; this.onRemoveHeroImage(record.key) })
       }
       Row() {
-        Text(I18n.t('observing_remove')).fontSize(13).fontColor(this.c.errorText).layoutWeight(1)
+        Text(I18n.t('observing_remove')).fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.errorText).layoutWeight(1)
       }.width('100%').height(38).padding({ left: 10, right: 10 })
         .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL)
         .id('obs-rowmenu-remove-' + observingAnchorSuffix(record.key, index))

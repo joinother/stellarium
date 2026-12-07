@@ -305,6 +305,10 @@ function resolveRegionOffsetAndHemisphere(options: TimingOptions): RegionTimingC
 }
 
 function clampFireTimeToFuture(candidateMs: number, eventAtMs: number, nowMs: number): number {
+  // An event that already happened must never be rescheduled into the future;
+  // callers (subscription filtering, OS reminder reconciliation) drop plans
+  // whose fireAt is at or before now.
+  if (eventAtMs <= nowMs) return eventAtMs
   const minFuture = nowMs + 60000
   const capped = Math.min(candidateMs, eventAtMs)
   if (capped >= minFuture) return Math.floor(capped / 60000) * 60000
@@ -682,8 +686,14 @@ export function resolveReminderTimingPlan(
       contentZh = `${dayWordZh}迎来新月，整夜几乎无月光干扰，是观银河与深空天体的绝佳暗夜${region.regionSuffixZh}。`
       contentEn = `${dayWordEn} is New Moon — dark, moonless skies ideal for the Milky Way and deep sky${region.regionSuffixEn}.`
     } else if (event.phaseIndex === 2) {
-      contentZh = `${dayWordZh}迎来满月，日落后即可向东方地平线赏月（精确望时刻 ${evTimeStr}）${region.regionSuffixZh}。`
-      contentEn = `${dayWordEn} is Full Moon (exact at ${evTimeStr}); watch it rise after sunset${region.regionSuffixEn}.`
+      const micromoon = typeof event.distanceKm === 'number' && Number.isFinite(event.distanceKm) &&
+        event.distanceKm > 400000
+      contentZh = micromoon
+        ? `${dayWordZh}迎来微满月（月球临近远地点），日落后自东方升起（精确望时刻 ${evTimeStr}）${region.regionSuffixZh}。`
+        : `${dayWordZh}迎来满月，日落后即可向东方地平线赏月（精确望时刻 ${evTimeStr}）${region.regionSuffixZh}。`
+      contentEn = micromoon
+        ? `${dayWordEn} brings a micromoon near apogee (full at ${evTimeStr}); watch it rise after sunset${region.regionSuffixEn}.`
+        : `${dayWordEn} is Full Moon (exact at ${evTimeStr}); watch it rise after sunset${region.regionSuffixEn}.`
     } else {
       contentZh = `${dayWordZh}迎来${event.title}，月面晨昏线环形山立体清晰，适合举镜赏月${region.regionSuffixZh}。`
       contentEn = `${event.title} ${dayWordEn.toLowerCase()} — crisp lunar terminator craters ideal for binoculars${region.regionSuffixEn}.`

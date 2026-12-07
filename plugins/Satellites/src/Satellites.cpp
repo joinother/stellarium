@@ -194,7 +194,7 @@ bool satelliteMatchesSearch(const Satellite& satellite, const QString& query)
 		{QStringLiteral("YAOGAN"), QStringLiteral("遥感")},
 		{QStringLiteral("GAOFEN"), QStringLiteral("高分")},
 		{QStringLiteral("SHIJIAN"), QStringLiteral("实践")},
-		{QStringLiteral("SHIYAN"), QStringLiteral("实验")},
+		{QStringLiteral("SHIYAN"), QStringLiteral("试验")},
 		{QStringLiteral("ZIYUAN"), QStringLiteral("资源")},
 		{QStringLiteral("JILIN"), QStringLiteral("吉林一号")},
 		{QStringLiteral("GLONASS"), QStringLiteral("格洛纳斯")},

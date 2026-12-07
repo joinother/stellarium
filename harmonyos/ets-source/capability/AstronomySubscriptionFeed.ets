@@ -1,7 +1,7 @@
 import { I18n } from './I18n'
 import { AstronomyCalendarEvent, CalendarMonth, CalendarNativeResponse, calendarMonth, calendarNativeEvents, calendarQuery } from '../state/AstronomyCalendarEvent'
 import { AstronomySubscriptionCategory, AstronomySubscriptionFeed } from '../qability/AstronomySubscriptionPolicy'
-import { RemoteCalendarEntry, mergeRemoteCalendarEvents } from '../state/RemoteCalendarFeed'
+import { RemoteCalendarEntry } from '../state/RemoteCalendarFeed'
 
 export interface SubscriptionObserver {
   key: string
