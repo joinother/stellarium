@@ -9,6 +9,7 @@ import deviceInfo from '@ohos.deviceInfo';
 import preferences from '@ohos.data.preferences';
 import { fileIo } from '@kit.CoreFileKit';
 import { systemShare } from '@kit.ShareKit';
+import { deferredLink } from '@kit.AppLinkingKit';
 import BuildProfile from 'BuildProfile';
 import qpa from 'libqohos.so';
 import { command, setEnv } from 'libentry.so';
@@ -29,6 +30,7 @@ import { CollaborationSessionOptions, collaborationNativeState, collaborationPre
 import { NIGHT_MODE_STORE } from '../common/types/MainWindowModels';
 import { findAmapShortLink, parseSharedLocationText, SharedLocationPoint } from '../common/location/LocationShareLink';
 import { resolveSharedLocationText } from '../common/location/LocationShareResolver';
+import { isObservingShareLink } from '../common/derive/observingExport';
 
 interface AstronomyReminderResponse {
   ok: boolean;
@@ -82,6 +84,8 @@ export default class QAbility extends UIAbility {
   private pendingWindowStage: Window.WindowStage | null = null;
   private privacyRequestStarted: boolean = false;
   private privacyAccepted: boolean = false;
+  private deferredLinkChecked: boolean = false;
+  private lastObservingShareUri: string = '';
   private rootContentLoaded: boolean = false;
   private rootContentLoading: Promise<boolean> | undefined = undefined;
   private rootStorage: LocalStorage = new LocalStorage();
@@ -1104,10 +1108,40 @@ export default class QAbility extends UIAbility {
     this.privacyAccepted = true;
     this.logPrivacyGate('system privacy consent accepted');
     hilog.info(LOG_DOMAIN, LOG_TAG, 'Privacy consent accepted; starting Qt');
+    this.checkDeferredAppLink();
     if (this.pendingPrivacyWindowRestore) {
       this.restoreWindowAfterConsent();
     }
     void this.startQtIfReady();
+  }
+
+  // App Linking 延迟链接：用户未安装 App 时扫码经应用市场安装，首次打开并同意隐私后，
+  // 系统把 10 分钟内点过的 App Linking URL 交还应用，实现下载后自动导入观测列表。
+  private checkDeferredAppLink(): void {
+    if (this.deferredLinkChecked || !this.privacyAccepted || !hasCurrentPrivacyConsent()) {
+      return;
+    }
+    this.deferredLinkChecked = true;
+    try {
+      if (!canIUse('SystemCapability.BundleManager.AppLinking.DeferredLink')) {
+        return;
+      }
+      deferredLink.popDeferredLink().then((link: string) => {
+        const trimmed = (link ?? '').trim();
+        if (trimmed.length === 0 || !isObservingShareLink(trimmed)) {
+          return;
+        }
+        if (trimmed === this.lastObservingShareUri) {
+          return;
+        }
+        this.publishObservingShareUri(trimmed);
+        hilog.info(LOG_DOMAIN, LOG_TAG, '[obs-link] accepted deferred observing link');
+      }).catch((error: Error) => {
+        hilog.info(LOG_DOMAIN, LOG_TAG, `[obs-link] popDeferredLink skipped: ${error.message}`);
+      });
+    } catch (error) {
+      hilog.warn(LOG_DOMAIN, LOG_TAG, `[obs-link] deferredLink unavailable: ${String(error)}`);
+    }
   }
 
   private async requestPrivacyAfterWindowReady(windowStage: Window.WindowStage): Promise<void> {
@@ -1333,8 +1367,33 @@ export default class QAbility extends UIAbility {
     });
   }
 
+  private publishObservingShareUri(uri: string): void {
+    const trimmed = uri.trim();
+    if (trimmed.length === 0 || !isObservingShareLink(trimmed)) {
+      return;
+    }
+    this.lastObservingShareUri = trimmed;
+    const payload: Record<string, Object> = {};
+    payload['routeId'] = Date.now().toString();
+    payload['uri'] = trimmed;
+    AppStorage.setOrCreate('stellariumObservingShareUri', JSON.stringify(payload));
+    hilog.info(LOG_DOMAIN, LOG_TAG, '[obs-link] queued observing share link');
+  }
+
+  private queueObservingShareWant(want: Want): boolean {
+    const uri = want.uri ?? '';
+    if (!isObservingShareLink(uri)) {
+      return false;
+    }
+    this.publishObservingShareUri(uri);
+    return true;
+  }
+
   private queueLocationShareWant(want: Want): void {
     const uri = want.uri ?? '';
+    if (isObservingShareLink(uri)) {
+      return;
+    }
     const direct = parseSharedLocationText(uri);
     if (direct !== null) {
       this.locationShareResolveSeq += 1;
@@ -1423,6 +1482,7 @@ export default class QAbility extends UIAbility {
     this.queueCliRequest(want);
     this.routeCardWant(want);
     this.queueOpenCatalogWant(want);
+    this.queueObservingShareWant(want);
     this.queueLocationShareWant(want);
   }
 
@@ -1588,6 +1648,7 @@ export default class QAbility extends UIAbility {
     this.queueCliRequest(want);
     this.routeCardWant(want);
     this.queueOpenCatalogWant(want);
+    this.queueObservingShareWant(want);
     this.queueLocationShareWant(want);
     if (this.qtAbilityCreated) {
       qpa.handleAbilityOnNewWant(this, want, launchParam);

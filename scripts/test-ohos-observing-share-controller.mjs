@@ -158,7 +158,9 @@ test('controller exports a fixed-path PNG and unmounts the card', async () => {
   assert.equal(model.rows.length, 1)
   assert.equal(model.rows[0].key, 'Saturn')
   assert.equal(port.packed.length, 1)
-  assert.ok(port.qrTexts.length >= 1)
+  assert.equal(port.qrTexts.length, 1)
+  assert.ok(port.qrTexts[0].startsWith(m.OBSERVING_SHARE_LINK_BASE + '?d='))
+  assert.equal(model.downloadQrPixelMap, undefined)
 })
 
 test('controller resolves satellite type through the engine when the snapshot lacks it', async () => {

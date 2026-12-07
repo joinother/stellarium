@@ -1775,6 +1775,10 @@ export struct WindowNativeNode {
   @Watch('onSharedLocationChanged')
   @StorageLink('stellariumLocationShare')
   private sharedLocation: string = ''
+  // App Linking / 深链导入观测列表：QAbility 写入 AppStorage，引擎就绪后由宿主消费。
+  @Watch('onObservingShareUriChanged')
+  @StorageLink('stellariumObservingShareUri')
+  private observingShareUri: string = ''
   // 观测点桥命令仍在飞时的重试计数（payload 保留在 AppStorage 里，不丢分享）。
   private sharedLocationRetries: number = 0
   private sharedLocationRetryTimer: number = -1
@@ -3838,7 +3842,7 @@ export struct WindowNativeNode {
           setScriptMetadata: (raw: Object | undefined): void => { this.scriptPlaybackCtl().setScriptMetadata(raw) },
           reloadConfigurationSettings: (): void => { this.settingsCtl().loadConfigurationSettings() },
           // 引擎启动确认后由 StartupBridge 调用；立即读引擎状态，不排队、不延时。
-          refreshRuntimeState: (): void => { this.engineReady = true; this.arCtl().restoreInterruptedArSkyStateIfNeeded(); this.schedulePendingDefaultLayerPreset(); this.refreshStateNow(); this.callInteractive('setTouchPickRadius', this.viewSettingsStore.touchPickRadiusVp.toString(), () => {}); this.syncStarBrightnessFromEngine(); this.consumeCardRoute(); this.consumeSharedLocation(); void this.notificationCtl().refreshSubscriptions(); this.scheduleCardSnapshotSync(4500); setTimeout(() => { this.ensureCalendarPreviewLoaded(); this.syncRemoteCalendarFeed(false) }, 4200) },
+          refreshRuntimeState: (): void => { this.engineReady = true; this.arCtl().restoreInterruptedArSkyStateIfNeeded(); this.schedulePendingDefaultLayerPreset(); this.refreshStateNow(); this.callInteractive('setTouchPickRadius', this.viewSettingsStore.touchPickRadiusVp.toString(), () => {}); this.syncStarBrightnessFromEngine(); this.consumeCardRoute(); this.consumeSharedLocation(); this.consumeObservingShareUri(); void this.notificationCtl().refreshSubscriptions(); this.scheduleCardSnapshotSync(4500); setTimeout(() => { this.ensureCalendarPreviewLoaded(); this.syncRemoteCalendarFeed(false) }, 4200) },
           // Startbridge 的「引擎就绪」以 StelApp::isInitialized() 为准：
           // 出帧就绪可能早于 init 完成，提前投放查询会在 init 期间堆积重试链。
           enginePresentationReady: (): boolean => isEngineReady()
@@ -6807,6 +6811,30 @@ export struct WindowNativeNode {
 
   private onSharedLocationChanged(): void {
     this.consumeSharedLocation()
+  }
+
+  private onObservingShareUriChanged(): void {
+    this.consumeObservingShareUri()
+  }
+
+  // App Linking / 深链 → 星象仪：消费 QAbility 写入的观测列表分享链接，
+  // 切到观测列表面板并合并导入其中的目标；冷启动时等引擎与隐私就绪再消费。
+  private consumeObservingShareUri(): void {
+    if (this.observingShareUri.length === 0 || !this.engineReady || !hasCurrentPrivacyConsent()) return
+    const raw = this.observingShareUri
+    AppStorage.setOrCreate('stellariumObservingShareUri', '')
+    let uri = ''
+    try {
+      const route = JSON.parse(raw) as Record<string, Object>
+      if (typeof route['uri'] === 'string') {
+        uri = String(route['uri']).trim()
+      }
+    } catch (_e) {
+      uri = raw.trim()
+    }
+    if (uri.length === 0) return
+    this.openPanelFromCli('observing')
+    this.applyObservingImportText(uri, 'merge')
   }
 
   // 地图 → 星象仪：消费 QAbility 解析出的观测点，直接切到地球并注入星图。

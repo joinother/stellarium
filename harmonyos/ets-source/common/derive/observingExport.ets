@@ -13,6 +13,8 @@ export const OBSERVING_EXPORT_FORMAT = 'stellarium-ohos-observing-log'
 export const OBSERVING_EXPORT_VERSION = 2
 export const OBSERVING_DESKTOP_VERSION = '2.1'
 export const OBSERVING_DESKTOP_LIST_ID = 'ohos-observing'
+export const OBSERVING_SHARE_LINK_BASE = 'https://skyinstrument.cn/obs'
+export const OBSERVING_SHARE_SCHEME_BASE = 'skyinstrument://obs'
 
 export interface ObservingImportResult {
   ok: boolean
@@ -289,13 +291,18 @@ function firstDesktopList(container: Record<string, Object>): Record<string, Obj
   return null
 }
 
-// §8.3 导入：① 我们的 format → records；② stellariumCompatible → 逆映射；
+// §8.3 导入：⓪ 统一 App Linking 分享链接（https://skyinstrument.cn/obs?d=... 或 skyinstrument://obs?d=...）；
+// ① 我们的 format → records；② stellariumCompatible → 逆映射；
 // ③ 顶层 observingLists（桌面 .sol/.ol/.json）→ 逆映射；④ 其余报错。
 export function parseObservingImportText(text: string): ObservingImportResult {
   const empty: ObservingImportResult = { ok: false, error: 'unrecognized', records: [], heroKey: '', skipped: 0 }
+  const trimmed = text.trim()
+  if (isObservingShareLink(trimmed)) {
+    return parseObservingShareLink(trimmed)
+  }
   let parsed: Object
   try {
-    parsed = JSON.parse(text) as Object
+    parsed = JSON.parse(trimmed) as Object
   } catch (e) {
     return empty
   }
@@ -413,55 +420,213 @@ export function utf8Length(text: string): number {
   return bytes
 }
 
+const B64URL_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+
+function utf8ToBytes(text: string): number[] {
+  const bytes: number[] = []
+  for (let i = 0; i < text.length; i++) {
+    let code = text.charCodeAt(i)
+    if (code >= 0xD800 && code <= 0xDBFF && i + 1 < text.length) {
+      const low = text.charCodeAt(i + 1)
+      if (low >= 0xDC00 && low <= 0xDFFF) {
+        code = ((code - 0xD800) << 10) + (low - 0xDC00) + 0x10000
+        i += 1
+      }
+    }
+    if (code < 0x80) {
+      bytes.push(code)
+    } else if (code < 0x800) {
+      bytes.push(0xC0 | (code >> 6), 0x80 | (code & 0x3F))
+    } else if (code < 0x10000) {
+      bytes.push(0xE0 | (code >> 12), 0x80 | ((code >> 6) & 0x3F), 0x80 | (code & 0x3F))
+    } else {
+      bytes.push(
+        0xF0 | (code >> 18),
+        0x80 | ((code >> 12) & 0x3F),
+        0x80 | ((code >> 6) & 0x3F),
+        0x80 | (code & 0x3F)
+      )
+    }
+  }
+  return bytes
+}
+
+function bytesToUtf8(bytes: number[]): string {
+  let out = ''
+  let i = 0
+  while (i < bytes.length) {
+    const b0 = bytes[i]
+    if (b0 < 0x80) {
+      out += String.fromCharCode(b0)
+      i += 1
+    } else if ((b0 & 0xE0) === 0xC0 && i + 1 < bytes.length) {
+      const cp = ((b0 & 0x1F) << 6) | (bytes[i + 1] & 0x3F)
+      out += String.fromCharCode(cp)
+      i += 2
+    } else if ((b0 & 0xF0) === 0xE0 && i + 2 < bytes.length) {
+      const cp = ((b0 & 0x0F) << 12) | ((bytes[i + 1] & 0x3F) << 6) | (bytes[i + 2] & 0x3F)
+      out += String.fromCharCode(cp)
+      i += 3
+    } else if ((b0 & 0xF8) === 0xF0 && i + 3 < bytes.length) {
+      const cp = ((b0 & 0x07) << 18) | ((bytes[i + 1] & 0x3F) << 12) | ((bytes[i + 2] & 0x3F) << 6) | (bytes[i + 3] & 0x3F)
+      const adj = cp - 0x10000
+      out += String.fromCharCode(0xD800 + (adj >> 10), 0xDC00 + (adj & 0x3FF))
+      i += 4
+    } else {
+      i += 1
+    }
+  }
+  return out
+}
+
+export function encodeBase64UrlUtf8(text: string): string {
+  const bytes = utf8ToBytes(text)
+  let out = ''
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i]
+    const has1 = i + 1 < bytes.length
+    const has2 = i + 2 < bytes.length
+    const b1 = has1 ? bytes[i + 1] : 0
+    const b2 = has2 ? bytes[i + 2] : 0
+    const triple = (b0 << 16) | (b1 << 8) | b2
+    out += B64URL_ALPHABET[(triple >> 18) & 0x3F]
+    out += B64URL_ALPHABET[(triple >> 12) & 0x3F]
+    if (has1) out += B64URL_ALPHABET[(triple >> 6) & 0x3F]
+    if (has2) out += B64URL_ALPHABET[triple & 0x3F]
+  }
+  return out
+}
+
+export function decodeBase64UrlUtf8(encoded: string): string | null {
+  const clean = encoded.trim().replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  if (clean.length === 0 || clean.length % 4 === 1) return null
+  const bytes: number[] = []
+  for (let i = 0; i < clean.length; i += 4) {
+    const c0 = B64URL_ALPHABET.indexOf(clean[i])
+    const c1 = i + 1 < clean.length ? B64URL_ALPHABET.indexOf(clean[i + 1]) : -1
+    const c2 = i + 2 < clean.length ? B64URL_ALPHABET.indexOf(clean[i + 2]) : -2
+    const c3 = i + 3 < clean.length ? B64URL_ALPHABET.indexOf(clean[i + 3]) : -2
+    if (c0 < 0 || c1 < 0 || c2 === -1 || c3 === -1) return null
+    const triple = (c0 << 18) | (c1 << 12) | ((c2 >= 0 ? c2 : 0) << 6) | (c3 >= 0 ? c3 : 0)
+    bytes.push((triple >> 16) & 0xFF)
+    if (c2 >= 0) bytes.push((triple >> 8) & 0xFF)
+    if (c3 >= 0) bytes.push(triple & 0xFF)
+  }
+  return bytesToUtf8(bytes)
+}
+
+export function isObservingShareLink(raw: string): boolean {
+  const lower = raw.trim().toLowerCase()
+  return lower.startsWith('https://skyinstrument.cn/obs') ||
+    lower.startsWith('http://skyinstrument.cn/obs') ||
+    lower.startsWith('skyinstrument://obs')
+}
+
+function extractQueryParam(uri: string, key: string): string {
+  const qIndex = uri.indexOf('?')
+  if (qIndex < 0) return ''
+  let query = uri.substring(qIndex + 1)
+  const hashIndex = query.indexOf('#')
+  if (hashIndex >= 0) query = query.substring(0, hashIndex)
+  const parts = query.split('&')
+  const prefix = key + '='
+  for (const part of parts) {
+    if (part.startsWith(prefix)) {
+      const value = part.substring(prefix.length)
+      try {
+        return decodeURIComponent(value)
+      } catch (_e) {
+        return value
+      }
+    }
+  }
+  return ''
+}
+
+function parseObservingShareLink(uri: string): ObservingImportResult {
+  const empty: ObservingImportResult = { ok: false, error: 'unrecognized', records: [], heroKey: '', skipped: 0 }
+  const encoded = extractQueryParam(uri, 'd')
+  if (encoded.length === 0) return empty
+  const decoded = decodeBase64UrlUtf8(encoded)
+  if (decoded === null) return empty
+  let parsed: Object
+  try {
+    parsed = JSON.parse(decoded) as Object
+  } catch (_e) {
+    return empty
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return empty
+  const payload = parsed as Record<string, Object>
+  const versionRaw = payload['v']
+  const version = typeof versionRaw === 'number' ? versionRaw : 1
+  if (version > 1) {
+    return { ok: false, error: 'newer_version', records: [], heroKey: '', skipped: 0 }
+  }
+  const rawItems = payload['o']
+  if (!Array.isArray(rawItems)) return empty
+  const desktopObjects: Record<string, Object>[] = []
+  for (const item of rawItems as Object[]) {
+    if (typeof item === 'string') {
+      const desig = item.trim()
+      if (desig.length === 0) continue
+      const obj: Record<string, Object> = {}
+      obj['designation'] = desig
+      desktopObjects.push(obj)
+    } else if (item !== null && typeof item === 'object' && !Array.isArray(item)) {
+      const rawObj = item as Record<string, Object>
+      const name = rawString(rawObj, 'n')
+      if (name.length === 0) continue
+      const obj: Record<string, Object> = {}
+      obj['designation'] = name
+      obj['name'] = name
+      obj['type'] = 'CustomObject'
+      obj['ra'] = rawString(rawObj, 'r')
+      obj['dec'] = rawString(rawObj, 'd')
+      desktopObjects.push(obj)
+    }
+  }
+  const syntheticList: Record<string, Object> = {}
+  syntheticList['objects'] = desktopObjects
+  return importDesktopObjects(syntheticList)
+}
+
 // 已知目标只有在没有手动坐标时才写最小 designation；记录过实际坐标的已知目标
-// 必须按 CustomObject 带 ra/dec，否则桌面会按目录号重新解析，丢掉用户记录值。
+// 必须按自定义对象带 ra/dec，否则导入时会按目录号重新解析，丢掉用户记录值。
 function qrNeedsCustomObject(record: ObservingTargetRecord): boolean {
   return record.custom || record.hasManualCoords
 }
 
-function qrKnownObject(record: ObservingTargetRecord): Record<string, Object> {
-  if (record.hasManualCoords) return qrCustomObject(record)
-  const objectJson: Record<string, Object> = {}
-  objectJson['designation'] = record.catalogId.length > 0 ? record.catalogId
-    : (record.englishName.length > 0 ? record.englishName : record.displayName)
-  return objectJson
+function qrCompactItem(record: ObservingTargetRecord): Object {
+  if (!qrNeedsCustomObject(record)) {
+    return record.catalogId.length > 0 ? record.catalogId
+      : (record.englishName.length > 0 ? record.englishName : record.displayName)
+  }
+  const obj: Record<string, Object> = {}
+  obj['n'] = record.displayName.length > 0 ? record.displayName : record.key
+  obj['r'] = raHoursToHms(record.raHours)
+  obj['d'] = decDegreesToDms(record.decDegrees)
+  return obj
 }
 
-function qrCustomObject(record: ObservingTargetRecord): Record<string, Object> {
-  const objectJson: Record<string, Object> = {}
-  objectJson['designation'] = record.displayName.length > 0 ? record.displayName : record.key
-  objectJson['name'] = objectJson['designation']
-  objectJson['type'] = 'CustomObject'
-  objectJson['ra'] = raHoursToHms(record.raHours)
-  objectJson['dec'] = decDegreesToDms(record.decDegrees)
-  return objectJson
-}
-
-function qrPayload(listName: string, objects: Record<string, Object>[]): string {
-  const list: Record<string, Object> = {}
-  list['name'] = listName
-  list['sorting'] = ''
-  list['objects'] = objects
-  const observingLists: Record<string, Object> = {}
-  observingLists[OBSERVING_DESKTOP_LIST_ID] = list
+function qrLinkPayload(listName: string, items: Object[]): string {
   const payload: Record<string, Object> = {}
-  payload['shortName'] = 'Observing list for Stellarium'
-  payload['version'] = OBSERVING_DESKTOP_VERSION
-  payload['defaultListOlud'] = OBSERVING_DESKTOP_LIST_ID
-  payload['observingLists'] = observingLists
-  return JSON.stringify(payload)
+  payload['v'] = 1
+  if (listName.length > 0) payload['n'] = listName
+  payload['o'] = items
+  return OBSERVING_SHARE_LINK_BASE + '?d=' + encodeBase64UrlUtf8(JSON.stringify(payload))
 }
 
-// 精简 QR 内容：对象级截断，永不切断 JSON 字符串。
+// 统一 App Linking 单码内容（https://skyinstrument.cn/obs?d=<base64url>）：
+// - 已装星象仪：系统扫码/App 内扫码一步直达导入观测列表（零云端存储，离线可扫）。
+// - 未装星象仪：直达应用市场下载，并通过延迟链接带回本次观测列表；非鸿蒙设备打开网页预览并可导出桌面版 JSON。
 // 优先级：hero → 其余自定义（≤QR_MAX_CUSTOM_TARGETS，含 hero 自定义）→ 其余已知（观测时间升序）。
-// 超预算先从尾部丢已知目标，再丢非 hero 自定义目标。
 export function buildObservingQrContent(records: ObservingTargetRecord[], heroKey: string,
   listName: string, maxCustom: number = QR_MAX_CUSTOM_TARGETS,
   byteBudget: number = QR_BYTE_BUDGET): ObservingQrResult {
   const observed = orderedObservingRecords(records).filter((record: ObservingTargetRecord) => record.observedAt >= 0)
   const total = observed.length
   if (total === 0) {
-    return { content: qrPayload(listName, []), included: 0, total: 0, truncated: false }
+    return { content: qrLinkPayload(listName, []), included: 0, total: 0, truncated: false }
   }
   let hero = observed[0]
   for (const record of observed) {
@@ -485,23 +650,23 @@ export function buildObservingQrContent(records: ObservingTargetRecord[], heroKe
     if (qrNeedsCustomObject(record) || record.key === hero.key) continue
     knownRecords.push(record)
   }
-  const heroObject: Record<string, Object> = heroIsCustom ? qrCustomObject(hero) : qrKnownObject(hero)
-  const otherCustom: Record<string, Object>[] = []
+  const heroItem: Object = qrCompactItem(hero)
+  const otherCustom: Object[] = []
   for (let index = heroIsCustom ? 1 : 0; index < customRecords.length; index++) {
-    otherCustom.push(qrCustomObject(customRecords[index]))
+    otherCustom.push(qrCompactItem(customRecords[index]))
   }
-  const otherKnown: Record<string, Object>[] = []
+  const otherKnown: Object[] = []
   for (const record of knownRecords) {
     if (record.key === hero.key) continue
-    otherKnown.push(qrKnownObject(record))
+    otherKnown.push(qrCompactItem(record))
   }
   let customCount = otherCustom.length
   let knownCount = otherKnown.length
   const assemble = (): string => {
-    const objects: Record<string, Object>[] = [heroObject]
-    for (let index = 0; index < customCount; index++) objects.push(otherCustom[index])
-    for (let index = 0; index < knownCount; index++) objects.push(otherKnown[index])
-    return qrPayload(listName, objects)
+    const items: Object[] = [heroItem]
+    for (let index = 0; index < customCount; index++) items.push(otherCustom[index])
+    for (let index = 0; index < knownCount; index++) items.push(otherKnown[index])
+    return qrLinkPayload(listName, items)
   }
   let content = assemble()
   while (utf8Length(content) > byteBudget && knownCount > 0) {
@@ -512,10 +677,9 @@ export function buildObservingQrContent(records: ObservingTargetRecord[], heroKe
     customCount -= 1
     content = assemble()
   }
-  // 兜底：hero 自身的名称/坐标已超预算时，逐条删除无法收口。
-  // 返回空 objects 的合法桌面 JSON，保证二维码可生成/可扫描并置 truncated。
+  // 兜底：hero 自身的名称/坐标已超预算时，退化为空目标合法 App Linking，保证单码仍可扫码并引导下载/打开。
   if (utf8Length(content) > byteBudget) {
-    return { content: qrPayload(listName, []), included: 0, total: total, truncated: true }
+    return { content: qrLinkPayload(listName, []), included: 0, total: total, truncated: true }
   }
   const included = 1 + customCount + knownCount
   return { content: content, included: included, total: total, truncated: included < total }

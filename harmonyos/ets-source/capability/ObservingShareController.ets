@@ -17,8 +17,6 @@ import {
   objectInspectorFallbackVisualKind,
   objectInspectorPlanetTexturePath,
 } from '../common/derive/media'
-import { OFFLINE_APPGALLERY_BUILD } from '../common/types/MainWindowModels'
-import { APPGALLERY_APP_URL } from '../common/QtAppConstants'
 import { I18n } from './I18n'
 
 // 宿主注入的跨域动作：不把 AppStorage / toast / UI 状态塞进控制器。
@@ -496,28 +494,6 @@ export class ObservingShareController {
     })
   }
 
-  // 小二维码：应用市场下载入口（与「关于」面板同源）。失败只隐藏下载行，不影响导入码。
-  private generateDownloadQr(token: number, onDone: () => void): void {
-    if (OFFLINE_APPGALLERY_BUILD || token !== this.token) {
-      onDone()
-      return
-    }
-    const port = this.requirePort()
-    port.generateQr(APPGALLERY_APP_URL, 146).then((pixelMap: image.PixelMap) => {
-      if (token !== this.token) {
-        port.releasePixelMap(pixelMap)
-        onDone()
-        return
-      }
-      this.requireModel().downloadQrPixelMap = pixelMap
-      onDone()
-    }).catch((error: Error) => {
-      hilog.warn(0x0000, 'StellariumArkUI',
-        '[observing-share] download QR failed: %{public}s', String(error))
-      onDone()
-    })
-  }
-
   private continueShare(observed: ObservingTargetRecord[], hero: ObservingTargetRecord,
     saveOnly: boolean, fixedPath: boolean, requestId: string, token: number): void {
     if (token !== this.token) return
@@ -528,6 +504,8 @@ export class ObservingShareController {
       hilog.info(0x0000, 'StellariumArkUI', '[observing-share] location=%{public}s',
         location.name.length > 0 ? location.name : '(unknown)')
       this.fillModel(observed, hero, location)
+      // 统一 App Linking 单码（https://skyinstrument.cn/obs?d=...）：已装直达导入，未装跳转下载。
+      model.downloadQrPixelMap = undefined
       const qr = buildObservingQrContent(observed, hero.key, I18n.t('obs_share_title'))
       if (qr.truncated) {
         model.qrPartialText = I18n.format('obs_qr_partial', [
@@ -541,18 +519,12 @@ export class ObservingShareController {
         }
         model.qrPixelMap = qrPixelMap
         model.qrFailed = false
-        this.generateDownloadQr(token, () => {
-          if (token !== this.token) return
-          setTimeout(() => { this.captureCard(saveOnly, fixedPath, requestId, token) }, 240)
-        })
+        setTimeout(() => { this.captureCard(saveOnly, fixedPath, requestId, token) }, 240)
       }).catch((error: Error) => {
         if (token !== this.token) return
         hilog.warn(0x0000, 'StellariumArkUI', '[observing-share] QR failed: %{public}s', String(error))
         model.qrFailed = true
-        this.generateDownloadQr(token, () => {
-          if (token !== this.token) return
-          setTimeout(() => { this.captureCard(saveOnly, fixedPath, requestId, token) }, 240)
-        })
+        setTimeout(() => { this.captureCard(saveOnly, fixedPath, requestId, token) }, 240)
       })
     })
   }

@@ -311,7 +311,7 @@ test('share selection uses effective time for auto hero and row order', () => {
   assert.equal(pinned.observed[0].key, 'Sim')
 })
 
-test('QR keeps recorded manual coordinates for known targets', () => {
+test('QR encodes App Linking URL and keeps recorded manual coordinates for known targets', () => {
   const knownManual = legacy('Andromeda Galaxy', {
     englishName: 'Andromeda Galaxy', displayName: '仙女座星系', catalogId: 'M 31',
     custom: false, hasManualCoords: true, coordSource: 'j2000',
@@ -319,11 +319,46 @@ test('QR keeps recorded manual coordinates for known targets', () => {
     observedAt: 1761304000000, observedAtOffsetMinutes: 480,
   })
   const qr = m.buildObservingQrContent([knownManual], knownManual.key, '观测记录')
-  const objects = JSON.parse(qr.content).observingLists['ohos-observing'].objects
-  assert.equal(objects[0].type, 'CustomObject')
-  assert.equal(objects[0].designation, '仙女座星系')
-  assert.equal(objects[0].ra, m.raHoursToHms(0.7125))
-  assert.equal(objects[0].dec, m.decDegreesToDms(41.27))
+  assert.ok(qr.content.startsWith(m.OBSERVING_SHARE_LINK_BASE + '?d='))
+  assert.equal(m.isObservingShareLink(qr.content), true)
+  const imported = m.parseObservingImportText(qr.content)
+  assert.equal(imported.ok, true)
+  assert.equal(imported.records.length, 1)
+  assert.equal(imported.records[0].custom, true)
+  assert.equal(imported.records[0].displayName, '仙女座星系')
+  assert.ok(Math.abs(imported.records[0].raHours - 0.7125) < 0.002)
+  assert.ok(Math.abs(imported.records[0].decDegrees - 41.27) < 0.02)
+})
+
+test('parseObservingImportText supports custom scheme and legacy raw JSON QR', () => {
+  const m31 = legacy('Andromeda Galaxy', {
+    englishName: 'Andromeda Galaxy', displayName: '仙女座星系', catalogId: 'M 31',
+    observedAt: 1761304000000, observedAtOffsetMinutes: 480,
+  })
+  const qr = m.buildObservingQrContent([m31], m31.key, '观测记录')
+  const schemeLink = qr.content.replace(m.OBSERVING_SHARE_LINK_BASE, m.OBSERVING_SHARE_SCHEME_BASE)
+  assert.equal(m.isObservingShareLink(schemeLink), true)
+  const fromScheme = m.parseObservingImportText(schemeLink)
+  assert.equal(fromScheme.ok, true)
+  assert.equal(fromScheme.records.length, 1)
+  assert.equal(fromScheme.records[0].designation, 'M 31')
+
+  const legacyRawJson = JSON.stringify({
+    version: '2.1',
+    shortName: 'observing lists',
+    defaultListOlud: 'ohos-observing',
+    observingLists: {
+      'ohos-observing': {
+        name: '旧版二维码',
+        objects: [{ designation: 'M 42' }],
+      },
+    },
+  })
+  assert.equal(m.isObservingShareLink(legacyRawJson), false)
+  const fromLegacy = m.parseObservingImportText(legacyRawJson)
+  assert.equal(fromLegacy.ok, true)
+  assert.equal(fromLegacy.records.length, 1)
+  assert.equal(fromLegacy.records[0].designation, 'M 42')
 })
 
 test('import resolver maps desktop designations to engine names and dedupes', async () => {
@@ -365,9 +400,11 @@ test('QR falls back to an empty list when the hero alone exceeds the byte budget
   const qr = m.buildObservingQrContent([hero], hero.key, '观测记录')
   assert.equal(qr.included, 0)
   assert.equal(qr.truncated, true)
+  assert.ok(qr.content.startsWith(m.OBSERVING_SHARE_LINK_BASE + '?d='))
   assert.ok(m.utf8Length(qr.content) <= 700)
-  const objects = JSON.parse(qr.content).observingLists['ohos-observing'].objects
-  assert.equal(objects.length, 0)
+  const parsed = m.parseObservingImportText(qr.content)
+  assert.equal(parsed.ok, true)
+  assert.equal(parsed.records.length, 0)
 })
 
 test('QR content keeps known targets minimal and caps custom targets at 3', () => {
@@ -384,10 +421,11 @@ test('QR content keeps known targets minimal and caps custom targets at 3', () =
   const qr = m.buildObservingQrContent(observed, 'M 1', '观测记录');
   assert.ok(qr.truncated);
   assert.ok(qr.included <= qr.total);
-  const payload = JSON.parse(qr.content);
-  const objects = payload.observingLists['ohos-observing'].objects;
-  const customCount = objects.filter((item) => item.type === 'CustomObject').length;
+  assert.ok(qr.content.startsWith(m.OBSERVING_SHARE_LINK_BASE + '?d='));
+  const parsed = m.parseObservingImportText(qr.content);
+  assert.equal(parsed.ok, true);
+  const customCount = parsed.records.filter((item) => item.custom).length;
   assert.ok(customCount <= 3);
-  assert.equal(objects[0].designation, 'M 1');
+  assert.equal(parsed.records[0].designation, 'M 1');
   assert.equal(m.utf8Length(qr.content) <= 700, true);
 });

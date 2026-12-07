@@ -1,5 +1,11 @@
 # HarmonyOS 联网功能台账
 
+## 2026-12-07 观测列表分享图单码合一：HarmonyOS App Linking + 静态落地页
+
+- **二维码格式与离线边界：** 观测列表分享图合并为单一二维码，内容为 `https://skyinstrument.cn/obs?d=<base64url(紧凑 JSON)>`。分享图生成、二维码绘制与应用内扫码解析均完全在端侧离线完成，不发起任何网络请求，不上传观测记录、地点或设备标识；同时完整兼容旧版纯 JSON 二维码与桌面版 `.sol/.ol/.json`。
+- **服务端静态资产：** `https://skyinstrument.cn/.well-known/applinking.json` 仅托管华为 App Linking 域名校验文件（`appIdentifier: 6917612145896121937`）；`https://skyinstrument.cn/obs` 为纯静态网页，仅在访客浏览器本地解码 `?d=` 参数并展示观测目标、拉起 `skyinstrument://obs?d=...`、跳转华为应用市场或导出 Stellarium 桌面版 2.1 JSON，服务端不持久化或解析 `?d=` 数据。
+- **延迟链接门禁：** `QAbility` 仅在 `this.privacyAccepted && hasCurrentPrivacyConsent()` 成立后，且通过 `canIUse('SystemCapability.BundleManager.AppLinking.DeferredLink')` 校验时，才调用一次 `deferredLink.popDeferredLink()` 消费首次安装前的观测列表链接；不新增权限，不向自建服务器发包。
+
 ## 2026-12-05 观测记录地点快照：GPS 系统逆地理编码（仅回退路径）
 
 - **触发方式：** 仅在用户主动 GPS 定位（`ObserverLocationRecord.source === 'gps'`）后，用户执行「复制列表 / 导出 JSON / 分享图」时装配地点快照。若 GPS 定位成功后已由现有 Map Kit 流程取得并持久化县区名（`gpsPlaceDetail`），直接复用，不发起任何新请求；只有旧记录/此前失败导致该字段为空时，才调用一次系统 `geoLocationManager.getAddressesFromLocation` 补查县一级行政区名。

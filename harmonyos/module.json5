@@ -106,6 +106,22 @@
             ]
           },
           {
+            "entities": [
+              "entity.system.browsable"
+            ],
+            "actions": [
+              "ohos.want.action.viewData"
+            ],
+            "uris": [
+              {
+                "scheme": "https",
+                "host": "skyinstrument.cn",
+                "pathStartWith": "/obs"
+              }
+            ],
+            "domainVerify": true
+          },
+          {
             "actions": [
               "ohos.want.action.viewData"
             ],

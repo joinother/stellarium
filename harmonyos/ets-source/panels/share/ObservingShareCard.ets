@@ -109,78 +109,37 @@ export struct ObservingShareCard {
   }
 
   @Builder
-  private downloadQrCard() {
-    Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('184px').height('184px')
-        .linearGradient({
-          angle: 150,
-          colors: [['#1FFFFFFF', 0], ['#0AD2E6FA', 1]]
-        })
-        .border({ width: '1px', color: 'rgba(143,193,233,0.26)' })
-        .borderRadius('20px')
-      Column()
-        .width('160px').height('160px')
-        .backgroundColor('#FFF4F8FD')
-        .borderRadius('14px')
-      if (this.model.downloadQrPixelMap !== undefined) {
-        Image(this.model.downloadQrPixelMap)
-          .width('146px').height('146px')
-          .objectFit(ImageFit.Contain)
-      }
-    }
-    .width('184px').height('184px')
-  }
-
-  @Builder
   private qrBlock() {
-    Row({ space: '32px' }) {
+    Row({ space: '36px' }) {
       this.qrCard()
-      Column({ space: '12px' }) {
-        Row({ space: '12px' }) {
+      Column({ space: '16px' }) {
+        Row({ space: '14px' }) {
           Image($r('app.media.app_icon'))
-            .width('52px').height('52px').borderRadius('12px')
+            .width('56px').height('56px').borderRadius('14px')
             .objectFit(ImageFit.Cover).syncLoad(true)
           Text(I18n.t('about_app_name'))
-            .fontSize('34px').fontWeight(FontWeight.Medium).fontColor('#FFFFFFFF')
+            .fontSize('36px').fontWeight(FontWeight.Medium).fontColor('#FFFFFFFF')
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
             .flexShrink(1)
         }
         .width('100%')
         Text(I18n.t('obs_share_qr_hint'))
-          .fontSize('38px').fontWeight(FontWeight.Medium).fontColor('#FFFFFFFF')
+          .fontSize('40px').fontWeight(FontWeight.Bold).fontColor('#FFFFFFFF')
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(I18n.t('obs_share_qr_sub'))
-          .fontSize('28px').fontColor('#B8FFFFFF')
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .fontSize('28px').fontColor('#FF8FC1E9').lineHeight('40px')
+          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         if (!this.model.qrFailed && this.model.qrPartialText.length > 0) {
           Text(this.model.qrPartialText)
-            .fontSize('28px').fontColor('#FFE8B84B')
+            .fontSize('26px').fontColor('#FFE8B84B').lineHeight('36px')
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        if (this.model.downloadQrPixelMap !== undefined) {
-          Row({ space: '20px' }) {
-            this.downloadQrCard()
-            Column({ space: '8px' }) {
-              Text(I18n.t('obs_share_download_title'))
-                .fontSize('28px').fontWeight(FontWeight.Medium).fontColor('#EBFFFFFF')
-                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-              Text(I18n.t('obs_share_download_sub'))
-                .fontSize('24px').fontColor('#FF8FC1E9')
-                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-            }
-            .layoutWeight(1)
-            .alignItems(HorizontalAlign.Start)
-          }
-          .width('100%')
-          .height('184px')
         }
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
-    .alignItems(VerticalAlign.Top)
+    .alignItems(VerticalAlign.Center)
   }
 
   build() {

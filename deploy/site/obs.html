@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>观测列表分享 · Stellarium 星象仪</title>
+  <meta name="description" content="使用 Stellarium · 星象仪打开并导入分享的天文观测列表，或导出 Stellarium 桌面版兼容清单。">
+  <link rel="icon" href="/favicon.ico">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #070b14;
+      --card: rgba(18, 26, 44, 0.86);
+      --border: rgba(143, 193, 233, 0.22);
+      --text: #eef4fc;
+      --sub: rgba(238, 244, 252, 0.68);
+      --accent: #8fc1e9;
+      --btn: #4f8ec9;
+      --btn-hover: #5e9dd8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC", "PingFang SC", "Segoe UI", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(ellipse at 50% 0%, rgba(79, 142, 201, 0.22), transparent 58%),
+        radial-gradient(ellipse at 85% 90%, rgba(110, 140, 210, 0.14), transparent 55%),
+        var(--bg);
+      display: flex;
+      justify-content: center;
+      padding: 28px 16px 48px;
+    }
+    .wrap {
+      width: 100%;
+      max-width: 560px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 4px 2px;
+    }
+    .brand img {
+      width: 44px;
+      height: 44px;
+      border-radius: 11px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    }
+    .brand-title {
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+    }
+    .brand-sub {
+      font-size: 12px;
+      color: var(--sub);
+      margin-top: 2px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 20px;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+    .meta {
+      margin-top: 6px;
+      font-size: 13px;
+      color: var(--accent);
+    }
+    .list {
+      margin: 16px 0 0;
+      padding: 0;
+      list-style: none;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .list li {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 11px 2px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      font-size: 15px;
+    }
+    .item-name {
+      font-weight: 500;
+      word-break: break-word;
+    }
+    .item-coord {
+      font-size: 12px;
+      color: var(--sub);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .badge {
+      font-size: 11px;
+      color: var(--accent);
+      background: rgba(143, 193, 233, 0.14);
+      border-radius: 999px;
+      padding: 2px 8px;
+      white-space: nowrap;
+    }
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 18px;
+    }
+    .btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      min-height: 46px;
+      padding: 11px 16px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      font-size: 15px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      transition: opacity 0.15s ease, background 0.15s ease;
+    }
+    .btn-primary {
+      background: var(--btn);
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--btn-hover); }
+    .btn-secondary {
+      background: rgba(143, 193, 233, 0.12);
+      border-color: rgba(143, 193, 233, 0.28);
+      color: var(--text);
+    }
+    .btn-ghost {
+      background: rgba(255, 255, 255, 0.05);
+      border-color: rgba(255, 255, 255, 0.12);
+      color: var(--sub);
+      font-weight: 500;
+    }
+    .tip {
+      margin-top: 12px;
+      font-size: 12px;
+      line-height: 1.6;
+      color: var(--sub);
+    }
+    .empty {
+      margin: 14px 0 0;
+      font-size: 14px;
+      color: var(--sub);
+      line-height: 1.6;
+    }
+    .footer {
+      text-align: center;
+      font-size: 12px;
+      color: rgba(238, 244, 252, 0.45);
+      margin-top: 6px;
+    }
+    .footer a { color: inherit; text-decoration: none; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <div class="brand">
+      <img src="/app-icon.png" alt="Stellarium · 星象仪">
+      <div>
+        <div class="brand-title">Stellarium · 星象仪</div>
+        <div class="brand-sub">HarmonyOS 实时天文星图 · 观测列表分享</div>
+      </div>
+    </div>
+
+    <section class="card">
+      <h1 id="list-title">观测记录</h1>
+      <div class="meta" id="list-meta">正在解析观测列表…</div>
+      <ul class="list hidden" id="target-list"></ul>
+      <p class="empty hidden" id="empty-msg"></p>
+
+      <div class="actions">
+        <a class="btn btn-primary hidden" id="btn-open-app" href="#">在「星象仪」中打开并导入</a>
+        <a class="btn btn-secondary" id="btn-download-app" href="https://appgallery.huawei.com/app/detail?id=com.joinother.skyinstrument" rel="noopener">前往华为应用市场下载星象仪</a>
+        <button class="btn btn-ghost hidden" id="btn-export-desktop" type="button">导出 Stellarium 桌面版列表 (.json)</button>
+      </div>
+
+      <p class="tip" id="wx-tip">
+        所有目标数据均直接编码在链接中，不会上传至服务器。鸿蒙设备使用系统相机扫码可一步直达星象仪；如在微信内打开，可点击右上角「在浏览器打开」或直接前往华为应用市场安装。
+      </p>
+    </section>
+
+    <div class="footer">
+      <a href="/">skyinstrument.cn</a> · 数据本地解码 · 兼容 Stellarium 桌面版 2.1
+    </div>
+  </main>
+
+  <script>
+  (function () {
+    var APPGALLERY_URL = 'https://appgallery.huawei.com/app/detail?id=com.joinother.skyinstrument';
+    var params = new URLSearchParams(window.location.search);
+    var encoded = params.get('d') || '';
+    var titleEl = document.getElementById('list-title');
+    var metaEl = document.getElementById('list-meta');
+    var listEl = document.getElementById('target-list');
+    var emptyEl = document.getElementById('empty-msg');
+    var openAppBtn = document.getElementById('btn-open-app');
+    var exportBtn = document.getElementById('btn-export-desktop');
+    var downloadBtn = document.getElementById('btn-download-app');
+    downloadBtn.href = APPGALLERY_URL;
+
+    function decodeBase64UrlUtf8(input) {
+      var b64 = input.replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4 !== 0) b64 += '=';
+      var bin = atob(b64);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder('utf-8').decode(bytes);
+    }
+
+    function showEmpty(msg) {
+      metaEl.textContent = '观测列表分享入口';
+      emptyEl.textContent = msg;
+      emptyEl.classList.remove('hidden');
+    }
+
+    if (!encoded) {
+      showEmpty('扫描星象仪分享图上的二维码，即可在此预览目标清单、一键导入鸿蒙星象仪或导出桌面版 Stellarium 列表。');
+      return;
+    }
+
+    var parsed = null;
+    try {
+      parsed = JSON.parse(decodeBase64UrlUtf8(encoded));
+    } catch (e) {
+      showEmpty('链接中的观测列表数据无法解析，请确认二维码完整后重试。');
+      return;
+    }
+
+    var listName = (parsed && typeof parsed.n === 'string' && parsed.n.trim()) ? parsed.n.trim() : '观测记录';
+    var rawItems = (parsed && Array.isArray(parsed.o)) ? parsed.o : [];
+    titleEl.textContent = listName;
+    metaEl.textContent = '包含 ' + rawItems.length + ' 个观测目标';
+
+    openAppBtn.href = 'skyinstrument://obs?d=' + encodeURIComponent(encoded);
+    openAppBtn.classList.remove('hidden');
+
+    if (rawItems.length === 0) {
+      showEmpty('该分享链接暂未包含可导入目标，你仍可先下载安装星象仪。');
+      return;
+    }
+
+    var desktopObjects = [];
+    for (var i = 0; i < rawItems.length; i++) {
+      var item = rawItems[i];
+      var li = document.createElement('li');
+      var left = document.createElement('span');
+      left.className = 'item-name';
+      var right = document.createElement('span');
+
+      if (typeof item === 'string' && item.trim()) {
+        var desig = item.trim();
+        left.textContent = desig;
+        right.className = 'badge';
+        right.textContent = '星表目标';
+        desktopObjects.push({
+          name: desig,
+          nameI18n: desig,
+          designation: desig,
+          type: '',
+          objtype: '',
+          ra: '',
+          dec: '',
+          magnitude: '',
+          constellation: '',
+          isVisibleMarker: false
+        });
+      } else if (item && typeof item === 'object' && typeof item.n === 'string' && item.n.trim()) {
+        var cname = item.n.trim();
+        var ra = typeof item.r === 'string' ? item.r.trim() : '';
+        var dec = typeof item.d === 'string' ? item.d.trim() : '';
+        left.textContent = cname;
+        right.className = 'item-coord';
+        right.textContent = (ra && dec) ? (ra + '  ' + dec) : '自定义目标';
+        desktopObjects.push({
+          name: cname,
+          nameI18n: cname,
+          designation: cname,
+          type: 'CustomObject',
+          objtype: '',
+          ra: ra,
+          dec: dec,
+          magnitude: '',
+          constellation: '',
+          isVisibleMarker: false
+        });
+      } else {
+        continue;
+      }
+      li.appendChild(left);
+      li.appendChild(right);
+      listEl.appendChild(li);
+    }
+
+    if (desktopObjects.length > 0) {
+      listEl.classList.remove('hidden');
+      exportBtn.classList.remove('hidden');
+      exportBtn.addEventListener('click', function () {
+        var now = new Date();
+        function pad(n) { return n < 10 ? '0' + n : '' + n; }
+        var ts = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) + ' ' +
+          pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+        var payload = {
+          shortName: 'Observing list for Stellarium',
+          version: '2.1',
+          defaultListOlud: 'ohos-observing',
+          observingLists: {
+            'ohos-observing': {
+              name: listName,
+              description: 'Exported from Stellarium for HarmonyOS share link',
+              sorting: '',
+              'creation date': ts,
+              'last edit': ts,
+              objects: desktopObjects
+            }
+          }
+        };
+        var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'stellarium-observing-list.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+      });
+    }
+  })();
+  </script>
+</body>
+</html>
