@@ -77,6 +77,13 @@ import {
 } from '../common/derive/observingExport'
 import { nearestCityName } from '../common/derive/location'
 import {
+  buildSatellitePassPreview,
+  isSatellitePassInLiveWindow,
+  pickUpcomingSatellitePass,
+  satelliteLiveRisingHint,
+  satellitePassJumpJd
+} from '../common/derive/satellitePass'
+import {
   isValidDecDegrees, isValidHourAngleHours, isValidRaHours, parseDegreesValue, parseHoursValue
 } from '../common/derive/coords'
 import { primaryDockActions, moreActions, observingHubActions, skyDataHubActions, automationHubActions, getCityPreset, validationFromResponse, officialLocationAliases, panelRouteParent, panelRouteRoot, inferredPanelRouteDirection, locationSearchMatchScore } from '../common/derive/actions'
@@ -4734,20 +4741,8 @@ export struct WindowNativeNode {
       if (endMs > now) return
     }
     const list = eventsOverride ?? this.calendarStore.events
-    const windowMs = 30 * 60 * 1000
-    let soonest: AstronomyCalendarEvent | undefined = undefined
-    for (const ev of list) {
-      if (ev.kind !== 'satellite-pass') continue
-      const startMs = ev.satStartAt ?? ev.at
-      const endMs = ev.satEndAt ?? (ev.at + 5 * 60 * 1000)
-      if (endMs <= now) continue
-      if (startMs - now > windowMs) continue
-      if (ev.id === this.satPromptDismissedId && this.liveViewActiveEventId !== ev.id) continue
-      if (soonest === undefined || startMs < (soonest.satStartAt ?? soonest.at)) {
-        soonest = ev
-      }
-    }
-    this.satPromptEvent = soonest
+    this.satPromptEvent = pickUpcomingSatellitePass(list, now,
+      this.satPromptDismissedId, this.liveViewActiveEventId)
     if (this.satPromptScanTimer === 0 && list.some((e: AstronomyCalendarEvent) => e.kind === 'satellite-pass')) {
       this.satPromptScanTimer = setInterval(() => {
         this.refreshUpcomingSatellitePassPrompt()
@@ -4776,48 +4771,10 @@ export struct WindowNativeNode {
   }
 
   private previewSatellitePassAlertCard(): void {
-    const zh = I18n.getLanguage().startsWith('zh')
-    const now = Date.now()
-    const realSoon = this.calendarStore.events.find((ev: AstronomyCalendarEvent) => {
-      if (ev.kind !== 'satellite-pass') return false
-      const startMs = ev.satStartAt ?? ev.at
-      const endMs = ev.satEndAt ?? (startMs + 360000)
-      return endMs > now && startMs - now <= 60 * 60 * 1000
-    })
-    let cardEvent: AstronomyCalendarEvent
-    if (realSoon !== undefined) {
-      cardEvent = realSoon
-    } else {
-      const riseMs = now + (4 * 60 + 35) * 1000
-      const durSec = 360
-      const endMs = riseMs + durSec * 1000
-      const peakMs = riseMs + Math.round(durSec * 500)
-      cardEvent = {
-        id: 'satellite-pass-48274-preview',
-        kind: 'satellite-pass',
-        title: zh ? '中国空间站 天宫' : 'Tiangong CSS',
-        at: peakMs,
-        jd: peakMs / 86400000 + 2440587.5,
-        body: zh ? '西北升起 · 过顶仰角 72° · 东南落下' : 'Rises NW · Peak 72° · Sets SE',
-        target: 'CSS (TIANHE)',
-        panel: 'satellites',
-        tab: 0,
-        satCatalogId: '48274',
-        satArchetype: 'station',
-        satMaxAlt: 72,
-        satVisible: true,
-        satDurationSec: durSec,
-        satAzimuthSummary: zh ? '西北 308° → 东南 132°' : 'NW 308° → SE 132°',
-        satStartAt: riseMs,
-        satEndAt: endMs,
-        satStartAz: 308,
-        satEndAz: 132,
-        satMag: -3.2
-      }
-    }
     this.setPanel('', true, true)
     this.satPromptDismissedId = ''
-    this.satPromptEvent = cardEvent
+    this.satPromptEvent = buildSatellitePassPreview(this.calendarStore.events, Date.now(),
+      I18n.getLanguage().startsWith('zh'))
   }
 
   private trackSatellitePassEvent(ev: AstronomyCalendarEvent): void {
@@ -4850,45 +4807,12 @@ export struct WindowNativeNode {
 
   // 判断卫星过境是否处于“实时观测窗口”（正在过境中，或距升起 ≤ 15 分钟 / 距最高点 ≤ 20 分钟）。
   // 窗口内点击通知或天象日历查看时，保持真实实时星空而不快进仿真时间，便于对照真实天空观测。
-  private isSatellitePassInLiveWindow(
-    nowMs: number,
-    peakOrAtMs: number,
-    satStartMs?: number,
-    satEndMs?: number
-  ): boolean {
-    const leadBeforeStartMs = 15 * 60 * 1000
-    const leadBeforePeakMs = 20 * 60 * 1000
-    const graceAfterPeakMs = 10 * 60 * 1000
-    const startMs = satStartMs !== undefined && Number.isFinite(satStartMs) && satStartMs > 0 ? satStartMs : NaN
-    const endMs = satEndMs !== undefined && Number.isFinite(satEndMs) && satEndMs > 0 ? satEndMs : NaN
-    if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs) {
-      return nowMs >= startMs - leadBeforeStartMs && nowMs <= endMs
-    }
-    if (Number.isFinite(startMs)) {
-      const deltaStart = startMs - nowMs
-      return deltaStart <= leadBeforeStartMs && deltaStart >= -graceAfterPeakMs
-    }
-    if (Number.isFinite(peakOrAtMs)) {
-      const deltaPeak = peakOrAtMs - nowMs
-      return deltaPeak <= leadBeforePeakMs && deltaPeak >= -graceAfterPeakMs
-    }
-    return false
+  private isSatellitePassInLiveWindow(nowMs: number, peakOrAtMs: number, satStartMs?: number, satEndMs?: number): boolean {
+    return isSatellitePassInLiveWindow(nowMs, peakOrAtMs, satStartMs, satEndMs)
   }
 
   private satelliteLiveRisingHint(nowMs: number, satStartMs?: number, peakOrAtMs?: number): string {
-    const zh = I18n.getLanguage().startsWith('zh')
-    const refMs = satStartMs !== undefined && Number.isFinite(satStartMs) && satStartMs > nowMs
-      ? satStartMs
-      : (peakOrAtMs !== undefined && Number.isFinite(peakOrAtMs) && peakOrAtMs > nowMs ? peakOrAtMs : NaN)
-    if (Number.isFinite(refMs)) {
-      const mins = Math.max(1, Math.round((refMs - nowMs) / 60000))
-      return zh
-        ? `该卫星约 ${mins} 分钟后升起，当前显示实时星空（已开启轨道线并锁定）`
-        : `Satellite rises in ~${mins} min; showing live sky with orbit line locked`
-    }
-    return zh
-      ? '该卫星即将升起，当前显示实时星空（已开启轨道线并锁定）'
-      : 'Satellite rising soon; showing live sky with orbit line locked'
+    return satelliteLiveRisingHint(nowMs, satStartMs, peakOrAtMs, I18n.getLanguage().startsWith('zh'))
   }
 
   private handleSatelliteLandingLiveView(eventId: string, satId: string, eventAtMs: number, _landingSource: string): void {
@@ -10078,15 +10002,7 @@ export struct WindowNativeNode {
     const startJD = typeof pass.startJD === 'number' && Number.isFinite(pass.startJD) ? pass.startJD : 0
     const peakJD = typeof pass.peakJD === 'number' && Number.isFinite(pass.peakJD) ? pass.peakJD : 0
     const endJD = typeof pass.endJD === 'number' && Number.isFinite(pass.endJD) ? pass.endJD : 0
-    let targetJD = 0
-    if (startJD > 0 && peakJD > startJD) {
-      // Land ~25% into the rising pass arc so the satellite is cleanly above horizon and climbing
-      targetJD = startJD + (peakJD - startJD) * 0.25
-    } else if (peakJD > 0) {
-      targetJD = peakJD
-    } else if (startJD > 0) {
-      targetJD = startJD
-    }
+    const targetJD = satellitePassJumpJd(startJD, peakJD, endJD)
     if (targetJD <= 0) return
     if (!this.satelliteStore.satOrbitLines) {
       this.satelliteCtl().setSatelliteFlag('orbitLines', true)

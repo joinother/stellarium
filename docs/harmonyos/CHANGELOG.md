@@ -1,5 +1,13 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-07] 卫星过境窗口与提示纯函数化（§17 P3.1）
+
+- **修改文件：** 新增 `harmonyos/ets-source/common/derive/satellitePass.ets`、`scripts/test-ohos-satellite-pass-alert.mjs`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 把实时观测窗口（升起前 15 分钟 / 最高点前 20 分钟 / 结束后 10 分钟宽限）、升起提示、30 分钟内最近过境选择、试看卡样例与详情卡跳转 JD 抽为纯函数；宿主对应方法只做 UI 状态与桥调用编排。边界、分钟取整与中英文文案不变。
+- **修改原因：** §17 P3：过境提醒的时间判定可单测、可复用；为后续 `SatellitePassAlertController` 留出纯逻辑边界。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（56 s）。
+- **验证结果：** 新增 `test-ohos-satellite-pass-alert.mjs` 6/6（窗口边界、peak-only 回退、提示取整、最近过境/忽略、试看卡、跳转 JD）。宿主 13,847 → 13,763 行。
+
 ## [2026-12-07] 观测导入/导出/地点快照下沉（§17 P1.2–P1.3）
 
 - **修改文件：** `harmonyos/ets-source/bridge/ObservingImportPort.ets`、`harmonyos/ets-source/bridge/ohos/HostObservingImportPort.ets`、`harmonyos/ets-source/capability/ObservingListController.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
