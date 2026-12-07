@@ -77,6 +77,12 @@ import {
 } from '../common/derive/observingExport'
 import { nearestCityName } from '../common/derive/location'
 import {
+  calendarRouteCardinalAltAz,
+  calendarRouteSatelliteId,
+  decideCalendarLandingTiming,
+  parseCalendarCardRoute
+} from '../common/derive/calendarLanding'
+import {
   buildSatellitePassPreview,
   isSatellitePassInLiveWindow,
   pickUpcomingSatellitePass,
@@ -4944,9 +4950,14 @@ export struct WindowNativeNode {
       if (routeId.length > 0) {
         this.lastConsumedCardRouteId = routeId
       }
-      const panel = String(route['panel'] ?? '').trim()
-      const kind = typeof route['kind'] === 'string' ? String(route['kind']).trim() : ''
-      const landingSource = typeof route['landingSource'] === 'string' ? String(route['landingSource']).trim() : ''
+      const card = parseCalendarCardRoute(rawRoute)
+      if (card === null) {
+        this.clearConsumedCardRoute()
+        return
+      }
+      const panel = card.panel
+      const kind = card.kind
+      const landingSource = card.landingSource
       // 小组件下线期间仅屏蔽桌面卡片路由，保留本地提醒 / 云端推送 / 天象日历内部跳转。
       if (!WIDGETS_FEATURE_ENABLED) {
         const isWidgetCardRoute = landingSource === 'card' ||
@@ -4958,12 +4969,9 @@ export struct WindowNativeNode {
       }
       hilog.info(0x0000, 'StellariumArkUI', '[push-route] consume panel=%{public}s kind=%{public}s source=%{public}s',
         panel, kind, landingSource)
-      const rawTarget = typeof route['target'] === 'string' ? String(route['target']).trim() : ''
-      const rawRoutePlanet = typeof route['observerPlanet'] === 'string' ? String(route['observerPlanet']).trim() : ''
-      const isSunFocusRoute = rawRoutePlanet.toLowerCase() === 'sun'
-      const target = rawTarget.length > 0 ? rawTarget : (isSunFocusRoute ? 'Sun' : '')
-      const routePlanet = isSunFocusRoute ? 'Earth' : rawRoutePlanet
-      const landingTitle = typeof route['landingTitle'] === 'string' ? String(route['landingTitle']).trim() : ''
+      const target = card.target
+      const routePlanet = card.routePlanet
+      const landingTitle = card.landingTitle
       if (routePlanet.length > 0) {
         // 卡片显式携带星球视角时始终切换并立即同步刷新该星球桌面卡片缓存
         this.callInteractive('setObserverPlanet', routePlanet, () => {
@@ -4974,11 +4982,9 @@ export struct WindowNativeNode {
       } else if (this.scheduleCardSnapshotSync !== undefined) {
         this.scheduleCardSnapshotSync(450)
       }
-      const rawJd = route['jd'] === undefined ? NaN : Number(route['jd'])
-      const eventAtIso = typeof route['eventAt'] === 'string' ? String(route['eventAt']) : ''
-      const eventAtMs = new Date(eventAtIso).getTime()
-      const targetJd = Number.isFinite(rawJd) && rawJd > 0 ? rawJd
-        : (Number.isFinite(eventAtMs) ? eventAtMs / 86400000 + 2440587.5 : NaN)
+      const eventAtIso = card.eventAtIso
+      const eventAtMs = card.eventAtMs
+      const targetJd = card.targetJd
 
       // 扩展落地页：通知设置直达、星图直飞 / 找星（陀螺仪）、卫星过境直达目标卫星与过境时刻。
       if (panel === 'notification-settings') {
@@ -4994,14 +5000,10 @@ export struct WindowNativeNode {
         this.clearConsumedCardRoute()
         this.pendingCalendarEvent = ''
         this.setPanel('', true, true)
-        const eventId = typeof route['eventId'] === 'string' ? String(route['eventId']).trim() : ''
-        const satMatch = /^(?:satellite-pass-|pass:)(\d+)(?:[-:]|$)/.exec(eventId)
-        const satId = satMatch ? satMatch[1] : (/^\d+$/.test(target) ? target : '')
+        const eventId = card.eventId
+        const satId = calendarRouteSatelliteId(eventId, target)
         const isSatelliteLanding = panel === 'satellites' || kind === 'satellite-pass'
-        const cardinalAltAz = target === 'North' ? '180|18|0.8'
-          : (target === 'East' ? '90|18|0.8'
-            : (target === 'South' ? '0|18|0.8'
-              : (target === 'West' ? '270|18|0.8' : '')))
+        const cardinalAltAz = calendarRouteCardinalAltAz(target)
         const searchArg = cardinalAltAz.length > 0 ? ''
           : ((isSatelliteLanding && satId.length > 0) ? `object|Satellite|${satId}` : target)
         if (isSatelliteLanding) {
@@ -5081,29 +5083,24 @@ export struct WindowNativeNode {
         // - 卫星过境在实时观测窗口内（正在过境中，或距升起 ≤ 15 分钟 / 距最高点 ≤ 20 分钟，完整覆盖提前 5/10/15 分钟提醒）
         //   或普通天象在 ±5 分钟内，保持真实实时星空，不改仿真时间、不弹「时间已更改」胶囊，并正常露出实时倒计时引导卡；
         // - 仅当需要跳往较远的未来预演时刻时才调用 setJD 并展示「时间已更改」胶囊。
-        const isNotificationLanding = landingSource === 'reminder' || landingSource === 'push' ||
-          (landingSource.length === 0 && isSatelliteLanding)
-        const targetMs = Number.isFinite(eventAtMs)
+        const targetMsForMatch = Number.isFinite(eventAtMs)
           ? eventAtMs
           : (hasValidTargetJd ? (targetJd - 2440587.5) * 86400000 : NaN)
-        const nowMs = Date.now()
-        const deltaMs = Number.isFinite(targetMs) ? targetMs - nowMs : NaN
         const matchedSatPass = isSatelliteLanding
           ? this.calendarStore.events.find((ev: AstronomyCalendarEvent) =>
               ev.kind === 'satellite-pass' && (ev.id === eventId ||
-                (satId.length > 0 && ev.satCatalogId === satId && Number.isFinite(targetMs) && Math.abs(ev.at - targetMs) < 3600000)))
+                (satId.length > 0 && ev.satCatalogId === satId && Number.isFinite(targetMsForMatch) &&
+                  Math.abs(ev.at - targetMsForMatch) < 3600000)))
           : undefined
         const satEndMs = matchedSatPass?.satEndAt
-        const expiredGraceMs = isSatelliteLanding ? 10 * 60 * 1000 : 15 * 60 * 1000
-        const notificationExpired = isNotificationLanding && (
-          (satEndMs !== undefined && Number.isFinite(satEndMs) && nowMs > satEndMs + 2 * 60 * 1000) ||
-          (satEndMs === undefined && Number.isFinite(deltaMs) && deltaMs < -expiredGraceMs)
-        )
-        const satInLiveWindow = isSatelliteLanding && !notificationExpired &&
-          this.isSatellitePassInLiveWindow(nowMs, targetMs, matchedSatPass?.satStartAt, satEndMs)
-        const nearLiveWindowMs = 5 * 60 * 1000
-        const nearLiveNow = satInLiveWindow || (Number.isFinite(deltaMs) && Math.abs(deltaMs) < nearLiveWindowMs)
-        const shouldShiftTime = hasValidTargetJd && !notificationExpired && !nearLiveNow
+        const timing = decideCalendarLandingTiming(landingSource, isSatelliteLanding,
+          hasValidTargetJd, targetJd, eventAtMs, Date.now(),
+          matchedSatPass?.satStartAt, satEndMs)
+        const notificationExpired = timing.notificationExpired
+        const satInLiveWindow = timing.satInLiveWindow
+        const shouldShiftTime = timing.shouldShiftTime
+        const nowMs = Date.now()
+        const targetMs = timing.targetMs
         const liveRisingHint = satInLiveWindow
           ? this.satelliteLiveRisingHint(nowMs, matchedSatPass?.satStartAt, targetMs)
           : ''

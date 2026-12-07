@@ -1,5 +1,13 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-08] 天象落地路由纯函数化（§17 P2.1）
+
+- **修改文件：** 新增 `harmonyos/ets-source/common/derive/calendarLanding.ets`、`scripts/test-ohos-calendar-landing.mjs`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 把卡片/通知/推送路由的字段解析（panel/kind/source/target/observerPlanet/eventAt/jd）、卫星 NORAD 提取、四方位 AltAz、过期/实时窗口/±5 分钟/跳转时间决策抽为纯函数；`consumeCardRoute` 改用统一解析与决策，保留原有分支与桥调用顺序。
+- **修改原因：** §17 P2：先建立可单测的路由/时效边界，再迁移 `CalendarLandingController`；避免一次性搬 300+ 行时把时间判定改错。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（55 s）。
+- **验证结果：** 新增 `test-ohos-calendar-landing.mjs` 5/5；`check-ohos-ui-contract.mjs` 通过（180 锚点）。宿主 13,571 → 13,564 行。
+
 ## [2026-12-08] 目镜 CLI 命令下沉 OcularController（§17 P5.4）
 
 - **修改文件：** `harmonyos/ets-source/capability/OcularController.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-oculars-equipment.mjs`、`docs/harmonyos/CHANGELOG.md`。
