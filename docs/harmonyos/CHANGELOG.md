@@ -1,5 +1,13 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-08] §17 模块化收口与度量（P7.2）
+
+- **修改文件：** `scripts/test-ohos-quick-red-light.mjs`、`docs/harmonyos/research/ARKTS-PAGES-REFACTOR-PLAN.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 红光用例改读 `RedLightController` 的窗口串行链/32ms 合并与宿主 `dispose()` 入口；回填 §17.8 最终进度与宿主行数。确认 P0–P7 各片均有构建、相关单测与 UI 契约记录。
+- **度量结果：** 宿主 `MainWindowNativeNode.ets` 15,543 → **13,237 行（−2,306，−14.8%）**；`CatalogStore` 701 → 217 行，`SkyCultureSettingsStore` 700 → 545 行；新增 9 个 capability 控制器、2 个端口、3 个纯函数 derive 模块。`panelContent()` 从 1,210 行单链拆为 7 个功能组 builder。
+- **验证结果：** 本轮触及的 13 个脚本全部通过（calendar-landing 6/6、observing-list、observing-share-controller、location-map-outbound、oculars、skyculture-text、satellite-pass 6/6、star-catalog 4/4、sky-hover 1/1、quick-panel 4/4、red-light 3/3、quick-red-light 6/6、panel-builders 2/2）；`check-ohos-ui-contract.mjs` 通过（180 锚点）；ArkTS `BUILD SUCCESSFUL`。全量 120 个 OHOS 脚本中 48 个仍为既有测试环境/路径/TS 直接导入/设备参数类失败，未在本轮改动范围内逐一修复；`test-ohos-skyculture-refresh` 的 1 项 `StellariumResourceBootstrap` 失败保留。
+- **真机回归：** HAP 已安装到 `192.168.1.4:36717`，但设备锁屏且开发者模式禁止自动解锁，`aa start` 返回 10106102，未能执行启动/面板冒烟；解锁后需补跑 `getAppState` / `getObservingListState` / `openUiPanel observing/layers/place` / `getSkyCultureState` / `getLocationMapState` 与 `hilog -T ArkTS` 检查。
+
 ## [2026-12-08] panelContent 按功能组拆分宿主 Builder（§17 P7.1）
 
 - **修改文件：** `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、新增 `scripts/test-ohos-panel-builders.mjs`、`docs/harmonyos/CHANGELOG.md`。
