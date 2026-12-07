@@ -4867,6 +4867,8 @@ void Satellites::loadExtraData()
 	loadSatcatMeta();
 	// Load recent launch vehicle / mission / operator enrichment (prefers live-refreshed cache, falls back to bundled)
 	loadLaunchEnrichment();
+	// Load space station docking / upcoming departure events (prefers live-refreshed cache, falls back to bundled)
+	loadDockingEvents();
 
 	QFile commFile(":/satellites/communications.json");
 	if (commFile.open(QFile::ReadOnly))
@@ -4993,6 +4995,33 @@ void Satellites::loadLaunchEnrichment()
 	}
 }
 
+void Satellites::loadDockingEvents()
+{
+	const QString cachedPath = dataDir.absoluteFilePath(QStringLiteral("docking_events.json"));
+	const QStringList candidates = { cachedPath, QStringLiteral(":/satellites/docking_events.json") };
+
+	for (const QString& path : candidates)
+	{
+		QFile file(path);
+		if (!file.open(QIODevice::ReadOnly))
+			continue;
+		const QByteArray raw = file.readAll();
+		file.close();
+		QJsonParseError err;
+		const QJsonDocument doc = QJsonDocument::fromJson(raw, &err);
+		if (err.error != QJsonParseError::NoError || !doc.isObject())
+			continue;
+		const QJsonArray events = doc.object().value(QStringLiteral("events")).toArray();
+		if (!events.isEmpty())
+		{
+			Satellite::dockingEventsCache = events;
+			qInfo().noquote() << "[Satellites] loaded docking events:" << events.size()
+			                  << "from" << (path.startsWith(QLatin1Char(':')) ? QStringLiteral("bundled") : QStringLiteral("cache"));
+			return;
+		}
+	}
+}
+
 void Satellites::refreshOnlineMetadata(bool force)
 {
 #ifdef STELLARIUM_OHOS_OFFLINE
@@ -5010,6 +5039,7 @@ void Satellites::refreshOnlineMetadata(bool force)
 	const qint64 maxAgeSecs = 6 * 3600;
 	const QString satcatPath = dataDir.absoluteFilePath(QStringLiteral("satcat_meta.dat"));
 	const QString enrichPath = dataDir.absoluteFilePath(QStringLiteral("launch_enrichment.json"));
+	const QString dockingPath = dataDir.absoluteFilePath(QStringLiteral("docking_events.json"));
 
 	auto needsFetch = [&](const QString& path, qint64 minBytes) -> bool {
 		if (force) return true;
@@ -5020,14 +5050,15 @@ void Satellites::refreshOnlineMetadata(bool force)
 
 	const bool needSatcat = needsFetch(satcatPath, 30000);
 	const bool needEnrich = needsFetch(enrichPath, 200);
-	if (!needSatcat && !needEnrich)
+	const bool needDocking = needsFetch(dockingPath, 200);
+	if (!needSatcat && !needEnrich && !needDocking)
 		return;
 
 	if (!metadataNetMgr)
 		metadataNetMgr = new QNetworkAccessManager(this);
 
 	metadataRefreshInFlight = true;
-	auto pending = std::make_shared<int>((needSatcat ? 1 : 0) + (needEnrich ? 1 : 0));
+	auto pending = std::make_shared<int>((needSatcat ? 1 : 0) + (needEnrich ? 1 : 0) + (needDocking ? 1 : 0));
 	auto anyUpdated = std::make_shared<bool>(false);
 	QPointer<Satellites> self(this);
 
@@ -5048,7 +5079,8 @@ void Satellites::refreshOnlineMetadata(bool force)
 		}
 	};
 
-	auto fetchAsset = [&](const QString& urlStr, const QString& destPath, bool isGzipSatcat) {
+	// assetKind: 0=satcat gzip, 1=launch_enrichment json, 2=docking_events json
+	auto fetchAsset = [&](const QString& urlStr, const QString& destPath, int assetKind) {
 		QNetworkRequest req((QUrl(urlStr)));
 		req.setTransferTimeout(20000);
 		req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
@@ -5057,7 +5089,7 @@ void Satellites::refreshOnlineMetadata(bool force)
 		req.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual);
 		req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
 		QNetworkReply* reply = metadataNetMgr->get(req);
-		connect(reply, &QNetworkReply::finished, this, [self, reply, destPath, isGzipSatcat, anyUpdated, finishOne]() {
+		connect(reply, &QNetworkReply::finished, this, [self, reply, destPath, assetKind, anyUpdated, finishOne]() {
 			reply->deleteLater();
 			if (!self) return;
 			const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -5065,13 +5097,13 @@ void Satellites::refreshOnlineMetadata(bool force)
 			{
 				const QByteArray payload = reply->readAll();
 				bool valid = false;
-				if (isGzipSatcat)
+				if (assetKind == 0)
 				{
 					valid = payload.size() > 30000 && payload.size() < 2 * 1024 * 1024
 						&& static_cast<unsigned char>(payload.at(0)) == 0x1f
 						&& static_cast<unsigned char>(payload.at(1)) == 0x8b;
 				}
-				else
+				else if (assetKind == 1)
 				{
 					if (payload.size() > 100 && payload.size() < 2 * 1024 * 1024)
 					{
@@ -5081,15 +5113,27 @@ void Satellites::refreshOnlineMetadata(bool force)
 							&& doc.object().value(QStringLiteral("byDateSite")).isObject());
 					}
 				}
+				else
+				{
+					if (payload.size() > 100 && payload.size() < 2 * 1024 * 1024)
+					{
+						QJsonParseError err;
+						const QJsonDocument doc = QJsonDocument::fromJson(payload, &err);
+						valid = (err.error == QJsonParseError::NoError && doc.isObject()
+							&& doc.object().value(QStringLiteral("events")).isArray());
+					}
+				}
 				if (valid)
 				{
 					QSaveFile out(destPath);
 					if (out.open(QIODevice::WriteOnly) && out.write(payload) == payload.size() && out.commit())
 					{
-						if (isGzipSatcat)
+						if (assetKind == 0)
 							self->loadSatcatMeta();
-						else
+						else if (assetKind == 1)
 							self->loadLaunchEnrichment();
+						else
+							self->loadDockingEvents();
 						*anyUpdated = true;
 					}
 				}
@@ -5107,9 +5151,11 @@ void Satellites::refreshOnlineMetadata(bool force)
 	};
 
 	if (needSatcat)
-		fetchAsset(QStringLiteral("https://skyinstrument.cn/v1/catalogs/satellites/satcat_meta.dat"), satcatPath, true);
+		fetchAsset(QStringLiteral("https://skyinstrument.cn/v1/catalogs/satellites/satcat_meta.dat"), satcatPath, 0);
 	if (needEnrich)
-		fetchAsset(QStringLiteral("https://skyinstrument.cn/v1/catalogs/satellites/launch_enrichment.json"), enrichPath, false);
+		fetchAsset(QStringLiteral("https://skyinstrument.cn/v1/catalogs/satellites/launch_enrichment.json"), enrichPath, 1);
+	if (needDocking)
+		fetchAsset(QStringLiteral("https://skyinstrument.cn/v1/catalogs/satellites/docking_events.json"), dockingPath, 2);
 #endif
 }
 

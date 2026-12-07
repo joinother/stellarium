@@ -114,6 +114,8 @@ function detailFieldLabel(key: string): string {
     case 'apogeeAltitude': return '远地点高度'
     case 'sunReflectionAngle': return '太阳反射角'
     case 'operationalStatus': return '运行状态'
+    case 'orbitalDecayWarning': return '轨道衰减预警'
+    case 'upcomingReturnUtc': return '预计返航时间'
     case 'visibility': return '可见状态'
     case 'tleAge': return '历元时效'
     case 'radioComms': return '无线电频段'

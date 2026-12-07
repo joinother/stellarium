@@ -4,10 +4,17 @@
 
 #include "RocketLaunchMgr.hpp"
 
+#include "StelApp.hpp"
 #include "StelCore.hpp"
+#include "StelLocaleMgr.hpp"
+#include "StelMovementMgr.hpp"
+#include "StelPainter.hpp"
+#include "StelProjector.hpp"
+#include "VecMath.hpp"
 
 #include <QDateTime>
 #include <QElapsedTimer>
+#include <QFont>
 #include <QRegularExpression>
 #include <QTimeZone>
 
@@ -740,28 +747,43 @@ void RocketLaunchMgr::init()
 
 void RocketLaunchMgr::update(double deltaTime)
 {
-	if (!previewActive || !previewPlaying)
-		return;
-	if (activePreview.trajectory.isEmpty())
-		return;
-	const double maxT = activePreview.trajectory.last().tSec;
-	previewTimeSec += deltaTime * previewSpeed;
-	if (previewTimeSec > maxT)
+	if (previewActive && previewPlaying && !activePreview.trajectory.isEmpty())
 	{
-		previewTimeSec = maxT;
-		previewPlaying = false;
+		const double maxT = activePreview.trajectory.last().tSec;
+		previewTimeSec += deltaTime * previewSpeed;
+		if (previewTimeSec > maxT)
+		{
+			previewTimeSec = maxT;
+			previewPlaying = false;
+		}
+		else if (previewTimeSec < 0.0)
+		{
+			previewTimeSec = 0.0;
+		}
 	}
-	else if (previewTimeSec < 0.0)
+
+	if (reentryPreviewActive && reentryPreviewPlaying && !activeReentryPreview.trajectory.isEmpty())
 	{
-		previewTimeSec = 0.0;
+		reentryPreviewTimeSec += deltaTime * reentryPreviewSpeed;
+		if (reentryPreviewTimeSec > reentryLoopEndSec)
+		{
+			reentryPreviewTimeSec = reentryLoopStartSec;
+		}
+		else if (reentryPreviewTimeSec < activeReentryPreview.trajectory.first().tSec)
+		{
+			reentryPreviewTimeSec = activeReentryPreview.trajectory.first().tSec;
+		}
 	}
 }
 
 void RocketLaunchMgr::draw(StelCore* core)
 {
-	// Phase 3 will render the 3D ascent arc, live rocket glow, solid wind-sheared ribbon,
-	// liquid under-expanded jellyfish plume, and camera framing rectangle here.
-	Q_UNUSED(core)
+	if (!core)
+		return;
+	if (reentryPreviewActive && !activeReentryPreview.trajectory.isEmpty())
+	{
+		drawReentryPreview(core);
+	}
 }
 
 double RocketLaunchMgr::getCallOrder(StelModuleActionName actionName) const
@@ -2635,4 +2657,1409 @@ QJsonObject RocketLaunchMgr::getPreviewStateJson() const
 		o["maxTimeSec"] = activePreview.trajectory.isEmpty() ? 0.0 : activePreview.trajectory.last().tSec;
 	}
 	return o;
+}
+
+// ===========================================================================
+// Spacecraft Controlled Re-entry Simulation & Live OpenGL ES Fireball Renderer
+// ===========================================================================
+namespace
+{
+void sphericalDestination(double lat1Deg, double lon1Deg, double bearingDeg, double distKm, double& outLatDeg, double& outLonDeg)
+{
+	const double phi1 = lat1Deg * kDeg2Rad;
+	const double lam1 = lon1Deg * kDeg2Rad;
+	const double theta = bearingDeg * kDeg2Rad;
+	const double delta = distKm / (kEarthMeanR / 1000.0);
+
+	const double sinPhi1 = std::sin(phi1);
+	const double cosPhi1 = std::cos(phi1);
+	const double sinD = std::sin(delta);
+	const double cosD = std::cos(delta);
+
+	const double sinPhi2 = clampVal(sinPhi1 * cosD + cosPhi1 * sinD * std::cos(theta), -1.0, 1.0);
+	const double phi2 = std::asin(sinPhi2);
+	const double y = std::sin(theta) * sinD * cosPhi1;
+	const double x = cosD - sinPhi1 * sinPhi2;
+	double lam2 = lam1 + std::atan2(y, x);
+	while (lam2 > kPi) lam2 -= 2.0 * kPi;
+	while (lam2 < -kPi) lam2 += 2.0 * kPi;
+
+	outLatDeg = phi2 * kRad2Deg;
+	outLonDeg = lam2 * kRad2Deg;
+}
+
+double wrapLon180(double lonDeg)
+{
+	double r = std::fmod(lonDeg + 180.0, 360.0);
+	if (r < 0.0) r += 360.0;
+	return r - 180.0;
+}
+
+// Convert compass azimuth (0=N, 90=E, 180=S, 270=W) + elevation to Stellarium FrameAltAz unit vector
+// Stellarium FrameAltAz: +X=South, -X=North, +Y=East, -Y=West, +Z=Zenith
+Vec3d altAzUnitFromCompass(double azDeg, double altDeg)
+{
+	const double az = azDeg * kDeg2Rad;
+	const double alt = altDeg * kDeg2Rad;
+	const double cosAlt = std::cos(alt);
+	return Vec3d(-cosAlt * std::cos(az), cosAlt * std::sin(az), std::sin(alt));
+}
+
+struct ReentryKnot
+{
+	double tSec;        // <= 0
+	double altKm;
+	double speedKmS;
+	double groundDistKm;
+};
+
+void evalReentryProfile(double tSec, const QString& spacecraftId, double& altKm, double& speedKmS, double& groundDistKm)
+{
+	// Semi-ballistic controlled reentry milestones (calibrated to Shenzhou / Soyuz / Dragon / Tianzhou telemetry)
+	static const ReentryKnot kCrewedKnots[] = {
+		{ -2700.0, 388.0, 7.66, 16200.0 },
+		{ -2100.0, 315.0, 7.70, 12100.0 },
+		{ -1500.0, 210.0, 7.75,  7600.0 },
+		{ -1200.0, 145.0, 7.78,  5400.0 }, // Service module separation
+		{  -900.0, 100.0, 7.76,  3450.0 }, // Entry interface (100 km)
+		{  -760.0,  80.0, 7.45,  2380.0 }, // Blackout / bright plasma onset
+		{  -680.0,  68.0, 6.85,  1830.0 },
+		{  -610.0,  57.0, 5.75,  1360.0 }, // Peak aeroheating fireball
+		{  -540.0,  46.5, 4.10,   960.0 },
+		{  -480.0,  36.0, 2.15,   630.0 }, // Blackout exit
+		{  -440.0,  20.0, 0.75,   180.0 },
+		{  -415.0,  10.0, 0.20,    18.0 }, // Drogue & main parachute deployment
+		{  -240.0,   5.2, 0.012,    8.0 },
+		{     0.0,   0.0, 0.003,    0.0 }  // Touchdown
+	};
+	// Tianzhou / Progress controlled destructive atmospheric breakup over Nemo Point (no parachute)
+	static const ReentryKnot kCargoKnots[] = {
+		{ -2400.0, 385.0, 7.67, 14600.0 },
+		{ -1500.0, 200.0, 7.76,  7400.0 },
+		{  -900.0, 100.0, 7.75,  3300.0 },
+		{  -740.0,  78.0, 7.40,  2200.0 },
+		{  -600.0,  62.0, 6.20,  1350.0 },
+		{  -480.0,  48.0, 4.40,   760.0 }, // Main disintegration fireball
+		{  -340.0,  26.0, 1.20,   240.0 },
+		{     0.0,   0.0, 0.08,     0.0 }  // Residual splashdown
+	};
+
+	const bool isCargo = (spacecraftId == QLatin1String("tianzhou"));
+	const ReentryKnot* knots = isCargo ? kCargoKnots : kCrewedKnots;
+	const int count = isCargo ? static_cast<int>(sizeof(kCargoKnots) / sizeof(kCargoKnots[0]))
+	                          : static_cast<int>(sizeof(kCrewedKnots) / sizeof(kCrewedKnots[0]));
+
+	if (tSec <= knots[0].tSec)
+	{
+		altKm = knots[0].altKm; speedKmS = knots[0].speedKmS; groundDistKm = knots[0].groundDistKm;
+		return;
+	}
+	if (tSec >= knots[count - 1].tSec)
+	{
+		altKm = knots[count - 1].altKm; speedKmS = knots[count - 1].speedKmS; groundDistKm = knots[count - 1].groundDistKm;
+		return;
+	}
+	for (int i = 0; i < count - 1; ++i)
+	{
+		if (tSec >= knots[i].tSec && tSec <= knots[i + 1].tSec)
+		{
+			const double u = (tSec - knots[i].tSec) / std::max(1e-6, knots[i + 1].tSec - knots[i].tSec);
+			// Smoothstep blend for C1 continuity
+			const double s = u * u * (3.0 - 2.0 * u);
+			const double blend = 0.65 * u + 0.35 * s;
+			altKm        = knots[i].altKm        + (knots[i + 1].altKm        - knots[i].altKm)        * blend;
+			speedKmS     = knots[i].speedKmS     + (knots[i + 1].speedKmS     - knots[i].speedKmS)     * blend;
+			groundDistKm = knots[i].groundDistKm + (knots[i + 1].groundDistKm - knots[i].groundDistKm) * blend;
+			return;
+		}
+	}
+}
+
+double computePlasmaIntensity(double altKm, double speedKmS)
+{
+	if (altKm > 112.0 || altKm < 22.0 || speedKmS < 1.1)
+		return 0.0;
+	const AtmosSample atm = us76Atmosphere(altKm * 1000.0);
+	const double rho = std::max(0.0, atm.densityKgM3);
+	// Sutton-Graves stagnation heating flux proxy: q ~ sqrt(rho) * v^3
+	const double flux = std::sqrt(rho) * speedKmS * speedKmS * speedKmS;
+	// Reference peak at ~58 km (rho ~ 4e-4 kg/m^3, v ~ 5.8 km/s => flux ~ 3.9)
+	const double normFlux = clampVal(flux / 3.6, 0.0, 1.35);
+	const double altFade = clampVal((112.0 - altKm) / 22.0, 0.0, 1.0) * clampVal((altKm - 22.0) / 14.0, 0.0, 1.0);
+	return clampVal(std::pow(normFlux, 0.72) * altFade, 0.0, 1.0);
+}
+
+ReentryTrajectorySample interpolateReentrySample(const QVector<ReentryTrajectorySample>& track, double tSec)
+{
+	if (track.isEmpty())
+		return ReentryTrajectorySample{};
+	if (tSec <= track.first().tSec)
+		return track.first();
+	if (tSec >= track.last().tSec)
+		return track.last();
+
+	// Binary search
+	int lo = 0;
+	int hi = track.size() - 1;
+	while (lo + 1 < hi)
+	{
+		const int mid = (lo + hi) / 2;
+		if (track[mid].tSec <= tSec) lo = mid;
+		else hi = mid;
+	}
+	const ReentryTrajectorySample& a = track[lo];
+	const ReentryTrajectorySample& b = track[hi];
+	const double u = clampVal((tSec - a.tSec) / std::max(1e-6, b.tSec - a.tSec), 0.0, 1.0);
+
+	auto lerpAz = [](double az1, double az2, double t) -> double {
+		double diff = az2 - az1;
+		while (diff > 180.0) diff -= 360.0;
+		while (diff < -180.0) diff += 360.0;
+		return wrap360(az1 + diff * t);
+	};
+
+	ReentryTrajectorySample out = a;
+	out.tSec = tSec;
+	out.phase = (u < 0.5) ? a.phase : b.phase;
+	out.latDeg = a.latDeg + (b.latDeg - a.latDeg) * u;
+	out.lonDeg = wrapLon180(a.lonDeg + (b.lonDeg - a.lonDeg) * u);
+	out.altKm = a.altKm + (b.altKm - a.altKm) * u;
+	out.speedKmS = a.speedKmS + (b.speedKmS - a.speedKmS) * u;
+	out.groundDistKm = a.groundDistKm + (b.groundDistKm - a.groundDistKm) * u;
+	out.plasmaIntensity = a.plasmaIntensity + (b.plasmaIntensity - a.plasmaIntensity) * u;
+	out.azDeg = lerpAz(a.azDeg, b.azDeg, u);
+	out.altDeg = a.altDeg + (b.altDeg - a.altDeg) * u;
+	out.rangeKm = a.rangeKm + (b.rangeKm - a.rangeKm) * u;
+	out.horizonAltDeg = a.horizonAltDeg + (b.horizonAltDeg - a.horizonAltDeg) * u;
+	out.aboveHorizon = out.altDeg > out.horizonAltDeg;
+	out.visualMag = a.visualMag + (b.visualMag - a.visualMag) * u;
+
+	out.hasCompanion = a.hasCompanion && b.hasCompanion;
+	if (out.hasCompanion)
+	{
+		out.compLatDeg = a.compLatDeg + (b.compLatDeg - a.compLatDeg) * u;
+		out.compLonDeg = wrapLon180(a.compLonDeg + (b.compLonDeg - a.compLonDeg) * u);
+		out.compAltKm = a.compAltKm + (b.compAltKm - a.compAltKm) * u;
+		out.compAzDeg = lerpAz(a.compAzDeg, b.compAzDeg, u);
+		out.compAltDeg = a.compAltDeg + (b.compAltDeg - a.compAltDeg) * u;
+		out.compIntensity = a.compIntensity + (b.compIntensity - a.compIntensity) * u;
+	}
+	return out;
+}
+} // namespace
+
+const QVector<ReentryLandingSite>& RocketLaunchMgr::reentryLandingSites()
+{
+	static const QVector<ReentryLandingSite> kSites = {
+		{
+			QStringLiteral("dongfeng"),
+			QStringLiteral("东风着陆场"),
+			QStringLiteral("Dongfeng Landing Site"),
+			QStringLiteral("中国内蒙古额济纳旗"),
+			QStringLiteral("Ejin Banner, Inner Mongolia, China"),
+			41.620, 100.130, 1010.0, false,
+			QStringLiteral("敦煌西 / 哈密夜空观星点"),
+			QStringLiteral("West Dunhuang / Hami Viewing Point"),
+			39.400, 89.200
+		},
+		{
+			QStringLiteral("siziwang"),
+			QStringLiteral("四子王旗着陆场"),
+			QStringLiteral("Siziwang Banner Landing Site"),
+			QStringLiteral("中国内蒙古乌兰察布"),
+			QStringLiteral("Ulanqab, Inner Mongolia, China"),
+			42.350, 111.430, 1400.0, false,
+			QStringLiteral("巴彦淖尔 / 银川观测点"),
+			QStringLiteral("Bayannur / Yinchuan Viewing Point"),
+			40.740, 106.400
+		},
+		{
+			QStringLiteral("florida_atlantic"),
+			QStringLiteral("佛罗里达外海溅落区"),
+			QStringLiteral("Florida Atlantic Splashdown Zone"),
+			QStringLiteral("美国佛罗里达近海"),
+			QStringLiteral("Offshore Florida, USA"),
+			28.500, -80.000, 0.0, true,
+			QStringLiteral("奥兰多 / 肯尼迪沿岸观测点"),
+			QStringLiteral("Orlando / Space Coast Viewing Point"),
+			28.538, -81.379
+		},
+		{
+			QStringLiteral("zhezkazgan"),
+			QStringLiteral("杰兹卡兹甘着陆区"),
+			QStringLiteral("Zhezkazgan Landing Zone"),
+			QStringLiteral("哈萨克斯坦草原"),
+			QStringLiteral("Karaganda Steppe, Kazakhstan"),
+			47.350, 69.550, 350.0, false,
+			QStringLiteral("拜科努尔 / 杰兹卡兹甘观测点"),
+			QStringLiteral("Baikonur / Zhezkazgan Viewing Point"),
+			46.000, 63.300
+		},
+		{
+			QStringLiteral("nemo_point"),
+			QStringLiteral("南太平洋受控再入区（尼莫点）"),
+			QStringLiteral("South Pacific Controlled Reentry (Point Nemo)"),
+			QStringLiteral("南太平洋无人海域"),
+			QStringLiteral("South Pacific Uninhabited Ocean"),
+			-48.876, -123.393, 0.0, true,
+			QStringLiteral("南太平洋海面观测点"),
+			QStringLiteral("South Pacific Ocean Vantage"),
+			-46.500, -132.000
+		}
+	};
+	return kSites;
+}
+
+const QVector<ReentrySpacecraftSpec>& RocketLaunchMgr::reentrySpacecraftSpecs()
+{
+	static const QVector<ReentrySpacecraftSpec> kSpecs = {
+		{
+			QStringLiteral("shenzhou"),
+			QStringLiteral("神舟载人飞船"),
+			QStringLiteral("Shenzhou Crewed Spacecraft"),
+			QStringLiteral("CSS"),
+			QStringLiteral("48274"),
+			41.47, 388.0, true,
+			QStringLiteral("推进舱伴飞焚毁"),
+			QStringLiteral("Propulsion Module Breakup"),
+			QStringLiteral("升力式半弹道再入：约 145 km 高度推返分离后，返回舱以 7.7 km/s 切入大气层，在 80–40 km 形成耀眼金色火流星，推进舱在后方伴飞解体烧毁。"),
+			QStringLiteral("Lifting semi-ballistic reentry: after propulsion module separation at ~145 km, the capsule blazes across 80-40 km as a bright golden fireball trailed by the disintegrating propulsion module.")
+		},
+		{
+			QStringLiteral("crew_dragon"),
+			QStringLiteral("载人龙飞船"),
+			QStringLiteral("Crew Dragon"),
+			QStringLiteral("ISS"),
+			QStringLiteral("25544"),
+			51.64, 415.0, false,
+			QString(), QString(),
+			QStringLiteral("钝头体升力再入：非加压货舱提前抛弃，返回舱在 80–40 km 高空拉出长条炽白等离子体尾迹，最终于海面四主伞溅落。"),
+			QStringLiteral("Blunt-body lifting reentry from ISS inclination with an incandescent plasma trail across 80-40 km prior to ocean splashdown.")
+		},
+		{
+			QStringLiteral("soyuz"),
+			QStringLiteral("联盟号载人飞船"),
+			QStringLiteral("Soyuz MS"),
+			QStringLiteral("ISS"),
+			QStringLiteral("25544"),
+			51.64, 415.0, true,
+			QStringLiteral("轨道舱/推进舱焚毁"),
+			QStringLiteral("Orbital/Service Module Breakup"),
+			QStringLiteral("三舱分离后再入大气层，返回舱在哈萨克斯坦草原上空化作火流星，抛弃舱段在后方形成次级流星雨尾迹。"),
+			QStringLiteral("Three-module separation prior to entry interface, leaving a primary fireball and trailing disintegrating modules over the Kazakh steppe.")
+		},
+		{
+			QStringLiteral("tianzhou"),
+			QStringLiteral("天舟货运飞船"),
+			QStringLiteral("Tianzhou Cargo Spacecraft"),
+			QStringLiteral("CSS"),
+			QStringLiteral("48274"),
+			41.47, 385.0, true,
+			QStringLiteral("主体解体火球群"),
+			QStringLiteral("Main Breakup Fragments"),
+			QStringLiteral("任务结束后择机受控离轨再入南太平洋尼莫点无人海域，绝大部分结构在高空剧烈气动烧蚀解体。"),
+			QStringLiteral("Controlled destructive deorbit over Point Nemo in the South Pacific, producing a dramatic multi-fragment breakup corridor.")
+		}
+	};
+	return kSpecs;
+}
+
+const QVector<ReentryMissionPreset>& RocketLaunchMgr::reentryPresets()
+{
+	static const QVector<ReentryMissionPreset> kPresets = {
+		{
+			QStringLiteral("reentry_shenzhou_dongfeng"),
+			QStringLiteral("神舟载人飞船 · 东风着陆场返航再入"),
+			QStringLiteral("Shenzhou · Dongfeng Landing Reentry"),
+			QStringLiteral("载人返航 · 火流星复刻"),
+			QStringLiteral("Crewed Return · Fireball Sim"),
+			QStringLiteral("shenzhou"),
+			QStringLiteral("dongfeng"),
+			QStringLiteral("2026-12-10T13:30:00Z"),
+			true, false,
+			QStringLiteral("神舟载人飞船"),
+			QStringLiteral("按天宫空间站实时轨道倾角对齐东风着陆场的典型夜间返航弹道：返回舱从新疆—敦煌—酒泉夜空自西南向东北凌空划过，80–40 km 黑障区呈现耀眼金色火流星，后方可见推进舱伴飞烧毁。"),
+			QStringLiteral("Typical night return trajectory aligned to Tiangong's live orbital inclination into Dongfeng Landing Site, streaking SW-to-NE across Dunhuang and Jiuquan as a brilliant golden fireball.")
+		},
+		{
+			QStringLiteral("reentry_dragon_florida"),
+			QStringLiteral("载人龙飞船 · 佛罗里达外海溅落再入"),
+			QStringLiteral("Crew Dragon · Florida Splashdown Reentry"),
+			QStringLiteral("载人返航 · 国际空间站"),
+			QStringLiteral("Crewed Return · ISS"),
+			QStringLiteral("crew_dragon"),
+			QStringLiteral("florida_atlantic"),
+			QStringLiteral("2026-12-14T02:15:00Z"),
+			false, false,
+			QStringLiteral("载人龙飞船"),
+			QStringLiteral("按国际空间站 51.6° 轨道倾角切入佛罗里达外海的夜间返航轨迹，墨西哥湾与佛州夜空可见长条炽白等离子尾迹。"),
+			QStringLiteral("ISS-inclined night reentry across the Gulf and Florida peninsula into the Atlantic splashdown zone.")
+		},
+		{
+			QStringLiteral("reentry_soyuz_kazakhstan"),
+			QStringLiteral("联盟号飞船 · 哈萨克斯坦草原返航"),
+			QStringLiteral("Soyuz MS · Kazakhstan Steppe Return"),
+			QStringLiteral("载人返航 · 三舱分离"),
+			QStringLiteral("Crewed Return · ISS"),
+			QStringLiteral("soyuz"),
+			QStringLiteral("zhezkazgan"),
+			QStringLiteral("2026-12-18T16:40:00Z"),
+			true, false,
+			QStringLiteral("联盟号 MS"),
+			QStringLiteral("从国际空间站撤离后三舱分离再入，划过咸海与拜科努尔夜空并在杰兹卡兹甘草原开伞着陆。"),
+			QStringLiteral("Soyuz three-module separation and fiery streak across Baikonur into the Zhezkazgan steppe landing zone.")
+		},
+		{
+			QStringLiteral("reentry_tianzhou_nemo"),
+			QStringLiteral("天舟货运飞船 · 南太平洋受控再入"),
+			QStringLiteral("Tianzhou · Point Nemo Controlled Reentry"),
+			QStringLiteral("货运受控再入 · 尼莫点"),
+			QStringLiteral("Cargo Reentry · Point Nemo"),
+			QStringLiteral("tianzhou"),
+			QStringLiteral("nemo_point"),
+			QStringLiteral("2026-12-22T09:10:00Z"),
+			false, false,
+			QStringLiteral("天舟货运飞船"),
+			QStringLiteral("天宫货运飞船完成补给任务后受控离轨，在南太平洋无人海域上空高速烧蚀解体。"),
+			QStringLiteral("Controlled deorbit of a Tianzhou cargo craft into the uninhabited South Pacific spacecraft cemetery.")
+		}
+	};
+	return kPresets;
+}
+
+QJsonObject RocketLaunchMgr::reentryCatalogToJson(const QJsonArray& liveDockingEvents)
+{
+	QJsonArray siteArr;
+	for (const auto& s : reentryLandingSites())
+	{
+		QJsonObject o;
+		o["id"] = s.id;
+		o["nameZh"] = s.nameZh;
+		o["nameEn"] = s.nameEn;
+		o["regionZh"] = s.regionZh;
+		o["regionEn"] = s.regionEn;
+		o["latDeg"] = s.latDeg;
+		o["lonDeg"] = s.lonDeg;
+		o["altM"] = s.altM;
+		o["isOcean"] = s.isOcean;
+		o["bestVantageNameZh"] = s.bestVantageNameZh;
+		o["bestVantageNameEn"] = s.bestVantageNameEn;
+		o["bestVantageLatDeg"] = s.bestVantageLatDeg;
+		o["bestVantageLonDeg"] = s.bestVantageLonDeg;
+		siteArr.append(o);
+	}
+
+	QJsonArray scArr;
+	for (const auto& sc : reentrySpacecraftSpecs())
+	{
+		QJsonObject o;
+		o["id"] = sc.id;
+		o["nameZh"] = sc.nameZh;
+		o["nameEn"] = sc.nameEn;
+		o["stationCode"] = sc.stationCode;
+		o["defaultInclinationDeg"] = sc.defaultInclinationDeg;
+		o["hasCompanionBreakup"] = sc.hasCompanionBreakup;
+		o["companionNameZh"] = sc.companionNameZh;
+		o["companionNameEn"] = sc.companionNameEn;
+		o["summaryZh"] = sc.summaryZh;
+		o["summaryEn"] = sc.summaryEn;
+		scArr.append(o);
+	}
+
+	QJsonArray presetArr;
+	// 1. Prepend any live scheduled upcoming return missions from docking_events.json
+	const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+	for (const QJsonValue& v : liveDockingEvents)
+	{
+		const QJsonObject ev = v.toObject();
+		const QString landingUtc = ev.value(QStringLiteral("landingUtc")).toString().trimmed();
+		if (landingUtc.isEmpty())
+			continue;
+		const QDateTime dt = QDateTime::fromString(landingUtc, Qt::ISODateWithMs).isValid()
+			? QDateTime::fromString(landingUtc, Qt::ISODateWithMs)
+			: QDateTime::fromString(landingUtc, Qt::ISODate);
+		if (!dt.isValid())
+			continue;
+		// Include upcoming returns and very recent returns (within last 7 days or next 90 days)
+		const qint64 diffDays = (dt.toMSecsSinceEpoch() - nowMs) / (86400LL * 1000LL);
+		if (diffDays < -7 || diffDays > 90)
+			continue;
+
+		const QString scNameZh = ev.value(QStringLiteral("spacecraftNameZh")).toString().trimmed();
+		const QString scNameEn = ev.value(QStringLiteral("spacecraftName")).toString().trimmed();
+		const QString scId = ev.value(QStringLiteral("spacecraftId")).toString(QStringLiteral("shenzhou"));
+		const QString siteId = ev.value(QStringLiteral("landingSiteId")).toString(QStringLiteral("dongfeng"));
+		const bool crewed = ev.value(QStringLiteral("crewed")).toBool(true);
+		const QString stNameZh = ev.value(QStringLiteral("stationNameZh")).toString(QStringLiteral("空间站"));
+
+		QJsonObject o;
+		o["id"] = QStringLiteral("live_") + ev.value(QStringLiteral("id")).toString();
+		o["titleZh"] = QStringLiteral("%1 · 撤离返航再入").arg(scNameZh.isEmpty() ? scNameEn : scNameZh);
+		o["titleEn"] = QStringLiteral("%1 · Undocking & Reentry").arg(scNameEn);
+		o["badgeZh"] = crewed ? QStringLiteral("实时返航 · 载人飞船") : QStringLiteral("实时动态 · 受控再入");
+		o["badgeEn"] = crewed ? QStringLiteral("Live Return · Crewed") : QStringLiteral("Live · Controlled Reentry");
+		o["spacecraftId"] = scId;
+		o["landingSiteId"] = siteId;
+		o["landingTimeUtc"] = landingUtc;
+		o["ascendingPass"] = (scId == QLatin1String("shenzhou") || scId == QLatin1String("soyuz"));
+		o["isLiveFeed"] = true;
+		o["spacecraftDisplayName"] = scNameZh.isEmpty() ? scNameEn : scNameZh;
+		o["descriptionZh"] = QStringLiteral("来自空间站动态源：%1 从%2撤离返航，可查看 3D 返回弹道地图并在星图上复刻大气层再入火流星。").arg(scNameZh, stNameZh);
+		o["descriptionEn"] = QStringLiteral("Live station departure: %1 returning from orbit. Inspect the 3D reentry corridor and replay the sky fireball.").arg(scNameEn);
+		presetArr.append(o);
+	}
+
+	// 2. Append built-in canonical presets (always available for calendar & interactive replay)
+	for (const auto& p : reentryPresets())
+	{
+		QJsonObject o;
+		o["id"] = p.id;
+		o["titleZh"] = p.titleZh;
+		o["titleEn"] = p.titleEn;
+		o["badgeZh"] = p.badgeZh;
+		o["badgeEn"] = p.badgeEn;
+		o["spacecraftId"] = p.spacecraftId;
+		o["landingSiteId"] = p.landingSiteId;
+		o["landingTimeUtc"] = p.landingTimeUtc;
+		o["ascendingPass"] = p.ascendingPass;
+		o["isLiveFeed"] = p.isLiveFeed;
+		o["spacecraftDisplayName"] = p.spacecraftDisplayName;
+		o["descriptionZh"] = p.descriptionZh;
+		o["descriptionEn"] = p.descriptionEn;
+		presetArr.append(o);
+	}
+
+	QJsonObject out;
+	out["ok"] = true;
+	out["landingSites"] = siteArr;
+	out["spacecraft"] = scArr;
+	out["presets"] = presetArr;
+	return out;
+}
+
+ReentrySimulationResult RocketLaunchMgr::simulateReentry(
+	const QJsonObject& request,
+	double observerLatDeg,
+	double observerLonDeg,
+	double observerAltM,
+	const std::function<double(double)>& horizonLookupDeg)
+{
+	QElapsedTimer timer;
+	timer.start();
+
+	ReentrySimulationResult res;
+	res.observerLatDeg = observerLatDeg;
+	res.observerLonDeg = observerLonDeg;
+	res.observerAltM = observerAltM;
+
+	const QString presetId = request.value(QStringLiteral("presetId")).toString().trimmed();
+	const ReentryMissionPreset* matchedPreset = nullptr;
+	if (!presetId.isEmpty())
+	{
+		for (const auto& p : reentryPresets())
+		{
+			if (p.id == presetId)
+			{
+				matchedPreset = &p;
+				break;
+			}
+		}
+	}
+
+	const QString scId = request.value(QStringLiteral("spacecraftId")).toString(
+		matchedPreset ? matchedPreset->spacecraftId : QStringLiteral("shenzhou")).trimmed();
+	const QString siteId = request.value(QStringLiteral("landingSiteId")).toString(
+		matchedPreset ? matchedPreset->landingSiteId : QStringLiteral("dongfeng")).trimmed();
+
+	res.spacecraft = reentrySpacecraftSpecs().first();
+	for (const auto& sc : reentrySpacecraftSpecs())
+	{
+		if (sc.id == scId) { res.spacecraft = sc; break; }
+	}
+	res.landingSite = reentryLandingSites().first();
+	for (const auto& s : reentryLandingSites())
+	{
+		if (s.id == siteId) { res.landingSite = s; break; }
+	}
+
+	res.ascendingPass = request.contains(QStringLiteral("ascendingPass"))
+		? request.value(QStringLiteral("ascendingPass")).toBool(true)
+		: (matchedPreset ? matchedPreset->ascendingPass : true);
+
+	double landingUnixSec = 0.0;
+	QString landingIso = request.value(QStringLiteral("landingTimeUtc")).toString(
+		matchedPreset ? matchedPreset->landingTimeUtc : QStringLiteral("2026-12-10T13:30:00Z")).trimmed();
+	if (!parseIsoUtcToUnixSec(landingIso, landingUnixSec))
+	{
+		landingUnixSec = QDateTime::currentSecsSinceEpoch();
+		landingIso = unixSecToIsoUtc(landingUnixSec);
+	}
+	res.timeOffsetMin = request.value(QStringLiteral("timeOffsetMin")).toDouble(0.0);
+	landingUnixSec += res.timeOffsetMin * 60.0;
+	res.landingTimeUtc = unixSecToIsoUtc(landingUnixSec);
+	res.landingJd = unixSecToJd(landingUnixSec);
+
+	res.titleZh = request.value(QStringLiteral("titleZh")).toString(
+		matchedPreset ? matchedPreset->titleZh
+		              : QStringLiteral("%1 · %2返航再入").arg(res.spacecraft.nameZh, res.landingSite.nameZh));
+	res.titleEn = request.value(QStringLiteral("titleEn")).toString(
+		matchedPreset ? matchedPreset->titleEn
+		              : QStringLiteral("%1 · %2 Reentry").arg(res.spacecraft.nameEn, res.landingSite.nameEn));
+	res.simulationId = QStringLiteral("reentry_%1_%2_%3")
+		.arg(res.spacecraft.id, res.landingSite.id, QString::number(static_cast<qint64>(landingUnixSec)));
+
+	// Align orbital inclination to live CSS / ISS TLE inclination when passed from StelMainView
+	const double liveInc = request.value(QStringLiteral("liveInclinationDeg")).toDouble(0.0);
+	res.inclinationDeg = (liveInc > 5.0 && liveInc < 98.0) ? liveInc : res.spacecraft.defaultInclinationDeg;
+
+	// Compute physically consistent approach heading at landing site from orbital inclination:
+	// sin(azimuth_inertial) = cos(inclination) / cos(latitude)
+	const double cosInc = std::cos(res.inclinationDeg * kDeg2Rad);
+	const double cosLat = std::max(0.15, std::cos(res.landingSite.latDeg * kDeg2Rad));
+	const double sinAz = clampVal(cosInc / cosLat, -0.994, 0.994);
+	const double ascAz = std::asin(sinAz) * kRad2Deg; // e.g., ~84 deg (SW->NE) for Dongfeng
+	res.approachHeadingDeg = request.contains(QStringLiteral("approachHeadingDeg"))
+		? wrap360(request.value(QStringLiteral("approachHeadingDeg")).toDouble(ascAz))
+		: wrap360(res.ascendingPass ? ascAz : (180.0 - ascAz));
+
+	// Observer sun altitude at peak plasma moment (t = -610s)
+	const double peakJd = unixSecToJd(landingUnixSec - 610.0);
+	sunAzAltAtObserver(peakJd, observerLatDeg, observerLonDeg, res.observerSunAzDeg, res.observerSunAltDeg);
+	res.twilightStage = classifyTwilight(res.observerSunAltDeg);
+	res.distanceToLandingKm = greatCircleDistanceKm(observerLatDeg, observerLonDeg, res.landingSite.latDeg, res.landingSite.lonDeg);
+
+	// Precompute horizon profile every 5 deg
+	QVector<double> horTable(72, 0.0);
+	res.horizonProfile.reserve(72);
+	for (int i = 0; i < 72; ++i)
+	{
+		const double az = i * 5.0;
+		const double h = horizonLookupDeg ? clampVal(horizonLookupDeg(az), 0.0, 45.0) : 0.0;
+		horTable[i] = h;
+		res.horizonProfile.append({az, h});
+	}
+	auto sampleHorizon = [&](double azDeg) -> double {
+		const double a = wrap360(azDeg) / 5.0;
+		const int i0 = static_cast<int>(std::floor(a)) % 72;
+		const int i1 = (i0 + 1) % 72;
+		const double f = a - std::floor(a);
+		return horTable[i0] * (1.0 - f) + horTable[i1] * f;
+	};
+
+	const Vec3 obsEcef = geodeticToEcef(observerLatDeg, observerLonDeg, observerAltM);
+	Vec3 obsE, obsN, obsU;
+	localEnuBasis(observerLatDeg, observerLonDeg, obsE, obsN, obsU);
+
+	const double revBearingDeg = wrap360(res.approachHeadingDeg + 180.0);
+	const double omegaDegPerSec = kEarthOmega * kRad2Deg; // ~0.004178 deg/sec
+
+	// Build trajectory time grid: coarse during high orbit (-2700..-1000 step 25s),
+	// ultra-smooth 2s during entry & plasma fireball (-1000..-360), 10s during chute (-360..0)
+	QVector<double> tGrid;
+	tGrid.reserve(460);
+	for (double t = -2700.0; t < -1000.0; t += 25.0) tGrid.append(t);
+	for (double t = -1000.0; t < -360.0; t += 2.0)   tGrid.append(t);
+	for (double t = -360.0; t < 0.0; t += 10.0)     tGrid.append(t);
+	tGrid.append(0.0);
+
+	res.trajectory.reserve(tGrid.size());
+	double maxPlasmaSeen = -1.0;
+
+	for (double tSec : tGrid)
+	{
+		double altKm = 0.0, speedKmS = 0.0, gDistKm = 0.0;
+		evalReentryProfile(tSec, res.spacecraft.id, altKm, speedKmS, gDistKm);
+
+		double latInert = res.landingSite.latDeg;
+		double lonInert = res.landingSite.lonDeg;
+		if (gDistKm > 0.01)
+			sphericalDestination(res.landingSite.latDeg, res.landingSite.lonDeg, revBearingDeg, gDistKm, latInert, lonInert);
+
+		// Earth rotation correction: going backward in time (tSec < 0), sub-satellite longitude was further East
+		const double geoLat = latInert;
+		const double geoLon = wrapLon180(lonInert - omegaDegPerSec * tSec);
+
+		const Vec3 scEcef = geodeticToEcef(geoLat, geoLon, altKm * 1000.0);
+		const Vec3 rel = scEcef - obsEcef;
+		const double rangeM = norm(rel);
+		const double rangeKm = rangeM / 1000.0;
+		const double eastComp = dot(rel, obsE);
+		const double northComp = dot(rel, obsN);
+		const double upComp = dot(rel, obsU);
+		const double azDeg = wrap360(std::atan2(eastComp, northComp) * kRad2Deg);
+		const double altDeg = (rangeM > 1.0) ? (std::asin(clampVal(upComp / rangeM, -1.0, 1.0)) * kRad2Deg) : 90.0;
+		const double horDeg = sampleHorizon(azDeg);
+
+		const double plasma = computePlasmaIntensity(altKm, speedKmS);
+		QString phase = QStringLiteral("deorbit");
+		if (tSec >= -1.0) phase = QStringLiteral("landed");
+		else if (res.spacecraft.id != QLatin1String("tianzhou") && altKm <= 12.0) phase = QStringLiteral("chute");
+		else if (plasma >= 0.06) phase = QStringLiteral("plasma");
+		else if (altKm <= 105.0) phase = QStringLiteral("entry");
+
+		double visMag = 99.0;
+		if (plasma > 0.02)
+		{
+			// At 150 km range & peak plasma=1.0, a crewed reentry fireball shines around -7.5 to -9.0 mag
+			const double baseMag = -8.2 + 4.5 * (1.0 - plasma);
+			const double distCorr = 5.0 * std::log10(std::max(30.0, rangeKm) / 150.0);
+			visMag = clampVal(baseMag + distCorr, -11.0, 6.0);
+		}
+		else if (altKm > 100.0)
+		{
+			// Dim sunlit/orbital spacecraft dot before entry
+			visMag = clampVal(1.5 + 5.0 * std::log10(std::max(150.0, rangeKm) / 500.0), -1.5, 7.5);
+		}
+
+		ReentryTrajectorySample smp;
+		smp.tSec = tSec;
+		smp.phase = phase;
+		smp.latDeg = geoLat;
+		smp.lonDeg = geoLon;
+		smp.altKm = altKm;
+		smp.speedKmS = speedKmS;
+		smp.groundDistKm = gDistKm;
+		smp.plasmaIntensity = plasma;
+		smp.azDeg = azDeg;
+		smp.altDeg = altDeg;
+		smp.rangeKm = rangeKm;
+		smp.horizonAltDeg = horDeg;
+		smp.aboveHorizon = (altDeg > horDeg);
+		smp.visualMag = visMag;
+
+		// Companion service-module / breakup trail (after t = -1200s separation, burns up by t = -485s)
+		if (res.spacecraft.hasCompanionBreakup && tSec >= -1180.0 && tSec <= -485.0)
+		{
+			const double sinceSep = tSec - (-1180.0); // 0..695s
+			const double lagDistKm = 6.0 + 0.085 * sinceSep + 0.00018 * sinceSep * sinceSep; // lags 6..150 km behind
+			const double compDistKm = gDistKm + lagDistKm;
+			const double compAltKm = std::max(36.0, altKm - 2.5 - 0.009 * sinceSep);
+			double cLatInert = res.landingSite.latDeg, cLonInert = res.landingSite.lonDeg;
+			sphericalDestination(res.landingSite.latDeg, res.landingSite.lonDeg, revBearingDeg, compDistKm, cLatInert, cLonInert);
+			// Tiny cross-track offset so companion separates visually in the sky
+			const double compGeoLat = cLatInert - 0.04;
+			const double compGeoLon = wrapLon180(cLonInert - omegaDegPerSec * tSec);
+			const Vec3 compEcef = geodeticToEcef(compGeoLat, compGeoLon, compAltKm * 1000.0);
+			const Vec3 cRel = compEcef - obsEcef;
+			const double cRangeM = norm(cRel);
+			smp.hasCompanion = true;
+			smp.compLatDeg = compGeoLat;
+			smp.compLonDeg = compGeoLon;
+			smp.compAltKm = compAltKm;
+			smp.compAzDeg = wrap360(std::atan2(dot(cRel, obsE), dot(cRel, obsN)) * kRad2Deg);
+			smp.compAltDeg = (cRangeM > 1.0) ? (std::asin(clampVal(dot(cRel, obsU) / cRangeM, -1.0, 1.0)) * kRad2Deg) : 90.0;
+			const double breakupEnv = clampVal((tSec - (-860.0)) / 100.0, 0.0, 1.0) * clampVal((-485.0 - tSec) / 70.0, 0.0, 1.0);
+			smp.compIntensity = clampVal(plasma * 0.92 * breakupEnv, 0.0, 0.90);
+		}
+
+		res.trajectory.append(smp);
+
+		if (plasma > maxPlasmaSeen)
+		{
+			maxPlasmaSeen = plasma;
+			res.peakPlasmaSec = tSec;
+			res.peakPlasmaAltKm = altKm;
+			res.peakPlasmaLatDeg = geoLat;
+			res.peakPlasmaLonDeg = geoLon;
+			res.peakPlasmaAzDeg = azDeg;
+			res.peakPlasmaAltDeg = altDeg;
+		}
+		if (plasma > 0.25)
+		{
+			const double gObsDist = greatCircleDistanceKm(observerLatDeg, observerLonDeg, geoLat, geoLon);
+			if (gObsDist < res.minDistanceToPlasmaKm)
+				res.minDistanceToPlasmaKm = gObsDist;
+		}
+		if (smp.aboveHorizon)
+		{
+			res.visibleFromObserver = true;
+			if (res.firstVisibleSec > 0.0) res.firstVisibleSec = tSec;
+			res.lastVisibleSec = tSec;
+			if (altDeg > res.maxAltDeg)
+			{
+				res.maxAltDeg = altDeg;
+				res.maxAltSec = tSec;
+				res.maxAltAzDeg = azDeg;
+			}
+			if (plasma >= 0.08)
+			{
+				res.plasmaVisibleFromObserver = true;
+				if (visMag < res.peakVisualMag)
+					res.peakVisualMag = visMag;
+			}
+		}
+	}
+
+	// Build ground visibility corridor polygon (~650 km cross-track around plasma corridor 80..36 km)
+	{
+		QVector<QPair<double, double>> leftEdge;
+		QVector<QPair<double, double>> rightEdge;
+		const double corridorRadiusKm = 650.0;
+		const double leftBear = wrap360(res.approachHeadingDeg - 90.0);
+		const double rightBear = wrap360(res.approachHeadingDeg + 90.0);
+		for (int i = 0; i < res.trajectory.size(); i += 8)
+		{
+			const auto& s = res.trajectory[i];
+			if (s.plasmaIntensity < 0.08) continue;
+			double lLat = 0.0, lLon = 0.0, rLat = 0.0, rLon = 0.0;
+			sphericalDestination(s.latDeg, s.lonDeg, leftBear, corridorRadiusKm, lLat, lLon);
+			sphericalDestination(s.latDeg, s.lonDeg, rightBear, corridorRadiusKm, rLat, rLon);
+			leftEdge.append({lLat, lLon});
+			rightEdge.append({rLat, rLon});
+		}
+		for (const auto& pt : leftEdge) res.visibilityCorridor.append(pt);
+		for (int i = rightEdge.size() - 1; i >= 0; --i) res.visibilityCorridor.append(rightEdge[i]);
+	}
+
+	// Build milestone events
+	auto addMilestone = [&](const QString& code, const QString& zh, const QString& en, double tSec) {
+		const ReentryTrajectorySample s = interpolateReentrySample(res.trajectory, tSec);
+		ReentryFlightEvent ev;
+		ev.code = code; ev.labelZh = zh; ev.labelEn = en;
+		ev.tSec = s.tSec; ev.latDeg = s.latDeg; ev.lonDeg = s.lonDeg;
+		ev.altKm = s.altKm; ev.speedKmS = s.speedKmS;
+		ev.azDeg = s.azDeg; ev.altDeg = s.altDeg; ev.rangeKm = s.rangeKm;
+		res.events.append(ev);
+	};
+	addMilestone(QStringLiteral("DEORBIT_BURN"), QStringLiteral("制动离轨点火"), QStringLiteral("Deorbit Burn"), -2700.0);
+	if (res.spacecraft.hasCompanionBreakup)
+		addMilestone(QStringLiteral("SM_SEP"), QStringLiteral("推返分离"), QStringLiteral("Service Module Sep"), -1200.0);
+	addMilestone(QStringLiteral("ENTRY_INTERFACE"), QStringLiteral("100km 进入大气层"), QStringLiteral("Entry Interface (100km)"), -900.0);
+	addMilestone(QStringLiteral("BLACKOUT_START"), QStringLiteral("进入黑障（火流星显现）"), QStringLiteral("Blackout & Fireball Onset"), -760.0);
+	addMilestone(QStringLiteral("PEAK_PLASMA"), QStringLiteral("黑障峰值（最亮火流星）"), QStringLiteral("Peak Plasma Fireball"), res.peakPlasmaSec);
+	addMilestone(QStringLiteral("BLACKOUT_END"), QStringLiteral("退出黑障"), QStringLiteral("Blackout Exit"), -485.0);
+	if (res.spacecraft.id != QLatin1String("tianzhou"))
+		addMilestone(QStringLiteral("MAIN_CHUTE"), QStringLiteral("10km 打开主降落伞"), QStringLiteral("Main Parachute (10km)"), -415.0);
+	addMilestone(QStringLiteral("TOUCHDOWN"),
+		res.landingSite.isOcean ? QStringLiteral("海面溅落") : QStringLiteral("返回舱安全着陆"),
+		res.landingSite.isOcean ? QStringLiteral("Splashdown") : QStringLiteral("Touchdown"),
+		0.0);
+	if (res.visibleFromObserver && res.firstVisibleSec <= 0.0)
+	{
+		addMilestone(QStringLiteral("FIRST_VISIBLE"), QStringLiteral("本地升出地平线"), QStringLiteral("Rises Above Horizon"), res.firstVisibleSec);
+		addMilestone(QStringLiteral("MAX_ALT"), QStringLiteral("本地最高仰角"), QStringLiteral("Max Local Elevation"), res.maxAltSec);
+	}
+	std::sort(res.events.begin(), res.events.end(), [](const ReentryFlightEvent& a, const ReentryFlightEvent& b) {
+		return a.tSec < b.tSec;
+	});
+
+	// Compute 0..100 local fireball viewing score & actionable advice
+	if (!res.visibleFromObserver || !res.plasmaVisibleFromObserver || res.maxAltDeg < 2.0)
+	{
+		res.viewingScore = 0;
+		res.viewingGrade = QStringLiteral("invisible");
+		res.viewingGradeZh = QStringLiteral("当前城市地平线下");
+		res.viewingGradeEn = QStringLiteral("Below Local Horizon");
+		res.viewingAdviceZh = QStringLiteral("当前位置距黑障火流星走廊约 %1 km，建议点击下方「切至最佳观测点」一键体验%2视角的夜空火流星复刻。")
+			.arg(qRound(res.minDistanceToPlasmaKm)).arg(res.landingSite.bestVantageNameZh);
+		res.viewingAdviceEn = QStringLiteral("Your location is ~%1 km from the plasma corridor. Tap 'Best Viewing Vantage' below to replay the night-sky fireball from %2.")
+			.arg(qRound(res.minDistanceToPlasmaKm)).arg(res.landingSite.bestVantageNameEn);
+	}
+	else
+	{
+		const double darkFactor = (res.observerSunAltDeg <= -12.0) ? 1.0
+			: (res.observerSunAltDeg <= -6.0 ? 0.88 : (res.observerSunAltDeg <= 0.0 ? 0.55 : 0.20));
+		const double elevFactor = clampVal(res.maxAltDeg / 45.0, 0.15, 1.0);
+		const double distFactor = clampVal(1.0 - (res.minDistanceToPlasmaKm - 120.0) / 1100.0, 0.15, 1.0);
+		res.viewingScore = qBound(8, static_cast<int>(std::round(100.0 * darkFactor * (0.55 * elevFactor + 0.45 * distFactor))), 100);
+		if (res.viewingScore >= 75)
+		{
+			res.viewingGrade = QStringLiteral("excellent");
+			res.viewingGradeZh = QStringLiteral("极佳夜空火流星");
+			res.viewingGradeEn = QStringLiteral("Prime Night Fireball");
+			res.viewingAdviceZh = QStringLiteral("位于最佳夜空观测走廊内！最高仰角 %1°，峰值约 %2 等，肉眼可见耀眼金色火流星划过天穹。")
+				.arg(res.maxAltDeg, 0, 'f', 1).arg(res.peakVisualMag, 0, 'f', 1);
+			res.viewingAdviceEn = QStringLiteral("Prime viewing corridor! Peaks at %1 deg elevation (~mag %2) as a dazzling golden fireball.")
+				.arg(res.maxAltDeg, 0, 'f', 1).arg(res.peakVisualMag, 0, 'f', 1);
+		}
+		else if (res.viewingScore >= 45)
+		{
+			res.viewingGrade = QStringLiteral("good");
+			res.viewingGradeZh = QStringLiteral("肉眼清晰可见");
+			res.viewingGradeEn = QStringLiteral("Clearly Visible");
+			res.viewingAdviceZh = QStringLiteral("视野开阔处可清晰看到返回舱火流星低中空划过，最高仰角 %1°。").arg(res.maxAltDeg, 0, 'f', 1);
+			res.viewingAdviceEn = QStringLiteral("Clearly visible across an unobstructed sky, peaking at %1 deg elevation.").arg(res.maxAltDeg, 0, 'f', 1);
+		}
+		else if (res.observerSunAltDeg > 0.0)
+		{
+			res.viewingGrade = QStringLiteral("fair");
+			res.viewingGradeZh = QStringLiteral("白天背景较亮");
+			res.viewingGradeEn = QStringLiteral("Daylight Sky");
+			res.viewingAdviceZh = QStringLiteral("轨迹位于地平线以上（最高 %1°），但当前为白天，可用时间滑块调至夜晚模拟或直接星图复刻。").arg(res.maxAltDeg, 0, 'f', 1);
+			res.viewingAdviceEn = QStringLiteral("Above horizon (max %1 deg) in daylight. Shift the time slider to night or replay directly in sky.").arg(res.maxAltDeg, 0, 'f', 1);
+		}
+		else
+		{
+			res.viewingGrade = QStringLiteral("distant");
+			res.viewingGradeZh = QStringLiteral("低空远距微弱");
+			res.viewingGradeEn = QStringLiteral("Low Horizon / Distant");
+			res.viewingAdviceZh = QStringLiteral("火流星仅在低空短暂掠过（最高 %1°），需极佳地平视野，或切至%2视角体验正顶划过。")
+				.arg(res.maxAltDeg, 0, 'f', 1).arg(res.landingSite.bestVantageNameZh);
+			res.viewingAdviceEn = QStringLiteral("Low on the horizon (max %1 deg). Switch to %2 vantage for an overhead replay.")
+				.arg(res.maxAltDeg, 0, 'f', 1).arg(res.landingSite.bestVantageNameEn);
+		}
+	}
+
+	res.ok = true;
+	res.computeMs = timer.elapsed();
+	return res;
+}
+
+QJsonObject RocketLaunchMgr::reentrySimulationToJson(const ReentrySimulationResult& sim, bool includeFullTrack)
+{
+	QJsonObject out;
+	out["ok"] = sim.ok;
+	if (!sim.error.isEmpty()) out["error"] = sim.error;
+	out["simulationId"] = sim.simulationId;
+	out["titleZh"] = sim.titleZh;
+	out["titleEn"] = sim.titleEn;
+	out["landingTimeUtc"] = sim.landingTimeUtc;
+	out["landingJd"] = sim.landingJd;
+	out["timeOffsetMin"] = sim.timeOffsetMin;
+	out["inclinationDeg"] = sim.inclinationDeg;
+	out["approachHeadingDeg"] = sim.approachHeadingDeg;
+	out["ascendingPass"] = sim.ascendingPass;
+	out["computeMs"] = sim.computeMs;
+
+	QJsonObject siteObj;
+	siteObj["id"] = sim.landingSite.id;
+	siteObj["nameZh"] = sim.landingSite.nameZh;
+	siteObj["nameEn"] = sim.landingSite.nameEn;
+	siteObj["regionZh"] = sim.landingSite.regionZh;
+	siteObj["regionEn"] = sim.landingSite.regionEn;
+	siteObj["latDeg"] = sim.landingSite.latDeg;
+	siteObj["lonDeg"] = sim.landingSite.lonDeg;
+	siteObj["altM"] = sim.landingSite.altM;
+	siteObj["isOcean"] = sim.landingSite.isOcean;
+	siteObj["bestVantageNameZh"] = sim.landingSite.bestVantageNameZh;
+	siteObj["bestVantageNameEn"] = sim.landingSite.bestVantageNameEn;
+	siteObj["bestVantageLatDeg"] = sim.landingSite.bestVantageLatDeg;
+	siteObj["bestVantageLonDeg"] = sim.landingSite.bestVantageLonDeg;
+	out["landingSite"] = siteObj;
+
+	QJsonObject scObj;
+	scObj["id"] = sim.spacecraft.id;
+	scObj["nameZh"] = sim.spacecraft.nameZh;
+	scObj["nameEn"] = sim.spacecraft.nameEn;
+	scObj["stationCode"] = sim.spacecraft.stationCode;
+	scObj["hasCompanionBreakup"] = sim.spacecraft.hasCompanionBreakup;
+	scObj["companionNameZh"] = sim.spacecraft.companionNameZh;
+	scObj["companionNameEn"] = sim.spacecraft.companionNameEn;
+	scObj["summaryZh"] = sim.spacecraft.summaryZh;
+	scObj["summaryEn"] = sim.spacecraft.summaryEn;
+	out["spacecraft"] = scObj;
+
+	QJsonObject obsObj;
+	obsObj["latDeg"] = sim.observerLatDeg;
+	obsObj["lonDeg"] = sim.observerLonDeg;
+	obsObj["altM"] = sim.observerAltM;
+	obsObj["sunAltDeg"] = sim.observerSunAltDeg;
+	obsObj["sunAzDeg"] = sim.observerSunAzDeg;
+	obsObj["twilightStage"] = sim.twilightStage;
+	obsObj["distanceToLandingKm"] = sim.distanceToLandingKm;
+	obsObj["minDistanceToPlasmaKm"] = sim.minDistanceToPlasmaKm;
+	out["observer"] = obsObj;
+
+	QJsonObject sumObj;
+	sumObj["visibleFromObserver"] = sim.visibleFromObserver;
+	sumObj["plasmaVisibleFromObserver"] = sim.plasmaVisibleFromObserver;
+	sumObj["firstVisibleSec"] = sim.firstVisibleSec;
+	sumObj["lastVisibleSec"] = sim.lastVisibleSec;
+	sumObj["maxAltDeg"] = sim.maxAltDeg;
+	sumObj["maxAltSec"] = sim.maxAltSec;
+	sumObj["maxAltAzDeg"] = sim.maxAltAzDeg;
+	sumObj["peakPlasmaSec"] = sim.peakPlasmaSec;
+	sumObj["peakPlasmaAltKm"] = sim.peakPlasmaAltKm;
+	sumObj["peakPlasmaLatDeg"] = sim.peakPlasmaLatDeg;
+	sumObj["peakPlasmaLonDeg"] = sim.peakPlasmaLonDeg;
+	sumObj["peakPlasmaAzDeg"] = sim.peakPlasmaAzDeg;
+	sumObj["peakPlasmaAltDeg"] = sim.peakPlasmaAltDeg;
+	sumObj["peakVisualMag"] = sim.peakVisualMag;
+	sumObj["viewingScore"] = sim.viewingScore;
+	sumObj["viewingGrade"] = sim.viewingGrade;
+	sumObj["viewingGradeZh"] = sim.viewingGradeZh;
+	sumObj["viewingGradeEn"] = sim.viewingGradeEn;
+	sumObj["viewingAdviceZh"] = sim.viewingAdviceZh;
+	sumObj["viewingAdviceEn"] = sim.viewingAdviceEn;
+	out["summary"] = sumObj;
+
+	QJsonArray evArr;
+	for (const auto& ev : sim.events)
+	{
+		QJsonObject o;
+		o["code"] = ev.code;
+		o["labelZh"] = ev.labelZh;
+		o["labelEn"] = ev.labelEn;
+		o["tSec"] = ev.tSec;
+		o["latDeg"] = ev.latDeg;
+		o["lonDeg"] = ev.lonDeg;
+		o["altKm"] = ev.altKm;
+		o["speedKmS"] = ev.speedKmS;
+		o["azDeg"] = ev.azDeg;
+		o["altDeg"] = ev.altDeg;
+		o["rangeKm"] = ev.rangeKm;
+		evArr.append(o);
+	}
+	out["events"] = evArr;
+
+	QJsonArray corrArr;
+	for (const auto& pt : sim.visibilityCorridor)
+	{
+		QJsonArray p;
+		p.append(pt.first);
+		p.append(pt.second);
+		corrArr.append(p);
+	}
+	out["visibilityCorridor"] = corrArr;
+
+	if (includeFullTrack)
+	{
+		QJsonArray trkArr;
+		const int step = sim.trajectory.size() > 260 ? 2 : 1;
+		for (int i = 0; i < sim.trajectory.size(); i += step)
+		{
+			const auto& s = sim.trajectory[i];
+			QJsonObject o;
+			o["t"] = s.tSec;
+			o["ph"] = s.phase;
+			o["lat"] = s.latDeg;
+			o["lon"] = s.lonDeg;
+			o["altKm"] = s.altKm;
+			o["v"] = s.speedKmS;
+			o["gd"] = s.groundDistKm;
+			o["pl"] = s.plasmaIntensity;
+			o["az"] = s.azDeg;
+			o["alt"] = s.altDeg;
+			o["rng"] = s.rangeKm;
+			o["hor"] = s.horizonAltDeg;
+			o["vis"] = s.aboveHorizon;
+			o["mag"] = s.visualMag;
+			if (s.hasCompanion)
+			{
+				o["cLat"] = s.compLatDeg;
+				o["cLon"] = s.compLonDeg;
+				o["cAltKm"] = s.compAltKm;
+				o["cAz"] = s.compAzDeg;
+				o["cAlt"] = s.compAltDeg;
+				o["cPl"] = s.compIntensity;
+			}
+			trkArr.append(o);
+		}
+		out["trajectory"] = trkArr;
+	}
+
+	return out;
+}
+
+void RocketLaunchMgr::setActiveReentryPreview(
+	const ReentrySimulationResult& sim,
+	double playbackTimeSec,
+	bool playing,
+	double speed,
+	bool followCapsule)
+{
+	activeReentryPreview = sim;
+	reentryPreviewActive = sim.ok && !sim.trajectory.isEmpty();
+	reentryPreviewPlaying = playing;
+	reentryFollowCapsule = followCapsule;
+	reentryPreviewSpeed = clampVal(speed, 0.25, 60.0);
+
+	// Choose a crisp playback loop centered on the visible/plasma corridor
+	double loopStart = -920.0;
+	double loopEnd = -360.0;
+	if (sim.visibleFromObserver && sim.firstVisibleSec <= 0.0)
+	{
+		loopStart = std::max(sim.trajectory.first().tSec, std::min(-880.0, sim.firstVisibleSec - 15.0));
+		loopEnd = std::min(0.0, std::max(-380.0, sim.lastVisibleSec + 15.0));
+		if (loopEnd - loopStart < 120.0)
+		{
+			loopStart = std::max(sim.trajectory.first().tSec, sim.peakPlasmaSec - 180.0);
+			loopEnd = std::min(0.0, sim.peakPlasmaSec + 180.0);
+		}
+	}
+	reentryLoopStartSec = loopStart;
+	reentryLoopEndSec = loopEnd;
+	reentryPreviewTimeSec = clampVal(playbackTimeSec, sim.trajectory.first().tSec, 0.0);
+}
+
+void RocketLaunchMgr::clearActiveReentryPreview()
+{
+	reentryPreviewActive = false;
+	reentryPreviewPlaying = false;
+	reentryFollowCapsule = false;
+	activeReentryPreview = ReentrySimulationResult{};
+}
+
+void RocketLaunchMgr::setReentryPreviewPlayback(double playbackTimeSec, bool playing, double speed, int followCapsuleTri)
+{
+	if (!reentryPreviewActive || activeReentryPreview.trajectory.isEmpty())
+		return;
+	if (playbackTimeSec <= 0.5 && playbackTimeSec >= activeReentryPreview.trajectory.first().tSec - 1.0)
+		reentryPreviewTimeSec = clampVal(playbackTimeSec, activeReentryPreview.trajectory.first().tSec, 0.0);
+	reentryPreviewPlaying = playing;
+	if (speed > 0.0)
+		reentryPreviewSpeed = clampVal(speed, 0.25, 60.0);
+	if (followCapsuleTri >= 0)
+		reentryFollowCapsule = (followCapsuleTri != 0);
+}
+
+QJsonObject RocketLaunchMgr::getReentryPreviewStateJson() const
+{
+	QJsonObject o;
+	o["active"] = reentryPreviewActive;
+	o["playing"] = reentryPreviewPlaying;
+	o["followCapsule"] = reentryFollowCapsule;
+	o["timeSec"] = reentryPreviewTimeSec;
+	o["speed"] = reentryPreviewSpeed;
+	o["loopStartSec"] = reentryLoopStartSec;
+	o["loopEndSec"] = reentryLoopEndSec;
+	if (reentryPreviewActive && !activeReentryPreview.trajectory.isEmpty())
+	{
+		const ReentryTrajectorySample cur = interpolateReentrySample(activeReentryPreview.trajectory, reentryPreviewTimeSec);
+		o["simulationId"] = activeReentryPreview.simulationId;
+		o["titleZh"] = activeReentryPreview.titleZh;
+		o["titleEn"] = activeReentryPreview.titleEn;
+		o["minTimeSec"] = activeReentryPreview.trajectory.first().tSec;
+		o["maxTimeSec"] = activeReentryPreview.trajectory.last().tSec;
+		o["phase"] = cur.phase;
+		o["altKm"] = cur.altKm;
+		o["speedKmS"] = cur.speedKmS;
+		o["azDeg"] = cur.azDeg;
+		o["altDeg"] = cur.altDeg;
+		o["plasmaIntensity"] = cur.plasmaIntensity;
+		o["rangeKm"] = cur.rangeKm;
+	}
+	return o;
+}
+
+void RocketLaunchMgr::drawReentryPreview(StelCore* core)
+{
+	if (!core || activeReentryPreview.trajectory.size() < 2)
+		return;
+
+	StelProjectorP prj = core->getProjection(StelCore::FrameAltAz);
+	if (!prj)
+		return;
+
+	const double radPerPx = 1.0 / std::max(1.0, static_cast<double>(prj->getPixelPerRadAtCenter()));
+	const float dpr = static_cast<float>(std::max(1.0, prj->getDevicePixelsPerPixel()));
+	const bool zhUi = StelApp::getInstance().getLocaleMgr().getAppLanguage().startsWith(QLatin1String("zh"), Qt::CaseInsensitive);
+
+	const ReentryTrajectorySample cur = interpolateReentrySample(activeReentryPreview.trajectory, reentryPreviewTimeSec);
+
+	// Optional smooth camera follow mode
+	if (reentryFollowCapsule && cur.altDeg > -2.0)
+	{
+		if (StelMovementMgr* mvmgr = core->getMovementMgr())
+		{
+			mvmgr->setFlagTracking(false);
+			mvmgr->cancelAutoMove();
+			const Vec3d aimAltAz = altAzUnitFromCompass(cur.azDeg, std::max(6.0, cur.altDeg));
+			Vec3d aimUp(0.0, 0.0, 1.0);
+			aimUp -= aimAltAz * aimAltAz.dot(aimUp);
+			if (aimUp.normSquared() > 1e-6)
+			{
+				aimUp.normalize();
+				mvmgr->setViewUpVectorJ2000(core->altAzToJ2000(aimUp, StelCore::RefractionOff));
+				mvmgr->setViewDirectionJ2000(core->altAzToJ2000(aimAltAz, StelCore::RefractionOff));
+			}
+		}
+	}
+
+	StelPainter painter(prj);
+
+	// Helper to emit a screen-calibrated 3D ribbon (as GL_TRIANGLES)
+	auto emitRibbon = [&](const QVector<Vec3d>& pts, const QVector<double>& widthsRad, const QVector<Vec4f>& colors,
+	                      QVector<Vec3d>& outVerts, QVector<Vec4f>& outCols) {
+		const int n = pts.size();
+		if (n < 2) return;
+		for (int i = 0; i < n - 1; ++i)
+		{
+			Vec3d p0 = pts[i];
+			Vec3d p1 = pts[i + 1];
+			Vec3d seg = p1 - p0;
+			if (seg.normSquared() < 1e-12) continue;
+			Vec3d side0 = p0 ^ seg;
+			if (side0.normSquared() < 1e-12) continue;
+			side0.normalize();
+			Vec3d side1 = p1 ^ seg;
+			if (side1.normSquared() < 1e-12) side1 = side0;
+			else side1.normalize();
+
+			const double w0 = widthsRad[i];
+			const double w1 = widthsRad[i + 1];
+			const Vec3d a0 = p0 + side0 * w0;
+			const Vec3d b0 = p0 - side0 * w0;
+			const Vec3d a1 = p1 + side1 * w1;
+			const Vec3d b1 = p1 - side1 * w1;
+
+			const Vec4f& c0 = colors[i];
+			const Vec4f& c1 = colors[i + 1];
+
+			outVerts.append(a0); outCols.append(c0);
+			outVerts.append(b0); outCols.append(c0);
+			outVerts.append(a1); outCols.append(c1);
+
+			outVerts.append(b0); outCols.append(c0);
+			outVerts.append(b1); outCols.append(c1);
+			outVerts.append(a1); outCols.append(c1);
+		}
+	};
+
+	// Helper to emit a radial additive glow disc in the tangent plane of unit vector `center`
+	auto emitGlowDisc = [&](const Vec3d& center, double radiusRad, const Vec4f& innerCol, const Vec4f& outerCol,
+	                        QVector<Vec3d>& outVerts, QVector<Vec4f>& outCols, int segs = 18) {
+		Vec3d ref = (std::fabs(center[2]) < 0.9) ? Vec3d(0.0, 0.0, 1.0) : Vec3d(1.0, 0.0, 0.0);
+		Vec3d u = center ^ ref;
+		u.normalize();
+		Vec3d v = center ^ u;
+		v.normalize();
+		for (int i = 0; i < segs; ++i)
+		{
+			const double a0 = (2.0 * kPi * i) / segs;
+			const double a1 = (2.0 * kPi * (i + 1)) / segs;
+			const Vec3d p0 = center + (u * std::cos(a0) + v * std::sin(a0)) * radiusRad;
+			const Vec3d p1 = center + (u * std::cos(a1) + v * std::sin(a1)) * radiusRad;
+			outVerts.append(center); outCols.append(innerCol);
+			outVerts.append(p0);     outCols.append(outerCol);
+			outVerts.append(p1);     outCols.append(outerCol);
+		}
+	};
+
+	// 1. Predicted reentry path across the sky (soft translucent guide ribbon)
+	{
+		QVector<Vec3d> pathPts;
+		QVector<double> pathWidths;
+		QVector<Vec4f> pathCols;
+		const double guideW = qBound(0.0005, 1.4 * dpr * radPerPx, 0.005);
+		for (const auto& s : activeReentryPreview.trajectory)
+		{
+			if (s.altDeg < -3.0) continue;
+			pathPts.append(altAzUnitFromCompass(s.azDeg, s.altDeg));
+			const float p = static_cast<float>(s.plasmaIntensity);
+			if (s.phase == QLatin1String("chute"))
+			{
+				pathWidths.append(guideW * 0.85);
+				pathCols.append(Vec4f(0.82f, 0.92f, 1.0f, 0.24f));
+			}
+			else if (p > 0.05f)
+			{
+				pathWidths.append(guideW * (0.9 + 0.55 * p));
+				pathCols.append(Vec4f(1.0f, 0.58f + 0.30f * p, 0.18f + 0.22f * p, 0.14f + 0.18f * p));
+			}
+			else
+			{
+				pathWidths.append(guideW * 0.80);
+				pathCols.append(Vec4f(0.40f, 0.82f, 1.0f, 0.16f));
+			}
+		}
+		if (pathPts.size() >= 2)
+		{
+			QVector<Vec3d> verts;
+			QVector<Vec4f> cols;
+			verts.reserve(pathPts.size() * 6);
+			cols.reserve(pathPts.size() * 6);
+			emitRibbon(pathPts, pathWidths, pathCols, verts, cols);
+			if (!verts.isEmpty())
+			{
+				painter.setBlending(true, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+				painter.enableClientStates(true, false, true);
+				painter.setVertexPointer(3, GL_DOUBLE, verts.constData());
+				painter.setColorPointer(4, GL_FLOAT, cols.constData());
+				painter.drawFromArray(StelPainter::Triangles, verts.size(), 0, true);
+				painter.enableClientStates(false);
+				painter.setBlending(false);
+			}
+		}
+	}
+
+	// 2. Additive luminous fireball tail + head + ablation sparks + companion breakup
+	QVector<Vec3d> addVerts;
+	QVector<Vec4f> addCols;
+	addVerts.reserve(900);
+	addCols.reserve(900);
+
+	if (cur.altDeg > -4.0)
+	{
+		const float plasma = static_cast<float>(cur.plasmaIntensity);
+		const double distScale = clampVal(320.0 / std::max(80.0, cur.rangeKm), 0.55, 2.2);
+		const double glowScale = (0.35 + 1.15 * plasma) * distScale;
+
+		// 2a. Dual-layer 48-second glowing plasma tail ribbon
+		const double tailSpanSec = (cur.phase == QLatin1String("chute")) ? 14.0 : (18.0 + 36.0 * plasma);
+		const int tailSteps = 32;
+		QVector<Vec3d> tailPts;
+		QVector<double> outerW, innerW;
+		QVector<Vec4f> outerC, innerC;
+		tailPts.reserve(tailSteps + 1);
+		outerW.reserve(tailSteps + 1);
+		innerW.reserve(tailSteps + 1);
+		outerC.reserve(tailSteps + 1);
+		innerC.reserve(tailSteps + 1);
+
+		const double minT = activeReentryPreview.trajectory.first().tSec;
+		for (int i = 0; i <= tailSteps; ++i)
+		{
+			const double frac = static_cast<double>(i) / tailSteps; // 0 = oldest tail, 1 = head
+			const double sampleT = std::max(minT, reentryPreviewTimeSec - tailSpanSec * (1.0 - frac));
+			const ReentryTrajectorySample ts = interpolateReentrySample(activeReentryPreview.trajectory, sampleT);
+			if (ts.altDeg < -6.0) continue;
+			tailPts.append(altAzUnitFromCompass(ts.azDeg, ts.altDeg));
+
+			const float fade = static_cast<float>(std::pow(frac, 1.8));
+			const float tp = static_cast<float>(std::max(0.15, ts.plasmaIntensity));
+			const double wOut = qBound(0.0005, (2.0 + 13.5 * frac * glowScale) * dpr * radPerPx, 0.045);
+			const double wIn  = qBound(0.0003, (1.0 + 4.8 * frac * glowScale) * dpr * radPerPx, 0.018);
+
+			outerW.append(wOut);
+			innerW.append(wIn);
+			if (cur.phase == QLatin1String("chute"))
+			{
+				outerC.append(Vec4f(0.60f, 0.85f, 1.0f, 0.35f * fade));
+				innerC.append(Vec4f(0.92f, 0.97f, 1.0f, 0.65f * fade));
+			}
+			else
+			{
+				outerC.append(Vec4f(1.0f, 0.36f + 0.32f * frac, 0.06f + 0.14f * frac, 0.62f * fade * tp));
+				innerC.append(Vec4f(1.0f, 0.86f + 0.13f * frac, 0.45f + 0.48f * frac, 0.95f * fade * tp));
+			}
+		}
+		if (tailPts.size() >= 2)
+		{
+			emitRibbon(tailPts, outerW, outerC, addVerts, addCols);
+			emitRibbon(tailPts, innerW, innerC, addVerts, addCols);
+		}
+
+		// 2b. Ablation ember sparks shedding behind the capsule during high plasma heating
+		if (plasma > 0.12f)
+		{
+			for (int k = 1; k <= 10; ++k)
+			{
+				const double lag = 2.5 + k * 3.1 + std::fmod(reentryPreviewTimeSec * 2.7 + k * 1.9, 2.4);
+				const double sT = std::max(minT, reentryPreviewTimeSec - lag);
+				const ReentryTrajectorySample sp = interpolateReentrySample(activeReentryPreview.trajectory, sT);
+				if (sp.altDeg < -3.0) continue;
+				const double jitterAz = std::sin(k * 7.13 + reentryPreviewTimeSec * 0.9) * 0.18 * (lag / 30.0);
+				const double jitterAlt = std::cos(k * 5.41 + reentryPreviewTimeSec * 0.7) * 0.16 * (lag / 30.0) - 0.06 * (lag / 30.0);
+				const Vec3d spPos = altAzUnitFromCompass(wrap360(sp.azDeg + jitterAz), sp.altDeg + jitterAlt);
+				const float life = static_cast<float>(clampVal(1.0 - lag / 38.0, 0.05, 1.0)) * plasma;
+				const double spR = qBound(0.0005, (2.4 + 2.2 * life) * dpr * radPerPx, 0.012);
+				emitGlowDisc(spPos, spR, Vec4f(1.0f, 0.82f, 0.36f, 0.85f * life), Vec4f(1.0f, 0.35f, 0.05f, 0.0f), addVerts, addCols, 8);
+			}
+		}
+
+		// 2c. Incandescent capsule head multi-ring radial bloom
+		const Vec3d headPos = altAzUnitFromCompass(cur.azDeg, cur.altDeg);
+		if (cur.phase == QLatin1String("chute"))
+		{
+			const double rOuter = qBound(0.002, 16.0 * dpr * radPerPx, 0.045);
+			const double rCore  = qBound(0.001, 5.5 * dpr * radPerPx, 0.016);
+			emitGlowDisc(headPos, rOuter, Vec4f(0.55f, 0.86f, 1.0f, 0.45f), Vec4f(0.35f, 0.70f, 1.0f, 0.0f), addVerts, addCols);
+			emitGlowDisc(headPos, rCore,  Vec4f(0.98f, 0.99f, 1.0f, 0.95f), Vec4f(0.75f, 0.92f, 1.0f, 0.25f), addVerts, addCols);
+		}
+		else
+		{
+			const float headAlpha = std::max(0.45f, plasma);
+			const double rBloom  = qBound(0.004, (14.0 + 26.0 * glowScale) * dpr * radPerPx, 0.095);
+			const double rCorona = qBound(0.002, (6.5 + 11.0 * glowScale) * dpr * radPerPx, 0.045);
+			const double rCore   = qBound(0.001, (3.2 + 4.0 * glowScale) * dpr * radPerPx, 0.020);
+			emitGlowDisc(headPos, rBloom,  Vec4f(1.0f, 0.48f, 0.10f, 0.34f * headAlpha), Vec4f(1.0f, 0.25f, 0.02f, 0.0f), addVerts, addCols, 24);
+			emitGlowDisc(headPos, rCorona, Vec4f(1.0f, 0.84f, 0.42f, 0.78f * headAlpha), Vec4f(1.0f, 0.50f, 0.12f, 0.0f), addVerts, addCols, 20);
+			emitGlowDisc(headPos, rCore,   Vec4f(1.0f, 0.99f, 0.95f, 0.98f),             Vec4f(1.0f, 0.90f, 0.62f, 0.45f), addVerts, addCols, 16);
+		}
+	}
+
+	// 2d. Companion Service Module Breakup fireball & trailing fragments (Shenzhou / Soyuz / Tianzhou)
+	if (cur.hasCompanion && cur.compIntensity > 0.03 && cur.compAltDeg > -4.0)
+	{
+		const float cp = static_cast<float>(cur.compIntensity);
+		const double minT = activeReentryPreview.trajectory.first().tSec;
+		QVector<Vec3d> cPts;
+		QVector<double> cW;
+		QVector<Vec4f> cCol;
+		for (int i = 0; i <= 16; ++i)
+		{
+			const double frac = static_cast<double>(i) / 16.0;
+			const double sT = std::max(minT, reentryPreviewTimeSec - 24.0 * (1.0 - frac));
+			const ReentryTrajectorySample cs = interpolateReentrySample(activeReentryPreview.trajectory, sT);
+			if (!cs.hasCompanion || cs.compAltDeg < -5.0) continue;
+			cPts.append(altAzUnitFromCompass(cs.compAzDeg, cs.compAltDeg));
+			const float fade = static_cast<float>(std::pow(frac, 1.7)) * cp;
+			cW.append(qBound(0.0004, (1.2 + 6.5 * frac) * dpr * radPerPx, 0.024));
+			cCol.append(Vec4f(1.0f, 0.45f + 0.30f * frac, 0.10f + 0.12f * frac, 0.72f * fade));
+		}
+		if (cPts.size() >= 2)
+			emitRibbon(cPts, cW, cCol, addVerts, addCols);
+
+		const Vec3d cHead = altAzUnitFromCompass(cur.compAzDeg, cur.compAltDeg);
+		emitGlowDisc(cHead, qBound(0.002, 13.0 * cp * dpr * radPerPx, 0.040),
+			Vec4f(1.0f, 0.56f, 0.16f, 0.55f * cp), Vec4f(1.0f, 0.22f, 0.04f, 0.0f), addVerts, addCols, 14);
+		emitGlowDisc(cHead, qBound(0.001, 4.5 * cp * dpr * radPerPx, 0.015),
+			Vec4f(1.0f, 0.92f, 0.72f, 0.92f * cp), Vec4f(1.0f, 0.62f, 0.22f, 0.25f * cp), addVerts, addCols, 12);
+	}
+
+	if (!addVerts.isEmpty())
+	{
+		painter.setBlending(true, GL_SRC_ALPHA, GL_ONE);
+		painter.enableClientStates(true, false, true);
+		painter.setVertexPointer(3, GL_DOUBLE, addVerts.constData());
+		painter.setColorPointer(4, GL_FLOAT, addCols.constData());
+		painter.drawFromArray(StelPainter::Triangles, addVerts.size(), 0, true);
+		painter.enableClientStates(false);
+		painter.setBlending(false);
+	}
+
+	// 3. Crisp on-sky callout labels sized cleanly to match Stellarium's native star/satellite labels
+	const int baseFontPx = qBound(12, qRound(StelApp::getInstance().getScreenFontSize() * 1.05), 24);
+	QFont labelFont;
+	labelFont.setPixelSize(baseFontPx);
+	painter.setFont(labelFont);
+
+	if (cur.altDeg > -2.0)
+	{
+		const Vec3d headPos = altAzUnitFromCompass(cur.azDeg, cur.altDeg);
+		Vec3d win;
+		if (prj->project(headPos, win))
+		{
+			const QString capTag = zhUi
+				? QStringLiteral("%1 · %2 km · %3 km/s")
+					.arg(activeReentryPreview.spacecraft.nameZh)
+					.arg(cur.altKm, 0, 'f', 0)
+					.arg(cur.speedKmS, 0, 'f', 1)
+				: QStringLiteral("%1 · %2 km · %3 km/s")
+					.arg(activeReentryPreview.spacecraft.nameEn)
+					.arg(cur.altKm, 0, 'f', 0)
+					.arg(cur.speedKmS, 0, 'f', 1);
+			painter.setColor(1.0f, 0.94f, 0.76f, 0.95f);
+			painter.drawText(static_cast<float>(win[0]) + 14.f * dpr, static_cast<float>(win[1]) + 8.f * dpr, capTag);
+		}
+		if (cur.hasCompanion && cur.compIntensity > 0.15 && cur.compAltDeg > -2.0)
+		{
+			Vec3d cWin;
+			if (prj->project(altAzUnitFromCompass(cur.compAzDeg, cur.compAltDeg), cWin))
+			{
+				painter.setColor(1.0f, 0.68f, 0.36f, 0.88f);
+				painter.drawText(static_cast<float>(cWin[0]) + 10.f * dpr, static_cast<float>(cWin[1]) - 12.f * dpr,
+					zhUi ? activeReentryPreview.spacecraft.companionNameZh : activeReentryPreview.spacecraft.companionNameEn);
+			}
+		}
+	}
+
+	// Milestone tags along the visible arc (100km Entry, Peak Plasma, Main Chute)
+	QFont mileFont;
+	mileFont.setPixelSize(qMax(11, qRound(baseFontPx * 0.84)));
+	painter.setFont(mileFont);
+	for (const auto& ev : activeReentryPreview.events)
+	{
+		if (ev.code != QLatin1String("ENTRY_INTERFACE") && ev.code != QLatin1String("PEAK_PLASMA") && ev.code != QLatin1String("MAIN_CHUTE"))
+			continue;
+		if (ev.altDeg < 1.5) continue;
+		Vec3d eWin;
+		if (prj->project(altAzUnitFromCompass(ev.azDeg, ev.altDeg), eWin))
+		{
+			painter.setColor(0.86f, 0.90f, 0.96f, 0.76f);
+			painter.drawText(static_cast<float>(eWin[0]) + 8.f * dpr, static_cast<float>(eWin[1]) - 8.f * dpr,
+				zhUi ? ev.labelZh : ev.labelEn);
+		}
+	}
 }

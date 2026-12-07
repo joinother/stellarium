@@ -20,6 +20,8 @@ import {
 import { CalendarMeteorForecastCard } from '../calendar/CalendarMeteorForecastCard'
 import { RocketLaunchSimHost, RocketLaunchSimModal } from '../calendar/RocketLaunchSimModal'
 import { CalendarRocketDetailCard } from '../calendar/CalendarRocketDetailCard'
+import { CalendarReentryDetailCard } from '../calendar/CalendarReentryDetailCard'
+import { ReentrySimHost } from '../../state/SpacecraftReentryTypes'
 import { ROCKET_LAUNCH_FEATURE_ENABLED } from '../../common/config/OhosFeatureFlags'
 import {
   CALENDAR_QUICK_PRESETS,
@@ -72,6 +74,7 @@ export interface AstronomyCalendarPanelHost {
   stopLiveView?(): void
   syncRemoteFeed?(): void
   rocketSimHost?: RocketLaunchSimHost
+  reentrySimHost?: ReentrySimHost
   queryEclipseAtLocation?(kind: 'solar' | 'lunar', jd: number, lat: number, lon: number): Promise<EclipseLocalProbeResult | undefined>
   describePlace?(lat: number, lon: number): string
   simulateEclipseAtLocation?(lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean): void
@@ -127,6 +130,7 @@ export struct AstronomyCalendarPanel {
   @State private filterDrawerOpen: boolean = false
   @State private showPastEvents: boolean = false
   @State private rocketSimOpen: boolean = false
+  @State private quickReentryExpanded: boolean = false
   @State private enableInnerTransition: boolean = false
   private innerTransitionTimer: number = -1
 
@@ -1038,6 +1042,72 @@ export struct AstronomyCalendarPanel {
               .border({ width: 0.6, color: this.c.border })
               .borderRadius(UI_RADIUS_CONTROL)
 
+            // 载人飞船返航弹道与星图火流星复刻快捷入口（始终可用，无需额外开关）
+            if (this.host.reentrySimHost !== undefined) {
+              Column({ space: 8 }) {
+                Row({ space: 10 }) {
+                  Column({ space: 2 }) {
+                    Row({ space: 6 }) {
+                      Text(this.t('载人飞船返回弹道 · 星图火流星复刻', 'Crewed Reentry Corridor · Sky Fireball'))
+                        .fontSize(this.panelFontSize - 2)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.c.textStrong)
+                      Text(this.t('3D 弹道', '3D Map'))
+                        .fontSize(9)
+                        .fontWeight(FontWeight.Bold)
+                        .fontColor('#0C1320')
+                        .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                        .backgroundColor('#FFBF47')
+                        .borderRadius(UI_RADIUS_PILL)
+                    }.alignItems(VerticalAlign.Center)
+                    Text(this.t('神舟 · 载人龙飞船 · 联盟号 · 天舟 · 实时轨道倾角对齐', 'Shenzhou · Dragon · Soyuz · Tianzhou · Live Orbit Alignment'))
+                      .fontSize(this.panelFontSize - 3)
+                      .fontColor(this.c.sub)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+                  Text(this.quickReentryExpanded ? '▴' : '▾')
+                    .fontSize(14)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor('#FFBF47')
+                }
+                  .width('100%')
+                  .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+                  .backgroundColor(this.c.soft)
+                  .border({ width: 0.8, color: 'rgba(255, 191, 71, 0.35)' })
+                  .borderRadius(UI_RADIUS_CONTROL)
+                  .clickEffect({ level: ClickEffectLevel.LIGHT })
+                  .onClick(() => {
+                    this.quickReentryExpanded = !this.quickReentryExpanded
+                  })
+
+                if (this.quickReentryExpanded) {
+                  CalendarReentryDetailCard({
+                    event: {
+                      id: 'reentry:reentry_shenzhou_dongfeng',
+                      kind: 'spacecraft-reentry',
+                      title: this.t('神舟载人飞船 · 东风着陆场返航再入', 'Shenzhou · Dongfeng Landing Reentry'),
+                      at: Date.parse('2026-12-10T13:30:00Z'),
+                      jd: Date.parse('2026-12-10T13:30:00Z') / 86400000.0 + 2440587.5,
+                      body: '',
+                      target: 'dongfeng',
+                      panel: 'calendar',
+                      tab: 0,
+                      reentryPresetId: 'reentry_shenzhou_dongfeng',
+                      reentrySpacecraftId: 'shenzhou',
+                      reentryLandingSiteId: 'dongfeng',
+                      reentryLandingTimeUtc: '2026-12-10T13:30:00Z',
+                      reentryAscendingPass: true
+                    },
+                    language: this.language,
+                    earthMapUri: this.earthMapUri,
+                    onlineMapAllowed: this.onlineMapAllowed,
+                    host: this.host.reentrySimHost
+                  })
+                }
+              }.width('100%')
+            }
+
             // 自定义火箭弹道 / 粘贴 NOTAM 仿真快捷入口（受 ROCKET_LAUNCH_FEATURE_ENABLED 门控）
             if (ROCKET_LAUNCH_FEATURE_ENABLED && this.host.rocketSimHost !== undefined) {
               Row({ space: 10 }) {
@@ -1279,6 +1349,15 @@ export struct AstronomyCalendarPanel {
               CalendarSupermoonCompareCard({
                 distanceKm: event.distanceKm ?? 0,
                 language: this.language
+              })
+            }
+            if (event.kind === 'spacecraft-reentry' && this.host.reentrySimHost !== undefined) {
+              CalendarReentryDetailCard({
+                event: event,
+                language: this.language,
+                earthMapUri: this.earthMapUri,
+                onlineMapAllowed: this.onlineMapAllowed,
+                host: this.host.reentrySimHost
               })
             }
             if (ROCKET_LAUNCH_FEATURE_ENABLED && event.kind === 'rocket-launch' && this.host.rocketSimHost !== undefined) {

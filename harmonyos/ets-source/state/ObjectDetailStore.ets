@@ -64,6 +64,9 @@ export class ObjectDetailStore {
   selectedCometTailBestJD: number = 0
   selectedCometTailBestDate: string = ''
   selectedCometTailBestFov: number = 24
+  selectedReentrySpacecraftId: string = ''
+  selectedReentryLandingSiteId: string = ''
+  selectedUpcomingReturnUtc: string = ''
   selectedSize: string = ''
   selectedRise: string = ''
   selectedSet: string = ''

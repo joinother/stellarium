@@ -90,6 +90,14 @@ import { qrQuietZonePx } from '../common/derive/qrLayout'
 import { BridgeClient } from '../bridge/BridgeClient'
 import { CommandPort } from '../bridge/CommandPort'
 import { RocketCatalogData, RocketSimulationData, RocketSimulationRequest } from '../state/RocketLaunchTypes'
+import {
+  ReentryCatalogData,
+  ReentryPreviewState,
+  ReentrySimulationData,
+  ReentrySimulationRequest
+} from '../state/SpacecraftReentryTypes'
+import { ReentryPlaybackHud } from '../panels/calendar/ReentryPlaybackHud'
+import { ReentryPetalGlobeModal } from '../panels/calendar/ReentryPetalGlobeModal'
 import { MediaPort, MediaSaveResult, ScreenCaptureState, MediaImportResult } from '../bridge/MediaPort'
 import { PlatformPort } from '../bridge/PlatformPort'
 import { ObservingSharePort } from '../bridge/ObservingSharePort'
@@ -1820,6 +1828,17 @@ export struct WindowNativeNode {
   @State private satPromptDismissedId: string = ''
   private liveViewControllerImpl: LiveViewController | undefined = undefined
   private satPromptScanTimer: number = 0
+  // 载人飞船返航再入星图火流星复刻状态与悬浮控制条
+  @State private reentryPreviewState: ReentryPreviewState | undefined = undefined
+  @State private reentryActiveSim: ReentrySimulationData | undefined = undefined
+  @State private reentryVantageLabel: string = ''
+  @State private reentryGlobeOpen: boolean = false
+  private reentryPollTimer: number = 0
+  private reentrySavedLocValid: boolean = false
+  private reentrySavedLocName: string = ''
+  private reentrySavedLocLat: number = 0
+  private reentrySavedLocLon: number = 0
+  private reentrySavedLocAlt: number = 0
   // 作为 .cat「打开方式」被拉起时由 QAbility 写入；此处消费并导入（见 handleOpenCatalogUri）。
   @Watch('onOpenCatalogUriChanged')
   @StorageLink('stellariumOpenCatalogUri')
@@ -3614,6 +3633,10 @@ export struct WindowNativeNode {
     if (this.satPromptScanTimer !== 0) {
       clearInterval(this.satPromptScanTimer)
       this.satPromptScanTimer = 0
+    }
+    if (this.reentryPollTimer !== 0) {
+      clearInterval(this.reentryPollTimer)
+      this.reentryPollTimer = 0
     }
     this.guideCtl().stopGuideTimer()
     this.guideCtl().resetJourneyFlags()
@@ -10594,6 +10617,9 @@ export struct WindowNativeNode {
       this.objectDetailStore.selectedCometTailBestJD = typeof result.cometTailBestJD === 'number' && Number.isFinite(result.cometTailBestJD) ? result.cometTailBestJD : 0
       this.objectDetailStore.selectedCometTailBestDate = typeof result.cometTailBestDate === 'string' ? result.cometTailBestDate : ''
       this.objectDetailStore.selectedCometTailBestFov = typeof result.cometTailBestFov === 'number' && Number.isFinite(result.cometTailBestFov) && result.cometTailBestFov > 0 ? result.cometTailBestFov : 24
+      this.objectDetailStore.selectedReentrySpacecraftId = typeof result.reentrySpacecraftId === 'string' ? result.reentrySpacecraftId : ''
+      this.objectDetailStore.selectedReentryLandingSiteId = typeof result.reentryLandingSiteId === 'string' ? result.reentryLandingSiteId : ''
+      this.objectDetailStore.selectedUpcomingReturnUtc = typeof result.upcomingReturnUtc === 'string' ? result.upcomingReturnUtc : ''
       // 过滤接近0的角直径（小行星等天体角直径极小，显示0无意义）
       const rawSize = result.size && result.size.length > 0 ? result.size : ''
       if (showObservedInfo && rawSize.length > 0) {
@@ -10724,6 +10750,9 @@ export struct WindowNativeNode {
       this.objectDetailStore.selectedCometTailBestJD = 0
       this.objectDetailStore.selectedCometTailBestDate = ''
       this.objectDetailStore.selectedCometTailBestFov = 24
+      this.objectDetailStore.selectedReentrySpacecraftId = ''
+      this.objectDetailStore.selectedReentryLandingSiteId = ''
+      this.objectDetailStore.selectedUpcomingReturnUtc = ''
       this.gyroCtl().clearGuideTarget()
       this.gyroStore.gyroGuideVisible = false
       this.objectDetailStore.selectedSize = ''
@@ -11891,6 +11920,189 @@ export struct WindowNativeNode {
         this.moveToSelectedObject()
       })
     })
+  }
+
+  @Builder
+  private reentryGlobeModalBuilder() {
+    ReentryPetalGlobeModal({
+      simulation: this.reentryActiveSim,
+      language: this.i18nLang,
+      earthMapUri: this.stellariumFilesDir().length > 0 ? ('file://' + this.stellariumFilesDir() + '/stellarium/textures/earth_cmap.png') : '',
+      onlineMapAllowed: this.privacyNativeStartupAllowed && this.applicationInForeground && this.cachedPrivacyConsent,
+      onPreviewInSky: (useBestVantage: boolean) => {
+        if (this.reentryActiveSim !== undefined) {
+          this.startReentrySkyReplay(this.reentryActiveSim, useBestVantage)
+        }
+      },
+      onClose: () => { this.reentryGlobeOpen = false }
+    })
+  }
+
+  private startReentryPollTimer(): void {
+    if (this.reentryPollTimer !== 0) {
+      clearInterval(this.reentryPollTimer)
+      this.reentryPollTimer = 0
+    }
+    this.reentryPollTimer = setInterval(() => {
+      if (this.reentryPreviewState === undefined || !this.reentryPreviewState.active) {
+        if (this.reentryPollTimer !== 0) {
+          clearInterval(this.reentryPollTimer)
+          this.reentryPollTimer = 0
+        }
+        return
+      }
+      this.commandPort().requestInteractive('setReentryPreview', JSON.stringify({ action: 'status' }), (resp: StellariumBridgeResponse) => {
+        const st = resp as Object as ReentryPreviewState
+        if (st && st.active) {
+          this.reentryPreviewState = st
+        }
+      })
+    }, 260) as number
+  }
+
+  private startReentrySkyReplay(sim: ReentrySimulationData, useBestVantage: boolean): void {
+    const isZh = this.i18nLang.toLowerCase().startsWith('zh')
+    this.reentryActiveSim = sim
+    this.closePanel()
+    this.dismissObjectInspector()
+
+    let obsLat = sim.observer.latDeg
+    let obsLon = sim.observer.lonDeg
+    let obsAlt = sim.observer.altM
+    if (useBestVantage) {
+      if (!this.reentrySavedLocValid && Number.isFinite(this.observerLatLive) && Number.isFinite(this.observerLonLive)) {
+        this.reentrySavedLocValid = true
+        this.reentrySavedLocName = this.locationPickerStore.locationPickerName || (isZh ? '原观测点' : 'Original Location')
+        this.reentrySavedLocLat = this.observerLatLive
+        this.reentrySavedLocLon = this.observerLonLive
+        this.reentrySavedLocAlt = 0
+      }
+      obsLat = sim.landingSite.bestVantageLatDeg
+      obsLon = sim.landingSite.bestVantageLonDeg
+      obsAlt = sim.landingSite.altM
+      this.reentryVantageLabel = isZh ? sim.landingSite.bestVantageNameZh : sim.landingSite.bestVantageNameEn
+      this.locationCtl().setLocation(this.reentryVantageLabel, obsLat, obsLon, obsAlt, 'Earth', false)
+    } else {
+      this.reentryVantageLabel = isZh ? '当前观测地' : 'My Location'
+    }
+
+    const req: ReentrySimulationRequest = {
+      spacecraftId: sim.spacecraft.id,
+      landingSiteId: sim.landingSite.id,
+      landingTimeUtc: sim.landingTimeUtc,
+      ascendingPass: sim.ascendingPass,
+      timeOffsetMin: 0,
+      observerLatDeg: obsLat,
+      observerLonDeg: obsLon,
+      observerAltM: obsAlt,
+      titleZh: sim.titleZh,
+      titleEn: sim.titleEn,
+      includeFullTrack: true,
+      activatePreview: true,
+      autoPlay: true,
+      speed: 8,
+      followCapsule: true
+    }
+
+    this.commandPort().requestLongRunning('simulateSpacecraftReentry', JSON.stringify(req), (resp: StellariumBridgeResponse) => {
+      const liveSim = resp as Object as ReentrySimulationData
+      const activeSim = (liveSim && liveSim.ok) ? liveSim : sim
+      this.reentryActiveSim = activeSim
+      const targetJd = activeSim.landingJd + activeSim.summary.peakPlasmaSec / 86400.0
+      const compassAz = activeSim.summary.visibleFromObserver
+        ? activeSim.summary.maxAltAzDeg
+        : activeSim.summary.peakPlasmaAzDeg
+      // Stellarium moveToAltAz expects internal azimuth (0=South, 90=East, 180=North, 270=West)
+      const stelAz = ((180.0 - compassAz) % 360.0 + 360.0) % 360.0
+      const targetAlt = Math.max(18, Math.min(58, activeSim.summary.visibleFromObserver
+        ? activeSim.summary.maxAltDeg
+        : Math.max(22, activeSim.summary.peakPlasmaAltDeg)))
+
+      this.reentryPreviewState = {
+        active: true,
+        playing: true,
+        followCapsule: true,
+        timeSec: activeSim.summary.peakPlasmaSec - 45,
+        speed: 8,
+        loopStartSec: Math.max(-1050, activeSim.summary.peakPlasmaSec - 220),
+        loopEndSec: Math.min(0, activeSim.summary.peakPlasmaSec + 220),
+        simulationId: activeSim.simulationId,
+        titleZh: activeSim.titleZh,
+        titleEn: activeSim.titleEn,
+        phase: 'plasma',
+        altKm: activeSim.summary.peakPlasmaAltKm,
+        speedKmS: 6.2
+      }
+      this.startReentryPollTimer()
+
+      this.callNativeFire('setTracking', 'false')
+      this.callInteractive('setJD', targetJd.toString(), () => {
+        this.refreshDockClock()
+        this.syncSimulatedDateLabel(targetJd)
+        this.callNativeFire('setFOV', '68.0')
+        setTimeout(() => {
+          if (!this.gyroStore.gyroscopeEnabled) {
+            this.callNativeFire('moveToAltAz', `${stelAz.toFixed(1)}|${targetAlt.toFixed(1)}|0.7`)
+          }
+          this.refreshState()
+        }, 220)
+      })
+    }, () => {}, undefined, 160)
+  }
+
+  private updateReentryPlayback(timeSec: number, playing: boolean, speed: number, followCapsule?: boolean): void {
+    const payload: Record<string, Object> = {
+      'action': 'playback',
+      'playing': playing
+    }
+    if (timeSec <= 0.5) payload['timeSec'] = timeSec
+    if (speed > 0) payload['speed'] = speed
+    if (followCapsule !== undefined) payload['followCapsule'] = followCapsule
+    this.commandPort().requestInteractive('setReentryPreview', JSON.stringify(payload), (resp: StellariumBridgeResponse) => {
+      const st = resp as Object as ReentryPreviewState
+      if (st && st.active) {
+        this.reentryPreviewState = st
+      }
+    })
+  }
+
+  private exitReentrySkyReplay(): void {
+    if (this.reentryPollTimer !== 0) {
+      clearInterval(this.reentryPollTimer)
+      this.reentryPollTimer = 0
+    }
+    this.reentryPreviewState = undefined
+    this.reentryVantageLabel = ''
+    this.commandPort().fire('setReentryPreview', JSON.stringify({ action: 'clear' }))
+    if (this.reentrySavedLocValid) {
+      const name = this.reentrySavedLocName
+      const lat = this.reentrySavedLocLat
+      const lon = this.reentrySavedLocLon
+      const alt = this.reentrySavedLocAlt
+      this.reentrySavedLocValid = false
+      this.locationCtl().setLocation(name, lat, lon, alt, 'Earth', false)
+    }
+  }
+
+  private openReentryFromSelectedObject(): void {
+    const scId = this.objectDetailStore.selectedReentrySpacecraftId
+    if (!scId || scId.length === 0) return
+    const siteId = this.objectDetailStore.selectedReentryLandingSiteId || 'dongfeng'
+    const retUtc = this.objectDetailStore.selectedUpcomingReturnUtc || '2026-12-10T13:30:00Z'
+    const req: ReentrySimulationRequest = {
+      spacecraftId: scId,
+      landingSiteId: siteId,
+      landingTimeUtc: retUtc,
+      ascendingPass: scId === 'shenzhou' || scId === 'soyuz',
+      includeFullTrack: true
+    }
+    this.commandPort().requestLongRunning('simulateSpacecraftReentry', JSON.stringify(req), (resp: StellariumBridgeResponse) => {
+      const sim = resp as Object as ReentrySimulationData
+      if (sim && sim.ok) {
+        this.reentryActiveSim = sim
+        this.reentryGlobeOpen = true
+      }
+    }, () => {}, undefined, 160)
   }
 
 // ----- 时间 -----
@@ -13143,6 +13355,7 @@ export struct WindowNativeNode {
                 onLoadPasses: () => { this.objectDetailStore.loadSelectedSatellitePasses() },
                 onJumpToPass: (pass: SatellitePass) => { this.jumpToSatellitePass(pass) },
                 onJumpToCometTail: () => { this.jumpToCometBestTail() },
+                onOpenReentrySim: () => { this.openReentryFromSelectedObject() },
                 onSelectComplexMember: (member: StationComplexMember) => { this.searchObject(member.name, '', 'object|Satellite|' + member.id) },
                 onMediaOpen: () => { this.objectInspectorMediaCtl().openObjectInspectorMediaPreview() },
                 onMediaRetry: () => { this.objectInspectorMediaCtl().retryObjectInspectorMedia() },
@@ -13275,6 +13488,7 @@ export struct WindowNativeNode {
                 onLoadPasses: () => { this.objectDetailStore.loadSelectedSatellitePasses() },
                 onJumpToPass: (pass: SatellitePass) => { this.jumpToSatellitePass(pass) },
                 onJumpToCometTail: () => { this.jumpToCometBestTail() },
+                onOpenReentrySim: () => { this.openReentryFromSelectedObject() },
                 onSelectComplexMember: (member: StationComplexMember) => { this.searchObject(member.name, '', 'object|Satellite|' + member.id) },
                 onMediaOpen: () => { this.objectInspectorMediaCtl().openObjectInspectorMediaPreview() },
                 onMediaRetry: () => { this.objectInspectorMediaCtl().retryObjectInspectorMedia() },
@@ -13409,6 +13623,7 @@ export struct WindowNativeNode {
                 onLoadPasses: () => { this.objectDetailStore.loadSelectedSatellitePasses() },
                 onJumpToPass: (pass: SatellitePass) => { this.jumpToSatellitePass(pass) },
                 onJumpToCometTail: () => { this.jumpToCometBestTail() },
+                onOpenReentrySim: () => { this.openReentryFromSelectedObject() },
                 onSelectComplexMember: (member: StationComplexMember) => { this.searchObject(member.name, '', 'object|Satellite|' + member.id) },
                 onMediaOpen: () => { this.objectInspectorMediaCtl().openObjectInspectorMediaPreview() },
                 onMediaRetry: () => { this.objectInspectorMediaCtl().retryObjectInspectorMedia() },
@@ -13827,6 +14042,53 @@ export struct WindowNativeNode {
           .markAnchor({ x: '50%', y: 0 })
           .zIndex(93)
       }
+
+      if (this.reentryPreviewState !== undefined && this.reentryPreviewState.active) {
+        ReentryPlaybackHud({
+          state: this.reentryPreviewState,
+          language: this.i18nLang,
+          vantageLabel: this.reentryVantageLabel,
+          onTogglePlay: () => {
+            const st = this.reentryPreviewState
+            if (!st) return
+            this.updateReentryPlayback(100, !st.playing, st.speed)
+          },
+          onSeek: (tSec: number) => {
+            const st = this.reentryPreviewState
+            if (!st) return
+            this.updateReentryPlayback(tSec, st.playing, st.speed)
+          },
+          onCycleSpeed: () => {
+            const st = this.reentryPreviewState
+            if (!st) return
+            const speeds: number[] = [1, 5, 10, 25]
+            const idx = speeds.findIndex((s: number) => Math.abs(s - st.speed) < 0.5)
+            const nextSpeed = speeds[(idx + 1) % speeds.length]
+            this.updateReentryPlayback(100, st.playing, nextSpeed)
+          },
+          onToggleFollow: () => {
+            const st = this.reentryPreviewState
+            if (!st) return
+            this.updateReentryPlayback(100, st.playing, st.speed, !st.followCapsule)
+          },
+          onOpenGlobe: () => {
+            if (this.reentryActiveSim !== undefined) {
+              this.reentryGlobeOpen = true
+            }
+          },
+          onExit: () => { this.exitReentrySkyReplay() }
+        })
+          .position({ x: '50%', y: '100%' })
+          .markAnchor({ x: '50%', y: '100%' })
+          .translate({ y: -110 })
+          .zIndex(95)
+      }
+
+      Column()
+        .width(0).height(0)
+        .bindContentCover($$this.reentryGlobeOpen, this.reentryGlobeModalBuilder(), {
+          modalTransition: ModalTransition.DEFAULT
+        })
 
       if (this.tools.skyTextureStatusVisible) {
         Row({ space: 8 }) {
@@ -15078,6 +15340,23 @@ export struct WindowNativeNode {
                 }
                 this.refreshState()
               })
+            }
+          },
+          reentrySimHost: {
+            loadCatalog: (onDone: (catalog: ReentryCatalogData | undefined) => void) => {
+              this.commandPort().requestLongRunning('getReentryCatalog', '', (resp: StellariumBridgeResponse) => {
+                const raw = resp as Object as ReentryCatalogData
+                onDone(raw && raw.ok === true ? raw : undefined)
+              }, () => { onDone(undefined) }, undefined, 160)
+            },
+            runSimulation: (req: ReentrySimulationRequest, onDone: (sim: ReentrySimulationData | undefined) => void) => {
+              this.commandPort().requestLongRunning('simulateSpacecraftReentry', JSON.stringify(req), (resp: StellariumBridgeResponse) => {
+                const raw = resp as Object as ReentrySimulationData
+                onDone(raw && raw.ok === true ? raw : undefined)
+              }, () => { onDone(undefined) }, undefined, 160)
+            },
+            previewInSky: (sim: ReentrySimulationData, useBestVantage: boolean) => {
+              this.startReentrySkyReplay(sim, useBestVantage)
             }
           }
         }

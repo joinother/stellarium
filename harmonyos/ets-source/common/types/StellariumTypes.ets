@@ -723,6 +723,9 @@ export interface StellariumBridgeResponse {
   cometTailBestJD?: number
   cometTailBestDate?: string
   cometTailBestFov?: number
+  reentrySpacecraftId?: string
+  reentryLandingSiteId?: string
+  upcomingReturnUtc?: string
   // 富化后的天体详情字段（selectedObjectJson 扩展）
   size?: string
   rise?: string

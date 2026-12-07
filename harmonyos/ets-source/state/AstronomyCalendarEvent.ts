@@ -163,6 +163,13 @@ export interface AstronomyCalendarEvent {
   rocketAzimuthDeg?: number
   rocketTargetOrbit?: string
   rocketBadge?: string
+  // Controlled spacecraft re-entry trajectory & sky fireball replay metadata
+  reentryPresetId?: string
+  reentrySpacecraftId?: string
+  reentryLandingSiteId?: string
+  reentryLandingTimeUtc?: string
+  reentryAscendingPass?: boolean
+  reentryBadge?: string
 }
 
 export interface CalendarNativeEvent {
@@ -218,6 +225,13 @@ export interface CalendarNativeEvent {
   rocketAzimuthDeg?: number
   rocketTargetOrbit?: string
   rocketBadge?: string
+  // Controlled spacecraft re-entry trajectory & sky fireball replay metadata
+  reentryPresetId?: string
+  reentrySpacecraftId?: string
+  reentryLandingSiteId?: string
+  reentryLandingTimeUtc?: string
+  reentryAscendingPass?: boolean
+  reentryBadge?: string
 }
 
 // 44/44 全量流星雨标准中文译名（覆盖内置 MeteorShowers.json 全部流星群，杜绝任何英文残余）

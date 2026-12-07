@@ -19,6 +19,7 @@ import {
   mergeRemoteCalendarEvents
 } from '../state/RemoteCalendarFeed'
 import { RocketCatalogData, RocketLaunchPresetInfo } from '../state/RocketLaunchTypes'
+import { ReentryCatalogData, ReentryMissionPresetInfo } from '../state/SpacecraftReentryTypes'
 import { ROCKET_LAUNCH_FEATURE_ENABLED } from '../common/config/OhosFeatureFlags'
 
 export interface AstronomyCalendarReminderResult extends AstronomyReminderResult {
@@ -46,6 +47,8 @@ export class AstronomyCalendarController {
   private rawSatellitePasses: NativeSatellitePassRecord[] = []
   private rocketPresets: RocketLaunchPresetInfo[] = []
   private rocketCatalogLoaded: boolean = false
+  private reentryPresets: ReentryMissionPresetInfo[] = []
+  private reentryCatalogLoaded: boolean = false
 
   constructor(port: CommandPort, store: AstronomyCalendarStore, hooks: AstronomyCalendarHostHooks) {
     this.port = port
@@ -122,6 +125,33 @@ export class AstronomyCalendarController {
         })
       }
     }
+    if (isEarthCalendarPlanet(this.store.observerPlanet) && this.reentryPresets.length > 0) {
+      const isZh = this.language.toLowerCase().startsWith('zh')
+      for (let i = 0; i < this.reentryPresets.length; i++) {
+        const rp = this.reentryPresets[i]
+        const atMs = Date.parse(rp.landingTimeUtc)
+        if (!Number.isFinite(atMs) || atMs < startRange.start || atMs >= endRange.end) continue
+        const jd = atMs / 86400000.0 + 2440587.5
+        working.push({
+          id: 'reentry:' + rp.id,
+          kind: 'spacecraft-reentry',
+          title: isZh ? rp.titleZh : rp.titleEn,
+          at: atMs,
+          jd: jd,
+          body: isZh ? rp.descriptionZh : rp.descriptionEn,
+          target: rp.landingSiteId,
+          panel: 'calendar',
+          tab: 0,
+          observerPlanet: 'Earth',
+          reentryPresetId: rp.id,
+          reentrySpacecraftId: rp.spacecraftId,
+          reentryLandingSiteId: rp.landingSiteId,
+          reentryLandingTimeUtc: rp.landingTimeUtc,
+          reentryAscendingPass: rp.ascendingPass,
+          reentryBadge: isZh ? rp.badgeZh : rp.badgeEn
+        })
+      }
+    }
     const remoteEntries = this.hooks.remoteEntries !== undefined ? this.hooks.remoteEntries() : []
     if (remoteEntries.length > 0) {
       const filteredRemote = ROCKET_LAUNCH_FEATURE_ENABLED
@@ -183,6 +213,29 @@ export class AstronomyCalendarController {
       }, undefined, 160, (): boolean => this.disposed)
     } catch (_e) {
       this.rocketCatalogLoaded = false
+    }
+  }
+
+  private fetchReentryPresetsIfApplicable(sequence: number, planet: string): void {
+    if (!isEarthCalendarPlanet(planet) || this.reentryCatalogLoaded) return
+    this.reentryCatalogLoaded = true
+    try {
+      this.port.requestLongRunning('getReentryCatalog', '', (resp: StellariumBridgeResponse): void => {
+        if (this.disposed) return
+        const data = resp as Object as ReentryCatalogData
+        if (data && data.ok === true && Array.isArray(data.presets) && data.presets.length > 0) {
+          this.reentryPresets = data.presets
+          if (this.response !== undefined) {
+            this.rebuildFromLoadedResponses()
+          }
+        } else {
+          this.reentryCatalogLoaded = false
+        }
+      }, () => {
+        this.reentryCatalogLoaded = false
+      }, undefined, 160, (): boolean => this.disposed)
+    } catch (_e) {
+      this.reentryCatalogLoaded = false
     }
   }
 
@@ -287,6 +340,7 @@ export class AstronomyCalendarController {
       this.hooks.feedChanged(events.slice())
       this.fetchSatellitePassesIfApplicable(sequence, year, month, planet)
       this.fetchRocketPresetsIfApplicable(sequence, planet)
+      this.fetchReentryPresetsIfApplicable(sequence, planet)
       // 首月就绪后顺滑预载后续 2 个月（已缓存则 0ms 秒出），确保滚动与搜索卡片流持续连贯。
       setTimeout(() => { this.prefetchAheadMonths(sequence, fromCache ? 3 : 2) }, fromCache ? 16 : 90)
     }

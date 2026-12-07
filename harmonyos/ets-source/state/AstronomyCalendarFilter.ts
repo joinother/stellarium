@@ -155,7 +155,7 @@ export function calendarCategoryOfKind(kind: string): CalendarFilterCategory {
   if (kind === 'moon-phase') return 'moon'
   if (kind === 'meteor-peak') return 'meteor'
   if (kind === 'solar-term') return 'solar'
-  if (kind === 'satellite-pass') return 'satellite'
+  if (kind === 'satellite-pass' || kind === 'spacecraft-reentry') return 'satellite'
   if (kind === 'companion-phase') return 'companion'
   if (kind === 'planetary-season') return 'season'
   return 'planet'
@@ -163,7 +163,7 @@ export function calendarCategoryOfKind(kind: string): CalendarFilterCategory {
 
 export function isHighlightCalendarEvent(event: CalendarFilterableEvent): boolean {
   if (event.remoteHighlight === true) return true
-  if (event.kind === 'rocket-launch' || event.kind === 'spaceflight') return true
+  if (event.kind === 'rocket-launch' || event.kind === 'spaceflight' || event.kind === 'spacecraft-reentry') return true
   if (event.kind === 'aurora-alert' || event.kind === 'comet-event' || event.kind === 'comet-alert') return true
   if (event.kind === 'solar-eclipse' || event.kind === 'lunar-eclipse' ||
     event.kind === 'meteor-peak' || event.kind === 'companion-eclipse') return true

@@ -35,6 +35,7 @@
 #include "SolarSystem.hpp"
 #include "precession.h"
 
+#include <QJsonObject>
 #include <QVector3D>
 #include <QMatrix4x4>
 
@@ -52,6 +53,7 @@ StelTextureSP Satellite::hintTexture;
 StelTextureSP Satellite::hintTextures[Satellite::IconCategoryCount];
 QHash<int, Satellite::SatcatEntry> Satellite::satcatMeta;
 QHash<QString, Satellite::LaunchEnrichmentEntry> Satellite::launchEnrichmentMap;
+QJsonArray Satellite::dockingEventsCache;
 bool Satellite::showLabels = true;
 bool Satellite::markerLayerEnabled = false;
 bool Satellite::stationComplexesEnabled = false;
@@ -955,6 +957,63 @@ QVariantMap Satellite::getInfoMap(const StelCore *core) const
 	if (std::isfinite(speedKmS) && speedKmS > 0.0)
 		map.insert("orbital-speed", speedKmS);
 	map.insert("operational-status", getOperationalStatus());
+	if (orbitValid && perigee > 0.0 && perigee < 220.0)
+	{
+		map.insert("orbital-decay-warning", zhUi
+			? QStringLiteral("轨道快速衰减中（近地点 %1 km，预计近期再入大气层）").arg(qRound(perigee))
+			: QStringLiteral("Rapid orbital decay (perigee %1 km, reentry imminent)").arg(qRound(perigee)));
+	}
+	// Expose reentry simulation hook for docked/active crewed & cargo visiting spacecraft
+	{
+		const QString upperName = name.trimmed().toUpper();
+		QString reentryScId;
+		QString reentrySiteId;
+		if (upperName.startsWith(QLatin1String("SHENZHOU")))
+		{
+			reentryScId = QStringLiteral("shenzhou");
+			reentrySiteId = QStringLiteral("dongfeng");
+		}
+		else if (upperName.startsWith(QLatin1String("TIANZHOU")))
+		{
+			reentryScId = QStringLiteral("tianzhou");
+			reentrySiteId = QStringLiteral("nemo_point");
+		}
+		else if (upperName.contains(QLatin1String("CREW DRAGON")) || upperName.startsWith(QLatin1String("DRAGON")))
+		{
+			reentryScId = QStringLiteral("crew_dragon");
+			reentrySiteId = QStringLiteral("florida_atlantic");
+		}
+		else if (upperName.startsWith(QLatin1String("SOYUZ")))
+		{
+			reentryScId = QStringLiteral("soyuz");
+			reentrySiteId = QStringLiteral("zhezkazgan");
+		}
+		if (!reentryScId.isEmpty())
+		{
+			map.insert("reentry-spacecraft-id", reentryScId);
+			map.insert("reentry-landing-site-id", reentrySiteId);
+			// Check live dockingEventsCache for a scheduled departure/landing time
+			const QString normSelf = upperName.simplified().remove(QLatin1Char('-')).remove(QLatin1Char(' '));
+			for (const QJsonValue& v : std::as_const(dockingEventsCache))
+			{
+				const QJsonObject ev = v.toObject();
+				const QString evName = ev.value(QStringLiteral("spacecraftName")).toString().toUpper().simplified().remove(QLatin1Char('-')).remove(QLatin1Char(' '));
+				if (!evName.isEmpty() && (normSelf.startsWith(evName) || evName.startsWith(normSelf)))
+				{
+					const QString landingUtc = ev.value(QStringLiteral("landingUtc")).toString().trimmed();
+					const QString depUtc = ev.value(QStringLiteral("departureUtc")).toString().trimmed();
+					if (!landingUtc.isEmpty())
+						map.insert("upcoming-return-utc", landingUtc);
+					else if (!depUtc.isEmpty())
+						map.insert("upcoming-return-utc", depUtc);
+					const QString siteOverride = ev.value(QStringLiteral("landingSiteId")).toString().trimmed();
+					if (!siteOverride.isEmpty())
+						map.insert("reentry-landing-site-id", siteOverride);
+					break;
+				}
+			}
+		}
+	}
 	if (!orbitValid) return map;
 	if (initialized && orbitValid && std::isfinite(range) && range > 0.0)
 		map.insert("range", range);

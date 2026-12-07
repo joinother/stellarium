@@ -117,6 +117,7 @@ export struct CompactShell {
   onLoadPasses: () => void = () => {}
   onJumpToPass: (pass: SatellitePass) => void = () => {}
   onJumpToCometTail: () => void = () => {}
+  onOpenReentrySim: () => void = () => {}
   onSelectComplexMember: (member: StationComplexMember) => void = () => {}
   onMediaOpen: () => void = () => {}
   onMediaRetry: () => void = () => {}
@@ -265,6 +266,7 @@ export struct CompactShell {
             onLoadPasses: () => { this.onLoadPasses() },
             onJumpToPass: (pass: SatellitePass) => { this.onJumpToPass(pass) },
             onJumpToCometTail: () => { this.onJumpToCometTail() },
+            onOpenReentrySim: () => { this.onOpenReentrySim() },
             onSelectComplexMember: (member: StationComplexMember) => { this.onSelectComplexMember(member) },
             onMediaOpen: () => { this.onMediaOpen() },
             onMediaRetry: () => { this.onMediaRetry() },

@@ -21,6 +21,7 @@
 #define SATELLITE_HPP
 
 #include <QDateTime>
+#include <QJsonArray>
 #include <QList>
 #include <QSharedPointer>
 #include <QString>
@@ -229,6 +230,7 @@ public:
 
 	static QHash<int, SatcatEntry> satcatMeta;
 	static QHash<QString, LaunchEnrichmentEntry> launchEnrichmentMap;
+	static QJsonArray dockingEventsCache;
 	static QString localizedOwnerName(const QString& code, bool zh, bool shortForm = false);
 	static QString localizedLaunchSiteName(const QString& code, bool zh);
 

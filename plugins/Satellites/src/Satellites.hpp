@@ -431,6 +431,7 @@ public:
 	void loadExtraData();
 	void loadSatcatMeta();
 	void loadLaunchEnrichment();
+	void loadDockingEvents();
 	void refreshOnlineMetadata(bool force = false);
 
 	QList<CommLink> getCommunicationData(const QString& id);

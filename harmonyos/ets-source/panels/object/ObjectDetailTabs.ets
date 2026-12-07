@@ -146,6 +146,7 @@ export struct ObjectDetailDataTab {
   onLoadPasses: () => void = () => {}
   onJumpToPass: (pass: SatellitePass) => void = () => {}
   onJumpToCometTail: () => void = () => {}
+  onOpenReentrySim: () => void = () => {}
   onSelectComplexMember: (member: StationComplexMember) => void = () => {}
   onMediaOpen: () => void = () => {}
   onMediaRetry: () => void = () => {}
@@ -156,6 +157,41 @@ export struct ObjectDetailDataTab {
 
   build() {
     Column({ space: 8 }) {
+            if (this.store.selectedReentrySpacecraftId.length > 0) {
+              Row({ space: 8 }) {
+                Column({ space: 2 }) {
+                  Text(this.store.selectedUpcomingReturnUtc.length > 0
+                    ? ('即将返航再入 · ' + this.store.selectedUpcomingReturnUtc.slice(0, 10))
+                    : '返航弹道与天穹火流星预演')
+                    .fontSize(objectDetailFontSize(12, this.readableUi))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor('#FFD57E')
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text('查看 3D 返回弹道地图，并在星图复刻火流星划过')
+                    .fontSize(objectDetailFontSize(11, this.readableUi))
+                    .fontColor(this.c.sub)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+                Button('看弹道')
+                  .fontSize(12)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor('#0C1320')
+                  .backgroundColor('#FFBF47')
+                  .borderRadius(UI_RADIUS_CONTROL)
+                  .height(32)
+                  .padding({ left: 12, right: 12 })
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+                  .onClick(() => { this.onOpenReentrySim() })
+              }
+                .width('100%')
+                .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+                .backgroundColor(this.c.soft)
+                .border({ width: 0.8, color: 'rgba(255, 191, 71, 0.35)' })
+                .borderRadius(UI_RADIUS_CONTROL)
+                .alignItems(VerticalAlign.Center)
+            }
             if (this.store.selectedCometTailBestJD > 0 && this.store.selectedCometTailBestDate.length > 0) {
               Row({ space: 8 }) {
                 Column({ space: 2 }) {

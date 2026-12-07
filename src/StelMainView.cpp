@@ -5184,6 +5184,15 @@ QJsonObject selectedObjectJson(StelCore* core = nullptr, bool includeDetails = f
 				appendPositiveNumber(QStringLiteral("apogeeAltitude"), QStringLiteral("satellite"), QStringLiteral("apogee-altitude"), 0, QStringLiteral(" km"));
 				appendPositiveNumber(QStringLiteral("sunReflectionAngle"), QStringLiteral("satellite"), QStringLiteral("sun-reflection-angle"), 2, QStringLiteral("°"));
 				appendText(QStringLiteral("operationalStatus"), QStringLiteral("satellite"), QStringLiteral("operational-status"));
+				appendText(QStringLiteral("orbitalDecayWarning"), QStringLiteral("satellite"), QStringLiteral("orbital-decay-warning"));
+				appendText(QStringLiteral("upcomingReturnUtc"), QStringLiteral("satellite"), QStringLiteral("upcoming-return-utc"));
+				if (m.contains(QStringLiteral("reentry-spacecraft-id")))
+				{
+					result[QStringLiteral("reentrySpacecraftId")] = m.value(QStringLiteral("reentry-spacecraft-id")).toString();
+					result[QStringLiteral("reentryLandingSiteId")] = m.value(QStringLiteral("reentry-landing-site-id")).toString();
+					if (m.contains(QStringLiteral("upcoming-return-utc")))
+						result[QStringLiteral("upcomingReturnUtc")] = m.value(QStringLiteral("upcoming-return-utc")).toString();
+				}
 				appendLocalizedText(QStringLiteral("visibility"), QStringLiteral("satellite"), QStringLiteral("visibility"));
 				if (m.contains(QStringLiteral("tle-age-days")))
 				{
@@ -22313,6 +22322,112 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				rlm->setPreviewFramingFocalMm(jo.value(QStringLiteral("focalMm")).toInt(0));
 			}
 			result = rlm->getPreviewStateJson();
+			result["ok"] = true;
+			return result;
+		}
+		if (commandName == "getReentryCatalog")
+		{
+			return RocketLaunchMgr::reentryCatalogToJson(Satellite::dockingEventsCache);
+		}
+		if (commandName == "simulateSpacecraftReentry")
+		{
+			StelCore* core = StelApp::getInstance().getCore();
+			const QJsonDocument doc = QJsonDocument::fromJson(arg.toUtf8());
+			QJsonObject jo = doc.isObject() ? doc.object() : QJsonObject();
+			const StelLocation loc = core ? core->getCurrentLocation() : StelLocation();
+			double obsLat = jo.contains(QStringLiteral("observerLatDeg")) ? jo.value(QStringLiteral("observerLatDeg")).toDouble() : static_cast<double>(loc.getLatitude());
+			double obsLon = jo.contains(QStringLiteral("observerLonDeg")) ? jo.value(QStringLiteral("observerLonDeg")).toDouble() : static_cast<double>(loc.getLongitude());
+			double obsAlt = jo.contains(QStringLiteral("observerAltM")) ? jo.value(QStringLiteral("observerAltM")).toDouble() : static_cast<double>(loc.altitude);
+			const bool includeFullTrack = jo.value(QStringLiteral("includeFullTrack")).toBool(true);
+
+			// Inject live CSS / ISS orbital inclination from Satellites module so reentry ground track matches live orbit!
+			if (!jo.contains(QStringLiteral("liveInclinationDeg")))
+			{
+				if (Satellites* satMod = GETSTELMODULE(Satellites))
+				{
+					const QString scId = jo.value(QStringLiteral("spacecraftId")).toString().trimmed();
+					const QString presetId = jo.value(QStringLiteral("presetId")).toString().trimmed();
+					const bool isCss = (scId == QLatin1String("shenzhou") || scId == QLatin1String("tianzhou")
+						|| presetId.contains(QLatin1String("shenzhou")) || presetId.contains(QLatin1String("tianzhou")));
+					const SatelliteP stationSat = satMod->getById(isCss ? QStringLiteral("48274") : QStringLiteral("25544"));
+					if (stationSat && stationSat->isOrbitValid())
+					{
+						const QVariantMap sm = stationSat->getInfoMap(core);
+						const double inc = sm.value(QStringLiteral("inclination")).toDouble();
+						if (inc > 5.0 && inc < 98.0)
+							jo["liveInclinationDeg"] = inc;
+					}
+				}
+			}
+
+			LandscapeMgr* landscapeMgr = GETSTELMODULE(LandscapeMgr);
+			std::function<double(double)> horizonLookup = nullptr;
+			if (!jo.contains(QStringLiteral("observerLatDeg")) && landscapeMgr && landscapeMgr->getFlagLandscape())
+			{
+				horizonLookup = [landscapeMgr](double azDeg) -> double {
+					if (landscapeMgr->getLandscapeOpacity(static_cast<float>(azDeg), 0.0f) < 0.5f)
+						return 0.0;
+					double lo = 0.0, hi = 45.0;
+					for (int iter = 0; iter < 8; ++iter)
+					{
+						const double mid = 0.5 * (lo + hi);
+						if (landscapeMgr->getLandscapeOpacity(static_cast<float>(azDeg), static_cast<float>(mid)) >= 0.5f)
+							lo = mid;
+						else
+							hi = mid;
+					}
+					return lo;
+				};
+			}
+
+			const ReentrySimulationResult sim = RocketLaunchMgr::simulateReentry(jo, obsLat, obsLon, obsAlt, horizonLookup);
+			if (jo.value(QStringLiteral("activatePreview")).toBool(false))
+			{
+				if (StelObjectMgr* objMgr = GETSTELMODULE(StelObjectMgr))
+					objMgr->unSelect();
+				if (core && core->getMovementMgr())
+				{
+					core->getMovementMgr()->setFlagTracking(false);
+					core->getMovementMgr()->cancelAutoMove();
+				}
+				if (RocketLaunchMgr* rlm = GETSTELMODULE(RocketLaunchMgr))
+				{
+					const double startT = jo.contains(QStringLiteral("startTimeSec"))
+						? jo.value(QStringLiteral("startTimeSec")).toDouble(-680.0)
+						: std::max(sim.trajectory.first().tSec, sim.peakPlasmaSec - 45.0);
+					rlm->setActiveReentryPreview(
+						sim,
+						startT,
+						jo.value(QStringLiteral("autoPlay")).toBool(true),
+						jo.value(QStringLiteral("speed")).toDouble(10.0),
+						jo.value(QStringLiteral("followCapsule")).toBool(false));
+				}
+			}
+			return RocketLaunchMgr::reentrySimulationToJson(sim, includeFullTrack);
+		}
+		if (commandName == "setReentryPreview")
+		{
+			RocketLaunchMgr* rlm = GETSTELMODULE(RocketLaunchMgr);
+			if (!rlm) { result["error"] = "RocketLaunchMgr not found"; return result; }
+			const QJsonDocument doc = QJsonDocument::fromJson(arg.toUtf8());
+			const QJsonObject jo = doc.isObject() ? doc.object() : QJsonObject();
+			const QString action = jo.value(QStringLiteral("action")).toString().trimmed();
+			if (action == QLatin1String("clear"))
+			{
+				rlm->clearActiveReentryPreview();
+			}
+			else if (action == QLatin1String("playback"))
+			{
+				const int followTri = jo.contains(QStringLiteral("followCapsule"))
+					? (jo.value(QStringLiteral("followCapsule")).toBool(false) ? 1 : 0)
+					: -1;
+				rlm->setReentryPreviewPlayback(
+					jo.contains(QStringLiteral("timeSec")) ? jo.value(QStringLiteral("timeSec")).toDouble(100.0) : 100.0,
+					jo.value(QStringLiteral("playing")).toBool(false),
+					jo.value(QStringLiteral("speed")).toDouble(-1.0),
+					followTri);
+			}
+			result = rlm->getReentryPreviewStateJson();
 			result["ok"] = true;
 			return result;
 		}

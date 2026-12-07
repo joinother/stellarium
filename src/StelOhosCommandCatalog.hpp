@@ -60,6 +60,7 @@ inline QStringList names()
 			"getCalendarsData,setCalendarSetting,getMinorBodies,importMinorBodies,"
 			"getPlanetaryNomenclature,flyToNomenclature,setNomenclatureSetting,"
 			"getRocketLaunchCatalog,parseRocketNotam,simulateRocketLaunch,setRocketLaunchPreview,"
+			"getReentryCatalog,simulateSpacecraftReentry,setReentryPreview,"
 			"beginStartupAnimation,replayStartupAnimation,skipStartupAnimation,getStartupAnimationState,getStartupSkyTargets").split(',');
 }
 

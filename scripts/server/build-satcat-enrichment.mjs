@@ -14,7 +14,7 @@ import { gzipSync } from 'node:zlib';
 
 const CELESTRAK_SATCAT_URL = 'https://celestrak.org/pub/satcat.csv';
 const LL2_PREVIOUS_URL = 'https://ll.thespacedevs.com/2.2.0/launch/previous/?limit=80&mode=list';
-const LL2_UPCOMING_URL = 'https://ll.thespacedevs.com/2.2.0/launch/upcoming/?limit=20&mode=list';
+const LL2_DOCKING_URL = 'https://ll.thespacedevs.com/2.2.0/docking_event/?limit=24&ordering=-docking';
 
 const args = process.argv.slice(2);
 const rootIdx = args.indexOf('--root');
@@ -23,6 +23,8 @@ const FORCE = args.includes('--force');
 const SAT_DIR = join(ROOT, 'v1', 'catalogs', 'satellites');
 const SATCAT_OUT = join(SAT_DIR, 'satcat_meta.dat');
 const ENRICH_OUT = join(SAT_DIR, 'launch_enrichment.json');
+const DOCKING_OUT = join(SAT_DIR, 'docking_events.json');
+const OVERRIDES_IN = '/opt/tle-mirror/reentry_overrides.json';
 const META_MANIFEST_OUT = join(SAT_DIR, 'meta_manifest.json');
 const MAX_AGE_MS = 6 * 3600 * 1000;
 
@@ -326,13 +328,122 @@ async function buildLaunchEnrichment() {
   return { count: payload.count, bytes: jsonBytes.length };
 }
 
+function classifyDockingVehicle(name = '') {
+  const s = name.toLowerCase();
+  if (s.includes('shenzhou')) return { spacecraftId: 'shenzhou', landingSiteId: 'dongfeng', deorbitHours: 8.5, crewed: true };
+  if (s.includes('tianzhou')) return { spacecraftId: 'tianzhou', landingSiteId: 'nemo_point', deorbitHours: 48.0, crewed: false };
+  if (s.includes('crew dragon') || s.includes('dragon')) return { spacecraftId: 'crew_dragon', landingSiteId: 'florida_atlantic', deorbitHours: 16.0, crewed: s.includes('crew') };
+  if (s.includes('soyuz')) return { spacecraftId: 'soyuz', landingSiteId: 'zhezkazgan', deorbitHours: 3.4, crewed: true };
+  if (s.includes('progress') || s.includes('cygnus') || s.includes('htv')) return { spacecraftId: 'tianzhou', landingSiteId: 'nemo_point', deorbitHours: 4.0, crewed: false };
+  return { spacecraftId: 'shenzhou', landingSiteId: 'dongfeng', deorbitHours: 6.0, crewed: false };
+}
+
+function localizeSpacecraftZh(name = '') {
+  const trimmed = name.trim();
+  let m;
+  if ((m = trimmed.match(/^Shenzhou[- ]?(\d+)/i))) return `神舟-${m[1]} 载人飞船`;
+  if ((m = trimmed.match(/^Tianzhou[- ]?(\d+)/i))) return `天舟-${m[1]} 货运飞船`;
+  if ((m = trimmed.match(/^Soyuz\s+MS[- ]?(\d+)/i))) return `联盟号 MS-${m[1]} 载人飞船`;
+  if ((m = trimmed.match(/^Progress\s+MS[- ]?(\d+)/i))) return `进步号 MS-${m[1]} 货运飞船`;
+  if (/^Crew Dragon/i.test(trimmed)) return trimmed.replace(/^Crew Dragon/i, '载人龙飞船');
+  if (/^Cargo Dragon/i.test(trimmed)) return trimmed.replace(/^Cargo Dragon/i, '货运龙飞船');
+  if (/^Cygnus/i.test(trimmed)) return trimmed.replace(/^Cygnus\s*(CRS[- ]?)?/i, '天鹅座货运飞船 ');
+  return trimmed;
+}
+
+async function buildDockingEvents() {
+  if (await isFresh(DOCKING_OUT, MAX_AGE_MS)) {
+    console.log('[docking-events] fresh (<6h), skipping LL2 fetch');
+    return { skipped: true };
+  }
+
+  let items = [];
+  try {
+    // Gentle pause so consecutive LL2 requests never trip burst rate limits
+    await new Promise(r => setTimeout(r, 2200));
+    const raw = await fetchWithTimeout(LL2_DOCKING_URL, 30000);
+    const doc = JSON.parse(raw);
+    const results = Array.isArray(doc.results) ? doc.results : [];
+    for (const r of results) {
+      const fv = r.flight_vehicle && typeof r.flight_vehicle === 'object' ? r.flight_vehicle : {};
+      const sc = fv.spacecraft && typeof fv.spacecraft === 'object' ? fv.spacecraft : {};
+      const nameEn = String(sc.name || '').trim();
+      if (!nameEn) continue;
+      const destRaw = String(fv.destination || (r.space_station_target && r.space_station_target.name) || '').trim();
+      const isCss = /tiangong|css|tianhe/i.test(destRaw) || /shenzhou|tianzhou/i.test(nameEn);
+      const cls = classifyDockingVehicle(nameEn);
+      const dockingUtc = r.docking ? String(r.docking) : '';
+      const departureUtc = r.departure ? String(r.departure) : '';
+      let landingUtc = '';
+      if (departureUtc) {
+        const depMs = Date.parse(departureUtc);
+        if (Number.isFinite(depMs)) {
+          landingUtc = new Date(depMs + cls.deorbitHours * 3600 * 1000).toISOString();
+        }
+      }
+      items.push({
+        id: `ll2_dock_${r.id}`,
+        spacecraftName: nameEn,
+        spacecraftNameZh: localizeSpacecraftZh(nameEn),
+        spacecraftId: cls.spacecraftId,
+        crewed: cls.crewed,
+        stationCode: isCss ? 'CSS' : 'ISS',
+        stationNameZh: isCss ? '天宫空间站' : '国际空间站',
+        port: String((r.docking_location && r.docking_location.name) || ''),
+        dockingUtc,
+        departureUtc,
+        landingUtc,
+        landingSiteId: cls.landingSiteId,
+        docked: !departureUtc || Date.parse(departureUtc) > Date.now(),
+        source: 'll2'
+      });
+    }
+  } catch (err) {
+    console.warn(`[docking-events] warn fetching LL2: ${err.message}`);
+  }
+
+  // Merge optional curated official reentry overrides (/opt/tle-mirror/reentry_overrides.json)
+  try {
+    const ovRaw = await readFile(OVERRIDES_IN, 'utf8');
+    const ov = JSON.parse(ovRaw);
+    if (Array.isArray(ov)) {
+      for (const entry of ov) {
+        if (!entry || !entry.id) continue;
+        const idx = items.findIndex(x => x.id === entry.id || (entry.spacecraftName && x.spacecraftName.toLowerCase() === String(entry.spacecraftName).toLowerCase()));
+        if (idx >= 0) items[idx] = { ...items[idx], ...entry, source: 'official_override' };
+        else items.unshift({ ...entry, source: 'official_override' });
+      }
+    }
+  } catch { /* optional file */ }
+
+  if (items.length === 0) {
+    console.warn('[docking-events] 0 entries fetched; keeping existing file untouched');
+    return { skipped: true, count: 0 };
+  }
+
+  const payload = {
+    schemaVersion: 1,
+    generatedAt: new Date().toISOString(),
+    count: items.length,
+    events: items
+  };
+  const jsonBytes = Buffer.from(JSON.stringify(payload), 'utf8');
+  await atomicWrite(DOCKING_OUT, jsonBytes);
+  console.log(`[docking-events] wrote ${payload.count} events (${(jsonBytes.length / 1024).toFixed(1)} KB)`);
+  return { count: payload.count, bytes: jsonBytes.length };
+}
+
 async function writeMetaManifest() {
   const files = {};
-  for (const [key, path] of [['satcat_meta', SATCAT_OUT], ['launch_enrichment', ENRICH_OUT]]) {
+  for (const [key, fname, path] of [
+    ['satcat_meta', 'satcat_meta.dat', SATCAT_OUT],
+    ['launch_enrichment', 'launch_enrichment.json', ENRICH_OUT],
+    ['docking_events', 'docking_events.json', DOCKING_OUT]
+  ]) {
     try {
       const buf = await readFile(path);
       files[key] = {
-        path: `/v1/catalogs/satellites/${key === 'satcat_meta' ? 'satcat_meta.dat' : 'launch_enrichment.json'}`,
+        path: `/v1/catalogs/satellites/${fname}`,
         bytes: buf.length,
         sha256: createHash('sha256').update(buf).digest('hex')
       };
@@ -357,6 +468,11 @@ async function main() {
     await buildLaunchEnrichment();
   } catch (err) {
     console.error(`[launch-enrichment] ERROR: ${err.message}`);
+  }
+  try {
+    await buildDockingEvents();
+  } catch (err) {
+    console.error(`[docking-events] ERROR: ${err.message}`);
   }
   await writeMetaManifest();
 }

@@ -240,6 +240,156 @@ struct RocketSimulationResult
 	QVector<QPair<double, double>> horizonProfile; // (azDeg, horizonAltDeg)
 };
 
+// ---------------------------------------------------------------------------
+// Crewed / Cargo Spacecraft Controlled Re-entry Simulation & Sky Fireball Preview
+// ---------------------------------------------------------------------------
+struct ReentryLandingSite
+{
+	QString id;
+	QString nameZh;
+	QString nameEn;
+	QString regionZh;
+	QString regionEn;
+	double latDeg = 0.0;
+	double lonDeg = 0.0;
+	double altM = 0.0;
+	bool isOcean = false;
+	// Recommended nearby stargazing city/vantage for optimal fireball viewing
+	QString bestVantageNameZh;
+	QString bestVantageNameEn;
+	double bestVantageLatDeg = 0.0;
+	double bestVantageLonDeg = 0.0;
+};
+
+struct ReentrySpacecraftSpec
+{
+	QString id; // shenzhou | crew_dragon | soyuz | tianzhou
+	QString nameZh;
+	QString nameEn;
+	QString stationCode; // CSS | ISS
+	QString stationNoradId; // 48274 | 25544
+	double defaultInclinationDeg = 41.47;
+	double deorbitAltKm = 388.0;
+	bool hasCompanionBreakup = true;
+	QString companionNameZh;
+	QString companionNameEn;
+	QString summaryZh;
+	QString summaryEn;
+};
+
+struct ReentryMissionPreset
+{
+	QString id;
+	QString titleZh;
+	QString titleEn;
+	QString badgeZh;
+	QString badgeEn;
+	QString spacecraftId;
+	QString landingSiteId;
+	QString landingTimeUtc; // ISO-8601 UTC touchdown/splashdown time
+	bool ascendingPass = true; // true: SW->NE, false: NW->SE
+	bool isLiveFeed = false;
+	QString spacecraftDisplayName;
+	QString descriptionZh;
+	QString descriptionEn;
+};
+
+struct ReentryTrajectorySample
+{
+	double tSec = 0.0;         // <= 0 (seconds relative to touchdown, e.g. -2700 .. 0)
+	QString phase;             // deorbit | entry | plasma | chute | landed
+	double latDeg = 0.0;
+	double lonDeg = 0.0;
+	double altKm = 0.0;
+	double speedKmS = 0.0;
+	double groundDistKm = 0.0; // remaining distance to landing site
+	double plasmaIntensity = 0.0; // 0..1 normalized aeroheating luminance
+	// Observer-relative geometry
+	double azDeg = 0.0;        // compass azimuth: 0=N, 90=E, 180=S, 270=W
+	double altDeg = -90.0;
+	double rangeKm = 0.0;
+	double horizonAltDeg = 0.0;
+	bool aboveHorizon = false;
+	double visualMag = 99.0;
+	// Optional companion service-module breakup body (Shenzhou / Soyuz / Tianzhou)
+	bool hasCompanion = false;
+	double compLatDeg = 0.0;
+	double compLonDeg = 0.0;
+	double compAltKm = 0.0;
+	double compAzDeg = 0.0;
+	double compAltDeg = -90.0;
+	double compIntensity = 0.0;
+};
+
+struct ReentryFlightEvent
+{
+	QString code; // DEORBIT_BURN | SM_SEP | ENTRY_INTERFACE | BLACKOUT_START | PEAK_PLASMA | BLACKOUT_END | MAIN_CHUTE | TOUCHDOWN | FIRST_VISIBLE | MAX_ALT | LOST_VISIBLE
+	QString labelZh;
+	QString labelEn;
+	double tSec = 0.0;
+	double latDeg = 0.0;
+	double lonDeg = 0.0;
+	double altKm = 0.0;
+	double speedKmS = 0.0;
+	double azDeg = 0.0;
+	double altDeg = -90.0;
+	double rangeKm = 0.0;
+};
+
+struct ReentrySimulationResult
+{
+	bool ok = false;
+	QString error;
+	QString simulationId;
+	QString titleZh;
+	QString titleEn;
+	QString landingTimeUtc;
+	double landingJd = 0.0;
+	double timeOffsetMin = 0.0;
+	double inclinationDeg = 41.47;
+	double approachHeadingDeg = 85.0; // compass heading at landing site
+	bool ascendingPass = true;
+	double computeMs = 0.0;
+	ReentryLandingSite landingSite;
+	ReentrySpacecraftSpec spacecraft;
+
+	double observerLatDeg = 0.0;
+	double observerLonDeg = 0.0;
+	double observerAltM = 0.0;
+	double observerSunAltDeg = 0.0;
+	double observerSunAzDeg = 0.0;
+	QString twilightStage; // daylight | civil | nautical | astronomical | night
+	double distanceToLandingKm = 0.0;
+	double minDistanceToPlasmaKm = 99999.0;
+
+	// Visibility summary
+	bool visibleFromObserver = false;
+	bool plasmaVisibleFromObserver = false;
+	double firstVisibleSec = 1.0;
+	double lastVisibleSec = 1.0;
+	double maxAltDeg = -90.0;
+	double maxAltSec = -600.0;
+	double maxAltAzDeg = 0.0;
+	double peakPlasmaSec = -620.0;
+	double peakPlasmaAltKm = 58.0;
+	double peakPlasmaLatDeg = 0.0;
+	double peakPlasmaLonDeg = 0.0;
+	double peakPlasmaAzDeg = 0.0;
+	double peakPlasmaAltDeg = -90.0;
+	double peakVisualMag = 99.0;
+	int viewingScore = 0; // 0..100
+	QString viewingGrade; // excellent | good | fair | distant | invisible
+	QString viewingGradeZh;
+	QString viewingGradeEn;
+	QString viewingAdviceZh;
+	QString viewingAdviceEn;
+
+	QVector<ReentryTrajectorySample> trajectory;
+	QVector<ReentryFlightEvent> events;
+	QVector<QPair<double, double>> visibilityCorridor; // (latDeg, lonDeg) polygon ~650km around plasma corridor
+	QVector<QPair<double, double>> horizonProfile;
+};
+
 class RocketLaunchMgr : public StelModule
 {
 	Q_OBJECT
@@ -258,6 +408,19 @@ public:
 	static const QVector<RocketVehicleSpec>& vehicles();
 	static const QVector<RocketLaunchPreset>& presets();
 	static QJsonObject catalogToJson();
+
+	//! Spacecraft controlled re-entry catalog & simulator
+	static const QVector<ReentryLandingSite>& reentryLandingSites();
+	static const QVector<ReentrySpacecraftSpec>& reentrySpacecraftSpecs();
+	static const QVector<ReentryMissionPreset>& reentryPresets();
+	static QJsonObject reentryCatalogToJson(const QJsonArray& liveDockingEvents = QJsonArray());
+	static ReentrySimulationResult simulateReentry(
+		const QJsonObject& request,
+		double observerLatDeg,
+		double observerLonDeg,
+		double observerAltM,
+		const std::function<double(double)>& horizonLookupDeg = nullptr);
+	static QJsonObject reentrySimulationToJson(const ReentrySimulationResult& sim, bool includeFullTrack = true);
 
 	//! Parse standard ICAO NOTAM text (Q-line circle + E-line polygon + B/C timestamps)
 	static RocketNotamZone parseNotamText(const QString& text, double padLatDeg = 0.0, double padLonDeg = 0.0, bool hasPad = false);
@@ -280,13 +443,31 @@ public:
 	void setPreviewFramingFocalMm(int focalMm);
 	QJsonObject getPreviewStateJson() const;
 
+	//! Live spacecraft re-entry sky fireball preview state
+	void setActiveReentryPreview(const ReentrySimulationResult& sim, double playbackTimeSec = -860.0, bool playing = true, double speed = 8.0, bool followCapsule = false);
+	void clearActiveReentryPreview();
+	bool hasActiveReentryPreview() const { return reentryPreviewActive; }
+	void setReentryPreviewPlayback(double playbackTimeSec, bool playing, double speed, int followCapsuleTri = -1);
+	QJsonObject getReentryPreviewStateJson() const;
+
 private:
+	void drawReentryPreview(StelCore* core);
+
 	bool previewActive = false;
 	bool previewPlaying = false;
 	double previewTimeSec = 0.0;
 	double previewSpeed = 1.0;
 	int previewFocalMm = 0; // 0 = off
 	RocketSimulationResult activePreview;
+
+	bool reentryPreviewActive = false;
+	bool reentryPreviewPlaying = false;
+	bool reentryFollowCapsule = false;
+	double reentryPreviewTimeSec = -860.0;
+	double reentryPreviewSpeed = 8.0;
+	double reentryLoopStartSec = -940.0;
+	double reentryLoopEndSec = -380.0;
+	ReentrySimulationResult activeReentryPreview;
 };
 
 #endif // ROCKETLAUNCHMGR_HPP
