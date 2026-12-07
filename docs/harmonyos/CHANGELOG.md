@@ -4,7 +4,7 @@
 
 - **修改文件：** `scripts/test-ohos-quick-red-light.mjs`、`docs/harmonyos/research/ARKTS-PAGES-REFACTOR-PLAN.md`、`docs/harmonyos/CHANGELOG.md`。
 - **修改内容：** 红光用例改读 `RedLightController` 的窗口串行链/32ms 合并与宿主 `dispose()` 入口；回填 §17.8 最终进度与宿主行数。确认 P0–P7 各片均有构建、相关单测与 UI 契约记录。
-- **度量结果：** 宿主 `MainWindowNativeNode.ets` 15,543 → **13,237 行（−2,306，−14.8%）**；`CatalogStore` 701 → 217 行，`SkyCultureSettingsStore` 700 → 545 行；新增 5 个功能控制器（落地/星表/悬停/快捷面板/红光）、2 个端口、4 个纯函数 derive 模块。`panelContent()` 从 1,210 行单链拆为 7 个功能组 builder。
+- **度量结果：** 宿主 `MainWindowNativeNode.ets` 15,543 → **13,243 行（−2,300，−14.8%）**；`CatalogStore` 701 → 217 行，`SkyCultureSettingsStore` 700 → 545 行；新增 5 个功能控制器（落地/星表/悬停/快捷面板/红光）、2 个端口、4 个纯函数 derive 模块。`panelContent()` 从 1,210 行单链拆为 7 个功能组 builder。
 - **验证结果：** 本轮触及的 13 个脚本全部通过（calendar-landing 6/6、observing-list、observing-share-controller、location-map-outbound、oculars、skyculture-text、satellite-pass 6/6、star-catalog 4/4、sky-hover 1/1、quick-panel 4/4、red-light 3/3、quick-red-light 6/6、panel-builders 2/2）；`check-ohos-ui-contract.mjs` 通过（180 锚点）；ArkTS `BUILD SUCCESSFUL`。全量 120 个 OHOS 脚本中 48 个仍为既有测试环境/路径/TS 直接导入/设备参数类失败，未在本轮改动范围内逐一修复；`test-ohos-skyculture-refresh` 的 1 项 `StellariumResourceBootstrap` 失败保留。
 - **真机回归：** HAP 已安装到 `192.168.1.4:36717`，但设备锁屏且开发者模式禁止自动解锁，`aa start` 返回 10106102，未能执行启动/面板冒烟；解锁后需补跑 `getAppState` / `getObservingListState` / `openUiPanel observing/layers/place` / `getSkyCultureState` / `getLocationMapState` 与 `hilog -T ArkTS` 检查。
 
@@ -14,7 +14,7 @@
 - **修改内容：** 1,210 行的 `panelContent()` 单链拆为 7 个宿主 `@Builder`：主入口/时间地点图层/快捷搜索设置/日历天文/仪器/星空文化工具/其余面板；`panelContent()` 只按固定顺序调用 7 个 builder，面板分支内容、顺序与 `.id()` 锚点不变。
 - **修改原因：** §17 P7.1：降低单个 `@Builder` 体积，后续加面板时按组落位；`build()` 的根 Stack/overlay 顺序仍保持单入口，避免渲染顺序回归。
 - **构建结果：** ArkTS `BUILD SUCCESSFUL`（56 s）。
-- **验证结果：** 新增 `test-ohos-panel-builders.mjs` 2/2（只含 builder 分发、40 个面板路由仍在）；`check-ohos-ui-contract.mjs` 通过（180 锚点）。宿主 13,202 → 13,237 行（+7 builder 包装/分发，方法体 1,210 → 7 组）。真机仍锁屏，P7.2 设备回归未执行。
+- **验证结果：** 新增 `test-ohos-panel-builders.mjs` 2/2（只含 builder 分发、40 个面板路由仍在）；`check-ohos-ui-contract.mjs` 通过（180 锚点）。宿主 13,202 → 13,243 行（+41 行 builder 包装/分发与分支闭合，方法体 1,210 → 7 组）。真机仍锁屏，P7.2 设备回归未执行。
 
 ## [2026-12-08] 红光窗口亮度链并入 RedLightController（§17 P6.3）
 
