@@ -654,6 +654,8 @@ export struct WindowNativeNode {
   @State private panelTouching: boolean = false
   // 全屏地图是页面级覆盖层；放在宿主根 Stack 才能盖住浮动面板和 Dock。
   @State private locationMapFullscreen: boolean = false
+  // 本次全屏地图会话是否至少选过一个点；关闭时才补一次文化建议。
+  private locationMapPickDirty: boolean = false
   // 「地图与导航」选择地图应用的大弹窗（仿系统选择导航方式面板）。
   @State private mapActionPickerOpen: boolean = false
   @State private mapActionName: string = ''
@@ -5944,12 +5946,23 @@ export struct WindowNativeNode {
     this.layerCtl().selectConfigTab(id)
   }
 
+  // 全屏位置地图是页面级覆盖层；顶部返回和系统侧滑都走这里，关闭后补一次
+  // 位置相关的文化建议（连续点选期间不再逐次触发）。
+  private closeLocationFullMap(): void {
+    this.locationMapFullscreen = false
+    if (!this.locationMapPickDirty) return
+    this.locationMapPickDirty = false
+    setTimeout(() => { this.scheduleSpacetimeCultureSuggest('location') }, 450)
+  }
+
   // 系统返回请求（ApplicationRoot.onBackPress → AppStorage → 此处执行应用内返回）。
   // 顺序 = 叠层由上到下：全屏叠层 → 信息窗 → 极轴镜 → 面板 → 主界面两次确认退出。
   private onRequestBack(): void {
     if (this.requestBackToken === 0) return
     // 分享大弹窗是宿主级叠层：返回手势先关弹窗，再处理它下面的位置面板。
     if (this.mapActionPickerOpen) { this.mapActionPickerOpen = false; return }
+    // 全屏地图必须优先于后面的位置面板关闭，否则侧滑会先关面板而留下地图。
+    if (this.locationMapFullscreen) { this.closeLocationFullMap(); return }
     if (this.redLightOn) { this.setRedLight(false); return }
     if (this.objectMediaStore.objectInspectorMediaFullscreen) {
       this.objectInspectorMediaCtl().closeObjectInspectorMediaPreview()
@@ -10075,10 +10088,20 @@ export struct WindowNativeNode {
       this.coordinateText = this.locationStore.formatDegrees(result.latitude, 'N', 'S') + ' / ' + this.locationStore.formatDegrees(result.longitude, 'E', 'W')
       if (result.locationName !== undefined && result.locationName.length > 0) {
         const planetName = result.planetName && result.planetName.length > 0 ? result.planetName : 'Earth'
+        // 地图点选的异步精修名称可能刚写入 picker，而引擎 getState 仍返回
+        // 即时提交时的城市兜底名。坐标一致时优先用 picker 的精修名，避免
+        // 一次 getState 回包把标题改回城市级；引擎随后会被同名静默提交修正。
+        const pickerMatchesEngine = this.locationPickerStore.locationSource === 'map' &&
+          Math.abs(this.locationPickerStore.locationPickerLatitude - result.latitude) <= 0.0001 &&
+          Math.abs(this.locationPickerStore.locationPickerLongitude - result.longitude) <= 0.0001 &&
+          this.locationPickerStore.locationPickerName.length > 0 &&
+          this.locationPickerStore.locationPickerName !== I18n.t('custom_location')
+        const engineLocationName = pickerMatchesEngine
+          ? this.locationPickerStore.locationPickerName : result.locationName
         // 位置名按来源 + 观测星球取值（GPS / 自定义位置 / 名称），与快捷面板标题栏同一规则；
         // 否则引擎回读的「自定义位置」会把自动定位结果冲掉。
         this.locationText = quickLocationLabel(this.locationPickerStore.locationSource,
-          this.locationPickerStore.locationDisplayName(result.locationName), planetName,
+          this.locationPickerStore.locationDisplayName(engineLocationName), planetName,
           this.locationPickerStore.locationSource === 'gps' ? this.locationPickerStore.gpsPlaceDetail : '') +
           // 与「观测星球」下拉使用同一标签：木卫、地球全览点等引擎本地化名称
           // 不能只走 planetZh 的十大天体表，否则位置条目会退回英文。
@@ -11448,25 +11471,27 @@ export struct WindowNativeNode {
           // 全屏选点标题/搜索占位/离线分区与「观测星球」下拉共用同一中文标签。
           planetLabel: (en: string) => this.sessionToolStore.observerPlanetLabel(en),
           contextOf: (item: LocSearchItem) => this.locationPickerStore.locationResultContext(item, this.sessionToolStore.observerPlanet),
-          onPick: (latitude: number, longitude: number, altitude: number, name: string, source: string) => {
+          onPick: (latitude: number, longitude: number, altitude: number, name: string, source: string,
+            refineName: boolean) => {
+            this.locationMapPickDirty = true
             this.locationPickerStore.locationPickerName = name
             this.locationPickerStore.locationPickerAltitude = Math.round(altitude)
             this.locationPickerStore.locationSource = source
             this.locationPickerStore.applyPickedCoordinates(latitude, longitude)
-            // 平板/折叠屏弹窗保持打开，右侧星图即时更新；手机全屏仍自动返回。
-            if (!this.isExpandedLayout) this.locationMapFullscreen = false
-            // "选此点" now applies the observer immediately; previously it
-            // only filled the draft and the user had to press Apply again.
-            this.locationCtl().applyPickerLocation()
-            if (source === 'gps' && this.sessionToolStore.observerPlanet === 'Earth') {
-              this.locationCtl().enrichGpsPlaceName(latitude, longitude)
-            }
-            setTimeout(() => { this.scheduleSpacetimeCultureSuggest('location') }, 450)
+            // Map selection is the commit action now; the map stays open so
+            // the user can keep fine-tuning and exits via back/swipe.
+            this.locationCtl().applyPickedLocation(name, latitude, longitude, Math.round(altitude),
+              source, refineName)
+          },
+          onPickRefined: (latitude: number, longitude: number, name: string, source: string) => {
+            // The smallest admin division arrives after the observer commit;
+            // only the already-applied label/persistence changes.
+            this.locationCtl().refinePickedLocation(latitude, longitude, name, source)
           },
           onShare: (latitude: number, longitude: number, name: string) => {
             this.openLocationSharePanel(name, latitude, longitude)
           },
-          onClose: () => { this.locationMapFullscreen = false }
+          onClose: () => { this.closeLocationFullMap() }
         })
           .width('100%').height('100%')
         }
@@ -12125,7 +12150,10 @@ export struct WindowNativeNode {
         fixedObserverPoint: this.sessionToolStore.isObserverOverviewPoint(),
         previewMapAllowed: this.privacyNativeStartupAllowed && this.applicationInForeground && this.cachedPrivacyConsent,
         mapSuspended: this.locationMapFullscreen,
-        onOpenFullMap: () => { this.locationMapFullscreen = true },
+        onOpenFullMap: () => {
+          this.locationMapPickDirty = false
+          this.locationMapFullscreen = true
+        },
         planetLabel: (en: string) => this.sessionToolStore.observerPlanetLabel(en),
         contextOf: (item: LocSearchItem) => this.locationPickerStore.locationResultContext(item, this.sessionToolStore.observerPlanet),
         onSearchLocations: (query: string) => { this.locationStore.searchLocations(query) },

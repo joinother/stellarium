@@ -171,17 +171,35 @@ test('saved locations carry coordinates and support rename, delete and recent us
 });
 
 test('online map picks use the smallest reverse-geocoded administrative division', () => {
-  assert.match(fullScreen, /smallestAdminDivision/);
+  // The Map Kit call and field extraction are centralised in HostLocationPort;
+  // the map/controller only consume the shared result.
+  assert.match(locationImpl, /smallestAdminDivision/);
+  assert.match(locationImpl, /reverseGeocodePlace/);
+  assert.match(fullScreen, /reverseGeocodePlace/);
+  // The controller also retries the shared lookup after the observer commit,
+  // so a dropped/skipped map-side refinement cannot leave a city fallback.
+  assert.match(controller, /resolveMapPlaceName/);
+  assert.match(controller, /lastPickedRefine/);
+  // The refined name is also pushed back to the engine so getState/getObserverInfo
+  // cannot overwrite the live title with the immediate city fallback.
+  assert.match(controller, /syncRefinedMapNameToEngine/);
+  assert.match(controller, /lastSyncedMapName/);
+  assert.match(host, /pickerMatchesEngine/);
   assert.match(reverseName, /adminLevel5/);
   assert.match(reverseName, /adminLevel4/);
   assert.match(reverseName, /adminLevel3/);
   assert.match(reverseName, /adminLevel2/);
   assert.match(reverseName, /adminLevel1/);
+  // Some regions expose the street/town as subLocality or a neighborhood.
+  assert.match(reverseName, /subLocality2/);
+  assert.match(reverseName, /subLocality1/);
+  assert.match(reverseName, /neighborhoods/);
   // The pick card shows one short admin name, not a street/address string.
   assert.doesNotMatch(fullScreen, /streetNumber\?\.streetName/);
   assert.doesNotMatch(fullScreen, /neighborhoods\[0\].*return/);
   assert.match(fullScreen, /resolveName/);
-  assert.match(fullScreen, /this\.selectedName = nextName/);
+  assert.match(fullScreen, /resolveCommittedName/);
+  assert.match(fullScreen, /this\.selectedName = place\.displayName/);
   // The applied label must keep the reverse-geocoded name for map picks.
   assert.match(labels, /source === 'map'[\s\S]{0,220}displayName !== I18n\.t\('custom_location'\)/);
   // Search-result names are passed explicitly and must not be overwritten by
@@ -244,7 +262,7 @@ test('GPS label appends the reverse-geocoded smallest admin division', () => {
   assert.match(controller, /gpsPlaceDetail/);
   assert.match(pickerStore, /gpsPlaceDetail/);
   assert.match(controller, /resolveGpsPlaceName/);
-  assert.match(controller, /METERED_MAP_APIS_ENABLED/);
+  assert.match(locationImpl, /METERED_MAP_APIS_ENABLED/);
   assert.match(controller, /gpsNameRequestId/);
   assert.match(host, /locationPickerStore\.gpsPlaceDetail/);
   assert.match(labels, /detail: string = ''/);
@@ -253,14 +271,17 @@ test('GPS label appends the reverse-geocoded smallest admin division', () => {
 
 test('GPS admin division is persisted with the observer location record', () => {
   assert.match(models, /detail\?: string/);
-  assert.match(controller, /detail: this\.pickerStore\.locationSource === 'gps' \? this\.pickerStore\.gpsPlaceDetail : ''/);
+  assert.match(controller, /detail: this\.pickerStore\.locationSource === 'gps' \? \(this\.pickerStore\.gpsPlaceDetail \?\? ''\) : ''/);
   // The enrichment writes the record after the name arrives, and restore reads
   // it back before committing the observer.
   assert.match(controller, /this\.pickerStore\.gpsPlaceDetail = detail[\s\S]{0,220}saveObserverLocationToStorage/);
   assert.match(controller, /const detail = typeof rec\.detail === 'string' \? rec\.detail : ''/);
   assert.match(controller, /this\.pickerStore\.gpsPlaceDetail = source === 'gps' \? detail : ''/);
-  // Legacy records without `detail` are re-resolved once after the commit.
-  assert.match(controller, /restoreDetailPending/);
+  // Enrichment starts only after the observer commit, so a fast reverse
+  // geocode can no longer be dropped by the picker-coordinate race. Legacy
+  // records without `detail` are filled by the same commit-triggered path.
+  assert.match(controller, /source === 'gps' && targetPlanet === 'Earth'[\s\S]{0,160}resolveGpsPlaceName/);
+  assert.doesNotMatch(controller, /restoreDetailPending/);
   assert.match(controller, /pickerAtLocation/);
 });
 

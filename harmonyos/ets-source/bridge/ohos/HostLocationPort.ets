@@ -3,14 +3,19 @@ import { geoLocationManager } from '@kit.LocationKit'
 import { map, mapCommon, site } from '@kit.MapKit'
 import preferences from '@ohos.data.preferences'
 import hilog from '@ohos.hilog'
-import { LocationPort, LocationFix } from '../LocationPort'
+import { LocationPort, LocationFix, ReverseGeocodePlace } from '../LocationPort'
 import { LOCATION_STORE } from '../../common/types/MainWindowModels'
 import { smallestAdminDivision } from '../../common/location/ReverseGeocodeName'
+import { METERED_MAP_APIS_ENABLED } from '../../common/config/OhosFeatureFlags'
 import { I18n } from '../../capability/I18n'
 
 export class HostLocationPort implements LocationPort {
   private contextFactory: (() => common.UIAbilityContext) | null = null
   private locationWatchCallback: ((loc: geoLocationManager.Location) => void) | null = null
+  // 同一坐标可能同时被地图侧和控制器侧精修；短时间内复用结果，避免重复请求。
+  private reverseCacheKey: string = ''
+  private reverseCacheAt: number = 0
+  private reverseCache: ReverseGeocodePlace = { displayName: '', cityName: '' }
 
   configure(contextFactory: () => common.UIAbilityContext): void {
     this.contextFactory = contextFactory
@@ -177,9 +182,20 @@ export class HostLocationPort implements LocationPort {
     }
   }
 
-  // GPS is WGS84; Map Kit reverse geocoding expects the map (GCJ02) coordinate
-  // in the mainland. Rectify first, then take only the smallest admin division.
-  async reverseGeocodePlaceName(latitude: number, longitude: number): Promise<string> {
+  // The single Map Kit reverse-geocode entry point for location picks and GPS.
+  // GPS/map picks are WGS84; Map Kit expects the map (GCJ02) coordinate in the
+  // mainland, so rectify first. displayName is always the smallest admin
+  // division (adminLevel5 → ... → city); cityName is only an altitude hint.
+  // The metered/feature switch is checked here so no picker path can bypass it.
+  async reverseGeocodePlace(latitude: number, longitude: number): Promise<ReverseGeocodePlace> {
+    const empty: ReverseGeocodePlace = { displayName: '', cityName: '' }
+    if (!METERED_MAP_APIS_ENABLED) return empty
+    const cacheKey = latitude.toFixed(5) + ',' + longitude.toFixed(5) + ',' +
+      (I18n.isChineseLanguage() ? 'zh' : 'en')
+    if (cacheKey === this.reverseCacheKey && Date.now() - this.reverseCacheAt < 60000) {
+      return this.reverseCache
+    }
+    let timer: number = -1
     try {
       let mapPoint: mapCommon.LatLng = { latitude: latitude, longitude: longitude }
       try {
@@ -191,16 +207,59 @@ export class HostLocationPort implements LocationPort {
       } catch (_error) {
         // Overseas points are already WGS84-compatible; keep the raw point.
       }
-      const reverse = await site.reverseGeocode({
-        location: mapPoint,
-        radius: 1000,
-        language: I18n.isChineseLanguage() ? 'zh' : 'en'
+      // Weak networks can leave the server promise pending indefinitely; keep
+      // the label refinement bounded like the system geocoder's 4s timeout.
+      const timeout = new Promise<null>((resolve) => {
+        timer = setTimeout(() => { resolve(null) }, 4000)
       })
-      return smallestAdminDivision(reverse.addressComponent)
+      const reverse = await Promise.race([
+        site.reverseGeocode({
+          location: mapPoint,
+          radius: 1000,
+          language: I18n.isChineseLanguage() ? 'zh' : 'en'
+        }),
+        timeout
+      ])
+      if (timer >= 0) {
+        clearTimeout(timer)
+        timer = -1
+      }
+      if (reverse === null) {
+        hilog.warn(0x0000, 'StellariumArkUI', '[location] reverse geocode timed out after 4000ms')
+        return empty
+      }
+      const component = reverse.addressComponent
+      const displayName = smallestAdminDivision(component)
+      hilog.info(0x0000, 'StellariumArkUI',
+        '[location] reverse admin=%{public}s/%{public}s/%{public}s/%{public}s/%{public}s ' +
+        'sub=%{public}s/%{public}s locality=%{public}s -> %{public}s',
+        component.adminLevel5 ?? '', component.adminLevel4 ?? '', component.adminLevel3 ?? '',
+        component.adminLevel2 ?? '', component.adminLevel1 ?? '',
+        component.subLocality2 ?? '', component.subLocality1 ?? '',
+        component.locality ?? '', displayName)
+      const result: ReverseGeocodePlace = {
+        displayName: displayName,
+        cityName: component.locality ?? component.adminLevel2 ??
+          component.adminLevel3 ?? component.adminLevel1 ?? ''
+      }
+      if (result.displayName.length > 0) {
+        this.reverseCacheKey = cacheKey
+        this.reverseCacheAt = Date.now()
+        this.reverseCache = result
+      }
+      return result
     } catch (_error) {
-      hilog.warn(0x0000, 'StellariumArkUI', '[gps] reverse geocode failed')
-      return ''
+      hilog.warn(0x0000, 'StellariumArkUI', '[location] reverse geocode failed')
+      return empty
+    } finally {
+      if (timer >= 0) clearTimeout(timer)
     }
+  }
+
+  // Compatibility wrapper used by older callers/tests; new code uses the
+  // combined result so cityName and displayName share one server request.
+  async reverseGeocodePlaceName(latitude: number, longitude: number): Promise<string> {
+    return (await this.reverseGeocodePlace(latitude, longitude)).displayName
   }
 
   async readObserverLocation(): Promise<string> {

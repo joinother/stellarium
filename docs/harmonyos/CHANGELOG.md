@@ -7,6 +7,18 @@
 - **修改原因：** 分组拆分保持分支内容不变，但单链末尾的兜底 `else` 被带入最后一组，导致跨组面板重复渲染。
 - **验证结果：** `test-ohos-panel-builders.mjs` 3/3；`check-ohos-ui-contract.mjs` 通过（41 面板 / 180 锚点）；ArkTS `BUILD SUCCESSFUL`（64 s）。真机视觉回归待用户确认。
 
+## [2026-12-08] 位置选点即时应用与逆地理路径收拢
+
+- **修改文件：** `harmonyos/ets-source/bridge/LocationPort.ets`、`harmonyos/ets-source/bridge/ohos/HostLocationPort.ets`、`harmonyos/ets-source/capability/LocationController.ets`、`harmonyos/ets-source/panels/location/LocationFullScreenMap.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-location-map.mjs`、`scripts/test-ohos-location-panel.mjs`、`docs/harmonyos/specs/MAP-TOOL-DESIGN.md`、`docs/harmonyos/NETWORK-INVENTORY.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 全屏地图移除“选此点”确认按钮：地图点按、经纬度输入、在线/离线搜索结果、外星地点、GPS 蓝点和 GPS 定位按钮都立即静默提交观测点；地图保持打开，通过顶部返回或系统侧滑返回退出。快速连续点选用“最后一次生效”队列，避免 `observerPlanetPending` 期间的新点选被丢弃。
+  2. 立即提交使用离线最近城市/已知地点/GPS 海拔同步兜底；提交后经统一 `HostLocationPort.reverseGeocodePlace()` 异步精修 `adminLevel5` 起的最小行政区名称（`adminLevel5→1`，再回退 `subLocality2/1`、neighborhood，城市名只作最后兜底）。精修结果先更新名称、标题和 `ObserverLocationRecord.detail`，再用同坐标静默 `setObserverPlanet` 把精修名同步给引擎，避免 `getState` 回读把标题改回即时提交时的城市兜底名；本次内部改名不会再触发逆地理。地图侧精修不再依赖在线花瓣底图；提交成功后控制器还会用同一入口兜底一次，避免离线底图或排队提交导致精修丢失；同名坐标 60 秒缓存避免地图/控制器重复请求。`reverseGeocodePlace` 返回 `displayName + cityName`，Map Kit 纠偏、语言、4 秒超时和 `METERED_MAP_APIS_ENABLED` 检查集中在该端口；`reverseGeocodePlaceName` 保留为兼容包装。
+  3. GPS 名称补查改为 `commitLocation()` 成功后触发，移除 `useDeviceLocation`/自动跟随中的并行 `resolveGpsPlaceName` 和 `restoreDetailPending` 特殊路径；旧记录缺少 `detail` 也走同一提交后补查，修复“先出 GPS、不带最小行政区名”的时序竞态。
+  4. 系统返回手势优先关闭全屏地图，避免先关后面的位置面板而留下地图覆盖层；地图关闭时才补一次时空文化建议。
+  5. 标题栏“自动定位”按钮及字体按用户要求本批未改动。
+- **修改原因：** 用户要求大地图内选点直接同步外部、移除确认按钮；同时收拢 GPS 与大地图两条逆地理编码路径，避免城市名作为最终名称，并消除 GPS 名称补查的时序竞态。
+- **验证结果：** `test-ohos-location-map.mjs` 11/11、`test-ohos-location-panel.mjs` 17/17、`test-ohos-observer-location.mjs` 25/25、`test-ohos-location-map-outbound.mjs`/`test-ohos-location-share.mjs`/`test-ohos-place-atmosphere.mjs` 合计 29/29 通过；`check-ohos-ui-contract.mjs` 通过（41 面板 / 180 锚点）；i18n 检查通过。HAP 构建成功，安装并启动于 `192.168.1.4:36717`。真机回归：全屏地图坐标输入 `22.5431 / 114.0579` 后 `getObserverInfo` 直接返回 `莲花街道`（adminLevel5，而非深圳市级名称），地图点按相邻点同样返回 `莲花街道`，无需杀进程重启；测试后已用 `applyObserverLocation` 恢复原观测点永安镇。GPS 标签、地图顶部返回/系统侧滑返回仍待用户手动确认。
+
 ## [2026-12-08] §17 模块化收口与度量（P7.2）
 
 - **修改文件：** `scripts/test-ohos-quick-red-light.mjs`、`docs/harmonyos/research/ARKTS-PAGES-REFACTOR-PLAN.md`、`docs/harmonyos/CHANGELOG.md`。
