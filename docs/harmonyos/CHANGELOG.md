@@ -1,5 +1,12 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-08] 修复分组 panelContent 兜底页重复渲染
+
+- **修改文件：** `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`harmonyos/ets-source/common/derive/skycult.ets`、`scripts/test-ohos-panel-builders.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** `panelContent()` 拆成 7 个分组 builder 后，`panelContentRemaining()` 末尾的 `else` 会在任何由前 6 组渲染的面板（位置、图层、搜索等）底部再次渲染 `ConfigFallbackPanel`，表现为各面板底部多出以“显示 / 触屏布局”开头的一整页旧版配置。新增 `isPanelContentHandled()`（CLI 白名单 + 5 个宿主子面板名），兜底页只在 `activePanel` 非空且不属于任何分组时渲染。
+- **修改原因：** 分组拆分保持分支内容不变，但单链末尾的兜底 `else` 被带入最后一组，导致跨组面板重复渲染。
+- **验证结果：** `test-ohos-panel-builders.mjs` 3/3；`check-ohos-ui-contract.mjs` 通过（41 面板 / 180 锚点）；ArkTS `BUILD SUCCESSFUL`（64 s）。真机视觉回归待用户确认。
+
 ## [2026-12-08] §17 模块化收口与度量（P7.2）
 
 - **修改文件：** `scripts/test-ohos-quick-red-light.mjs`、`docs/harmonyos/research/ARKTS-PAGES-REFACTOR-PLAN.md`、`docs/harmonyos/CHANGELOG.md`。

@@ -23,6 +23,17 @@ export function isCliPanelName(panel: string): boolean {
   ].includes(panel)
 }
 
+// panelContent 七个分组 builder 实际渲染的面板名（在 CLI 白名单之外但由宿主子面板
+// 打开）。拆分后每个分组都会执行，兜底页只允许在这些名称之外渲染，否则每个面板
+// 底部都会再渲染一整页「配置（旧版）」。
+const PANEL_CONTENT_EXTRA_NAMES: string[] = [
+  'archaeoLines', 'calendars', 'object', 'pointerCoordinates', 'settings_quick_legacy'
+]
+
+export function isPanelContentHandled(panel: string): boolean {
+  return isCliPanelName(panel) || PANEL_CONTENT_EXTRA_NAMES.includes(panel)
+}
+
 // 解析持久化的观测清单 JSON 字符串：只保留非空字符串、去重。
 export function parseObservingList(value: string): string[] {
   try {

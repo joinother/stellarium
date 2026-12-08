@@ -74,7 +74,7 @@ import {
 import { gyroRotateAboutAxis, gyroMultiplyQuaternions, gyroFilterDeviceVector, gyroCross, gyroRotateAboutVertical, gyroScreenAxisForDisplay, shortestGyroAzimuthDelta, wrapGyroAzimuth, gyroNormalizeVector, gyroNormalizeQuaternion, gyroConjugateQuaternion, gyroDot, gyroMagneticHeadingFromDeviceVectors } from '../common/derive/gyro'
 import { dateToJD, jdToLocalTimeText, graphModeLabel, graphStartOptionLabel, planetMetricUnit, planetPairBodyName, phenomenonCaption, hecPointColor, hecLayoutPositions, hecPointLeft, hecPointTop, messierNumberOf, minorPlanetNumberOf, fmtDegMin, clamp, distance } from '../common/derive/astro'
 import { resourceText, describeDecodeError, zhNameOf, zhType, planetZh, sensZh, scriptZh, scriptDesc, pluginZh, pluginDesc, pluginHostName, pluginFeatureRoute, approximateTimeZoneDisplay, panelTitleFor, celestialTitle, quickLocationLabel } from '../common/derive/labels'
-import { isSafeSkyCultureArtPath, cleanSkyCultureDescription, cleanSkyCultureNarration, isCliPanelName, formatRate, configDitheringLabel, isRecordable } from '../common/derive/skycult'
+import { isSafeSkyCultureArtPath, cleanSkyCultureDescription, cleanSkyCultureNarration, isCliPanelName, isPanelContentHandled, formatRate, configDitheringLabel, isRecordable } from '../common/derive/skycult'
 import { formatObservedFullDateTime, formatObservedTime, formatObservedTimeForShare, latestObservedRecordWithLocation, observedStateJd, selectObservingShareTargets, stripObservedRecordState } from '../common/derive/observing'
 import {
   buildObservingCopyText, buildObservingExportJson, mergeImportedRecords,
@@ -13199,7 +13199,7 @@ export struct WindowNativeNode {
           this.audioStore.playAudioLogo()
         }
       })
-    } else {
+    } else if (this.activePanel.length > 0 && !isPanelContentHandled(this.activePanel)) {
       ConfigFallbackPanel({
         gyroStore: this.gyroStore,
         layerStore: this.layerStore,
