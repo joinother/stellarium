@@ -35,6 +35,7 @@
 | Skill 名称 | 用途 | 本地凭据位置（不入库，权限 `0600`） |
 | --- | --- | --- |
 | `workbench-aliyun-ecs` | 阿里云 Workbench CLI 运维 ECS（部署 `deploy/server/*`、`deploy/crew-feed/*`、`deploy/calendar-feed/*`、TLE 镜像刷新、日报/内容巡检与备份核验） | `~/.workbench/config.json` |
+| `harmony-dashboard-api` | 通过开源鸿蒙应用市场第三方看板 API 按需实时查询应用下载量、评分、增长榜与市场总量（无密钥、仅带 `User-Agent`，遵循不原样落盘/不宣称官方数据条款） | 无需凭据 |
 | `clash-verge-control` | 诊断本机代理网络与测速切节点，保障 GitHub / CelesTrak / NASA / Wikipedia 等上游数据与文档访问 | 本机 Clash Verge 配置 |
 
 ---
