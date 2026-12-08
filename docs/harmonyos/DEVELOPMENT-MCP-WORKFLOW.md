@@ -1,5 +1,7 @@
 # HarmonyOS 开发查询与验证流程
 
+> 全量开发/运维 MCP、插件与 Skill 清单见 [DEV-TOOLING-MCP-SKILLS.md](DEV-TOOLING-MCP-SKILLS.md)。
+
 ## 目的
 
 本项目使用华为开发者知识 MCP 核对 HarmonyOS、ArkTS、ArkUI、CLI 和系统 Kit 的官方能力。MCP 只服务于开发机上的资料查询，不随 HAP 打包，也不改变应用的离线边界。
