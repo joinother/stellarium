@@ -35,8 +35,10 @@ export struct ObservingPanel {
   @State private listMenuOpen: boolean = false
   @State private shareSourceOpen: boolean = false
   @State private importSourceOpen: boolean = false
+  @State private importModeOpen: boolean = false
   @State private importStrategyOpen: boolean = false
   @State private importSourceKind: string = 'file'
+  @State private importContent: string = 'targets'
   @State private rowMenuKey: string = ''
   @State private formOpen: boolean = false
   @State private formName: string = ''
@@ -61,13 +63,14 @@ export struct ObservingPanel {
   onAddTarget: (target: WutTarget) => void = () => {}
   onRemoveTarget: (key: string) => void = () => {}
   onCenterRecord: (record: ObservingTargetRecord) => void = () => {}
+  onJumpObserved: (record: ObservingTargetRecord) => void = () => {}
   onToggleObserved: (key: string, observed: boolean, timestamp: number) => void = () => {}
   onSetNotes: (key: string, notes: string) => void = (key: string, notes: string) => {}
   onClearObservedTimes: () => void = () => {}
   onCopyList: () => void = () => {}
   onExportJson: () => void = () => {}
-  onImportJson: (mode: string) => void = (mode: string) => {}
-  onScanImport: (mode: string) => void = (mode: string) => {}
+  onImportJson: (strategy: string, content: string) => void = () => {}
+  onScanImport: (strategy: string, content: string) => void = () => {}
   onSetTab: (tab: string) => void = () => {}
   onSetHero: (key: string) => void = () => {}
   onShareCard: () => void = () => {}
@@ -105,8 +108,10 @@ export struct ObservingPanel {
   private observedTimeText(record: ObservingTargetRecord): string {
     if (!isRecordObserved(record)) return ''
     const simulated = isSimulatedObserved(record)
+    const location = record.hasObservedLocation && record.observedLocationName.length > 0
+      ? ' · ' + record.observedLocationName : ''
     return I18n.t('obs_observed_at') + ' ' + formatObservedRecordTime(record) +
-      (simulated ? ' · ' + I18n.t('obs_time_simulated_short') : '')
+      (simulated ? ' · ' + I18n.t('obs_time_simulated_short') : '') + location
   }
 
   private requestToggleObserved(record: ObservingTargetRecord): void {
@@ -308,6 +313,12 @@ export struct ObservingPanel {
           .id('obs-rowmenu-remove-image-' + observingAnchorSuffix(record.key, index))
           .onClick(() => { this.rowMenuKey = ''; this.onRemoveHeroImage(record.key) })
       }
+      Row() {
+        Text(I18n.t('observing_remove')).fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.errorText).layoutWeight(1)
+      }.width('100%').height(38).padding({ left: 10, right: 10 })
+        .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL)
+        .id('obs-rowmenu-remove-' + observingAnchorSuffix(record.key, index))
+        .onClick(() => { this.rowMenuKey = ''; this.onRemoveTarget(record.key) })
     }.width('100%').padding({ left: 2, right: 2, bottom: 6 })
   }
 
@@ -353,51 +364,54 @@ export struct ObservingPanel {
   @Builder
   private recordRow(record: ObservingTargetRecord, index: number) {
     Column({ space: 4 }) {
-      Row({ space: 6 }) {
-        Column({ space: 2 }) {
-          Text(this.recordName(record))
-            .fontSize(panelFontSize(14, this.readableUi)).fontColor(this.c.text).fontWeight(FontWeight.Medium)
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          if (this.recordSecondary(record).length > 0) {
-            Text(this.recordSecondary(record)).fontSize(panelFontSize(10, this.readableUi)).fontColor(this.c.sub)
+      Column({ space: 4 }) {
+        Row({ space: 6 }) {
+          Column({ space: 2 }) {
+            Text(this.recordName(record))
+              .fontSize(panelFontSize(14, this.readableUi)).fontColor(this.c.text).fontWeight(FontWeight.Medium)
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            if (this.recordSecondary(record).length > 0) {
+              Text(this.recordSecondary(record)).fontSize(panelFontSize(10, this.readableUi)).fontColor(this.c.sub)
+                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            if (this.recordCoordText(record).length > 0) {
+              Text(this.recordCoordText(record)).fontSize(panelFontSize(10, this.readableUi)).fontColor(this.c.sub).maxLines(1)
+            }
+            if (record.notes.length > 0) {
+              Text(record.notes).fontSize(panelFontSize(10, this.readableUi)).fontColor(this.c.sub)
+                .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+            }
           }
-          if (this.recordCoordText(record).length > 0) {
-            Text(this.recordCoordText(record)).fontSize(panelFontSize(10, this.readableUi)).fontColor(this.c.sub).maxLines(1)
-          }
-          if (record.notes.length > 0) {
-            Text(record.notes).fontSize(panelFontSize(10, this.readableUi)).fontColor(this.c.sub)
-              .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-          }
-          if (isRecordObserved(record)) {
-            Text(this.observedTimeText(record)).fontSize(panelFontSize(10, this.readableUi)).fontColor(this.c.accent).maxLines(1)
-          }
-        }
-        .layoutWeight(1).alignItems(HorizontalAlign.Start)
-        .id('obs-row-' + observingAnchorSuffix(record.key, index))
-        .onClick(() => { this.onCenterRecord(record) })
-        Button(isRecordObserved(record) ? '✓' : I18n.t('obs_mark'))
-          .fontSize(panelFontSize(11, this.readableUi))
-          .fontColor(isRecordObserved(record) ? this.c.onAccent : this.c.accent)
-          .backgroundColor(isRecordObserved(record) ? this.c.accent : this.c.softStrong)
-          .borderRadius(UI_RADIUS_CONTROL).height(34).padding({ left: 8, right: 8 })
-          .id('obs-mark-' + observingAnchorSuffix(record.key, index))
-          .onClick(() => { this.requestToggleObserved(record) })
-        Button(I18n.t('btn_center'))
-          .fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.accent).backgroundColor(this.c.softStrong)
-          .borderRadius(UI_RADIUS_CONTROL).height(34).padding({ left: 8, right: 8 })
-          .id('obs-center-' + observingAnchorSuffix(record.key, index))
+          .layoutWeight(1).alignItems(HorizontalAlign.Start)
+          .id('obs-row-' + observingAnchorSuffix(record.key, index))
           .onClick(() => { this.onCenterRecord(record) })
-        Button('···')
-          .fontSize(12).fontColor(this.c.sub).backgroundColor(this.c.bg)
-          .borderRadius(UI_RADIUS_CONTROL).height(34).padding({ left: 7, right: 7 })
-          .id('obs-rowmenu-' + observingAnchorSuffix(record.key, index))
-          .onClick(() => { this.rowMenuKey = this.rowMenuKey === record.key ? '' : record.key })
-        Button(I18n.t('observing_remove'))
-          .fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.sub).backgroundColor(this.c.bg)
-          .borderRadius(UI_RADIUS_CONTROL).height(34).padding({ left: 7, right: 7 })
-          .id('obs-remove-' + observingAnchorSuffix(record.key, index))
-          .onClick(() => { this.onRemoveTarget(record.key) })
+          Button(isRecordObserved(record) ? '✓' : I18n.t('obs_mark'))
+            .fontSize(panelFontSize(11, this.readableUi))
+            .fontColor(isRecordObserved(record) ? this.c.onAccent : this.c.accent)
+            .backgroundColor(isRecordObserved(record) ? this.c.accent : this.c.softStrong)
+            .borderRadius(UI_RADIUS_CONTROL).height(34).padding({ left: 8, right: 8 })
+            .id('obs-mark-' + observingAnchorSuffix(record.key, index))
+            .onClick(() => { this.requestToggleObserved(record) })
+          Button('···')
+            .fontSize(12).fontColor(this.c.sub).backgroundColor(this.c.bg)
+            .borderRadius(UI_RADIUS_CONTROL).height(34).padding({ left: 7, right: 7 })
+            .id('obs-rowmenu-' + observingAnchorSuffix(record.key, index))
+            .onClick(() => { this.rowMenuKey = this.rowMenuKey === record.key ? '' : record.key })
+        }
+        .width('100%')
+        if (isRecordObserved(record)) {
+          // 观测时间与“观测时”入口内置在条目卡片内，行点击仍只绑定名称/备注区。
+          Row({ space: 6 }) {
+            Text(this.observedTimeText(record)).fontSize(panelFontSize(10, this.readableUi)).fontColor(this.c.accent)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+            Button(I18n.t('obs_jump_observed'))
+              .fontSize(panelFontSize(10, this.readableUi)).fontColor(this.c.accent)
+              .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL)
+              .height(24).padding({ left: 7, right: 7 })
+              .id('obs-jump-observed-' + observingAnchorSuffix(record.key, index))
+              .onClick(() => { this.onJumpObserved(record) })
+          }.width('100%')
+        }
       }
       .width('100%')
       .padding({ left: 10, right: 8, top: 8, bottom: 8 })
@@ -626,7 +640,7 @@ export struct ObservingPanel {
             .onClick(() => {
               this.importSourceOpen = false
               this.importSourceKind = 'file'
-              this.importStrategyOpen = true
+              this.importModeOpen = true
             })
           Row() {
             Text(I18n.t('obs_import_source_scan')).fontSize(14).fontColor(this.c.text).layoutWeight(1)
@@ -636,7 +650,7 @@ export struct ObservingPanel {
             .onClick(() => {
               this.importSourceOpen = false
               this.importSourceKind = 'scan'
-              this.importStrategyOpen = true
+              this.importModeOpen = true
             })
           Row() {
             Text(I18n.t('cancel')).fontSize(13).fontColor(this.c.sub).layoutWeight(1)
@@ -644,6 +658,37 @@ export struct ObservingPanel {
             .backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL)
             .id('obs-import-source-cancel')
             .onClick(() => { this.importSourceOpen = false })
+        }.width('100%').padding({ left: 4, right: 4, bottom: 4 })
+      }
+      if (this.importModeOpen) {
+        Column({ space: 2 }) {
+          Text(I18n.t('obs_import_mode_title')).fontSize(13).fontColor(this.c.text).width('100%').padding({ left: 10, top: 8, bottom: 4 })
+          Row() {
+            Text(I18n.t('obs_import_mode_targets')).fontSize(14).fontColor(this.c.text).layoutWeight(1)
+          }.width('100%').height(42).padding({ left: 10, right: 10 })
+            .backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL)
+            .id('obs-import-mode-targets')
+            .onClick(() => {
+              this.importModeOpen = false
+              this.importContent = 'targets'
+              this.importStrategyOpen = true
+            })
+          Row() {
+            Text(I18n.t('obs_import_mode_full')).fontSize(14).fontColor(this.c.text).layoutWeight(1)
+          }.width('100%').height(42).padding({ left: 10, right: 10 })
+            .backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL)
+            .id('obs-import-mode-full')
+            .onClick(() => {
+              this.importModeOpen = false
+              this.importContent = 'full'
+              this.importStrategyOpen = true
+            })
+          Row() {
+            Text(I18n.t('cancel')).fontSize(13).fontColor(this.c.sub).layoutWeight(1)
+          }.width('100%').height(38).padding({ left: 10, right: 10 })
+            .backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL)
+            .id('obs-import-mode-cancel')
+            .onClick(() => { this.importModeOpen = false })
         }.width('100%').padding({ left: 4, right: 4, bottom: 4 })
       }
       if (this.importStrategyOpen) {
@@ -656,8 +701,8 @@ export struct ObservingPanel {
             .id('obs-import-merge')
             .onClick(() => {
               this.importStrategyOpen = false
-              if (this.importSourceKind === 'scan') this.onScanImport('merge')
-              else this.onImportJson('merge')
+              if (this.importSourceKind === 'scan') this.onScanImport('merge', this.importContent)
+              else this.onImportJson('merge', this.importContent)
             })
           Row() {
             Text(I18n.t('obs_import_replace')).fontSize(14).fontColor(this.c.errorText).layoutWeight(1)
@@ -666,8 +711,8 @@ export struct ObservingPanel {
             .id('obs-import-replace')
             .onClick(() => {
               this.importStrategyOpen = false
-              if (this.importSourceKind === 'scan') this.onScanImport('replace')
-              else this.onImportJson('replace')
+              if (this.importSourceKind === 'scan') this.onScanImport('replace', this.importContent)
+              else this.onImportJson('replace', this.importContent)
             })
           Row() {
             Text(I18n.t('cancel')).fontSize(13).fontColor(this.c.sub).layoutWeight(1)

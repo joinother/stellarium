@@ -9,7 +9,7 @@ const manager = readFileSync(new URL('../plugins/Satellites/src/Satellites.cpp',
 const families = [
   ['STARLINK', '星链'], ['BEIDOU', '北斗'], ['TIANLIAN', '天链'], ['TIANTONG', '天通'],
   ['FENGYUN', '风云'], ['YAOGAN', '遥感'], ['GAOFEN', '高分'], ['SHIJIAN', '实践'],
-  ['SHIYAN', '实验'], ['ZIYUAN', '资源'], ['GLONASS', '格洛纳斯'], ['GALILEO', '伽利略'],
+  ['SHIYAN', '试验'], ['ZIYUAN', '资源'], ['GLONASS', '格洛纳斯'], ['GALILEO', '伽利略'],
   ['IRIDIUM', '铱星'], ['GLOBALSTAR', '全球星'], ['INTELSAT', '国际通信卫星'], ['QZSS', '准天顶']
 ];
 
@@ -30,6 +30,5 @@ test('Chinese satellite search aliases resolve to the original TLE family', () =
 });
 
 test('official identifiers remain available as secondary satellite metadata', () => {
-  assert.match(panel, /Text\(item\.englishName\)/);
-  assert.match(panel, /Text\('NORAD ' \+ item\.id/);
+  assert.match(panel, /Text\('NORAD ' \+ item\.id[\s\S]{0,180}item\.englishName/);
 });

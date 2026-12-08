@@ -128,4 +128,4 @@ hdc file recv /data/local/tmp/ui.jpeg /tmp/ui.jpeg
 ---
 
 > **最后更新：** 2026-07-21
-> **关联文档：** [AGENTS.md](AGENTS.md)、[CHANGELOG.md](CHANGELOG.md)
+> **关联文档：** [AGENTS.md](../../../AGENTS.md)、[CHANGELOG.md](CHANGELOG.md)

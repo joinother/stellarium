@@ -108,7 +108,8 @@ test('Preetham reads signed world direction per fragment, never the mirrored sky
   assert.match(shader, /worldDirection = unProject\(gl_FragCoord.x, gl_FragCoord.y, valid\)/);
   assert.match(shader, /mistAtmosphereTransmission\(normalize\(worldDirection\).z\)/);
   assert.match(shader, /if \(!valid \|\| !\(length\(worldDirection\) > .00001\)\)/);
-  assert.match(shader, /FRAG_COLOR = vec4\(resultSkyColor \* transmission, 1.\)/);
+  assert.match(shader, /highp vec3 outCol = resultSkyColor \* transmission;/);
+  assert.match(shader, /FRAG_COLOR = vec4\(outCol, 1.\)/);
   assert.doesNotMatch(shader, /mistAtmosphereTransmission\(skyColor/);
   const draw = body(preetham, 'void AtmospherePreetham::draw(');
   assert.match(draw, /getProjection\(StelCore::FrameAltAz, StelCore::RefractionOff\)/);

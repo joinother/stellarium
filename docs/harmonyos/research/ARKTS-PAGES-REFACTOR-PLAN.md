@@ -274,7 +274,7 @@ Comp({ timeStore: this.timeStore })
 | 装机 | install + start | 均成功 |
 | 交互冒烟 | 语义 CLI（按 `DEVELOPMENT-MCP-WORKFLOW.md`，**不用坐标点击**） | 关键命令返回正常 |
 | 契约 | 33 panel id / 41 个 `.id()` 锚点比对 | 完全一致 |
-| 视觉 | 仅在改布局时按 `AGENTS.md` §7.9 | 构建+安装+启动成功即为通过 |
+| 视觉 | 仅在改布局时按仓库根 `AGENTS.md` 的语义 CLI / 截图约定 | 构建+安装+启动成功即为通过 |
 | 回滚 | 每阶段一个提交点 | `git revert` 单次即可回退 |
 
 ---
@@ -396,7 +396,7 @@ Select-String -Path scripts\sync-ohos-build-sources.sh -Pattern 'find .* -type f
 
 1. 用户评审本文；确认范围、阶段划分与是否接受"不做 V2 迁移"。
 2. 评审通过后执行 Phase 0（固化回归契约），再从 Phase 1 开始逐阶段推进。
-3. 每阶段完成后汇报，**按 `AGENTS.md` §2.6 由用户明确要求后才提交**。
+3. 每阶段完成后汇报，**按仓库根 `AGENTS.md` 的提交约定，由用户明确要求后才提交**。
 
 ---
 
@@ -2015,4 +2015,257 @@ A/B 已为"桥"建立 `CommandPort`；剩余子系统依赖**非桥 NAPI**，需
 ### 16.5 与 V2 的衔接
 
 本轮即 STATE-REVIEW §10.3 推荐的**「先拆后翻」**前置：S4–S8 后，astro / script / guide / time-settings / telescope 五域的 store 已是纯数据（S4 后 `AstroStore` 无 `CommandPort`；S6/S7 后 `GuideStore` / `TimeSettingsStore` 仅剩数据），控制器持有桥与定时器 —— 正是 §10.2.1 的 V2 典型形态（`@ObservedV2` 纯模型 + 独立控制器）。V2 翻代另立项，不混入本队列。
+
+---
+
+## 17. 续作计划五：`0e6ab1f1f4` 之后的功能增量模块化（2026-12-07 立）
+
+> **背景**：§16 收口时宿主为 8,017 行；2026-11-21 的合并提交 `0e6ab1f1f4` 之后，主文件重新增长到 **15,543 行**。用户要求不再只处理观测列表，而是把该基线之后的**全部宿主增量**纳入规划。本文只做规划，**未改动源码**。
+> **基线**：`0e6ab1f1f4`（PR #11 合并点），宿主 10,612 行；当前 HEAD `00656c48b3`，宿主 15,543 行。区间内 **69 个提交**触碰宿主，净 **+4,931 行（+46.5%）**；`git blame --porcelain` 仍有 **4,735 行**可归因于该区间（占当前宿主 30.5%），其余已在本区间内被后续提交改写或删除。
+
+### 17.0 现状取证
+
+| 指标 | 实测值 |
+|---|---:|
+| 宿主 `pages/MainWindowNativeNode.ets` | **15,543 行** |
+| 其中区间新增且仍存活 | **4,735 行 / 56 个提交**（69 个提交触碰过宿主） |
+| 宿主内端口适配器类 | **7 个 / 1,382 行**（`HostCommandPort` … `HostSettingsPort`，L356–L1737） |
+| `build()` | **1,147 行**（L12824 起） |
+| `panelContent()` | **1,213 行**（L14331 起） |
+| 2 空格缩进方法声明 | **567 个**（含端口适配器方法） |
+| UI 契约锚点 | **180**（126 静态 id / 45 动态 / 面板） |
+
+区间增量的量级说明：**不是“最近一次提交”的 132 行，而是 4,735 行**；其中约 1,382 行是适配器，约 1,100 行是观测域，约 1,175 行是桌面悬停 / 快捷面板 / 启动编排，约 1,150 行是日历 / 通知 / 推送落地，其余为位置分享、卫星过境、AR、星表、天文文化等。
+
+### 17.1 增量聚类与处置
+
+行数按提交主功能聚类（跨域提交归主簇，故总和 = 4,735）。
+
+| 簇 | 提交 | 现宿主行 | 关键宿主方法 | 已有模块 | 处置 |
+|---|---|---:|---|---|---|
+| A 观测记录 / 分享 / 导入 | 8 | **1,092** | `submitObservingCustomTarget`、`resolveObservingLocation`、`applyObservingImportText`、`enrichObservedRecord`、`scanObservingImportQr`、观测 CLI 分支 | `ObservingListController`、`ObservingShareController`、`ObservingListStore`、`ObservingPanel` | **下沉**；分享适配器随 P0 归位 |
+| B 桌面悬停 / 快捷面板 / 启动编排 / 红光 | 5 | **1,175** | `probeSkyHoverAt`、`handleSkyHoverMove`、`handleQuickPanelAxis/Touch`、`commitQuickExpandState`、`quickToggle`、`toggleDesktopFullscreen`、红光窗口链、启动编排 | `SkyInputController`、`QuickPanelStore`、`QuickPanel`、`StartupSky` | **部分下沉**：纯决策/窗口链下沉，手势动画与布局留宿主 |
+| C 日历 / 实时视图 / 落地 | 7 | **769** | `consumeCardRoute`（337）、`simulateEclipseAtLocation`、`jumpToMeteorTime`、`queryMeteorShowerForecast`、`returnToNowFromLanding`、`syncRemoteCalendarFeed` | `AstronomyCalendarController`、`AstronomyCalendarStore`、`LiveViewController` | **下沉**为独立落地控制器；日历面板接线保留 |
+| D 通知 / 推送路由 | 6 | **389** | 推送路由消费、通知落地判定、卫星横幅开关、时间胶囊 | `NotificationController`、`NotificationStore` | **保留**；路由解析并入 C 簇控制器 |
+| E 卫星过境 / 卫星 UI | 5 | **215** | `refreshUpcomingSatellitePassPrompt`、`previewSatellitePassAlertCard`、`trackSatellitePassEvent`、`isSatellitePassInLiveWindow`、`jumpToSatellitePass` | `SatelliteController`、`SatelliteStore` | **下沉**为过境提醒控制器；来源编辑已在既有控制器 |
+| F 位置分享 / 地图接力 | 4 | **317** | `consumeSharedLocation`、`mapActionPicker` 及其 3 个 builder、`launchRoutePlanningSystemPanel`、花瓣/百度/geo 出口 | `LocationController`、`panels/location/**` | **下沉 + 组件化**；坐标体系（GCJ-02 / WGS84）原样保留 |
+| G AR | 4 | **141** | `arCtl` 工厂、快速面板 AR 标签、恢复快照接线 | `ARController` | **保留**（已是薄胶水） |
+| H 星空文化 / 星云 / 时空推荐 | 3 | **146** | `scheduleSpacetimeCultureSuggest`、`dismissSkyCultureSuggest`、`jumpToSkyCultureYear`、`loadSkyCultureDetails` | `SkyCultureController`、`SkyCultureViewStore`、`NebulaTextureController` | **部分下沉**：推荐逻辑并入既有控制器；详情加载保留 |
+| I 目镜 | 1 | **77** | 目镜 CLI 分支、设备编辑器请求、面板接线 | `OcularController`、`OcularsPanel` | **部分下沉**：CLI/编辑器请求归控制器 |
+| J 星表下载 | 2 | **76** | `requestStarCatalogDownload`、`confirmRemoveStarCatalog`、导入暂存 | `CatalogStore`、`CatalogPanel` | **下沉**为星表控制器 + 纯策略函数 |
+| K 详情卡 / 选中体验 | 2 | **143** | 详情卡 observe 模式、选中胶囊几何、`applySelectedObject` 局部 | `ObjectDetailStore`、`InfoWindowStore`、`ObjectModelRenderer` | **保留**（store 驱动，已稳定） |
+| L 录屏 / 截图 / 脚本 | 1 | **63** | 干净录屏角标、指针显隐、键盘/鼠标接线 | `RecordingController`、`ScriptPlaybackController` | **保留** |
+| M 彗星尾 | 3 | **44** | 彗尾展示开关、最佳视角快捷入口 | 引擎标志 + `ObjectPanel` | **保留** |
+| N AstroCalc / 插件 | 1 | **24** | 多世界快速切换、插件修复接线 | `AstroCalcController`、`PluginFeatureController` | **保留** |
+| O 图层预设 / 启动 / 杂项 | 17 | **64** | 预设默认、启动就绪、时间轮、分类 | 各 store / controller | **保留** |
+
+**结论**：并非所有增量都值得搬。可搬的是 A–F、H–J 的**领域编排**；G、K–O 属于页面壳 / 动画 / store 驱动，搬出去只会制造 hooks 爆炸。UI 结构问题另按 17.3 的 F1 处理。
+
+### 17.2 目标边界
+
+```text
+MainWindowNativeNode（组合根，目标 ≤12,000 行）
+├─ bridge/ohos/*HostPort            7 个适配器（纯搬文件）
+├─ UiCommandRouter                  CLI 事件解析 + 域控制器分派
+├─ CalendarLandingController        卡片/通知/推送落地、日食流星试看
+├─ SatellitePassAlertController     过境提示卡、实时窗口、跳转过境
+├─ LocationShareController          位置分享入口、系统导航/地图出口
+├─ StarCatalogController            下载策略、蜂窝确认、卸载确认
+├─ ObservingListController（扩展）   列表动作、导入导出、观测时回放
+├─ SkyCultureController（扩展）      时空文化推荐
+├─ OcularController（扩展）          目镜 CLI/编辑器请求
+├─ ObservingImportPort              picker/扫码/相机
+├─ LocationSharePort                startAbilityByType / Petal Maps / geo
+└─ panels/location/MapActionSheet   地图接力底部弹层（组件）
+
+保留在宿主：根 Stack 与布局分派、floatingPanel/compactPanel、手势/动画状态、
+AR/录屏/详情/彗星/AstroCalc 薄胶水、panelContent 各面板装配。
+```
+
+**硬边界**（沿用 §13.1）：
+- 控制器不 import ArkUI / ScanKit / 文件系统 / `getUIContext()`；平台能力经端口，UI 状态经 HostHooks。
+- 宿主 `@Builder` 不得传入子组件；`floatingPanel` / `compactPanel` 因调用 `this.panelContent()` 必须留宿主。
+- 控制器不持有 V1 `@State`；需要观察的字段留在 store，由宿主 `@State` 持有、子组件 `@ObjectLink`/`@Prop` 消费。
+- `.id()` 锚点、toast 文案、桥命令名、JSON 格式、定时参数逐字等价。
+
+### 17.3 执行切片
+
+**P0 — 适配器归位（2 片，纯搬运）**
+
+| 片 | 内容 | 宿主目标 |
+|---|---|---:|
+| P0.1 | `HostCommandPort` / `HostMediaPort` / `HostPlatformPort` / `HostSensorPort` → `bridge/ohos/` | −687 |
+| P0.2 | `HostLocationPort` / `HostSettingsPort` / `HostObservingSharePort` → `bridge/ohos/`；迁移其依赖的解码/资源 helper | −695 |
+
+**P1 — 观测域（5 片，承接上一版计划）**
+
+| 片 | 内容 | 宿主目标 |
+|---|---|---:|
+| P1.0 | `UiCommandRouter` 骨架：宿主只解析事件，域控制器实现 `handleUiCommand` | −0（enabler） |
+| P1.1 | 列表动作 / 自定义目标 / 居中 / hero / 标记补写 → `ObservingListController` + `ObservingListHostHooks` | −300 |
+| P1.2 | 观测地点快照 / 导出 / 复制 / CLI 缓存 → 控制器 + 既有端口 | −120 |
+| P1.3 | 导入 targets/full、合并/替换、`ObservingImportPort`、观测时回放 | −130 |
+| P1.4 | 观测 CLI 注册进 router、分享接线收口、清理与测试 | −60 |
+
+**P2 — 日历落地（4 片）**
+
+| 片 | 内容 | 宿主目标 |
+|---|---|---:|
+| P2.1 | 纯函数 `common/derive/calendarLanding.ets`：路由解析、时效判定、时间胶囊决策 + 单测 | −0 |
+| P2.2 | `CalendarLandingController`：`consumeCardRoute` 的 panel/sky/calendar/astro 分支 | −350 |
+| P2.3 | 日食/流星试看：查询、模拟观测点、返回实时、展示开关 | −120 |
+| P2.4 | 落地横幅 / 卫星过境 live 交接 / 清理 | −50 |
+
+**P3 — 卫星过境提醒（2 片）**
+
+| 片 | 内容 | 宿主目标 |
+|---|---|---:|
+| P3.1 | 纯函数：实时窗口、rising hint、过期宽限 + 单测 | −0 |
+| P3.2 | `SatellitePassAlertController`：提示卡、跟踪事件、`jumpToSatellitePass` | −210 |
+
+**P4 — 位置分享（3 片）**
+
+| 片 | 内容 | 宿主目标 |
+|---|---|---:|
+| P4.1 | `LocationSharePort` + `LocationShareController`：系统导航、花瓣/百度/geo、合法性校验 | −160 |
+| P4.2 | `panels/location/MapActionSheet.ets`：`mapActionPicker` 3 个 builder 组件化 | −120 |
+| P4.3 | `consumeSharedLocation` 冷启动重试/门禁 → 控制器 + hooks | −40 |
+
+**P5 — 次级域（4 片，含 §16 边界收口）**
+
+| 片 | 内容 | 宿主目标 |
+|---|---|---:|
+| P5.1 | `StarCatalogController` + `common/derive/starCatalogPolicy.ets`（蜂窝/大小/前置/卸载）；**接管 `CatalogStore` 下载/取消/卸载/600ms 轮询/导入暂存** | −110 |
+| P5.2 | **接管 `CatalogStore` 其余桥加载器**（`loadStarCatalogs` / `loadObjectCatalogCategories` / `loadCatalogHealth`），store 只留数据与纯 helper | 0（store 减重） |
+| P5.3 | 时空文化推荐并入 `SkyCultureController`（推荐、4.8s 自动消失、年代跳转）；**接管 `SkyCultureSettingsStore` 3 个 loader + CommandPort** | −60 |
+| P5.4 | 目镜 CLI/编辑器请求并入 `OcularController` | −50 |
+
+**P6 — 悬停 / 快捷面板 / 红光（3 片，高风险，最后做）**
+
+| 片 | 内容 | 宿主目标 |
+|---|---|---:|
+| P6.1 | `SkyHoverController`：探针防抖、200ms 复检、浮标几何；动画状态留宿主 | −130 |
+| P6.2 | `QuickPanelInteractionController`：滚轮/触摸阻尼阈值与展开决策；像素动画留宿主 | −140 |
+| P6.3 | `RedLightController`：窗口亮度串行链、常亮、持久化 | −70 |
+
+**P7 — 结构收口（2 片）**
+
+| 片 | 内容 | 宿主目标 |
+|---|---|---:|
+| P7.1 | `panelContent()` 按面板组拆为宿主 section builders（`panelContentCalendar` / `panelContentTools` …），仅保留分发；`build()` 同理拆 overlay builders | 0（降低单方法体） |
+| P7.2 | 删除迁移残留、更新本文 §17 状态 / CHANGELOG、全量度量与真机回归 | 收口 |
+
+**总目标**：宿主 **15,543 → ≤12,000 行**（约 −23%）；7 个适配器类移出；新增/扩展 7 个控制器、2 个端口、1 个路由、1 个地图弹层组件。控制器与端口新增的接口/测试代码会使全仓总行数略增，这是边界化的预期成本。
+
+### 17.4 每片协议与验收
+
+每片沿用 §13.2 八步，并追加：
+
+1. **先纯后搬**：能抽成纯函数的判定（路由、时效、过境窗口、蜂窝策略、悬停几何）先落 `common/derive/` 并补 Node 单测，再搬控制器。
+2. **接口最小化**：HostHooks 只注入跨域动作与 UI 状态读写；不把整个 store 或 `getUIContext()` 传进控制器。
+3. **逐字等价**：方法体只改取值前缀；比较边界、分支顺序、错误文案、定时参数（200ms / 260ms / 4.8s / 32ms 等）不变。
+4. **构建门禁**：`check-ohos-refactor-slice.mjs` → `arkts_check` 0 error → `build-ohos-hap-windows.ps1 -SkipEngine -SkipDeploy` `BUILD SUCCESSFUL`。
+5. **契约门禁**：`check-ohos-ui-contract.mjs` **180 锚点 intact**（不加 `--update`）；不得重命名/删除 `.id()`。
+6. **测试门禁**：受影响 `test-ohos-*.mjs` 全绿；新增纯函数单测覆盖正常/边界/失败分支。
+7. **真机门禁**：`devecocli run --skip-build` → `Smoke: PASS`；语义 CLI 走查对应域；`pidof` 存活；`hilog` 无 jscrash；不用坐标点击做普通导航。
+8. **提交与记录**：每片独立提交；CHANGELOG 记一行；§17.3 表格回填实际宿主行数与提交号。
+9. **§16 边界门禁**：触碰 store 的片必须运行 `grep -nE 'CommandPort|setInterval|setTimeout' <store>`；能迁控制器的迁，不能迁的按 §17.7 登记例外。每片结束确认 `state/` 不新增 `capability/` 反向 import。
+
+**各阶段真机走查重点**：
+
+| 阶段 | 走查 |
+|---|---|
+| P0 | 冷启动、面板开关、分享/导出、定位、设置持久化（适配器全量路径） |
+| P1 | 观测标记/撤销、导入 targets/full、观测时跳转、导出/复制、分享卡 |
+| P2 | 通知/卡片/推送落地、日历事件、日食/流星试看、返回实时 |
+| P3 | 过境提示卡、实时窗口、跳转卫星过境、横幅开关 |
+| P4 | 当前位置分享、路线规划、花瓣/百度/geo 出口、地图分享回灌 |
+| P5 | 星表蜂窝确认/取消/卸载、文化推荐、目镜设备导入导出 |
+| P6 | 鼠标悬停浮标、快捷面板滚轮/触摸展开收起、红光亮度与恢复 |
+| P7 | 全面板首屏、面板返回栈、滚动位置、深色/浅色/夜间模式 |
+
+### 17.5 风险与例外
+
+| 风险 | 处理 |
+|---|---|
+| ArkUI V1 宿主 `@Builder` 限制 | 不把宿主 builder 传入子组件；`floatingPanel`/`compactPanel` 留宿主；弹层组件自带 builder |
+| 控制器持有 UI 状态导致刷新失效 | 观察字段留 store；控制器只写 store / 经 hooks 写宿主 `@State` |
+| `consumeCardRoute` 分支多、门禁多 | 先抽纯解析与判定，控制器只做编排；保留 `WIDGETS_FEATURE_ENABLED`、隐私/引擎就绪门禁原顺序 |
+| 快捷面板阻尼/动画像素回归 | 只下沉阈值与决策，`animateTo`、偏移量、触摸状态留宿主；真机截图对照 |
+| 位置分享坐标系 | 百度 GCJ-02、花瓣/geo WGS84 原样保留；不改地图呈现与地区命名 |
+| 测试污染用户数据 | 导入/观测/位置测试用临时夹具；结束恢复观测点、时间与列表 |
+| 全仓代码总量上升 | 以宿主行数、单方法体、端口归属为度量，不以总行数为唯一目标 |
+| 高风险片无法等价 | 停止该片并登记例外，保留宿主实现；不强行搬迁 |
+
+**明确不搬**：根 Stack 与响应式布局、`floatingPanel`/`compactPanel`、触摸/手势/动画状态、AR、录屏、详情卡、彗星、AstroCalc、`panelContent` 的面板装配本身（只拆 section builder）。这些是页面壳职责，搬出去会造成 props 爆炸或整页刷新风险。
+
+### 17.6 度量与收口
+
+| 指标 | 基线 | 目标 |
+|---|---:|---:|
+| 宿主行数 | 15,543 | ≤12,000 |
+| 宿主内端口适配器 | 7 类 / 1,382 行 | 0 |
+| 观测域宿主行 | ≈1,000 | ≤150 |
+| 日历落地宿主行 | ≈700 | ≤300（含保留的 `calendarCtl` 工厂） |
+| 位置分享宿主行 | ≈300 | ≤50 |
+| `CatalogStore` 桥/定时器 | 有（`CommandPort` + 600ms 轮询） | 无（P5.1/P5.2） |
+| `SkyCultureSettingsStore` 桥/loader | 有（3 个 loader + `CommandPort`） | 无（P5.3） |
+| `SatelliteStore` / `LocationStore` 例外 | 有 | 保留并登记（§17.7） |
+| `panelContent()` | 1,213 行 | 仅分发 + 各 section ≤300 行 |
+| UI 契约 | 180 锚点 | 不变 |
+| 行为/文案/时序 | — | 逐字等价 |
+
+### 17.7 与 §16 的合并执行口径（2026-12-07 增补）
+
+**结论：合并“方向”，不合并“队列”。** §16 的 S1–S8 已提交、S9 即文档收口；若再开一条 §16 续作，会重复改动同一批 store / controller，并重复真机走查。§17 直接承接 §16 的三层边界规则，只把 §16 登记例外中**与 §17 新控制器天然重合**的部分并入对应功能片，一次完成。
+
+| §16 遗留 / 例外 | §17 落点 | 处理 |
+|---|---|---|
+| `CatalogStore`：`CommandPort` + 600ms 下载轮询 + 导入/卸载桥调用 | P5.1 / P5.2 | **并入**：`StarCatalogController` 接管下载/取消/卸载/轮询/导入暂存，再接管三类 loader；`CatalogStore` 只留 `@Observed` 数据、纯 helper 与面板读值 |
+| `SkyCultureSettingsStore`：`CommandPort` + 3 个 loader | P5.3 | **并入**：`SkyCultureController` 接管 `loadSkyCultureConstellationSelectionFlags` / `loadSkyCultureVisualSettings` / `loadSkyCultureTerritoryMap`；store 只留设置数据与格式化纯函数 |
+| `SatelliteStore`：90ms 防抖 + 面板轮询 | P3 | **保留例外**：过境提醒控制器只负责提示卡/实时窗口/跳转，不接管面板轮询与目录刷新（与 §16.3 一致） |
+| `LocationStore`：分块 `setTimeout` | P4 | **保留例外**：位置分享只经 `LocationController` / `LocationSharePort`，不碰分块计时 |
+| 其余桥调用 ≤4 的 store | — | 维持 §16.3 冻结，不在本轮扩大 |
+
+**合并后的硬规则**（叠加在 §17.4 上）：
+
+1. 控制器持有 `CommandPort` / NAPI / 持续定时器；store 只留 `@Observed` 数据与纯计算。
+2. 触碰 store 的片结束前扫描 `CommandPort|setInterval|setTimeout`；命中项要么迁控制器，要么在 §17.7 表格登记例外，不允许静默留下。
+3. 不允许新增 `state → capability` 反向 import；跨域动作经 HostHooks。
+4. 不重开 §16 S1–S8；`common/ui` 归属、`SettingsRows` 等已完成项不动。地图弹层是位置域专用 UI，进 `panels/location/`，不进 `common/ui/`。
+5. V2 翻代仍另立项；§17 不引入 `@ObservedV2`，避免边界迁移与状态模型翻代混在一起。
+
+**执行顺序**：P5.1/P5.2/P5.3 在各自功能片内先做“控制器接管 + store 去桥”，再搬宿主方法；不单独增设“§16 补课”阶段。这样同一文件只改一次、同一设备走查只做一次。
+
+### 17.8 执行进度（2026-12-07，第一轮）
+
+| 片 | 状态 | 提交 | 度量 |
+|---|---|---|---|
+| P0 适配器归位 | ✅ | `11133d74f2` | 宿主 15,543 → 14,186；7 个端口类移出 |
+| P1.1 观测列表动作 | ✅ | `a02c3bc746` | 宿主 14,186 → 14,055 |
+| P1.2–P1.3 导入/导出/地点快照 | ✅ | `3d83112fdf` | 宿主 14,055 → 13,847；新增 `ObservingImportPort` |
+| P3.1 卫星过境纯函数 | ✅ | `bac63f02e5` | 宿主 13,847 → 13,763；新增 6 项单测 |
+| P1.4 观测 CLI 路由 | ✅ | `492e0f981d` | 宿主 13,763 → 13,633 |
+| P4.1 位置分享出口 | ✅ | `ef05a7518b` | 宿主 13,633 → 13,578；新增 `LocationSharePort` |
+| P5.3 星空文化加载器去桥 | ✅ | `103f558bc6` | 宿主 13,578 → 13,573；store 700 → 545 |
+| P2.1 路由/时效纯函数 | ✅ | `75beedc3fc` | 宿主 13,571 → 13,564；5 项单测 |
+| P2.2 落地控制器 | ✅ | `8af13a50a9` | 宿主 13,534 → 13,400；6 项单测 |
+| P2.3–P2.4 试看/横幅 | ✅* | — | 编排已并入 P2.2；`eclipsePreview*` / `landingBanner*` 等 `@State` 与 UI 状态按 ArkUI 约束保留宿主 |
+| P5.2 文化推荐 | ✅ | `79e6ee90fd` | 宿主 13,568 → 13,534 |
+| P5.1 星表去桥 | ✅ | `797caa302b` | `CatalogStore` 701 → 217 行；新增 4 项单测；宿主 13,400 → 13,407 |
+| P5.4 目镜 CLI | ✅ | `5b761626fc` | 宿主 13,596 → 13,571 |
+| P6.1 悬停探针 | ✅ | `227440b1ec` | 宿主 13,407 → 13,290；1 项单测 |
+| P6.2–P6.3 快捷面板/红光 | ✅ | `d95c569bcc` | 宿主 13,290 → 13,202；新增 7 项单测 |
+| P7.1 panelContent 分组 | ✅ | `c83275fbeb` | 1,210 行单链 → 7 个宿主 builder；宿主 13,202 → 13,243 |
+| P7.2 收口/回归 | ✅ | `787bae61a9` | 全量脚本与度量完成；`build()` 根 Stack 顺序保持单入口；真机 9 个面板与状态查询通过 |
+
+**2026-12-08 rebase**：ohos-dev 已 rebase 到 `e20450e0e1`（joinother/ohos-master），上表提交号为 rebase 后新号；冲突按上游 App Linking 分享链接/单二维码与端口改动合并。上表行数为 rebase 前基线；rebase 后上游宿主 15,463 → 当前 13,243 行（−2,220）。
+
+**第一轮结论**：P0、P1（4/4）、P2、P3.1、P4.1、P5（4/4）、P6（3/3）、P7（2/2）已收口；宿主 15,543 → **13,243 行（−2,300，−14.8%）**。`CatalogStore` 701 → 217 行，`SkyCultureSettingsStore` 700 → 545 行；新增 2 个端口、5 个功能控制器（落地/星表/悬停/快捷面板/红光）、4 个纯函数 derive 模块。全量 120 个 OHOS 脚本中 48 个为既有环境/路径/TS 直接导入/设备参数类失败；本轮触及的 13 个脚本全部通过。
+
+**第一轮真机冒烟（2026-12-07，192.168.1.4:36717）**：安装当前 HAP 后冷启动；`getAppState` 观测点异步恢复为 22.9121/113.2054、FPS 正常；`getObservingListState` 返回 7 条 / 4 条已观测 / heroKey `ISS (ZARYA)`；`openUiPanel observing/layers/place` + `getUiPanelState` 正常；`getSkyCultureState`、`getSkyCultureVisualSettings`、`getLocationMapState` 正常返回；`pidof` 30269 存活，`hilog -T ArkTS` 无 jscrash/exception。文件 picker、扫码、系统分享/导航、花瓣/百度出口等需人工触发的路径未覆盖，留待 P2 前手动冒烟。
+
+收口时在本文回填每片实际提交、宿主行数与新增测试数；CHANGELOG 记“宿主模块化（§16 边界 + §17）”。V2 翻代仍另立项，不混入本队列。
+
+**§17 收口状态（2026-12-08）**：代码、构建、单测、UI 契约、真机冒烟与文档均已完成。真机 `192.168.1.4:36717` 上 `getAppState` / `getObservingListState` / `getSkyCultureState` / `getLocationMapState` 正常，`openUiPanel` 的 9 个面板均 accepted，进程存活且 ArkTS 无 jscrash/exception；文件 picker、扫码、系统分享/导航等人工路径未覆盖。
 

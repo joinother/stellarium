@@ -1,5 +1,216 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-08] 根 AGENTS.md 强化宿主模块边界
+
+- **修改文件：** `AGENTS.md`、`docs/harmonyos/AGENTS.md`（删除）、`docs/harmonyos/DEBUGGING-GUIDE.md`、`docs/harmonyos/HANDOFF.md`、`docs/harmonyos/release/DEVECO-COLLAB.md`、`docs/harmonyos/research/ARKTS-PAGES-REFACTOR-PLAN.md`、`docs/harmonyos/specs/CODEBASE-OVERVIEW.html`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 把原“ArkTS UI structure”条目扩写为“ArkTS module boundaries”：明确 `MainWindowNativeNode.ets` 只是组合根（目标 ≤12,000 行），按归属路由新代码（面板 UI / 分组装配 / `@Observed` store / `capability/*Controller` / `bridge/ohos/*Port` / `common/derive`），禁止再向宿主添加面板体、加载器、定时器、NAPI 适配器、领域状态或新的 `private` 方法簇；补充面板兜底门禁（`ConfigFallbackPanel` 仅对未处理面板名渲染，改动分组必须跑 `test-ohos-panel-builders.mjs`）、控制器/HostHooks/端口硬边界与新模块测试/构建/CHANGELOG 要求。删除架构描述已过时的 `docs/harmonyos/AGENTS.md`，把仍然有效的提交策略（仅用户明确要求时提交）与联网功能登记约定迁入仓库根 `AGENTS.md`，并把各文档中的引用改指仓库根。
+- **修改原因：** 近期 `panelContent` 分组拆分暴露出宿主职责回涨和跨组兜底重复渲染；需要让后续 AI 工具在编辑前按架构归属选文件，避免再次把功能代码堆回宿主编排文件。旧 `docs/harmonyos/AGENTS.md` 的架构/分支状态停留在早期阶段，且与仓库根约定重复。
+- **验证结果：** 文档变更，无代码/构建影响；全仓已无指向 `docs/harmonyos/AGENTS.md` 的活引用（`CHANGELOG.md` 历史记录与 `build/` 产物除外）；新条目引用的 `ARKTS-PAGES-REFACTOR-PLAN.md` §13.1/§14.8/§15.7/§17.2/§17.4 与 `isPanelContentHandled()`/测试名均已核对存在。
+
+## [2026-12-08] 修复分组 panelContent 兜底页重复渲染
+
+- **修改文件：** `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`harmonyos/ets-source/common/derive/skycult.ets`、`scripts/test-ohos-panel-builders.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** `panelContent()` 拆成 7 个分组 builder 后，`panelContentRemaining()` 末尾的 `else` 会在任何由前 6 组渲染的面板（位置、图层、搜索等）底部再次渲染 `ConfigFallbackPanel`，表现为各面板底部多出以“显示 / 触屏布局”开头的一整页旧版配置。新增 `isPanelContentHandled()`（CLI 白名单 + 5 个宿主子面板名），兜底页只在 `activePanel` 非空且不属于任何分组时渲染。
+- **修改原因：** 分组拆分保持分支内容不变，但单链末尾的兜底 `else` 被带入最后一组，导致跨组面板重复渲染。
+- **验证结果：** `test-ohos-panel-builders.mjs` 3/3；`check-ohos-ui-contract.mjs` 通过（41 面板 / 180 锚点）；ArkTS `BUILD SUCCESSFUL`（64 s）。真机视觉回归待用户确认。
+
+## [2026-12-08] 位置选点即时应用与逆地理路径收拢
+
+- **修改文件：** `harmonyos/ets-source/bridge/LocationPort.ets`、`harmonyos/ets-source/bridge/ohos/HostLocationPort.ets`、`harmonyos/ets-source/capability/LocationController.ets`、`harmonyos/ets-source/panels/location/LocationFullScreenMap.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-location-map.mjs`、`scripts/test-ohos-location-panel.mjs`、`docs/harmonyos/specs/MAP-TOOL-DESIGN.md`、`docs/harmonyos/NETWORK-INVENTORY.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 全屏地图移除“选此点”确认按钮：地图点按、经纬度输入、在线/离线搜索结果、外星地点、GPS 蓝点和 GPS 定位按钮都立即静默提交观测点；地图保持打开，通过顶部返回或系统侧滑返回退出。快速连续点选用“最后一次生效”队列，避免 `observerPlanetPending` 期间的新点选被丢弃。
+  2. 立即提交使用离线最近城市/已知地点/GPS 海拔同步兜底；提交后经统一 `HostLocationPort.reverseGeocodePlace()` 异步精修 `adminLevel5` 起的最小行政区名称（`adminLevel5→1`，再回退 `subLocality2/1`、neighborhood，城市名只作最后兜底）。精修结果先更新名称、标题和 `ObserverLocationRecord.detail`，再用同坐标静默 `setObserverPlanet` 把精修名同步给引擎，避免 `getState` 回读把标题改回即时提交时的城市兜底名；本次内部改名不会再触发逆地理。地图侧精修不再依赖在线花瓣底图；提交成功后控制器还会用同一入口兜底一次，避免离线底图或排队提交导致精修丢失；同名坐标 60 秒缓存避免地图/控制器重复请求。`reverseGeocodePlace` 返回 `displayName + cityName`，Map Kit 纠偏、语言、4 秒超时和 `METERED_MAP_APIS_ENABLED` 检查集中在该端口；`reverseGeocodePlaceName` 保留为兼容包装。
+  3. GPS 名称补查改为 `commitLocation()` 成功后触发，移除 `useDeviceLocation`/自动跟随中的并行 `resolveGpsPlaceName` 和 `restoreDetailPending` 特殊路径；旧记录缺少 `detail` 也走同一提交后补查，修复“先出 GPS、不带最小行政区名”的时序竞态。
+  4. 系统返回手势优先关闭全屏地图，避免先关后面的位置面板而留下地图覆盖层；地图关闭时才补一次时空文化建议。
+  5. 标题栏“自动定位”按钮及字体按用户要求本批未改动。
+- **修改原因：** 用户要求大地图内选点直接同步外部、移除确认按钮；同时收拢 GPS 与大地图两条逆地理编码路径，避免城市名作为最终名称，并消除 GPS 名称补查的时序竞态。
+- **验证结果：** `test-ohos-location-map.mjs` 11/11、`test-ohos-location-panel.mjs` 17/17、`test-ohos-observer-location.mjs` 25/25、`test-ohos-location-map-outbound.mjs`/`test-ohos-location-share.mjs`/`test-ohos-place-atmosphere.mjs` 合计 29/29 通过；`check-ohos-ui-contract.mjs` 通过（41 面板 / 180 锚点）；i18n 检查通过。HAP 构建成功，安装并启动于 `192.168.1.4:36717`。真机回归：全屏地图坐标输入 `22.5431 / 114.0579` 后 `getObserverInfo` 直接返回 `莲花街道`（adminLevel5，而非深圳市级名称），地图点按相邻点同样返回 `莲花街道`，无需杀进程重启；测试后已用 `applyObserverLocation` 恢复原观测点永安镇。GPS 标签、地图顶部返回/系统侧滑返回仍待用户手动确认。
+
+## [2026-12-08] §17 模块化收口与度量（P7.2）
+
+- **修改文件：** `scripts/test-ohos-quick-red-light.mjs`、`docs/harmonyos/research/ARKTS-PAGES-REFACTOR-PLAN.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 红光用例改读 `RedLightController` 的窗口串行链/32ms 合并与宿主 `dispose()` 入口；回填 §17.8 最终进度与宿主行数。确认 P0–P7 各片均有构建、相关单测与 UI 契约记录。
+- **度量结果：** 宿主 `MainWindowNativeNode.ets` 15,543 → **13,243 行（−2,300，−14.8%）**；`CatalogStore` 701 → 217 行，`SkyCultureSettingsStore` 700 → 545 行；新增 5 个功能控制器（落地/星表/悬停/快捷面板/红光）、2 个端口、4 个纯函数 derive 模块。`panelContent()` 从 1,210 行单链拆为 7 个功能组 builder。
+- **验证结果：** 本轮触及的 13 个脚本全部通过（calendar-landing 6/6、observing-list、observing-share-controller、location-map-outbound、oculars、skyculture-text、satellite-pass 6/6、star-catalog 4/4、sky-hover 1/1、quick-panel 4/4、red-light 3/3、quick-red-light 6/6、panel-builders 2/2）；`check-ohos-ui-contract.mjs` 通过（180 锚点）；ArkTS `BUILD SUCCESSFUL`。全量 120 个 OHOS 脚本中 48 个仍为既有测试环境/路径/TS 直接导入/设备参数类失败，未在本轮改动范围内逐一修复；`test-ohos-skyculture-refresh` 的 1 项 `StellariumResourceBootstrap` 失败保留。
+- **真机回归：** HAP 安装并启动成功（pid 30521）。`getAppState` 正常（FPS 18.8、lat 24.6372 / lon 115.5074、zh_CN）；`getObservingListState` 返回 7 条 / 4 条已观测 / heroKey `ISS (ZARYA)`；`openUiPanel` 的 observing / layers / place / quick / calendar / astro / settings / catalogs / satellites 均 `accepted:true`，`getUiPanelState` 正常；`getSkyCultureState`、`getLocationMapState` 均 `ok:true`；`hilog -T ArkTS` 无 jscrash/exception。文件 picker、扫码、系统分享/导航等需人工触发的路径仍未覆盖。
+
+## [2026-12-08] panelContent 按功能组拆分宿主 Builder（§17 P7.1）
+
+- **修改文件：** `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、新增 `scripts/test-ohos-panel-builders.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 1,210 行的 `panelContent()` 单链拆为 7 个宿主 `@Builder`：主入口/时间地点图层/快捷搜索设置/日历天文/仪器/星空文化工具/其余面板；`panelContent()` 只按固定顺序调用 7 个 builder，面板分支内容、顺序与 `.id()` 锚点不变。
+- **修改原因：** §17 P7.1：降低单个 `@Builder` 体积，后续加面板时按组落位；`build()` 的根 Stack/overlay 顺序仍保持单入口，避免渲染顺序回归。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（56 s）。
+- **验证结果：** 新增 `test-ohos-panel-builders.mjs` 2/2（只含 builder 分发、40 个面板路由仍在）；`check-ohos-ui-contract.mjs` 通过（180 锚点）。宿主 13,202 → 13,243 行（+41 行 builder 包装/分发与分支闭合，方法体 1,210 → 7 组）。真机仍锁屏，P7.2 设备回归未执行。
+
+## [2026-12-08] 红光窗口亮度链并入 RedLightController（§17 P6.3）
+
+- **修改文件：** 新增 `harmonyos/ets-source/capability/RedLightController.ets`、`scripts/test-ohos-red-light.mjs`；修改 `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 红光窗口亮度串行链、32ms 拖动合并定时器、开关/销毁恢复顺序迁入控制器；`redLightOn` / `redLightBrightness` `@State`、`window.setWindowBrightness` / `setWindowKeepScreenOn` 与 Preferences 持久化经 hooks 保留宿主。拖动结束/点击仍持久化，销毁时先熄灭叠层再恢复系统亮度。
+- **修改原因：** §17 P6.3：旧亮度请求不再可能在快速开关/拖动后最后落地；窗口 API 与 UI 状态仍归宿主。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（55 s）。
+- **验证结果：** 新增 `test-ohos-red-light.mjs` 3/3（亮度钳制、串行窗口更新、dispose 幂等恢复）；`check-ohos-ui-contract.mjs` 通过（180 锚点）。
+
+## [2026-12-08] 快捷面板阻尼并入 QuickPanelInteractionController（§17 P6.2）
+
+- **修改文件：** 新增 `harmonyos/ets-source/capability/QuickPanelInteractionController.ets`、`scripts/test-ohos-quick-panel-interaction.mjs`；修改 `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 滚轮累积、42/52 阈值、触屏 44/52 阈值、280ms 回弹定时器与触摸起点迁入控制器；`quickDampOffset` / `quickDampProgress` `@State`、像素阻尼动画、展开/收起提交与持久化仍由宿主 hooks 执行。抓手拖动路径继续复用宿主 `quickRubberBand`。
+- **修改原因：** §17 P6.2：阈值与累积逻辑可单测，像素动画与面板高度计算留在宿主。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（55 s）。
+- **验证结果：** 新增 `test-ohos-quick-panel-interaction.mjs` 4/4（滚轮展开/收起、触屏拉伸/回推、宿主委托）；`check-ohos-ui-contract.mjs` 通过。宿主 13,290 → 13,202 行（P6.2+P6.3 合计）。
+
+## [2026-12-08] 星图悬停探针并入 SkyHoverController（§17 P6.1）
+
+- **修改文件：** 新增 `harmonyos/ets-source/capability/SkyHoverController.ets`、`scripts/test-ohos-sky-hover.mjs`；修改 `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 悬停 260ms 防抖、单飞保护、200ms 静止复检、请求序号与浮标几何估算迁入控制器；`skyHoverPeek*` 等 `@State`、`isUiPoint` 命中测试、拖动/极轴镜/量角/红光禁用条件经 `SkyHoverHostHooks` 注入。宿主只保留 `handleSkyHoverMove` / `clearSkyHoverPeek` 两个入口与生命周期取消。
+- **修改原因：** §17 P6.1：探针定时器与在途回包不再散落宿主；动画/可见性仍由宿主 `@State` 驱动，保持现有交互与几何。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（57 s）。
+- **验证结果：** 新增 `test-ohos-sky-hover.mjs` 1/1（宿主无探针命令/序号/定时器，控制器无 ArkUI/NAPI 依赖）；`check-ohos-ui-contract.mjs` 待 P6.2/P6.3 后统一跑。宿主 13,407 → 13,290 行，控制器 187 行。真机仍锁屏。
+
+## [2026-12-08] 星表域去桥并入 StarCatalogController（§17 P5.1 / §16 边界）
+
+- **修改文件：** 新增 `harmonyos/ets-source/capability/StarCatalogController.ets`、`harmonyos/ets-source/common/derive/starCatalogPolicy.ets`、`scripts/test-ohos-star-catalog-controller.mjs`；修改 `harmonyos/ets-source/state/CatalogStore.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** `CatalogStore` 的 `CommandPort`、`attachPort` / `attachHooks`、下载/取消/卸载、600ms 状态轮询、导入桥调用与 `loadStarCatalogs` / `loadObjectCatalogCategories` / `loadCatalogHealth` 迁入 `StarCatalogController`；store 只保留 `@Observed` 数据、静态星表快照/映射与分类读值。逐级前置、50 MB 蜂窝确认阈值、蜂窝-only 判定抽为 `starCatalogPolicy.ets` 纯函数；宿主网络能力探测与确认弹窗保留。
+- **修改原因：** §16 三层边界 + §17 P5.1：store 不再持有桥和定时器；下载/导入/轮询的生命周期由控制器统一收口，后续 V2 纯数据 store 可复用。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（57 s）。
+- **验证结果：** 新增 `test-ohos-star-catalog-controller.mjs` 4/4（逐级前置、蜂窝阈值、蜂窝-only、store 无桥/控制器持有 7 类桥命令与 600ms 轮询）；`check-ohos-ui-contract.mjs` 通过（180 锚点）。`CatalogStore` 701 → 217 行；宿主 13,400 → 13,407 行（控制器构造与 hooks 留宿主）。真机仍锁屏，启动冒烟未执行。
+
+## [2026-12-08] 卡片/通知落地编排并入 CalendarLandingController（§17 P2.2）
+
+- **修改文件：** 新增 `harmonyos/ets-source/capability/CalendarLandingController.ets`；修改 `harmonyos/ets-source/common/derive/calendarLanding.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-calendar-landing.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** `consumeCardRoute` 的 `notification-settings`、`sky` / `satellites`、`calendar`、`astro` 四个落地分支迁入控制器：星图选星/居中、陀螺仪找星、过期提醒保持实时、时间胶囊回退、卫星实时窗口与 live 交接；日历事件定位与推送类别筛选；天文计算页签/坐标模式与时间过渡。控制器只依赖 `CommandPort` 与 hooks，面板、横幅、`@State`、桥调用仍由宿主执行。路由纯函数新增 `observerPlanet` / `tab` / `positionMode` / `hasEventAt` 字段，避免控制器回读原始 JSON。
+- **修改原因：** §17 P2：落地编排不再堆在 `consumeCardRoute`；路由解析与时效决策已由 P2.1 单测覆盖，本次保持面板开关、时间跳转、卫星窗口与横幅顺序不变。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（58 s）。
+- **验证结果：** `test-ohos-calendar-landing.mjs` 6/6（新增宿主委托/无 UI 依赖断言）、`check-ohos-ui-contract.mjs` 通过（180 锚点）。宿主 13,534 → 13,400 行，控制器 295 行。真机安装成功，但设备处于锁屏且开发者模式禁止自动解锁，启动冒烟未执行；解锁后补跑。
+
+## [2026-12-08] 时空文化推荐并入 SkyCultureController（§17 P5.2）
+
+- **修改文件：** `harmonyos/ets-source/capability/SkyCultureController.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** `scheduleSuggestion` / `dismissSuggestion` / `jumpToYear` 迁入控制器；推荐上下文（观测经纬度、时间速率）与气泡字段经 hooks 注入，4.8s 自动消失定时器与 `lastSuggestedEraYear` 由控制器自持。宿主保留地球观测点门禁与 UI 调用入口。
+- **修改原因：** §17 P5.2：推荐逻辑不再留在宿主，控制器复用既有 `SkyCultureSettingsStore` / `SkyCultureViewStore` 与桥端口。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（56 s）。
+- **验证结果：** `test-ohos-skyculture-text.mjs` 8/8；`check-ohos-ui-contract.mjs` 通过（180 锚点）。宿主 13,568 → 13,534 行。`test-ohos-skyculture-refresh` 仍有 1 项存量 `StellariumResourceBootstrap` 失败，与本节无关。
+
+## [2026-12-08] 天象落地路由纯函数化（§17 P2.1）
+
+- **修改文件：** 新增 `harmonyos/ets-source/common/derive/calendarLanding.ets`、`scripts/test-ohos-calendar-landing.mjs`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 把卡片/通知/推送路由的字段解析（panel/kind/source/target/observerPlanet/eventAt/jd）、卫星 NORAD 提取、四方位 AltAz、过期/实时窗口/±5 分钟/跳转时间决策抽为纯函数；`consumeCardRoute` 改用统一解析与决策，保留原有分支与桥调用顺序。
+- **修改原因：** §17 P2：先建立可单测的路由/时效边界，再迁移 `CalendarLandingController`；避免一次性搬 300+ 行时把时间判定改错。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（55 s）。
+- **验证结果：** 新增 `test-ohos-calendar-landing.mjs` 5/5；`check-ohos-ui-contract.mjs` 通过（180 锚点）。宿主 13,571 → 13,564 行。
+
+## [2026-12-08] 目镜 CLI 命令下沉 OcularController（§17 P5.4）
+
+- **修改文件：** `harmonyos/ets-source/capability/OcularController.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-oculars-equipment.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** `OcularController.handleUiCommand()` 接管 `setOcularsTab` / `openOcularEquipmentEditor` / `closeOcularEquipmentEditor` / `setOcularsScroll` 与器材变更后的 `loadOculars(false)`；编辑器/滚动请求字符串经 hooks 回写宿主 `@State`，面板开关仍由宿主执行。
+- **修改原因：** §17 P5：目镜命令路由不再留在 `onCliUiEventChanged`；控制器自持请求序号。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（54 s）。
+- **验证结果：** `test-ohos-oculars-equipment.mjs` 11/11、`check-ohos-ui-contract.mjs` 通过。宿主 13,596 → 13,571 行。
+
+## [2026-12-07] 星空文化桥加载器并入 SkyCultureController（§17 P5.3 / §16 边界）
+
+- **修改文件：** `harmonyos/ets-source/capability/SkyCultureController.ets`、`harmonyos/ets-source/state/SkyCultureSettingsStore.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** `SkyCultureSettingsStore` 的三个桥加载器（星座选择标志 / 视觉设置 / 领地几何）及 `CommandPort`、`attachPort`、`attachHooks` 移入 `SkyCultureController`；store 只保留设置数据与纯计算。控制器新增 `drawSkyCultureTerritoryMap` hook，领地地图加载成功后的重绘仍由宿主执行。
+- **修改原因：** §16 三层边界 + §17 P5.3：store 不再持有桥与加载器；控制器持有 NAPI/桥调用。为后续 V2 纯数据 store 做前置。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（45 s）。
+- **验证结果：** `check-ohos-ui-contract.mjs` 通过（180 锚点）；`SkyCultureSettingsStore` 700 → 545 行，宿主 13,578 → 13,573 行。
+
+## [2026-12-07] 位置分享出口下沉 LocationShareController（§17 P4.1）
+
+- **修改文件：** `harmonyos/ets-source/bridge/LocationSharePort.ets`、`harmonyos/ets-source/bridge/ohos/HostLocationSharePort.ets`、`harmonyos/ets-source/capability/LocationShareController.ets`、`common/derive/mapHandoff.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-location-map-outbound.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 新增 `LocationSharePort`（系统导航面板 / Petal Maps / 通用深链）及宿主实现；`LocationShareController` 负责坐标校验与 route/petal/baidu/geo 出口选择；`common/derive/mapHandoff.ets` 提供百度 GCJ-02 与 geo: WGS84 URI 纯函数。宿主 `launchRoutePlanningSystemPanel` / `launchPlaceAction` 只关闭弹层并转交；删除 4 个地图出口方法与 `petalCoordinateAllowed`。
+- **修改原因：** §17 P4：位置分享不再让宿主直接依赖 AbilityKit/MapKit；坐标体系（百度 GCJ-02、花瓣/geo WGS84）保持不变。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（57 s）。
+- **验证结果：** `test-ohos-location-map-outbound.mjs` 6/6（夹具改读端口/纯函数），`check-ohos-ui-contract.mjs` 通过。宿主 13,633 → 13,578 行。
+
+## [2026-12-07] 观测 CLI 命令下沉控制器（§17 P1.4）
+
+- **修改文件：** `harmonyos/ets-source/capability/ObservingListController.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 新增 `handleUiCommand()`，接管 `setObservingTab` / `setObservingTargetObserved` / `setObservingNotes` / `importObservingLog` / `jumpToObservedState` / `removeObservingTarget` / `clearObservingTimestamps` / `addObservingCustomTarget` / `exportObservingJson` / `setObservingHero` 的参数解析与执行；宿主事件处理器只保留一行转交。新增 hooks `ensureObservingPanel` / `publishExportState`，面板开关与 AppStorage 发布点仍在宿主。
+- **修改原因：** §17 P1：观测命令路由不再堆在 400+ 行的 `onCliUiEventChanged` 中；后续可沿用同一模式拆分日历/位置命令。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（55 s）。
+- **验证结果：** `test-ohos-observing-list.mjs` 22/22、`test-ohos-observing-share-controller.mjs` 8/8、`check-ohos-ui-contract.mjs` 通过（180 锚点）。宿主 13,763 → 13,633 行。
+
+## [2026-12-07] 卫星过境窗口与提示纯函数化（§17 P3.1）
+
+- **修改文件：** 新增 `harmonyos/ets-source/common/derive/satellitePass.ets`、`scripts/test-ohos-satellite-pass-alert.mjs`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 把实时观测窗口（升起前 15 分钟 / 最高点前 20 分钟 / 结束后 10 分钟宽限）、升起提示、30 分钟内最近过境选择、试看卡样例与详情卡跳转 JD 抽为纯函数；宿主对应方法只做 UI 状态与桥调用编排。边界、分钟取整与中英文文案不变。
+- **修改原因：** §17 P3：过境提醒的时间判定可单测、可复用；为后续 `SatellitePassAlertController` 留出纯逻辑边界。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（56 s）。
+- **验证结果：** 新增 `test-ohos-satellite-pass-alert.mjs` 6/6（窗口边界、peak-only 回退、提示取整、最近过境/忽略、试看卡、跳转 JD）。宿主 13,847 → 13,763 行。
+
+## [2026-12-07] 观测导入/导出/地点快照下沉（§17 P1.2–P1.3）
+
+- **修改文件：** `harmonyos/ets-source/bridge/ObservingImportPort.ets`、`harmonyos/ets-source/bridge/ohos/HostObservingImportPort.ets`、`harmonyos/ets-source/capability/ObservingListController.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 新增 `ObservingImportPort`（文件 picker、文本读取、删除、固定缓存写出、扫码与相机权限归一化）及宿主实现；`ObservingListController` 接管观测地点快照、复制/导出、固定缓存导出、targets/full 导入、扫码导入与标记后的元数据补写。宿主保留薄转发与端口实例。逆地理编码 4s 超时、导入合并/替换、观测后跳转顺序与全部 toast 文案不变。
+- **修改原因：** §17 P1：观测域不再直接依赖 CoreFileKit / ScanKit / AbilityKit / preferences；控制器只依赖端口与 hooks。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（51 s）。
+- **验证结果：** `test-ohos-observing-list.mjs` 22/22、`test-ohos-observing-share-controller.mjs` 8/8、`check-ohos-ui-contract.mjs` 通过（388 文件 / 180 锚点）。宿主 14,055 → 13,847 行。
+
+## [2026-12-07] 观测列表动作下沉 ObservingListController（§17 P1.1）
+
+- **修改文件：** `harmonyos/ets-source/capability/ObservingListController.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 把观测列表的加入/删除、标记/撤销、清空时间、居中、观测地点应用、观测时回放、导入后跳转、自定义目标坐标换算与写入迁入控制器；控制器新增 `ObservingListHostHooks`（toast / 刷新时钟 / 搜索 / 设置位置 / 显示名）。宿主只保留薄转发与 `attach()` 注入，`convertCoords` / `resolveImportedRecords` 原行为不变。
+- **修改原因：** §17 P1：观测列表领域逻辑不再堆在宿主；控制器只依赖 `CommandPort`、`ObservingListStore`、`LocationPickerStore` 与 hooks，不 import UI。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（56 s）。
+- **验证结果：** `test-ohos-observing-list.mjs` 22/22、`test-ohos-observing-share-controller.mjs` 8/8、`check-ohos-ui-contract.mjs` 通过（180 锚点）。宿主 14,186 → 14,055 行。
+
+## [2026-12-07] 宿主端口适配器迁入 bridge/ohos（§17 P0）
+
+- **修改文件：** `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、新增 `harmonyos/ets-source/bridge/ohos/HostCommandPort.ets`、`HostMediaPort.ets`、`HostPlatformPort.ets`、`HostSensorPort.ets`、`HostLocationPort.ets`、`HostSettingsPort.ets`、`HostObservingSharePort.ets`、`docs/harmonyos/research/ARKTS-PAGES-REFACTOR-PLAN.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 将宿主内的 7 个端口适配器类（`HostCommandPort` / `HostMediaPort` / `HostPlatformPort` / `HostSensorPort` / `HostLocationPort` / `HostSettingsPort` / `HostObservingSharePort`）原样迁入 `bridge/ohos/`，类改为具名导出；宿主只保留实例字段与 `configure()` 注入点。适配器依赖的 NAPI / 文件 / 图片 / 扫码 / 地图 / preferences 能力随类迁移，行为、日志、超时与错误文案不变。
+- **修改原因：** §17 P0：把与页面无关的平台适配器从 15,543 行的宿主中移出，为后续控制器切片建立可复用边界；宿主不再直接承载端口实现。
+- **构建结果：** `build-ohos-hap-windows.ps1 -SkipEngine -SkipDeploy` `BUILD SUCCESSFUL`（53 s），signed HAP 818.8 MB。
+- **验证结果：** `check-ohos-ui-contract.mjs` 通过（41 面板 / 126 静态 id / 45 动态前缀 / 180 锚点）；`test-ohos-observing-list.mjs` 22/22、`test-ohos-observing-share-controller.mjs` 8/8。宿主 15,543 → 14,186 行。
+
+## [2026-12-07] 观测记录导入方式与观测时一键跳转
+
+- **修改文件：** `harmonyos/ets-source/common/types/StellariumTypes.ets`、`common/derive/observing.ets`、`common/derive/observingExport.ets`、`common/derive/skycult.ets`、`state/ObservingListStore.ets`、`capability/LocationController.ets`、`capability/I18n.ets`、`panels/panels/ObservingPanel.ets`、`pages/MainWindowNativeNode.ets`、`qability/QAbility.ets`、`scripts/test-ohos-observing-list.mjs`、`scripts/test-ohos-observing-share-controller.mjs`、`docs/harmonyos/CLI.md`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/json/ui-contract-baseline.json`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 观测记录新增标记时的观测地点快照字段（`hasObservedLocation/observedLatitude/observedLongitude/observedAltitude/observedLocationName/observedPlanet`）；`setObserved` 标记后由 `getObserverInfo` best-effort 补写，撤销/清空时一并清除。解析、克隆、合并、JSON 导出均携带这些字段（`formatVersion` 仍为 2，向后兼容增量）。
+  2. 导入流程在来源选择（文件/扫码）与合并策略之间新增“导入方式”：`仅导入观测目标列表`（清除时间/地点/备注/配图，保留目标与手动坐标）或 `完整观测记录`（保留全部记录字段）。完整记录导入完成后，取最新且带地点的观测记录，应用其观测地点并居中目标；二维码/桌面 JSON 无 records 块时自动回退为仅目标并提示。
+  3. 已观测记录的观测时间与「观测时」按钮内置到条目内容区：应用记录中的观测地点、记录时刻（`observedJd`，旧实时记录由 `observedAt` 换算）并选中居中目标；行内时间文本同时显示观测地点名。条目行内移除「居中」「删除」按钮：点击条目内容区居中，删除移入 `···` 菜单，减少行内空间占用。
+  4. 新增 CLI：`importObservingLog`、`jumpToObservedState`、`removeObservingTarget`、`applyObserverLocation`；`getObservingListState` 的 records 摘要增加观测地点字段。
+- **修改原因：** 用户要求导入时可选“仅目标”或“完整记录”，并能在导入后直接回到观测地点；已观测记录需要一键回到观测时的时间、地点与目标居中状态，而不是只做当前时刻的居中。
+- **构建结果：** ArkTS `BUILD SUCCESSFUL`（引擎未改），signed HAP 818.8 MB，已覆盖安装到 192.168.1.4:36717。
+- **验证结果：**
+  1. 单测：`test-ohos-observing-list.mjs` 22/22（新增完整记录地点往返、仅目标剥离、`observedStateJd`、最新地点选择、合并地点保留）、`test-ohos-observing-share-controller.mjs` 8/8。
+  2. 标记：新增 `JumpTest` 并标记已观测后，`getObservingListState` 返回 `hasObservedLocation=true`、`22.9121/113.2054/0`、`当前位置`、`Earth`。
+  3. 观测时跳转：先把观测点改为 `Away(35,139,10)`、JD 改为 2461400；`jumpToObservedState custom:...` 后 `getObserverInfo` 恢复 `22.9121/113.2054`，`getAppState.jd` 回到 2461382.0943。
+  4. 完整导入：`importObservingLog`（merge/full）后记录保留 `上海 31.23/121.47/12`、`observedJd=2461380.5`、备注；星图观测点自动变为上海。再次跳转后 JD 恢复 2461380.5。
+  5. 仅目标导入：同一记录以 targets 方式导入后，`observedAt=-1`、`hasObservedLocation=false`、备注为空，手动坐标保留，观测点保持 `Away2(10,20,5)` 未被改动。
+  6. 清理：删除 3 条测试记录后列表恢复 7 条 / 3 条已观测 / heroKey `ISS (ZARYA)`；观测点与实时时间已恢复。
+  7. 界面：观测条目行内仅保留标记与 `···`，居中改为点击条目（实测选中并居中 Sun），删除移入 `···` 菜单（`obs-rowmenu-remove-*`）；4 条已观测条目的观测时间与「观测时」按钮均在条目卡片内。`check-ohos-ui-contract.mjs` 通过（126 静态 id / 180 锚点）。
+- **备注：** 完整记录导入只恢复观测地点（不改变模拟时间）；时间+地点+目标的完整恢复由「观测时」按钮完成。桌面兼容块不写入逐条观测时间/地点，保持与桌面 ObsList 的既有 schema 一致。
+
+## [2026-12-07] 观测分享图卫星轨迹线增粗系数
+
+- **修改文件：** `plugins/Satellites/src/Satellite.hpp`、`plugins/Satellites/src/Satellite.cpp`、`src/StelMainView.cpp`、`docs/harmonyos/CLI.md`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. `Satellite` 新增 `setOrbitLineThicknessMultiplier()` / `getOrbitLineThicknessMultiplier()`（默认 1.0，范围 1–6）；`drawOrbit()` 把该系数乘到轨迹 Ribbon 基础线宽上，实时星图默认不受影响。
+  2. `captureOhosSkyHero()` 对目标卫星临时设置 `3.0` 倍线宽（`kSatelliteOrbitCaptureThicknessMul`），保存原值并在 `restoreState` 中恢复；仅本次离屏捕获生效，线色、alpha、虚实分段均不变。
+  3. 同步更新 `CLI.md` 与 `OBSERVING-LIST-RECORD-SHARE.md` §8.7.1 中“捕获不改变线宽、不叠加强调系数”的原约定。
+- **修改原因：** 分享卡捕获时 `setDevicePixelsPerPixel(1.0)`，而轨迹 Ribbon 宽度依赖 `getScreenScale()`（真机约 3.25），导致 1080×2160 分享图中的轨迹线比实时画面细约 3 倍。此前决定不额外加粗；现确认分享图中过细、影响可读性，改为仅对分享捕获的目标卫星轨迹加粗。
+- **构建结果：** 引擎 + ArkTS `BUILD SUCCESSFUL`，signed HAP 818.8 MB，已覆盖安装到 192.168.1.4:36717。
+- **验证结果：**
+  1. 使用同一 JD、同一 ISS (ZARYA) 目标生成 1080×2160 分享图对比：修改前轨迹线在图上约 1–1.5 px，修改后约 3–4 px，轨迹可见性明显提升；线色、实线/虚线分段与准星保持不变。
+  2. 调用 `captureObservingHero` 返回 `ok:true`、`objectFound:true`、`fovDegrees:30`；截图已拉回本地核对。
+- **备注：** 增粗系数为固定常量 `kSatelliteOrbitCaptureThicknessMul = 3.0f`；只作用于分享卡捕获，不影响实时星图的卫星轨迹线宽。
+
+## [2026-12-07] 修复小天体导入后人造卫星搜索/跳转失效
+
+- **修改文件：** `plugins/Satellites/src/Satellites.hpp`、`plugins/Satellites/src/Satellites.cpp`、`plugins/Satellites/src/Satellite.hpp`、`plugins/Satellites/src/Satellite.cpp`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. `Satellites` 连接到 `SolarSystem::solarSystemDataReloaded()` 信号（`reloadPlanets()` 在重建行星后发出）；收到信号时一次性刷新插件缓存的 `Earth`/`Sun`，并调用新增的 `Satellite::refreshSolarSystemPointers(sun, moon)` 刷新每颗卫星缓存的太阳/月球指针。太阳/月球只从 `SolarSystem` 取一次，不按卫星重复查询。
+  2. 9 处 `core->getCurrentPlanet()!=earth` 统一改为 `!isObserverOnEarth(core)`；该判断仍使用缓存指针比较，不引入每帧的模块查找或额外分配。`reloadPlanets()` 是运行时唯一会重建行星的路径（`loadPlanets()` 仅在初始化和 `reloadPlanets()` 中调用），信号在重建完成后同步发出，搜索/绘制不会看到旧指针。
+- **修改原因：** 彗星自动同步（`MinorBodiesStore.syncCometsIfDue` → `importMinorBodies` → `SolarSystem::reloadPlanets()`）会重建 Earth；Satellites 插件仍持有旧 `PlanetP`，`core->getCurrentPlanet()!=earth` 恒真，导致 `searchByNameI18n`/`searchByName`/`listMatchingObjects`/`searchAround`/`listAllObjects`、卫星绘制与标签全部提前返回，表现为搜索不到人造卫星、跳转失效，重启后恢复。卫星目录启动解析优化不涉及该路径，与本问题无关。
+- **为什么之前没有爆发：** 自动同步只在远端彗星目录 SHA-256 变化或日历下发彗星预警时导入；只有导入确实发生、且同一会话内继续搜索/查看卫星时才会触发。本次启动日志为 `[minor-bodies] auto-synced comets count=979 trigger=calendar-comet`，正好满足条件。旧版本/桌面端同样存在缓存的 Earth 指针，只是很少在导入小天体后立即搜索卫星。
+- **构建结果：** 引擎 + ArkTS `BUILD SUCCESSFUL`，signed HAP 818.8 MB，已覆盖安装到 192.168.1.4:36717。
+- **验证结果：**
+  1. 修复前复现：旧实例启动时自动同步 979 颗彗星后，`listMatchingObjects` 对 `ISS (ZARYA)`、`NORAD 25544`、`国际空间站（曙光号）` 均返回 0；重启（未再同步）后恢复。
+  2. 修复后：通过 `importMinorBodies` 导入临时彗星 `C/1942 E99 (Reload Test)` 触发 `reloadPlanets()` 与 `solarSystemDataReloaded()`，随后 `listMatchingObjects ISS (ZARYA)` 返回 `25544`，`searchObject` 成功选中，`getSelectedObjectInfo` 返回国际空间站位置（高度约 −39°）。信号刷新路径生效，无需重启。
+  3. 清理临时彗星后，用户 `ssystem_minor.ini` 与导入前备份按行排序比较完全一致（868,365 B、1369 个 section，无残留）。
+- **备注：** 真实导入会重写 `ssystem_minor.ini` 的键顺序，但内容与导入前一致；验证用临时条目已移除。
+
 ## [2026-12-06] 位置面板只读地图宽度对齐面板内容区
 
 - **修改文件：** `harmonyos/ets-source/panels/location/LocationOverviewCard.ets`、`harmonyos/ets-source/panels/location/LocationPickerPanel.ets`、`docs/harmonyos/CHANGELOG.md`。

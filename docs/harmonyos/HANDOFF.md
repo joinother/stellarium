@@ -356,4 +356,4 @@ myfork  → joinother/stellarium       (个人 fork，可推可改）
 
 ---
 
-> **新Agent接手请先读：** `AGENTS.md` → `HANDOFF.md`（本文）→ `CHANGELOG.md` → `KNOWN-ISSUES.md`
+> **新Agent接手请先读：** 仓库根 `AGENTS.md` → `HANDOFF.md`（本文）→ `CHANGELOG.md` → `KNOWN-ISSUES.md`

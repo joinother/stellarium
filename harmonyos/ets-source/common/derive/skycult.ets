@@ -23,6 +23,17 @@ export function isCliPanelName(panel: string): boolean {
   ].includes(panel)
 }
 
+// panelContent 七个分组 builder 实际渲染的面板名（在 CLI 白名单之外但由宿主子面板
+// 打开）。拆分后每个分组都会执行，兜底页只允许在这些名称之外渲染，否则每个面板
+// 底部都会再渲染一整页「配置（旧版）」。
+const PANEL_CONTENT_EXTRA_NAMES: string[] = [
+  'archaeoLines', 'calendars', 'object', 'pointerCoordinates', 'settings_quick_legacy'
+]
+
+export function isPanelContentHandled(panel: string): boolean {
+  return isCliPanelName(panel) || PANEL_CONTENT_EXTRA_NAMES.includes(panel)
+}
+
 // 解析持久化的观测清单 JSON 字符串：只保留非空字符串、去重。
 export function parseObservingList(value: string): string[] {
   try {
@@ -81,6 +92,12 @@ export function observingRecordFromLegacyName(name: string): ObservingTargetReco
     observedTimeZone: '',
     observedJd: -1,
     observedTimeMode: 'live',
+    hasObservedLocation: false,
+    observedLatitude: 0,
+    observedLongitude: 0,
+    observedAltitude: 0,
+    observedLocationName: '',
+    observedPlanet: '',
     notes: '',
     addedAt: 0,
     heroImagePath: ''
@@ -102,6 +119,11 @@ export function observingRecordFromRaw(raw: Record<string, Object>): ObservingTa
   const coordSource = coordSourceRaw === 'j2000' || coordSourceRaw === 'date' || coordSourceRaw === 'hourangle'
     ? coordSourceRaw : 'none'
   const designation = observingRawString(raw, 'designation', '')
+  const observedLatitude = observingRawNumber(raw, 'observedLatitude', 0)
+  const observedLongitude = observingRawNumber(raw, 'observedLongitude', 0)
+  const hasObservedLocation = observingRawBoolean(raw, 'hasObservedLocation', false) &&
+    Number.isFinite(observedLatitude) && observedLatitude >= -90 && observedLatitude <= 90 &&
+    Number.isFinite(observedLongitude) && observedLongitude >= -180 && observedLongitude <= 180
   return {
     key: key,
     englishName: englishName,
@@ -122,6 +144,12 @@ export function observingRecordFromRaw(raw: Record<string, Object>): ObservingTa
     observedTimeZone: observingRawString(raw, 'observedTimeZone', ''),
     observedJd: observingRawNumber(raw, 'observedJd', -1),
     observedTimeMode: observingRawString(raw, 'observedTimeMode', '') === 'simulated' ? 'simulated' : 'live',
+    hasObservedLocation: hasObservedLocation,
+    observedLatitude: observedLatitude,
+    observedLongitude: observedLongitude,
+    observedAltitude: observingRawNumber(raw, 'observedAltitude', 0),
+    observedLocationName: observingRawString(raw, 'observedLocationName', ''),
+    observedPlanet: observingRawString(raw, 'observedPlanet', ''),
     notes: observingRawString(raw, 'notes', ''),
     addedAt: observingRawNumber(raw, 'addedAt', 0),
     heroImagePath: observingRawString(raw, 'heroImagePath', '')

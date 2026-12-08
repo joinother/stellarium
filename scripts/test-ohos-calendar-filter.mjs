@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
-import {
+
+const read = (rel) => readFileSync(new URL('../' + rel, import.meta.url), 'utf8');
+const filterSource = read('harmonyos/ets-source/state/AstronomyCalendarFilter.ts');
+const filterModule = await import('data:text/javascript,' + encodeURIComponent(stripTypeScriptTypes(filterSource)));
+const {
   calendarCategoriesForPlanet,
   countCalendarEventsByCategory,
   filterCalendarEvents,
   hasActiveCalendarFilter,
   monthOverlapsSatelliteWindow,
   parseTonightSatellitePassesToCalendarEvents
-} from '../harmonyos/ets-source/state/AstronomyCalendarFilter.ts';
-
-const read = (rel) => readFileSync(new URL('../' + rel, import.meta.url), 'utf8');
+} = filterModule;
 
 test('Earth and off-Earth worlds expose appropriate calendar filter categories', () => {
   const earthCats = calendarCategoriesForPlanet('Earth').map(c => c.id);

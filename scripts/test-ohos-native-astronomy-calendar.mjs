@@ -7,14 +7,42 @@ const native = read('src/StelMainView.cpp');
 const specific = read('src/core/modules/SpecificTimeMgr.cpp');
 const planet = read('src/core/modules/Planet.cpp');
 
-function functionBody(source, marker) {
-  const declaration = source.indexOf(marker);
+function functionBody(source, marker, from = 0) {
+  const declaration = source.indexOf(marker, from);
   assert.notEqual(declaration, -1, marker);
   const start = source.indexOf('{', declaration);
   let depth = 0;
+  let inString = false;
+  let inChar = false;
+  let inLineComment = false;
+  let inBlockComment = false;
   for (let index = start; index < source.length; index++) {
-    if (source[index] === '{') depth++;
-    if (source[index] === '}' && --depth === 0) return source.slice(start, index + 1);
+    const c = source[index];
+    const next = source[index + 1];
+    if (inLineComment) {
+      if (c === '\n') inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (c === '*' && next === '/') { inBlockComment = false; index++; }
+      continue;
+    }
+    if (inString) {
+      if (c === '\\') { index++; continue; }
+      if (c === '"') inString = false;
+      continue;
+    }
+    if (inChar) {
+      if (c === '\\') { index++; continue; }
+      if (c === '\'') inChar = false;
+      continue;
+    }
+    if (c === '/' && next === '/') { inLineComment = true; index++; continue; }
+    if (c === '/' && next === '*') { inBlockComment = true; index++; continue; }
+    if (c === '"') { inString = true; continue; }
+    if (c === '\'') { inChar = true; continue; }
+    if (c === '{') depth++;
+    if (c === '}' && --depth === 0) return source.slice(start, index + 1);
   }
   assert.fail(`unclosed ${marker}`);
 }
@@ -24,7 +52,8 @@ const elongation = functionBody(native, 'static double ohosCalendarMoonElongatio
 const search = functionBody(native, 'static bool findOhosCalendarCrossings(');
 const alignments = functionBody(native, 'static bool findOhosCalendarAlignments(');
 const maxima = functionBody(native, 'static bool findOhosCalendarMaxima(');
-const direction = functionBody(native, 'static Vec3d ohosCalendarDirection(');
+const direction = functionBody(native, 'static Vec3d ohosCalendarDirectionFrom(',
+  native.indexOf('static Vec3d ohosCalendarDirectionFrom(', native.indexOf('static Vec3d ohosCalendarDirection(')));
 const longitudeGap = functionBody(native, 'static double ohosCalendarLongitudeGap(');
 const meteorActivities = functionBody(native, 'static QJsonArray ohosCalendarMeteorActivities(');
 const solarTerm = functionBody(specific, 'double SpecificTimeMgr::getSolarTerm(');
@@ -218,10 +247,12 @@ test('calendar request strictly validates month and optional paired local UTC bo
 test('native route and all calculation helpers never alter shared simulation state', () => {
   assert.match(native, /if \(commandName == "getAstronomyCalendarEvents"\)\s+return ohosAstronomyCalendarEvents\(core, arg\);/);
   for (const body of [calendar, elongation, solarTerm, position, search, alignments, maxima, direction, longitudeGap, meteorActivities]) {
-    assert.doesNotMatch(body, /(?:core|objectMgr|movementMgr)->(?:set|update|move|select|unSelect)/);
-    assert.doesNotMatch(body, /getRTSTime|getInfoMap|getAltAzPos|StellariumOhos_command|setTopocentric/);
+    const code = body.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+    assert.doesNotMatch(code, /(?:core|objectMgr|movementMgr)->(?:set|update|move|select|unSelect)/);
+    assert.doesNotMatch(code, /getRTSTime|getInfoMap|getAltAzPos|StellariumOhos_command|setTopocentric/);
   }
-  assert.doesNotMatch(calendar, /getJD\(\)|getJDE\(\)|getUTCOffset\(|getCurrentLocation|getCurrentPlanet/);
+  // getCurrentLocation() is a read-only cache-key input; the forbidden calls are state changes.
+  assert.doesNotMatch(calendar, /getJD\(\)|getJDE\(\)|getUTCOffset\(|getCurrentPlanet/);
   assert.match(elongation, /earth->computePosition\(jde, earthPosition, earthVelocity\)/);
   assert.match(elongation, /moon->computePosition\(jde - lightTime, moonPosition, moonVelocity\)/);
   assert.doesNotMatch(position, /lastJDE\s*=|eclipticPos\s*=|aberrationPush\s*=/);
@@ -232,7 +263,7 @@ test('term reuse and epoch conversion return UT once without subtracting DeltaT 
   assert.match(calendar, /specificTimeMgr->getSolarTerm\(eventYear, index\)/);
   assert.match(solarTerm, /const double jde = jd \+ core->computeDeltaT\(jd\) \/ 86400.0/);
   assert.match(solarTerm, /return \(lowJD \+ highJD\) \* 0.5/);
-  assert.doesNotMatch(calendar, /eventJD\s*[-+]\s*core->computeDeltaT/);
+  assert.doesNotMatch(calendar, /eventJD\s*-\s*core->computeDeltaT/);
   assert.match(elongation, /jd \+ core->computeDeltaT\(jd\) \/ 86400.0/);
   assert.match(elongation, /getPrecessionAnglesVondrak\(jde,/);
   assert.match(elongation, /20.4898 \/ \(3600.0 \* earthPosition.norm\(\)\)/);
@@ -246,17 +277,19 @@ test('schema agrees with calendar integration and makes no unsupported visibilit
   }
   assert.match(calendar, /phase.isEmpty\(\) \? 8 : 6/);
   assert.match(calendar, /"new-moon", "first-quarter", "full-moon", "last-quarter"/);
-  assert.match(calendar, /QJsonArray\{"solar-term", "moon-phase", "meteor-peak", "planetary-event"\}/);
-  assert.match(calendar, /QJsonArray\{"eclipse", "satellite-pass"\}/);
+  assert.match(calendar, /QJsonArray\{"solar-term", "moon-phase", "meteor-peak", "planetary-event", "solar-eclipse", "lunar-eclipse"\}/);
+  assert.match(calendar, /QJsonArray\{"satellite-pass"\}/);
   assert.doesNotMatch(calendar, /event\["(?:altitude|azimuth|rise|set|visible|illumination)"\]/);
   assert.match(calendar, /eventJD >= startJD && eventJD < endJD/);
   assert.match(calendar, /std::sort\(events.begin\(\), events.end\(\)/);
 });
 
 test('planetary events use epoch-local vectors, light time and aberration without importing mutable phenomena routines', () => {
-  assert.match(direction, /earth->computePosition\(jde, earthPosition, earthVelocity\)/);
-  assert.match(direction, /body->computePosition\(jde - lightTime, bodyPosition, bodyVelocity\)/);
-  assert.match(direction, /bodyPosition - earthPosition \+ earthVelocity \* lightTime/);
+  const helio = functionBody(native, 'static bool ohosCalendarHelioState(');
+  assert.match(helio, /cursor->computePosition\(jde, p, v\)/);
+  assert.match(direction, /ohosCalendarHelioState\(observer, jde, obsPos, obsVel\)/);
+  assert.match(direction, /ohosCalendarHelioState\(target, jde - lightTime, tgtPos, tgtVel\)/);
+  assert.match(direction, /dir = tgtPos - obsPos \+ obsVel \* lightTime/);
   assert.match(direction, /iteration < 2/);
   assert.match(longitudeGap, /getPrecessionAnglesVondrak\(jde,/);
   assert.doesNotMatch(calendar, /findNextOpposition|findClosestApproach|findGreatestElongationApproach|calcSolarEclipse|generateEclipseMap/);

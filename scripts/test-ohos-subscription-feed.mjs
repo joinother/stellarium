@@ -4,8 +4,13 @@ import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 
 const root = new URL('../harmonyos/ets-source/', import.meta.url);
-const plain = name => stripTypeScriptTypes(readFileSync(new URL(name, root), 'utf8').replace(/^import .*\n/gm, '').replaceAll('export ', ''));
-const calendar = plain('state/AstronomyCalendarEvent.ts');
+const plain = name => stripTypeScriptTypes(readFileSync(new URL(name, root), 'utf8')
+  .replace(/^import\s+(?:type\s+)?[\s\S]*?from\s+'[^']+'\s*$/gm, '')
+  .replace(/^import\s+'[^']+'\s*$/gm, '')
+  .replace(/^export\s+\{[\s\S]*?\}\s+from\s+'[^']+'\s*$/gm, '')
+  .replaceAll('export ', ''));
+// Calendar event parsing needs the real copy helpers (solar-term / moon-phase / eclipse bodies).
+const calendar = plain('state/AstronomyCalendarText.ts') + plain('state/AstronomyCalendarEvent.ts');
 const loader = plain('capability/AstronomySubscriptionFeed.ets');
 const languageState = { value: 'en' };
 const Loader = new Function('I18n', 'calendarText', 'calendarSolarTermTitle', 'calendarMoonPhaseTitle', calendar + loader + ';return AstronomySubscriptionFeedLoader')(
@@ -98,7 +103,8 @@ test('invalidate clears cached and in-flight generations without caching stale c
 test('cached month events still pass through current-time subscription filtering', async () => {
   const { state, load } = monthFixture();
   const at = new Date(2030, 0, 2).getTime();
-  const source = plain('qability/AstronomyNotificationPolicy.ts') + plain('qability/AstronomySubscriptionPolicy.ts');
+  const source = plain('state/ObserverRegionScope.ts') + plain('qability/AstronomyNotificationPolicy.ts') +
+    plain('qability/AstronomyNotificationTiming.ts') + plain('qability/AstronomySubscriptionPolicy.ts');
   const candidates = new Function(source + ';return subscriptionCandidates')();
   const preferences = { astronomyEventsEnabled: true, dndEnabled: false, passLeadMinutes: 0 };
   const originalNow = Date.now;

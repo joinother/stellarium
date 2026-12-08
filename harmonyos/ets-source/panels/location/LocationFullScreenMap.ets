@@ -11,7 +11,6 @@ import { LocationStore, OfflinePlaceAltitude } from '../../state/LocationStore'
 import { HierCity, LocSearchItem } from '../../pages/StellariumTypes'
 import { LocationPort } from '../../bridge/LocationPort'
 import { inverseMapPoint, MapPoint } from '../../pages/MapCoordinate'
-import { smallestAdminDivision } from '../../common/location/ReverseGeocodeName'
 import { LOCATION_ZH_NAMES } from '../../common/location/names_zh'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
 import { METERED_MAP_APIS_ENABLED } from '../../common/config/OhosFeatureFlags'
@@ -107,7 +106,7 @@ export struct LocationFullScreenMap {
   @Prop skyHeight: number = 0
   @Prop altitude: number = 0
   @Prop altitudeSource: string = ''
-  @Prop locationName: string = ''
+  @Prop @Watch('onAppliedLocationNameChanged') locationName: string = ''
   locationPort?: LocationPort
   // 外星观测点：Moon 任务地点、Mars/Venus/Titan/Bennu 着陆点等离线地点。
   // 用普通字段而非 @Prop：全屏地图按星球挂载/卸载，切星球时组件会重建，
@@ -165,7 +164,7 @@ export struct LocationFullScreenMap {
   private initialZoomValue: number = 4
   private selectedPointSource: string = 'map'
   private recenterZoomed: boolean = false
-  private altitudeRequestId: number = 0
+  private nameRequestId: number = 0
   private gpsHasFix: boolean = false
   private gpsLat: number = 0
   private gpsLon: number = 0
@@ -215,8 +214,12 @@ export struct LocationFullScreenMap {
     events.on('myLocationClick', (position: mapCommon.LatLng) => { this.onGpsDotClick(position) })
     events.on('markerClick', (marker: map.Marker) => { this.onMapMarkerClick(marker) })
   }
-  onPick: (latitude: number, longitude: number, altitude: number, name: string, source: string) => void =
-    () => {}
+  onPick: (latitude: number, longitude: number, altitude: number, name: string, source: string,
+    refineName: boolean) => void = () => {}
+  // Post-commit name refinement (smallest admin division); the host updates
+  // the already-applied label/persistence without sending another observer move.
+  onPickRefined: (latitude: number, longitude: number, name: string, source: string) => void =
+    (latitude: number, longitude: number, name: string, source: string) => {}
   // 星象仪 → 地图：把选中的地球坐标交给仿系统大弹窗（规划路线 / 查看地点）。
   onShare: (latitude: number, longitude: number, name: string) => void =
     (latitude: number, longitude: number, name: string) => {}
@@ -281,6 +284,17 @@ export struct LocationFullScreenMap {
     }
     this.clearSearchState()
     this.prepareMap()
+  }
+
+  // The controller may refine the applied map name after the shared reverse
+  // geocode. Reflect it in the card only while the draft is still that point.
+  private onAppliedLocationNameChanged(): void {
+    if (this.observerPlanet !== 'Earth') return
+    const name = this.locationName.trim()
+    if (name.length === 0) return
+    if (Math.abs(this.draftLat - this.latitude) > 0.005 ||
+      Math.abs(this.draftLon - this.longitude) > 0.005) return
+    this.selectedName = name
   }
 
   // Set up the Map Kit surface. Retry re-enters this method after remounting
@@ -702,7 +716,7 @@ export struct LocationFullScreenMap {
     // Let the reverse geocoder name the picked point (street/community/town)
     // instead of leaving the generic "自定义位置" label.
     await this.setDraft(point.latitude, point.longitude, position, undefined,
-      undefined, undefined, undefined, true)
+      undefined, undefined, undefined, true, 'map', true)
     this.refreshPlaceLabelVisibility()
   }
 
@@ -761,7 +775,8 @@ export struct LocationFullScreenMap {
 
   private async setDraft(latitude: number, longitude: number,
     mapPoint?: mapCommon.LatLng, name?: string, altitude?: number,
-    altitudeSource?: string, preferredCity?: string, resolveName: boolean = false): Promise<void> {
+    altitudeSource?: string, preferredCity?: string, resolveName: boolean = false,
+    commitSource: string = '', refineName: boolean = false): Promise<void> {
     this.recenterZoomed = false
     this.gpsMessage = ''
     this.draftLat = latitude
@@ -770,26 +785,47 @@ export struct LocationFullScreenMap {
     if (name !== undefined && name.length > 0) {
       this.selectedName = name
     } else if (resolveName) {
-      // Shown only until the reverse geocoder returns a local place name.
+      // Offline city placeholder; the async reverse geocoder replaces it with
+      // the smallest administrative division (adminLevel5 first).
       this.selectedName = I18n.t('custom_location')
     }
     if (altitude !== undefined) {
-      this.altitudeRequestId += 1
       this.altitudeResolving = false
       this.selectedAltitude = Math.round(altitude)
       this.selectedAltitudeSource = altitudeSource ??
         (this.observerPlanet === 'Earth' ? 'city' : 'offline')
     } else if (this.observerPlanet === 'Earth') {
-      const requestId = ++this.altitudeRequestId
-      this.altitudeResolving = true
-      this.resolveAltitude(latitude, longitude, requestId, preferredCity, resolveName)
+      // Immediate picks must not wait for the metered reverse-geocode call.
+      // Resolve the offline city/nearest-place altitude synchronously; only the
+      // display name is refined asynchronously after the commit.
+      this.altitudeResolving = false
+      let result: OfflinePlaceAltitude = { found: false, altitude: 0, name: '' }
+      if (preferredCity !== undefined && preferredCity.length > 0) {
+        result = this.locationStore.altitudeForCityName(preferredCity, 'Earth', latitude, longitude)
+      }
+      if (!result.found) {
+        result = this.locationStore.altitudeForPoint(latitude, longitude, 'Earth')
+      }
+      if (result.found) {
+        this.selectedAltitude = Math.round(result.altitude)
+        this.selectedAltitudeSource = 'city'
+        if (resolveName && (this.selectedName === '' || this.selectedName === I18n.t('custom_location')) &&
+          result.name.length > 0) {
+          this.selectedName = result.name
+        }
+      } else {
+        this.selectedAltitude = 0
+        this.selectedAltitudeSource = 'unknown'
+      }
     } else {
       // Other bodies always use 0 unless an offline place supplied a value.
-      this.altitudeRequestId += 1
       this.altitudeResolving = false
       this.selectedAltitude = 0
       this.selectedAltitudeSource = 'none'
     }
+    // Commit before awaiting the map marker: Map Kit IPC must never delay the
+    // observer update or the immediate sky change.
+    if (commitSource.length > 0) this.commitDraft(commitSource, refineName)
     const point = mapPoint ?? await this.toMapCoordinate(latitude, longitude)
     this.mapLat = point.latitude
     this.mapLon = point.longitude
@@ -810,68 +846,58 @@ export struct LocationFullScreenMap {
     }
   }
 
-  // Earth map picks have no vertical component from Map Kit. Use the online
-  // reverse-geocoded city name and the offline city altitude; fall back to the
-  // nearest offline place. The map marker is updated immediately; altitude
-  // arrives asynchronously and respects the latest pick via altitudeRequestId.
-  private async resolveAltitude(latitude: number, longitude: number,
-    requestId: number, preferredCity?: string, resolveName: boolean = false): Promise<void> {
-    if (this.observerPlanet !== 'Earth') return
-    let result: OfflinePlaceAltitude = { found: false, altitude: 0, name: '' }
-    const cityName = preferredCity ?? ''
-    if (cityName.length > 0) {
-      result = this.locationStore.altitudeForCityName(cityName, 'Earth', latitude, longitude)
-    }
-    let resolvedName = ''
-    // Reverse geocoding is a metered Map Kit API. When the build disables the
-    // metered APIs, skip it and fall through to the nearest offline place.
-    if (!result.found && !this.localGlobe && this.onlineSearchAllowed()) {
-      try {
-        const mapPoint = await this.toMapCoordinate(latitude, longitude)
-        if (requestId !== this.altitudeRequestId) return
-        if (this.onlineSearchAllowed()) {
-          const reverse = await site.reverseGeocode({
-            location: mapPoint,
-            radius: 1000,
-            language: I18n.isChineseLanguage() ? 'zh' : 'en'
-          })
-          if (this.onlineSearchAllowed()) {
-            const component = reverse.addressComponent
-            const name = component.locality ?? component.adminLevel2 ??
-              component.adminLevel3 ?? component.adminLevel1 ?? ''
-            if (name.length > 0) {
-              result = this.locationStore.altitudeForCityName(name, 'Earth', latitude, longitude)
-            }
-            resolvedName = smallestAdminDivision(component)
-          }
-        }
-      } catch (_error) {
-        // Site Kit unavailable; fall through to the offline nearest place.
+  // Commit the current draft as the observer location. Earth altitude/name are
+  // already resolved synchronously in setDraft(); only the smallest-admin
+  // division name is refined asynchronously (one shared Map Kit call).
+  private commitDraft(source: string, refineName: boolean): void {
+    let name = this.selectedName.trim()
+    if (name.length === 0 || name === I18n.t('custom_location')) {
+      if (this.observerPlanet === 'Earth') {
+        const fallback = this.locationStore.altitudeForPoint(this.draftLat, this.draftLon, 'Earth')
+        if (fallback.found && fallback.name.length > 0) name = fallback.name
       }
     }
-    if (!result.found) {
-      result = this.locationStore.altitudeForPoint(latitude, longitude, 'Earth')
+    if (name.length === 0) name = I18n.t('custom_location')
+    this.onPick(this.draftLat, this.draftLon, this.selectedAltitude, name, source, refineName)
+    if (refineName) {
+      const requestId = ++this.nameRequestId
+      void this.resolveCommittedName(this.draftLat, this.draftLon, requestId)
     }
-    if (requestId !== this.altitudeRequestId) return
-    this.altitudeResolving = false
-    if (resolveName) {
-      const fallback = result.found && result.name.length > 0 ? result.name : ''
-      const nextName = resolvedName.length > 0 ? resolvedName : fallback
-      if (nextName.length > 0) this.selectedName = nextName
-    }
-    if (result.found) {
-      this.selectedAltitude = Math.round(result.altitude)
-      this.selectedAltitudeSource = 'city'
-    } else {
-      this.selectedAltitude = 0
-      this.selectedAltitudeSource = 'unknown'
+  }
+
+  // Post-commit name refinement: update the card and the already-applied
+  // label/persistence through onPickRefined. Never sends a second observer
+  // command and never changes the committed altitude.
+  private async resolveCommittedName(latitude: number, longitude: number,
+    requestId: number): Promise<void> {
+    if (this.observerPlanet !== 'Earth') return
+    // Reverse geocoding needs foreground + privacy consent, but not the online
+    // Petal basemap/native startup gate: an offline local globe can still use
+    // Map Kit's address service. The port applies the metered feature switch.
+    if (!this.localGlobeAllowed) return
+    const port = this.locationPort
+    if (port === undefined) return
+    try {
+      const place = await port.reverseGeocodePlace(latitude, longitude)
+      if (requestId !== this.nameRequestId) return
+      if (this.observerPlanet !== 'Earth') return
+      if (Math.abs(this.draftLat - latitude) > 1e-6 || Math.abs(this.draftLon - longitude) > 1e-6) return
+      if (place.displayName.length === 0) return
+      hilog.info(0x0000, 'StellariumArkUI',
+        '[full-map] reverse name=%{public}s lat=%{public}s lon=%{public}s',
+        place.displayName, latitude.toString(), longitude.toString())
+      this.selectedName = place.displayName
+      this.onPickRefined(latitude, longitude, place.displayName, 'map')
+    } catch (_error) {
+      // Keep the offline nearest-city fallback if reverse geocoding is unavailable.
     }
   }
 
   private gpsRefineSeq: number = 0
 
   private async applyGpsFixToMap(latitude: number, longitude: number, altitude: number,
-    accuracy?: number, altitudeAccuracy?: number, moveCamera: boolean = true): Promise<void> {
+    accuracy?: number, altitudeAccuracy?: number, moveCamera: boolean = true,
+    updateSelection: boolean = true): Promise<void> {
     this.gpsHasFix = true
     this.gpsLat = latitude
     this.gpsLon = longitude
@@ -891,9 +917,13 @@ export struct LocationFullScreenMap {
     }
     void this.enableMyLocationLayer()
     await this.ensureGpsHitMarker()
-    // 定位成功后直接将 GPS 蓝点设为当前选点，方便用户一步点按「选此点」。
+    // Background refreshes only update the blue dot; they must never steal a
+    // selection the user made elsewhere in the map.
+    if (!updateSelection) return
+    // Explicit GPS locate/blue-dot pick: apply immediately, no confirm button.
     this.selectedPointSource = 'gps'
-    await this.setDraft(latitude, longitude, point, I18n.t('m_current_location'), this.gpsAlt, 'gps')
+    await this.setDraft(latitude, longitude, point, I18n.t('m_current_location'), this.gpsAlt,
+      'gps', undefined, false, 'gps', false)
     this.recenterZoomed = false
   }
 
@@ -981,8 +1011,9 @@ export struct LocationFullScreenMap {
       const movedDeg = Math.hypot(fresh.latitude - baseLat, fresh.longitude - baseLon)
       const altImproved = baseAlt === 0 && Number.isFinite(fresh.altitude) && Math.abs(fresh.altitude) > 0.5
       if (movedDeg > 0.0008 || altImproved) {
+        const wasGpsSelection = this.selectedPointSource === 'gps'
         await this.applyGpsFixToMap(fresh.latitude, fresh.longitude, fresh.altitude,
-          fresh.accuracy, fresh.altitudeAccuracy, movedDeg > 0.003)
+          fresh.accuracy, fresh.altitudeAccuracy, movedDeg > 0.003 && wasGpsSelection, wasGpsSelection)
       }
     } catch (_err) {
       // Keep the instant fix if background refresh times out.
@@ -1080,7 +1111,7 @@ export struct LocationFullScreenMap {
     const point = await this.toMapCoordinate(place.la, place.lo)
     this.selectedPointSource = 'named'
     await this.setDraft(place.la, place.lo, point, this.placeLabel(place.n), place.al,
-      this.observerPlanet === 'Earth' ? 'city' : 'offline')
+      this.observerPlanet === 'Earth' ? 'city' : 'offline', undefined, false, 'named', false)
     this.focusMap(point)
   }
 
@@ -1103,7 +1134,7 @@ export struct LocationFullScreenMap {
     const point = await this.toMapCoordinate(latitude, longitude)
     this.selectedPointSource = 'gps'
     await this.setDraft(latitude, longitude, point, I18n.t('m_current_location'), altitude,
-      altitude !== undefined ? 'gps' : undefined)
+      altitude !== undefined ? 'gps' : undefined, undefined, false, 'gps', false)
   }
 
   // The current observer location is the initial draft. Place it once the map
@@ -1649,7 +1680,7 @@ export struct LocationFullScreenMap {
     this.coordError = ''
     const point = await this.toMapCoordinate(latitude, longitude)
     this.selectedPointSource = 'map'
-    await this.setDraft(latitude, longitude, point, undefined, undefined, undefined, undefined, true)
+    await this.setDraft(latitude, longitude, point, undefined, undefined, undefined, undefined, true, 'map', true)
     this.focusMap(point, this.locateZoom())
     this.coordOpen = false
     this.resultsOpen = false
@@ -1667,7 +1698,8 @@ export struct LocationFullScreenMap {
       longitude: item.mapLongitude
     }
     this.selectedPointSource = 'map'
-    await this.setDraft(item.latitude, item.longitude, point, item.name, undefined, undefined, item.cityName)
+    await this.setDraft(item.latitude, item.longitude, point, item.name, undefined,
+      undefined, item.cityName, false, 'map', false)
     this.focusMap(point)
     this.resultsOpen = false
     this.clearResultLists()
@@ -1678,29 +1710,11 @@ export struct LocationFullScreenMap {
     const point = await this.toMapCoordinate(item.lat, item.lon)
     this.selectedPointSource = 'named'
     await this.setDraft(item.lat, item.lon, point, item.displayName ?? item.name, item.alt,
-      this.observerPlanet === 'Earth' ? 'city' : 'offline')
+      this.observerPlanet === 'Earth' ? 'city' : 'offline', undefined, false, 'named', false)
     this.focusMap(point)
     this.resultsOpen = false
     this.clearResultLists()
     this.hideKeyboard()
-  }
-
-  private selectDraft(): void {
-    let altitude = this.selectedAltitude
-    let name = this.selectedName.length > 0 ? this.selectedName : this.locationName
-    // 若异步海拔/地名尚未返回就点「选此点」，同步用最近离线城市海拔兜底，避免把 0 m 写入观测点。
-    if (this.observerPlanet === 'Earth' && this.altitudeResolving) {
-      const fallback = this.locationStore.altitudeForPoint(this.draftLat, this.draftLon, 'Earth')
-      if (fallback.found) {
-        altitude = Math.round(fallback.altitude)
-        if ((name.length === 0 || name === I18n.t('custom_location')) && fallback.name.length > 0) {
-          name = fallback.name
-        }
-      }
-    }
-    this.onPick(this.draftLat, this.draftLon, altitude, name, this.selectedPointSource)
-    // 平板/折叠屏弹窗保持打开，让用户直接预览右侧星图变化。
-    if (!this.dialogMode) this.onClose()
   }
 
   private hideKeyboard(): void {
@@ -2211,18 +2225,11 @@ export struct LocationFullScreenMap {
           this.layerMenuOpen = false
           this.recenter()
         })
-      Row({ space: 8 }) {
-        Button(I18n.t('map_use_point'))
-          .fontSize(13).fontWeight(FontWeight.Medium)
-          .height(38).layoutWeight(1)
-          .backgroundColor(this.c.accent)
-          .fontColor(this.c.onAccent)
-          .borderRadius(UI_RADIUS_CONTROL)
-          .enabled(this.hasDraft)
-          .onClick(() => { this.selectDraft() })
-        if (this.observerPlanet === 'Earth') {
+      if (this.observerPlanet === 'Earth') {
+        Row({ space: 8 }) {
           Button(I18n.t('loc_map_actions'))
             .fontSize(12).height(38)
+            .layoutWeight(1)
             .padding({ left: 14, right: 14 })
             .backgroundColor(this.c.soft)
             .fontColor(this.c.text)
@@ -2231,8 +2238,8 @@ export struct LocationFullScreenMap {
             .id('loc-open-map-selected')
             .onClick(() => { this.shareSelected() })
         }
+          .width('100%')
       }
-        .width('100%')
     }
       .width('100%').padding(14)
       .backgroundColor(this.c.panelGlassStrong)

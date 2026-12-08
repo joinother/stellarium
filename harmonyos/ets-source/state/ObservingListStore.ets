@@ -12,7 +12,7 @@ export interface ObservingListHostHooks {
   writeObservingListStorage(json: string): Promise<void>
   // 持久化当前观测列表到 Preferences（宿主用 @ohos.data.preferences 实现）。
   saveObservingListStorage(): void
-  // 标记已观测后的 best-effort 元数据补写（模拟时间 JD / 观测地点时区 / 实时或模拟）；桥不可达时不阻塞。
+  // 标记已观测后的 best-effort 元数据补写（模拟时间 JD / 观测地点时区与经纬度 / 实时或模拟）；桥不可达时不阻塞。
   enrichObservedRecord(key: string, observedAt: number, detectTimeMode: boolean): void
   // 删除记录/配图时清理沙箱文件（S1 为 no-op，S4 实现）。
   cleanupHeroImage(path: string): void
@@ -65,6 +65,12 @@ export class ObservingListStore {
       summary['observedAtOffsetMinutes'] = record.observedAtOffsetMinutes
       summary['observedJd'] = record.observedJd
       summary['observedTimeMode'] = record.observedTimeMode
+      summary['hasObservedLocation'] = record.hasObservedLocation
+      summary['observedLatitude'] = record.observedLatitude
+      summary['observedLongitude'] = record.observedLongitude
+      summary['observedAltitude'] = record.observedAltitude
+      summary['observedLocationName'] = record.observedLocationName
+      summary['observedPlanet'] = record.observedPlanet
       summary['coordSource'] = record.coordSource
       summary['magnitude'] = record.magnitude
       summary['constellation'] = record.constellation
@@ -215,6 +221,12 @@ export class ObservingListStore {
       observedTimeZone: '',
       observedJd: -1,
       observedTimeMode: 'live',
+      hasObservedLocation: false,
+      observedLatitude: 0,
+      observedLongitude: 0,
+      observedAltitude: 0,
+      observedLocationName: '',
+      observedPlanet: '',
       notes: '',
       addedAt: Date.now(),
       heroImagePath: ''
@@ -300,6 +312,13 @@ export class ObservingListStore {
       copy.observedTimeZone = observed ? timeZone : ''
       copy.observedJd = -1
       copy.observedTimeMode = 'live'
+      // 新一次标记从当前观测点重新采集；撤销时一并清空。
+      copy.hasObservedLocation = false
+      copy.observedLatitude = 0
+      copy.observedLongitude = 0
+      copy.observedAltitude = 0
+      copy.observedLocationName = ''
+      copy.observedPlanet = ''
       return copy
     })
     this.persistObservingList()
@@ -350,6 +369,27 @@ export class ObservingListStore {
     this.persistObservingList()
   }
 
+  // 标记时的观测地点快照；与 JD/时区一样用 observedAt 守卫，撤销/重标后不回写旧值。
+  setObservedLocation(key: string, observedAt: number, latitude: number, longitude: number,
+    altitude: number, name: string, planet: string): void {
+    const target = this.recordByKey(key)
+    if (target === null || target.observedAt !== observedAt) return
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !Number.isFinite(altitude)) return
+    if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return
+    this.records = this.records.map((record: ObservingTargetRecord) => {
+      if (record.key !== key) return record
+      const copy = cloneObservingRecord(record)
+      copy.hasObservedLocation = true
+      copy.observedLatitude = latitude
+      copy.observedLongitude = longitude
+      copy.observedAltitude = Number.isFinite(altitude) ? altitude : 0
+      copy.observedLocationName = name
+      copy.observedPlanet = planet.length > 0 ? planet : 'Earth'
+      return copy
+    })
+    this.persistObservingList()
+  }
+
   // 一键清空观测时间：保留 records / notes / heroImagePath，heroKey 不删除（分享时回退）。
   clearObservedTimestamps(): void {
     this.records = this.records.map((record: ObservingTargetRecord) => {
@@ -359,6 +399,12 @@ export class ObservingListStore {
       copy.observedTimeZone = ''
       copy.observedJd = -1
       copy.observedTimeMode = 'live'
+      copy.hasObservedLocation = false
+      copy.observedLatitude = 0
+      copy.observedLongitude = 0
+      copy.observedAltitude = 0
+      copy.observedLocationName = ''
+      copy.observedPlanet = ''
       return copy
     })
     this.persistObservingList()

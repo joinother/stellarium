@@ -131,6 +131,8 @@ test('both renderers gate Earth/scatter/night vision, lightweight keeps lunar an
 test('LandscapeMgr setter persists once, updates current and loading models, and supports pre-init calls', () => {
   const setter = body(landscape, 'void LandscapeMgr::setFlagVividAtmosphere(')
     .replaceAll('atmosphere->', 'atmosphere.').replaceAll('loadingAtmosphere->', 'loadingAtmosphere.')
+    .replace(/StelApp::getInstance\(\)\.setFlagVividRendering\(enabled\);/, '')
+    .replace(/if \(SolarSystem\* ss = GETSTELMODULE\(SolarSystem\)\)\s*ss->setFlagAnalyticalCometTail\(true\);/, '')
     .replace('StelApp::immediateSave', 'save').replace('emit flagVividAtmosphereChanged', 'notify');
   const run = new Function('state', 'enabled', 'save', 'notify', `with (state) { ${setter} }`);
   for (const initialized of [false, true]) {
@@ -153,6 +155,6 @@ test('current default model and OHOS resource sync select a supported path', () 
   assert.match(landscape, /ATMOSPHERE_MODEL_CONF_VAL_DEFAULT\[\]="lightweight"/);
   assert.match(landscape, /new AtmosphereLightweight/);
   assert.match(landscape, /new AtmospherePreetham/);
-  const sync = readFileSync(new URL('sync-ohos-resources.sh', import.meta.url), 'utf8');
-  assert.match(sync, /DIRS=\([^\n]* atmosphere\)/);
+  const sync = readFileSync(new URL('./sync-ohos-resources.sh', import.meta.url), 'utf8');
+  assert.match(sync, /DIRS=\([^\n]*\batmosphere\b/);
 });

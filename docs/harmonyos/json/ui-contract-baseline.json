@@ -481,6 +481,9 @@
     "obs-import",
     "obs-import-cancel",
     "obs-import-merge",
+    "obs-import-mode-cancel",
+    "obs-import-mode-full",
+    "obs-import-mode-targets",
     "obs-import-replace",
     "obs-import-source-cancel",
     "obs-import-source-file",
@@ -578,15 +581,15 @@
     "nomenclature-cat-",
     "nomenclature-featured-",
     "nomenclature-fly-",
-    "obs-center-",
+    "obs-jump-observed-",
     "obs-mark-",
-    "obs-remove-",
     "obs-row-",
     "obs-rowmenu-",
     "obs-rowmenu-coords-",
     "obs-rowmenu-hero-",
     "obs-rowmenu-image-",
     "obs-rowmenu-notes-",
+    "obs-rowmenu-remove-",
     "obs-rowmenu-remove-image-",
     "ocular-equipment-edit-",
     "ocular-equipment-row-",
@@ -602,11 +605,11 @@
     "satellites-",
     "search-category-"
   ],
-  "totalIdAnchors": 182,
+  "totalIdAnchors": 185,
   "count": {
     "panels": 41,
-    "staticIds": 127,
+    "staticIds": 130,
     "dynamicIdPrefixes": 46,
-    "totalIdAnchors": 182
+    "totalIdAnchors": 185
   }
 }

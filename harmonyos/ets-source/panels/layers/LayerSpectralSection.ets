@@ -61,7 +61,7 @@ export struct LayerSpectralSection {
           .borderRadius(UI_RADIUS_CONTROL).height(this.readableUi ? 34 : 28).padding({ left: 10, right: 10 })
           .onClick(() => { this.onRefreshSurvey() })
       }.width('100%').margin({ top: 10 })
-      Text(I18n.t('survey_usage')).fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.sub).width('100%').maxLines(3)
+      Text(I18n.t('survey_usage')).fontSize(panelFontSize(12, this.readableUi)).fontColor(this.c.sub).width('100%').maxLines(3)
         .textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 6 })
       Text(this.surveyStore.surveyStateText).fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.sub).width('100%').margin({ top: 6 })
       Row({ space: 8 }) {

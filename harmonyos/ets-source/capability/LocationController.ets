@@ -8,7 +8,6 @@ import { I18n } from '../pages/I18n'
 import { StellariumBridgeResponse, HierCity } from '../pages/StellariumTypes'
 import { ObserverLocationRecord } from '../pages/MainWindowModels'
 import { approximateTimeZoneDisplay, quickLocationLabel } from '../common/derive/labels'
-import { METERED_MAP_APIS_ENABLED } from '../common/config/OhosFeatureFlags'
 import { CommandPort } from '../bridge/CommandPort'
 import { LocationFix, LocationPort } from '../bridge/LocationPort'
 import { LocationPickerStore } from '../state/LocationPickerStore'
@@ -36,6 +35,30 @@ export interface LocationHostHooks {
   hasPrivacyConsent(): boolean
 }
 
+// 即时选点排队项：快速连续点选时只保留最后一次，避免 observerPlanetPending
+// 期间的新点选被直接丢弃。
+interface PendingPickedLocation {
+  name: string
+  latitude: number
+  longitude: number
+  altitude: number
+  source: string
+  refineName: boolean
+}
+
+interface PickedRefineTarget {
+  latitude: number
+  longitude: number
+  refineName: boolean
+}
+
+interface PendingRefinedPick {
+  latitude: number
+  longitude: number
+  name: string
+  source: string
+}
+
 export class LocationController {
   private port: CommandPort
   private locationPort: LocationPort
@@ -57,10 +80,19 @@ export class LocationController {
   private gpsAltitudeUnavailable: boolean = false
   // GPS 定位后异步反查的最小行政区名称，追加在 “GPS” 标签后；过期请求序号。
   private gpsNameRequestId: number = 0
-  // 旧持久化记录没有 GPS 行政区名称；待观测点恢复提交后补查一次，避免启动时反查与提交竞态。
-  private restoreDetailPending: boolean = false
-  private restoreDetailLatitude: number = 0
-  private restoreDetailLongitude: number = 0
+  // 地图点选名称精修的请求序号；新点选会丢弃旧结果。
+  private mapNameRequestId: number = 0
+  // 即时选点排队：快速连续点选时只保留最后一次，待当前 observer 提交结束后再应用。
+  private pendingPickedLocation: PendingPickedLocation | null = null
+  // 最近一次地图点选是否要求逆地理精修名称；提交回包按坐标匹配后使用。
+  private lastPickedRefine: PickedRefineTarget | null = null
+  // 已同步给引擎的精修名称，避免地图侧/控制器侧重复发同坐标改名请求。
+  private lastSyncedMapName: string = ''
+  private lastSyncedMapLatitude: number = 0
+  private lastSyncedMapLongitude: number = 0
+  // 逆地理名称可能比 observer 提交先返回；此时只暂存，提交完成后再写入，
+  // 避免 commitLocation 用回退名称把精修结果覆盖掉。
+  private pendingRefinedPickedName: PendingRefinedPick | null = null
   // 启动恢复为地球 + GPS 自动跟随模式时，在首帧提交后静默检查一次位移（Plan 2）。
   private restoreAutoRefreshPending: boolean = false
   // 切去外星前记住地球的最后观测点（经纬度/海拔/名称/来源），切回地球时完整恢复，不再被外星 0 m 覆盖。
@@ -192,13 +224,12 @@ export class LocationController {
       this.pickerStore.locationPickerStatus = status
       this.pickerStore.locationSource = 'gps'
       this.lastSilentRefreshAt = Date.now()
-      // Name enrichment runs in parallel with the observer update; a slow or
-      // failed reverse-geocode must not delay the GPS fix.
-      const nameRequestId = ++this.gpsNameRequestId
+      // Clear the old admin name; commitLocation starts the enrichment only
+      // after the observer coordinates are actually committed, so a fast
+      // reverse-geocode can never be dropped by the pickerAtLocation race.
       this.pickerStore.gpsPlaceDetail = ''
       // Commit coordinates once via setLocation -> commitLocation (avoid double map move).
       this.setLocation(I18n.t('m_current_location'), current.latitude, current.longitude, altitude, 'Earth', false, 'gps')
-      void this.resolveGpsPlaceName(current.latitude, current.longitude, nameRequestId)
       this.pickerStore.locationPickMode = 'map'
       this.pickerStore.hierContinent = ''
       this.pickerStore.hierCountry = ''
@@ -351,27 +382,18 @@ export class LocationController {
     hilog.info(0x0000, 'StellariumArkUI',
       '[gps] auto-update(%{public}s) moved %{public}dm altDelta=%{public}dm',
       reason, Math.round(distM), Math.round(altDeltaM))
-    const nameRequestId = ++this.gpsNameRequestId
     this.pickerStore.gpsPlaceDetail = ''
     this.setLocation(I18n.t('m_current_location'), fix.latitude, fix.longitude, nextAlt, 'Earth', true, 'gps')
-    void this.resolveGpsPlaceName(fix.latitude, fix.longitude, nameRequestId)
-  }
-
-  // 供全屏地图选完 GPS 蓝点后触发异步行政区反查，与标题栏 GPS 体验统一。
-  enrichGpsPlaceName(latitude: number, longitude: number): void {
-    const nameRequestId = ++this.gpsNameRequestId
-    this.pickerStore.gpsPlaceDetail = ''
-    void this.resolveGpsPlaceName(latitude, longitude, nameRequestId)
   }
 
   // GPS label enrichment: reverse-geocode the fix and append the smallest
-  // administrative division after "GPS". Runs asynchronously after the fix is
-  // applied; stale requests are dropped by gpsNameRequestId.
+  // administrative division after "GPS". Triggered by commitLocation() after
+  // the observer coordinates are committed; stale requests are dropped by
+  // gpsNameRequestId. The shared port applies METERED_MAP_APIS_ENABLED.
   private async resolveGpsPlaceName(latitude: number, longitude: number, requestId: number): Promise<void> {
-    if (!METERED_MAP_APIS_ENABLED) return
     if (!this.hooks.privacyAllowed() || !this.hooks.inForeground() || !this.hooks.hasPrivacyConsent()) return
     try {
-      const detail = await this.locationPort.reverseGeocodePlaceName(latitude, longitude)
+      const detail = (await this.locationPort.reverseGeocodePlace(latitude, longitude)).displayName
       if (requestId !== this.gpsNameRequestId) return
       if (detail.length === 0 || this.pickerStore.locationSource !== 'gps') return
       // Only label/save when the picker still points at the fix that was queried;
@@ -406,11 +428,119 @@ export class LocationController {
     this.setLocation(this.pickerStore.locationPickerName, this.pickerStore.locationPickerLatitude, this.pickerStore.locationPickerLongitude, this.pickerStore.locationPickerAltitude, this.sessionToolStore.observerPlanet, false, this.pickerStore.locationSource)
   }
 
-  setLocation(name: string, latitude: number, longitude: number, altitude: number,
-    planet: string = 'Earth', silent: boolean = false, source: string = 'named'): void {
+  // 全屏地图即时选点：静默提交（不弹成功提示、不写最近使用）。若上一次
+  // observer 提交仍在途，只保留最新一次，结束后自动补发，避免快速连点被丢弃。
+  applyPickedLocation(name: string, latitude: number, longitude: number,
+    altitude: number, source: string, refineName: boolean = false): void {
+    // A new pick invalidates any in-flight GPS name; a fresh fix must not
+    // reuse the previous point's admin division.
+    this.gpsNameRequestId += 1
+    this.mapNameRequestId += 1
+    this.lastPickedRefine = { latitude, longitude, refineName }
+    this.lastSyncedMapName = ''
+    this.pickerStore.gpsPlaceDetail = ''
+    if (this.sessionToolStore.observerPlanetPending) {
+      this.pendingPickedLocation = { name, latitude, longitude, altitude, source, refineName }
+      return
+    }
+    this.setLocation(name, latitude, longitude, altitude, this.sessionToolStore.observerPlanet, true, source)
+  }
+
+  private flushPendingPickedLocation(): void {
+    const pending = this.pendingPickedLocation
+    if (pending === null) return
+    this.pendingPickedLocation = null
+    this.applyPickedLocation(pending.name, pending.latitude, pending.longitude,
+      pending.altitude, pending.source, pending.refineName)
+  }
+
+  // 地图点选后的异步名称精修：只更新名称/标题/持久化，不再次移动观测点。
+  // 坐标容差和 source 校验沿用此前被移除的拖动提交逻辑，防止旧结果覆盖新选点。
+  refinePickedLocation(latitude: number, longitude: number, name: string, source: string): void {
+    if (source !== 'map' || name.length === 0) return
+    if (this.sessionToolStore.observerPlanetPending) {
+      this.pendingRefinedPickedName = { latitude, longitude, name, source }
+      return
+    }
+    this.applyRefinedPickedLocation(latitude, longitude, name, source)
+  }
+
+  private applyRefinedPickedLocation(latitude: number, longitude: number, name: string, source: string): void {
+    if (this.pickerStore.locationSource !== 'map') return
+    if (Math.abs(this.pickerStore.locationPickerLatitude - latitude) > 0.005 ||
+      Math.abs(this.pickerStore.locationPickerLongitude - longitude) > 0.005) return
+    if (this.pickerStore.locationPickerName === name) return
+    hilog.info(0x0000, 'StellariumArkUI',
+      '[location] refined map name=%{public}s lat=%{public}s lon=%{public}s',
+      name, latitude.toString(), longitude.toString())
+    this.pickerStore.locationPickerName = name
+    if (this.hasLastEarthLocation) this.lastEarthName = name
+    void this.saveObserverLocationToStorage()
+    const planet = this.sessionToolStore.observerPlanet
+    this.hooks.setLocationTexts(
+      quickLocationLabel('map', this.pickerStore.locationDisplayName(name), planet) + ' · ' +
+        this.sessionToolStore.observerPlanetLabel(planet),
+      this.locationStore.formatDegrees(this.pickerStore.locationPickerLatitude, 'N', 'S') + ' / ' +
+        this.locationStore.formatDegrees(this.pickerStore.locationPickerLongitude, 'E', 'W'),
+      this.pickerStore.locationPickerAltitude.toFixed(0) + ' m',
+      false)
+    // The engine's getState/getObserverInfo still holds the fallback city name
+    // we sent with the immediate commit. Push the refined name with a silent
+    // same-coordinate setObserverPlanet so the live title and observing-record
+    // snapshots agree with the panel and with the next restart.
     if (this.sessionToolStore.observerPlanetPending) return
+    if (this.lastSyncedMapName === name &&
+      Math.abs(this.lastSyncedMapLatitude - latitude) < 1e-6 &&
+      Math.abs(this.lastSyncedMapLongitude - longitude) < 1e-6) return
+    this.lastSyncedMapName = name
+    this.lastSyncedMapLatitude = latitude
+    this.lastSyncedMapLongitude = longitude
+    this.syncRefinedMapNameToEngine(name, latitude, longitude)
+  }
+
+  private syncRefinedMapNameToEngine(name: string, latitude: number, longitude: number): void {
+    // Never let this internal rename trigger another reverse-geocode pass.
+    this.lastPickedRefine = null
+    this.setLocation(name, latitude, longitude, this.pickerStore.locationPickerAltitude,
+      this.sessionToolStore.observerPlanet, true, 'map')
+  }
+
+  private flushPendingRefinedPickedName(): void {
+    const pending = this.pendingRefinedPickedName
+    if (pending === null) return
+    this.pendingRefinedPickedName = null
+    this.applyRefinedPickedLocation(pending.latitude, pending.longitude, pending.name, pending.source)
+  }
+
+  // 提交后的地图名称兜底：如果最终提交名仍是离线最近城市名，说明地图侧
+  // 异步精修没有落地（离线底图、请求被丢弃或点选排队），这里再走一次同一
+  // 公共逆地理入口。只在名称确实等于离线兜底时触发，不会覆盖搜索结果 POI 名。
+  private async resolveMapPlaceName(latitude: number, longitude: number, requestId: number): Promise<void> {
+    if (!this.hooks.privacyAllowed() || !this.hooks.inForeground() || !this.hooks.hasPrivacyConsent()) return
+    try {
+      const place = await this.locationPort.reverseGeocodePlace(latitude, longitude)
+      if (requestId !== this.mapNameRequestId) return
+      if (this.pickerStore.locationSource !== 'map') return
+      if (!this.pickerAtLocation(latitude, longitude)) return
+      if (place.displayName.length === 0) return
+      this.applyRefinedPickedLocation(latitude, longitude, place.displayName, 'map')
+    } catch (_error) {
+      // Keep the offline nearest-city fallback.
+    }
+  }
+
+  setLocation(name: string, latitude: number, longitude: number, altitude: number,
+    planet: string = 'Earth', silent: boolean = false, source: string = 'named',
+    onComplete?: () => void): void {
+    if (this.sessionToolStore.observerPlanetPending) {
+      if (onComplete !== undefined) onComplete()
+      return
+    }
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !Number.isFinite(altitude) ||
-      latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return
+      latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+      if (onComplete !== undefined) onComplete()
+      return
+    }
     const targetPlanet = planet.length > 0 ? planet : 'Earth'
     const isPlanetChange = targetPlanet !== this.sessionToolStore.observerPlanet
     if (source !== 'gps') {
@@ -440,6 +570,9 @@ export class LocationController {
           this.hooks.flashHint(I18n.t('loc_apply_failed'))
         }
         this.hooks.loadObserverInfo()
+        this.pendingRefinedPickedName = null
+        if (onComplete !== undefined) onComplete()
+        this.flushPendingPickedLocation()
         return
       }
       const appliedName = response.locationName ?? name
@@ -448,6 +581,9 @@ export class LocationController {
       const appliedAlt = response.altitude ?? normalizedAltitude
       const appliedPlanet = response.planetName ?? targetPlanet
       this.commitLocation(appliedName, appliedLat, appliedLon, appliedAlt, appliedPlanet, source)
+      // A reverse-geocoded name may have arrived while this commit was in
+      // flight; apply it before the next queued pick so it cannot be lost.
+      this.flushPendingRefinedPickedName()
       this.hooks.refreshState()
       // setObserverPlanet 回包已含最新坐标/星球/名称，无需再发一次多余的 getObserverInfo 触发二次地图跳动。
       if (this.hooks.setSkyCultureObserverLatitude !== undefined) {
@@ -457,6 +593,8 @@ export class LocationController {
         this.locationStore.recordRecentLocation(appliedName, appliedLat, appliedLon, appliedAlt, appliedPlanet)
         this.hooks.flashHint(I18n.t('i0073').replace('%s', this.pickerStore.locationDisplayName(appliedName)))
       }
+      if (onComplete !== undefined) onComplete()
+      this.flushPendingPickedLocation()
     }
     this.port.requestWhenReady('setObserverPlanet',
       `${targetPlanet}|${latitude}|${longitude}|${Math.round(normalizedAltitude)}|${name.replace(/\|/g, ' ')}`,
@@ -477,7 +615,7 @@ export class LocationController {
       this.lastEarthLongitude = longitude
       this.lastEarthAltitude = altitude
       this.lastEarthSource = source
-      this.lastEarthGpsDetail = source === 'gps' ? this.pickerStore.gpsPlaceDetail : ''
+      this.lastEarthGpsDetail = source === 'gps' ? (this.pickerStore.gpsPlaceDetail ?? '') : ''
     }
     this.hooks.setObserverPlanetCrossStore(targetPlanet)
     if (planetChanged) {
@@ -495,21 +633,31 @@ export class LocationController {
     this.hooks.refreshTonightData()
     this.hooks.setLocationTexts(
         quickLocationLabel(source, this.pickerStore.locationDisplayName(name), targetPlanet,
-          source === 'gps' ? this.pickerStore.gpsPlaceDetail : '') + ' · ' + planetDisplay,
+          source === 'gps' ? (this.pickerStore.gpsPlaceDetail ?? '') : '') + ' · ' + planetDisplay,
       this.locationStore.formatDegrees(latitude, 'N', 'S') + ' / ' + this.locationStore.formatDegrees(longitude, 'E', 'W'),
       altitude.toFixed(0) + ' m',
       true)
     this.pickerStore.observerTimeZone = targetPlanet === 'Earth' ? approximateTimeZoneDisplay(longitude) : I18n.t('tz_system')
-    // Legacy records have no persisted GPS admin name: after the observer is
-    // actually committed, query it once. Doing it here avoids saving/updating
-    // the label against the picker's pre-restore default coordinates.
-    if (this.restoreDetailPending) {
-      const matches = source === 'gps' && targetPlanet === 'Earth' &&
-        this.pickerAtLocation(this.restoreDetailLatitude, this.restoreDetailLongitude)
-      this.restoreDetailPending = false
-      if (matches) {
-        const requestId = ++this.gpsNameRequestId
-        void this.resolveGpsPlaceName(latitude, longitude, requestId)
+    // GPS admin-name enrichment starts only after the observer commit, so the
+    // picker coordinates/source already match the queried fix. A persisted
+    // detail skips the call; legacy records without detail are filled here.
+    // This also removes the old parallel resolve/setLocation race that could
+    // discard a fast reverse-geocode result.
+    if (source === 'gps' && targetPlanet === 'Earth' &&
+      (this.pickerStore.gpsPlaceDetail ?? '').length === 0) {
+      const requestId = ++this.gpsNameRequestId
+      void this.resolveGpsPlaceName(latitude, longitude, requestId)
+    }
+    // 地图点按/坐标输入提交后，无论地图侧精修是否落地，控制器再用同一
+    // 公共逆地理入口补查一次；搜索结果/命名地点（refineName=false）不覆盖
+    // 用户选中的 POI 名称。
+    if (source === 'map' && targetPlanet === 'Earth' && this.pickerStore.locationSource === 'map') {
+      const target = this.lastPickedRefine
+      if (target !== null && target.refineName &&
+        Math.abs(target.latitude - latitude) < 0.005 &&
+        Math.abs(target.longitude - longitude) < 0.005) {
+        const requestId = ++this.mapNameRequestId
+        void this.resolveMapPlaceName(latitude, longitude, requestId)
       }
     }
     // Plan 1 & 3：仅在「地球 + GPS 模式」下维持前台低功耗大位移监听；切手动位置或离地立刻停止。
@@ -537,7 +685,7 @@ export class LocationController {
       this.lastEarthLongitude = this.pickerStore.locationPickerLongitude
       this.lastEarthAltitude = this.pickerStore.locationPickerAltitude
       this.lastEarthSource = this.pickerStore.locationSource
-      this.lastEarthGpsDetail = this.pickerStore.gpsPlaceDetail
+      this.lastEarthGpsDetail = this.pickerStore.gpsPlaceDetail ?? ''
     }
     if (name === 'Earth' && this.hasLastEarthLocation) {
       this.pickerStore.gpsPlaceDetail = this.lastEarthSource === 'gps' ? this.lastEarthGpsDetail : ''
@@ -572,7 +720,7 @@ export class LocationController {
       altitude: this.pickerStore.locationPickerAltitude,
       planet: this.sessionToolStore.observerPlanet,
       source: this.pickerStore.locationSource,
-      detail: this.pickerStore.locationSource === 'gps' ? this.pickerStore.gpsPlaceDetail : ''
+      detail: this.pickerStore.locationSource === 'gps' ? (this.pickerStore.gpsPlaceDetail ?? '') : ''
     }
     await this.locationPort.writeObserverLocation(JSON.stringify(rec))
   }
@@ -608,14 +756,11 @@ export class LocationController {
     const source = typeof rec.source === 'string' && rec.source.length > 0 ? rec.source : 'named'
     // GPS altitude is Earth-only; discard old non-Earth GPS records.
     const restoredAltitude = planet !== 'Earth' && source === 'gps' ? 0 : altitude
-    // GPS admin name is persisted with the record. Older records lack it, so
-    // resolve it once after the commit instead of at every startup.
+    // GPS admin name is persisted with the record. Older records lack it;
+    // commitLocation() fills it after the observer commit, like a live fix.
     const detail = typeof rec.detail === 'string' ? rec.detail : ''
     this.pickerStore.gpsPlaceDetail = source === 'gps' ? detail : ''
-    this.restoreDetailPending = source === 'gps' && planet === 'Earth' && detail.length === 0
     this.restoreAutoRefreshPending = source === 'gps' && planet === 'Earth'
-    this.restoreDetailLatitude = rec.latitude
-    this.restoreDetailLongitude = rec.longitude
     hilog.info(0x0000, 'StellariumArkUI', '[location] restoring persisted observer location')
     this.setLocation(name, rec.latitude, rec.longitude, restoredAltitude, planet, true, source)
     // 非地球记录会在随后的 setObserverPlanet 中由自动匹配覆盖，这里无需判断 planet。

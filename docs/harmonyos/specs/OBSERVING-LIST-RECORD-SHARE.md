@@ -85,6 +85,12 @@ export interface ObservingTargetRecord {
   observedTimeZone: string // 观测地点 IANA 时区（getObserverInfo.timeZone；可空）
   observedJd: number       // 标记时刻模拟时间 JD；-1 = 未附加（桥不可达时不阻塞标记）
   observedTimeMode: string // 'live' | 'simulated'；标记时由引擎 getIsTimeNow 判定，旧数据/失败默认 'live'
+  hasObservedLocation: boolean // 是否记录了观测地点（旧记录/仅导入目标时 false）
+  observedLatitude: number // 标记时的观测点纬度；仅 hasObservedLocation 时有效
+  observedLongitude: number// 标记时的观测点经度；仅 hasObservedLocation 时有效
+  observedAltitude: number // 标记时的观测点海拔（米）
+  observedLocationName: string // 标记时的观测点显示名
+  observedPlanet: string   // 标记时的观测天体（通常 Earth）
   notes: string            // 备注（可后加，本期表单可留空）
   addedAt: number          // 加入时间（epoch ms；迁移旧数据填 0）
   heroImagePath: string    // 主目标自定义配图沙箱路径（'' = 未上传）
@@ -150,16 +156,16 @@ ObservingPanel
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ 名称(14px Medium)                    [✓标记] [居中] [···] [删] │
+│ 名称(14px Medium)                         [✓标记] [···] │
 │ 类型标签(9px) · 已观测时间(10px, accent)                        │
 │ （仅自定义/有坐标目标）J2000 05h35m / −05°23′ (10px sub)        │
 └──────────────────────────────────────────────────────────────┘
 ```
 
-- 已观测行：标记按钮变实心勾 + 名称行下追加「记录于 MM-dd HH:mm」时间文本；整行沉入「已观测」组。
+- 已观测行：标记按钮变实心勾 + 名称行下追加「记录于 MM-dd HH:mm · 地点」时间文本；文本右侧提供「观测时」按钮（`obs-jump-observed-<key>-<index>`），一键恢复记录中的观测地点、记录时刻并选中居中目标（旧记录缺观测地点时仅恢复时刻并居中）。整行沉入「已观测」组。
 - 行点击 = 居中（现状 `onSearchName` 语义）：已知目标 `searchObject` + `applySelectedObject('center')`；自定义目标 `gotoRADec ra|dec|0`（**`select_nearest=0`**，并先清除旧选中，避免旧目标仍高亮）。
-- 行内按钮：`标记/撤销`（§5）、`居中`、`···` 行菜单、`删除`（现状语义）。
-- **`···` 行菜单**（补 review 缺失入口）：`观测备注`（所有记录类型）、`记录实际坐标`（§6.1）、`设为分享主图`（§8.7）、`更换配图`/`移除配图`（§8.7）。删除仍用行内 `[删]`，避免菜单重复。锚点 `obs-rowmenu-<key>`。菜单项不得只在长按里提供，必须有可见按钮；长按可作为额外快捷方式。
+- 行内按钮：`标记/撤销`（§5）、`···` 行菜单；居中由点击条目内容区触发（不再单独占按钮）。
+- **`···` 行菜单**（补 review 缺失入口）：`观测备注`（所有记录类型）、`记录实际坐标`（§6.1）、`设为分享主图`（§8.7）、`更换配图`/`移除配图`（§8.7）、`删除`。锚点 `obs-rowmenu-<key>`。菜单项不得只在长按里提供，必须有可见按钮；长按可作为额外快捷方式。删除操作需确认或由菜单二次触发，避免与标记按钮误触。
 - **观测备注**：备注不再只属于自定义目标表单。任意记录（已知/自定义、已观测/未观测）都可从 `···` 行菜单单独打开备注编辑器；备注编辑器与坐标编辑器统一使用 `bindContentCover` 全屏弹窗面板（半透明 scrim + 居中卡片），不再内联展开。备注 `TextArea` 上限 500 字，保存/清除/取消，保存写 store `setNotes(key, notes)` 并持久化；行内在坐标下方显示前两行备注。备注随 JSON 导出/导入，分享卡不展示。`setObservingNotes key|notes` 或 JSON payload 供 CLI 断言。
 - 行点击与子按钮点击：Button 通常消费点击，但 ArkUI 父 Row 的 `onClick` 仍可能触发；实现时在子按钮点击后阻止冒泡（或把行点击只绑在名称区域），并用真机验证“点删除不居中”。
 
@@ -190,8 +196,8 @@ ObservingPanel
 
 | 操作 | 行为 |
 |---|---|
-| 未观测行 → 点「标记」 | `observedAt = Date.now()`、`observedAtOffsetMinutes = -new Date(observedAt).getTimezoneOffset()`（东正，如 +480），`observedTimeMode = 'live'`，立即写入并持久化；行沉入已观测组；toast「已记录 MM-dd HH:mm」。**同时**异步 best-effort：`getSimulationTime` 补写 `observedJd` 与 `isTimeNow`（`true` → `observedTimeMode='live'`，否则 `'simulated'`，见 §5.3）、`getObserverInfo` 补写 `observedTimeZone`；回包后携带 `(key, observedAt)` 请求序号校验，若记录仍存在且时间戳未变才写（桥不可达/UI-only 模拟器保持 `-1`/`'live'`，不阻塞标记；撤销/清空后不得回写） |
-| 已观测行 → 点「撤销」 | `AlertDialog` 确认（文案含原时间戳，防误触丢数据）→ `observedAt = -1, observedAtOffsetMinutes = -1, observedTimeZone = '', observedJd = -1, observedTimeMode = 'live'`；行回到未观测组原添加序 |
+| 未观测行 → 点「标记」 | `observedAt = Date.now()`、`observedAtOffsetMinutes = -new Date(observedAt).getTimezoneOffset()`（东正，如 +480），`observedTimeMode = 'live'`，立即写入并持久化；行沉入已观测组；toast「已记录 MM-dd HH:mm」。**同时**异步 best-effort：`getSimulationTime` 补写 `observedJd` 与 `isTimeNow`（`true` → `observedTimeMode='live'`，否则 `'simulated'`，见 §5.3）、`getObserverInfo` 补写 `observedTimeZone` 以及 `hasObservedLocation/observedLatitude/observedLongitude/observedAltitude/observedLocationName/observedPlanet`；回包后携带 `(key, observedAt)` 请求序号校验，若记录仍存在且时间戳未变才写（桥不可达/UI-only 模拟器保持 `-1`/`'live'`/`hasObservedLocation=false`，不阻塞标记；撤销/清空后不得回写） |
+| 已观测行 → 点「撤销」 | `AlertDialog` 确认（文案含原时间戳，防误触丢数据）→ `observedAt = -1, observedAtOffsetMinutes = -1, observedTimeZone = '', observedJd = -1, observedTimeMode = 'live', hasObservedLocation = false` 并清空观测地点字段；行回到未观测组原添加序 |
 | 「···」清空观测时间 | `AlertDialog` 确认 → 全部 `observedAt/observedAtOffsetMinutes/observedTimeZone/observedJd = -1/''`、`observedTimeMode = 'live'`，列表保留；`heroKey` 若指向已变为未观测的记录，分享时回退自动主目标（§8.5） |
 
 ### 5.2 时间显示规则（`formatObservedTime`，`common/derive` 新纯函数）
@@ -322,7 +328,7 @@ HarmonyOS 能返回行政区划名；2026-10-09 核对官方文档的结论：
 
 **本期决策：仅对 `source === 'gps'`（用户主动 GPS 定位）启用逆地理编码**，`map` / `named` 来源一律走本地城市库。理由：
 
-1. GPS 定位本身即**用户主动触发**的动作，逆地理编码紧接其后，符合 `AGENTS.md` §2.1.1「用户主动触发、隐私说明、超时、失败回退」的开放条件；
+1. GPS 定位本身即**用户主动触发**的动作，逆地理编码紧接其后，符合仓库根 `AGENTS.md` 的联网功能登记约定（用户主动触发、隐私说明、超时、失败回退）；
 2. 外发内容仅限用户刚定位的坐标，且有**本地库 → 仅坐标**两级回退，离线 / 不支持时功能不缺失、无白屏；
 3. `map` / `named` 来源保持默认离线，不引入额外联网面。
 
@@ -402,6 +408,7 @@ HarmonyOS 能返回行政区划名；2026-10-09 核对官方文档的结论：
 - `magnitude`/`constellation` 为空时输出空字符串；不要把 `-999` 写进桌面块。
 - `location.source` ∈ `gps` / `map` / `named`（§7）；`source === 'gps'` 时 `countyName` = 逆地理编码得到的**县一级行政区划名**（§7.1），其余来源为空。
 - **不要导出 `heroImagePath`**、Preferences 路径、设备标识或任何本机沙箱路径；`records` 块只保留可移植字段。
+- **完整记录块**除目标字段外还携带标记时的观测地点：`hasObservedLocation/observedLatitude/observedLongitude/observedAltitude/observedLocationName/observedPlanet`。这些字段是 v2 schema 的向后兼容增量（`formatVersion` 仍为 2）；旧版本读取时忽略，新版本读取旧文件时默认 `hasObservedLocation=false`。
 - 文件名：`observing-log-YYYYMMDD-HHmm.json`。
 - **QR 精简变体**：二维码不按上表全量输出。已知目标只写 `designation`（桌面按目录号解析）；自定义目标写 `designation/name/type/ra/dec`，且最多 3 条。详见 §8.8。
 
@@ -412,7 +419,9 @@ HarmonyOS 能返回行政区划名；2026-10-09 核对官方文档的结论：
 - **key 重映射**：导入的自定义目标一律生成新的 `custom:` uuid，避免与本地/彼此冲突；已知目标按解析后的 `englishName` 合并。
 - **导入时忽略**：`heroImagePath`、本机沙箱路径、未知字段；`observedAtOffsetMinutes` 缺失时按 -1 处理。
 - **`formatVersion`**：大于当前支持版本时提示“文件由更新版本导出”，可只读导入 `records` 的已知字段或拒绝；不要静默丢字段。
-- **合并策略（AlertDialog 三选一）**：`合并（保留本地记录）`（同 key：本地已观测则保留本地时间戳，否则采用导入；`notes`/`heroImagePath` 本地非空优先）/ `替换全部` / `取消`。结果 toast「已导入 n 条（合并 m / 跳过 k）」。
+- **导入方式（先于合并策略询问）**：`仅导入观测目标列表`（清除导入记录的 `observedAt/observedJd/observedTimeZone/观测地点/备注/heroImagePath`，只保留目标定义与手动坐标，`heroKey` 置空）/ `完整观测记录`（保留时间戳、观测地点、备注等全部记录字段）。二维码与桌面 JSON 不含 `records` 块，选择完整记录时自动按“仅目标”导入并提示 `obs_import_full_unavailable`。
+- **完整记录导入后的跳转**：合并/替换完成后，取导入记录中有效观测时间最新、且带观测地点的一条，应用其观测地点（`setObserverPlanet` 路径经 `LocationController`，静默）并选中居中该条目标；不修改模拟时间（时间/地点/目标的完整恢复由行内「观测时」按钮完成）。
+- **合并策略（AlertDialog 三选一）**：`合并（保留本地记录）`（同 key：本地已观测则保留本地时间戳与观测地点，否则采用导入；`notes`/`heroImagePath` 本地非空优先）/ `替换全部` / `取消`。结果 toast「已导入 n 条（合并 m / 跳过 k）」。
 
 ### 8.4 复制列表
 
@@ -479,7 +488,7 @@ M 31 仙女座星系 — 10-24 21:47
   3. 素材兜底（引擎不可用/对象找不到/超时）：行星/月球 `app.media.calendar_*_detail` 预渲染艺术图 → 本地 DSO 贴图（`nebulae/default/*`，无 `catalogId` 的 WUT 记录先经 `listMatchingObjects` 匹配）→ 本地天体纹理 `textures/*.png`；
   4. 默认底图：静态资源 `app.media.observing_share_fallback`（深空插画风底图，1280×720 png，一期一张通用星空图）；
   5. 最终回退：资源解码仍失败时，底图改为版型 HTML 的深空渐变（纯渐变，无图片资源）。
-- **8.7.1 天空截图取景**：模拟记录（`observedTimeMode='simulated'` 且 `observedJd>0`）用 `observedJd`，实时记录一律用 `observedAt/86400000 + 2440587.5`，避免旧记录里隐藏的 JD 把实时分享图取景到另一时刻；FOV = `getAngularRadius()*2*(1+marginPercent/100)`（行星的 `getAngularRadius` 已含环外径），零尺寸目标用 `getCloseViewFov`，卫星固定 30°。捕获期间关闭标签/网格/地景/大气/DSO 轮廓、开启 `flagClearSky`；保持恒星/银河/DSO 贴图/行星。卫星需强制 `flagOrbitLines`，并临时选中目标卫星且保持卫星 hints 开启（`Satellites::update()` 在 hints 关闭时会提前返回，`orbitPreview` 不生效）；同时临时为选中卫星置 `SatOrbit` 位（`orbitDisplayed=true`），跳过预览轨道约 240ms 的展开动画，并临时关闭 `hideInvisible`、为该卫星打开 capture-only 的 `forceVisibleOrbit`（卫星在地平线下时仍按可见卫星的既有 alpha/线宽绘制；该开关只影响本次离屏捕获，不改变线色或线宽）；结束后恢复原选中对象、卫星 flags、`forceVisibleOrbit`、`hideInvisible` 与 hints/标签。**夜空适应**：捕获前把 `StelSkyDrawer` 亮度基线设为与实时星图一致的 `3.75`（`LandscapeMgr` 实时基线 `3.75 + effectiveAtmoLum*3.5` 的常数部分），`captureLuminance = satellite ? 0.05f : 3.75f`；旧的 `0.001` 会让大 FOV 下的恒星过曝、与星图所见差异明显，不得再用。渲染前预热 24 帧加载恒星分块与 DSO 贴图，渲染后恢复时间、视角、FOV、投影、夜间模式、`flagClearSky` 及全部显示开关；命令在独立 FBO 上执行，不改变用户可见画面。取景中心由 `centerYRatio`（距图片顶部的比例；1080×2160 版式下 0.37，即目标 y≈799）指定，native 内部按 OpenGL 底左原点换算为 `height×(1−ratio)`，把目标放在卡片 T 簇与 B 栈之间的留白区中心；点状目标（卫星、恒星、小天体，判据为目标角半径 <12px 或卫星）在截图上叠加冰蓝选中准星（半径 26px 圆 + 四向外刻度 + 中心十字）。卫星轨迹不另写采样/绘制代码：临时选中目标卫星并开启 `flagOrbitLines` 后，由现有 `Satellite::drawOrbit()` 按记录时刻自动绘制贯通整个截图的轨迹（已划过实线、未划过虚线，与星图一致），不设 ±2 分钟窗口、不叠加额外强调系数。所有叠加只写入离屏 FBO。
+- **8.7.1 天空截图取景**：模拟记录（`observedTimeMode='simulated'` 且 `observedJd>0`）用 `observedJd`，实时记录一律用 `observedAt/86400000 + 2440587.5`，避免旧记录里隐藏的 JD 把实时分享图取景到另一时刻；FOV = `getAngularRadius()*2*(1+marginPercent/100)`（行星的 `getAngularRadius` 已含环外径），零尺寸目标用 `getCloseViewFov`，卫星固定 30°。捕获期间关闭标签/网格/地景/大气/DSO 轮廓、开启 `flagClearSky`；保持恒星/银河/DSO 贴图/行星。卫星需强制 `flagOrbitLines`，并临时选中目标卫星且保持卫星 hints 开启（`Satellites::update()` 在 hints 关闭时会提前返回，`orbitPreview` 不生效）；同时临时为选中卫星置 `SatOrbit` 位（`orbitDisplayed=true`），跳过预览轨道约 240ms 的展开动画，并临时关闭 `hideInvisible`、为该卫星打开 capture-only 的 `forceVisibleOrbit`（卫星在地平线下时仍按可见卫星的既有 alpha 绘制）；捕获期间把该卫星的轨迹线宽乘以 `3.0`（`Satellite::setOrbitLineThicknessMultiplier()`，仅影响本次离屏捕获，线色不变，结束后恢复，用于补偿 `devicePixelsPerPixel=1.0` 下屏幕缩放缺失导致的线宽变细）；结束后恢复原选中对象、卫星 flags、`forceVisibleOrbit`、`hideInvisible` 与 hints/标签。**夜空适应**：捕获前把 `StelSkyDrawer` 亮度基线设为与实时星图一致的 `3.75`（`LandscapeMgr` 实时基线 `3.75 + effectiveAtmoLum*3.5` 的常数部分），`captureLuminance = satellite ? 0.05f : 3.75f`；旧的 `0.001` 会让大 FOV 下的恒星过曝、与星图所见差异明显，不得再用。渲染前预热 24 帧加载恒星分块与 DSO 贴图，渲染后恢复时间、视角、FOV、投影、夜间模式、`flagClearSky` 及全部显示开关；命令在独立 FBO 上执行，不改变用户可见画面。取景中心由 `centerYRatio`（距图片顶部的比例；1080×2160 版式下 0.37，即目标 y≈799）指定，native 内部按 OpenGL 底左原点换算为 `height×(1−ratio)`，把目标放在卡片 T 簇与 B 栈之间的留白区中心；点状目标（卫星、恒星、小天体，判据为目标角半径 <12px 或卫星）在截图上叠加冰蓝选中准星（半径 26px 圆 + 四向外刻度 + 中心十字）。卫星轨迹不另写采样/绘制代码：临时选中目标卫星并开启 `flagOrbitLines` 后，由现有 `Satellite::drawOrbit()` 按记录时刻自动绘制贯通整个截图的轨迹（已划过实线、未划过虚线，与星图一致），不设 ±2 分钟窗口；仅叠加本节所述的 3.0 倍轨迹线宽系数（其余强调/颜色不变）。所有叠加只写入离屏 FBO。
 - **捕获耗时与并发**：`captureOhosSkyHero` 在离屏 FBO 上预热 24 帧（每帧 `QThread::msleep(40)`，约 ≥1s）后再取图；宿主 35s 看门狗兜底。低端机/冷启动时可能造成短暂 UI 停顿，且 native 捕获未做进程内互斥（固定输出 `observing-hero.png`），详见 §16.4、§16.16。
 - **用户配图文件**：文件名用 `hash(key)` 或新 uuid + 扩展名，**不要**用 `<key>.<ext>`（`key` 可能含 `/`、`:`、空格、中文，如 `C/2026 X1`）。选图后解码到不超过 1080×2160 的 `PixelMap`，处理 EXIF 方向；替换/删除记录时清理旧文件。导出 JSON 不写沙箱路径。
 - **主目标元信息**：`hero.metaText` 由 `objectTypeI18n`、`magnitude`、`constellation` 拼装；未知项省略，不要显示 `-999`。`hero.datetimeText` = `yyyy年M月d日 HH:mm`（记录时区，§5.2）+ 已记录后缀。`summaryText` 使用“本次记录 N 条已观测”（§5.3），不要写死“当晚”。
@@ -654,7 +663,7 @@ obs_import_scan_cancelled  已取消扫码 / Scan cancelled
 | 类型 | id |
 |---|---|
 | 静态 | `obs-tab-list`、`obs-tab-tonight`、`obs-add-target`、`obs-share`、`obs-import`、`obs-import-source-file/-scan/-cancel`、`obs-import-merge/-replace`、`obs-notes-input/-save/-clear/-cancel`、`obs-menu`（+ 菜单内 `obs-menu-*` 六项）、表单 `obs-custom-name/-ra/-dec/-mode-j2000/-mode-date/-mode-hourangle/-notes/-submit`、`observing-share-card`（宿主隐藏快照卡） |
-| 动态前缀 | `obs-row-`（key 清洗：非 `[A-Za-z0-9_-]` → `_`）、`obs-mark-`、`obs-center-`、`obs-remove-`、`obs-rowmenu-` |
+| 动态前缀 | `obs-row-`（key 清洗：非 `[A-Za-z0-9_-]` → `_`）、`obs-mark-`、`obs-jump-observed-`、`obs-rowmenu-`、`obs-rowmenu-remove-` |
 
 既有锚点不删除（`panel-close`、`panel-header-*` 等由壳层继续提供）。
 

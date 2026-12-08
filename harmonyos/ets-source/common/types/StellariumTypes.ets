@@ -1439,6 +1439,13 @@ export interface ObservingTargetRecord {
   observedJd: number
   // 'live' = 核心 getIsTimeNow() 为真；'simulated' = 星图处于模拟时间。
   observedTimeMode: string
+  // 标记已观测时的观测地点快照（旧记录/仅导入目标时为 false）。
+  hasObservedLocation: boolean
+  observedLatitude: number
+  observedLongitude: number
+  observedAltitude: number
+  observedLocationName: string
+  observedPlanet: string
   notes: string
   addedAt: number
   heroImagePath: string

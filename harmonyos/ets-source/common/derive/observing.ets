@@ -27,6 +27,12 @@ export function cloneObservingRecord(record: ObservingTargetRecord): ObservingTa
     observedTimeZone: record.observedTimeZone,
     observedJd: record.observedJd,
     observedTimeMode: record.observedTimeMode,
+    hasObservedLocation: record.hasObservedLocation,
+    observedLatitude: record.observedLatitude,
+    observedLongitude: record.observedLongitude,
+    observedAltitude: record.observedAltitude,
+    observedLocationName: record.observedLocationName,
+    observedPlanet: record.observedPlanet,
     notes: record.notes,
     addedAt: record.addedAt,
     heroImagePath: record.heroImagePath
@@ -116,6 +122,45 @@ export function isRecordObserved(record: ObservingTargetRecord): boolean {
 // 模拟记录：核心 getIsTimeNow() 为假时写入；时间显示用 observedJd。
 export function isSimulatedObserved(record: ObservingTargetRecord): boolean {
   return record.observedTimeMode === 'simulated' && record.observedJd > 0
+}
+
+// 回到观测状态的模拟时刻：优先 observedJd；旧实时记录用 observedAt 换算。
+// 模拟记录没有 observedJd 时返回 -1（不能用真实标记时间冒充模拟时刻）。
+export function observedStateJd(record: ObservingTargetRecord): number {
+  if (record.observedJd > 0) return record.observedJd
+  if (record.observedAt >= 0 && record.observedTimeMode !== 'simulated') {
+    return record.observedAt / 86400000 + 2440587.5
+  }
+  return -1
+}
+
+// 导入完整记录后用于跳转的最新观测记录（必须带观测地点）。
+export function latestObservedRecordWithLocation(records: ObservingTargetRecord[]): ObservingTargetRecord | null {
+  let latest: ObservingTargetRecord | null = null
+  for (const record of records) {
+    if (!isRecordObserved(record) || !record.hasObservedLocation) continue
+    if (latest === null || observedEffectiveEpoch(record) > observedEffectiveEpoch(latest)) latest = record
+  }
+  return latest
+}
+
+// 仅导入观测目标：清空记录态（时间/地点/备注/配图），保留目标定义与手动坐标。
+export function stripObservedRecordState(record: ObservingTargetRecord): ObservingTargetRecord {
+  const copy = cloneObservingRecord(record)
+  copy.observedAt = -1
+  copy.observedAtOffsetMinutes = -1
+  copy.observedTimeZone = ''
+  copy.observedJd = -1
+  copy.observedTimeMode = 'live'
+  copy.hasObservedLocation = false
+  copy.observedLatitude = 0
+  copy.observedLongitude = 0
+  copy.observedAltitude = 0
+  copy.observedLocationName = ''
+  copy.observedPlanet = ''
+  copy.notes = ''
+  copy.heroImagePath = ''
+  return copy
 }
 
 export function observedEffectiveEpoch(record: ObservingTargetRecord): number {

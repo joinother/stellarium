@@ -29515,6 +29515,12 @@ bool StelMainView::captureOhosSkyHero(int width, int height, const QString& outp
 	// solid-past/dashed-future orbit from Satellite::drawOrbit() immediately.
 	Satellite* satTarget = satellite ? dynamic_cast<Satellite*>(target.data()) : nullptr;
 	const SatFlags savedSatTargetFlags = satTarget ? satTarget->getFlags() : SatFlags();
+	// The capture renders with devicePixelsPerPixel=1.0, so the screen-scale
+	// driven orbit ribbon would be ~3x thinner than on the live screen. Enlarge
+	// only the target satellite's trajectory for the exported card.
+	constexpr float kSatelliteOrbitCaptureThicknessMul = 3.0f;
+	const float savedSatTargetOrbitThicknessMul =
+		satTarget ? satTarget->getOrbitLineThicknessMultiplier() : 1.0f;
 
 	// Actions drive the UI and faders, but a capture must switch layers off
 	// immediately (a fade-out would still be visible in the very next frame).
@@ -29592,6 +29598,7 @@ bool StelMainView::captureOhosSkyHero(int width, int height, const QString& outp
 		if (satTarget)
 		{
 			satTarget->setForceVisibleOrbit(false);
+			satTarget->setOrbitLineThicknessMultiplier(savedSatTargetOrbitThicknessMul);
 			satTarget->setFlags(savedSatTargetFlags);
 		}
 		if (savedSelection.isEmpty())
@@ -29636,6 +29643,7 @@ bool StelMainView::captureOhosSkyHero(int width, int height, const QString& outp
 		if (satTarget)
 		{
 			satTarget->setForceVisibleOrbit(true);
+			satTarget->setOrbitLineThicknessMultiplier(kSatelliteOrbitCaptureThicknessMul);
 			SatFlags flags = satTarget->getFlags();
 			flags |= SatOrbit;
 			satTarget->setFlags(flags);

@@ -76,7 +76,7 @@ export function satelliteLocalizedName(raw: string): string {
     { token: 'GALILEO', label: '伽利略' },
     { token: 'IRIDIUM', label: traditional ? '銥星' : '铱星' },
     { token: 'GLOBALSTAR', label: '全球星' },
-    { token: 'INTELSAT', label: traditional ? '國際通信' : '国际通信' },
+    { token: 'INTELSAT', label: traditional ? '國際通信' : '国际通信卫星' },
     { token: 'GONETS', label: '戈涅斯' },
     { token: 'COSMOS', label: traditional ? '宇宙號' : '宇宙号' },
     { token: 'QZSS', label: traditional ? '準天頂' : '准天顶' }

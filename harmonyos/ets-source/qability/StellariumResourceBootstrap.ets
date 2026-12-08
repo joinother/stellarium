@@ -374,11 +374,6 @@ async function refreshObjectTypeTranslations(appContext: common.ApplicationConte
 
 async function refreshSkyCultureEditorialResources(appContext: common.ApplicationContext, installRoot: string): Promise<void> {
   const markerPath = `${installRoot}/${SKYCULTURE_EDITORIAL_MARKER}`;
-  if (exists(markerPath) &&
-    fileSize(`${installRoot}/data/skyculture_editorial_context.json`) > 0 &&
-    fileSize(`${installRoot}/skycultures/modern/description.md`) > 0) {
-    return;
-  }
   const descriptionDomain = 'translations/stellarium-skycultures-descriptions';
   const paths: Array<string> = [
     'data/skyculture_editorial_context.json',

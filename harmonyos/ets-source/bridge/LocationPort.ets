@@ -14,6 +14,14 @@ export interface LocationFix {
   altitudeAccuracy?: number
 }
 
+// 逆地理编码结果。displayName 是唯一用于界面/持久化的名称：最小行政区
+// （adminLevel5 起逐级回退到 adminLevel1/locality/city）；cityName 只用于
+// 匹配离线城市海拔，不能作为最终显示名。
+export interface ReverseGeocodePlace {
+  displayName: string
+  cityName: string
+}
+
 export interface LocationPort {
   // 申请定位权限（abilityAccessCtrl.requestPermissionsFromUser +
   // APPROXIMATELY_LOCATION / LOCATION）。
@@ -31,8 +39,10 @@ export interface LocationPort {
   startLocationWatch?(minDistanceMeters: number, minIntervalSec: number, onFix: (fix: LocationFix) => void): void
   // 停止前台位置监听（geoLocationManager.off('locationChange')）。
   stopLocationWatch?(): void
-  // GPS 定位成功后反查最小行政区名称（Map Kit site.reverseGeocode；失败返回空串）。
-  // 仅在 METERED_MAP_APIS_ENABLED 为真时由控制器调用。
+  // 统一的 Map Kit 逆地理编码：同时返回最小行政区显示名和离线海拔匹配用的城市名。
+  // 实现内部受 METERED_MAP_APIS_ENABLED 控制；失败/超时返回空字段，由调用方保留离线兜底。
+  reverseGeocodePlace(latitude: number, longitude: number): Promise<ReverseGeocodePlace>
+  // 仅取最小行政区显示名的兼容入口（内部调用 reverseGeocodePlace）。
   reverseGeocodePlaceName(latitude: number, longitude: number): Promise<string>
   // 系统位置服务逆地理编码（geoLocationManager.getAddressesFromLocation）：
   // 返回县一级行政区名（subLocality，空则 locality），用于观测记录地点快照。

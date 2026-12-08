@@ -13,6 +13,8 @@ import { CommandPort } from '../bridge/CommandPort'
 import { ImagePort } from '../bridge/MediaPort'
 import { decodeLocalImage, releaseDecodedImage } from '../common/media/ImageDecoder'
 import { isSafeSkyCultureArtPath } from '../common/derive/skycult'
+import { recommendSkyCultures, yearToJulianDay } from '../common/derive/SkyCultureRecommender'
+import { SkyCultureTerritoryPolygon } from '../common/types/StellariumTypes'
 import { SkyCultureViewStore } from '../state/SkyCultureViewStore'
 import { SkyCultureSettingsStore } from '../state/SkyCultureSettingsStore'
 import { BehaviorHostHooks } from './ControllerHooks'
@@ -39,6 +41,18 @@ export interface SkyCultureHostHooks extends BehaviorHostHooks {
   animatePickerCollapse(action: () => void): void
   // 锚点校正滚动（宿主 isExpandedLayout / widePanelScroller / compactPanelScroller）。
   correctSkyCultureRowScroll(id: string, delta: number): void
+  // 领地几何回读后重绘宿主地图覆盖层。
+  drawSkyCultureTerritoryMap(): void
+  // 时空文化推荐：读取宿主观测点/时间速率，写入/清除建议气泡。
+  suggestionContext?(): SkyCultureSuggestionContext
+  showSuggestion?(id: string, name: string, reason: string): void
+  clearSuggestion?(): void
+}
+
+export interface SkyCultureSuggestionContext {
+  latitude: number
+  longitude: number
+  timeRate: number
 }
 
 export class SkyCultureController {
@@ -57,6 +71,8 @@ export class SkyCultureController {
   private skyCultureAnchorArmed: boolean = false
   // 时间跟随模拟年轮询（500ms）。
   private skyCultureTimeFollowTimer: number = 0
+  private skyCultureSuggestTimer: number = 0
+  private lastSuggestedEraYear: number = new Date().getFullYear()
   private skyCultureTimeFollowRequestPending: boolean = false
   // Art 解码代际与渐进写入定时器。
   private skyCultureArtDecodeGeneration: number = 0
@@ -642,4 +658,149 @@ export class SkyCultureController {
     this.viewStore.artPreviewPath = ''
     this.resolveSkyCultureArtPreview(this.viewStore.artPreviewRawPath)
   }
+
+  // ===== §17 P5.3：星空文化桥加载器（原 SkyCultureSettingsStore） =====
+  loadSkyCultureConstellationSelectionFlags(): void {
+    const port = this.port
+    port.requestInteractive('getConstellationFlags', '', (r: StellariumBridgeResponse) => {
+      if (r.ok !== true || r.flags === undefined) return
+      const flags = r.flags as Record<string, Object>
+      this.settingsStore.skyCultureIsolateSelected = flags['isolateSelected'] === true
+      this.settingsStore.skyCultureSinglePick = flags['constellationPick'] === true
+          })
+  }
+
+  // 星空文化视觉设置：桥读字号/粗细/亮度/过渡时长与配色。
+  loadSkyCultureVisualSettings(): void {
+    const port = this.port
+    const hooks = this.hooks
+    port.requestInteractive('getSkyCultureVisualSettings', '', (r: StellariumBridgeResponse) => {
+      if (r.ok !== true) return
+      this.settingsStore.skyCultureConstellationFontSize = r.constellationFontSize !== undefined ? r.constellationFontSize : this.settingsStore.skyCultureConstellationFontSize
+      this.settingsStore.skyCultureConstellationLineThickness = r.constellationLineThickness !== undefined ? r.constellationLineThickness : this.settingsStore.skyCultureConstellationLineThickness
+      this.settingsStore.skyCultureConstellationBoundaryThickness = r.constellationBoundaryThickness !== undefined ? r.constellationBoundaryThickness : this.settingsStore.skyCultureConstellationBoundaryThickness
+      this.settingsStore.skyCultureConstellationHullsThickness = r.constellationHullsThickness !== undefined ? r.constellationHullsThickness : this.settingsStore.skyCultureConstellationHullsThickness
+      this.settingsStore.skyCultureZodiacThickness = r.zodiacThickness !== undefined ? r.zodiacThickness : this.settingsStore.skyCultureZodiacThickness
+      this.settingsStore.skyCultureLunarSystemThickness = r.lunarSystemThickness !== undefined ? r.lunarSystemThickness : this.settingsStore.skyCultureLunarSystemThickness
+      this.settingsStore.skyCultureConstellationArtIntensity = r.constellationArtIntensity !== undefined ? r.constellationArtIntensity : this.settingsStore.skyCultureConstellationArtIntensity
+      this.settingsStore.skyCultureConstellationArt3d = r.constellationArt3d === true
+      this.settingsStore.skyCultureConstellationLineCenterAnim = r.constellationLineCenterAnim === true
+      this.settingsStore.skyCultureConstellationLinesFadeDuration = r.constellationLinesFadeDuration !== undefined ? r.constellationLinesFadeDuration : this.settingsStore.skyCultureConstellationLinesFadeDuration
+      this.settingsStore.skyCultureConstellationLabelsFadeDuration = r.constellationLabelsFadeDuration !== undefined ? r.constellationLabelsFadeDuration : this.settingsStore.skyCultureConstellationLabelsFadeDuration
+      this.settingsStore.skyCultureConstellationArtFadeDuration = r.constellationArtFadeDuration !== undefined ? r.constellationArtFadeDuration : this.settingsStore.skyCultureConstellationArtFadeDuration
+      this.settingsStore.skyCultureConstellationBoundariesFadeDuration = r.constellationBoundariesFadeDuration !== undefined ? r.constellationBoundariesFadeDuration : this.settingsStore.skyCultureConstellationBoundariesFadeDuration
+      this.settingsStore.skyCultureConstellationHullsFadeDuration = r.constellationHullsFadeDuration !== undefined ? r.constellationHullsFadeDuration : this.settingsStore.skyCultureConstellationHullsFadeDuration
+      this.settingsStore.skyCultureZodiacFadeDuration = r.zodiacFadeDuration !== undefined ? r.zodiacFadeDuration : this.settingsStore.skyCultureZodiacFadeDuration
+      this.settingsStore.skyCultureLunarSystemFadeDuration = r.lunarSystemFadeDuration !== undefined ? r.lunarSystemFadeDuration : this.settingsStore.skyCultureLunarSystemFadeDuration
+      this.settingsStore.skyCultureAsterismFontSize = r.asterismFontSize !== undefined ? r.asterismFontSize : this.settingsStore.skyCultureAsterismFontSize
+      this.settingsStore.skyCultureAsterismLineThickness = r.asterismLineThickness !== undefined ? r.asterismLineThickness : this.settingsStore.skyCultureAsterismLineThickness
+      this.settingsStore.skyCultureRayHelperThickness = r.rayHelperThickness !== undefined ? r.rayHelperThickness : this.settingsStore.skyCultureRayHelperThickness
+      this.settingsStore.skyCultureAsterismLinesFadeDuration = r.asterismLinesFadeDuration !== undefined ? r.asterismLinesFadeDuration : this.settingsStore.skyCultureAsterismLinesFadeDuration
+      this.settingsStore.skyCultureAsterismLabelsFadeDuration = r.asterismLabelsFadeDuration !== undefined ? r.asterismLabelsFadeDuration : this.settingsStore.skyCultureAsterismLabelsFadeDuration
+      this.settingsStore.skyCultureRayHelperFadeDuration = r.rayHelperFadeDuration !== undefined ? r.rayHelperFadeDuration : this.settingsStore.skyCultureRayHelperFadeDuration
+      if (r.skyCultureColors !== undefined) {
+        const colors = r.skyCultureColors
+        this.settingsStore.skyCultureVisualColors = {
+          constellationLines: colors.constellationLines ?? this.settingsStore.skyCultureVisualColors.constellationLines,
+          constellationLabels: colors.constellationLabels ?? this.settingsStore.skyCultureVisualColors.constellationLabels,
+          constellationBoundaries: colors.constellationBoundaries ?? this.settingsStore.skyCultureVisualColors.constellationBoundaries,
+          constellationHulls: colors.constellationHulls ?? this.settingsStore.skyCultureVisualColors.constellationHulls,
+          zodiac: colors.zodiac ?? this.settingsStore.skyCultureVisualColors.zodiac,
+          lunarSystem: colors.lunarSystem ?? this.settingsStore.skyCultureVisualColors.lunarSystem,
+          asterismLines: colors.asterismLines ?? this.settingsStore.skyCultureVisualColors.asterismLines,
+          asterismLabels: colors.asterismLabels ?? this.settingsStore.skyCultureVisualColors.asterismLabels,
+          rayHelpers: colors.rayHelpers ?? this.settingsStore.skyCultureVisualColors.rayHelpers
+        }
+        this.settingsStore.skyCultureColorInput = this.settingsStore.skyCultureVisualColor(hooks.skyCultureActiveColorTarget())
+      }
+    })
+  }
+
+  // 星空文化领地地图：桥读指定年份的区域几何并触发重绘。
+  loadSkyCultureTerritoryMap(): void {
+    const port = this.port
+    const hooks = this.hooks
+    if (!this.settingsStore.skyCultureHasTerritoryArchive || this.viewStore.currentSkyCultureId.length === 0 || this.settingsStore.skyCultureTerritoryMapLoading) return
+    this.settingsStore.applySkyCultureTerritoryMapYearInput()
+    const requestedYear = this.settingsStore.skyCultureTerritoryMapYear
+    this.settingsStore.skyCultureTerritoryMapLoading = true
+    this.settingsStore.skyCultureTerritoryMapError = ''
+    port.requestInteractive('getSkyCultureTerritoryGeometry', requestedYear.toString(), (r: StellariumBridgeResponse) => {
+      this.settingsStore.skyCultureTerritoryMapLoading = false
+      if (r.ok !== true || r.territoryPolygons === undefined || !Array.isArray(r.territoryPolygons)) {
+        this.settingsStore.skyCultureTerritoryMapError = '未能读取该年份的文化区域。'
+        return
+      }
+      this.settingsStore.skyCultureTerritoryMapPolygons = r.territoryPolygons as Array<SkyCultureTerritoryPolygon>
+      this.settingsStore.skyCultureTerritoryMapYear = r.year !== undefined ? Math.round(r.year) : requestedYear
+      this.settingsStore.skyCultureTerritoryMapExpanded = true
+      this.hooks.drawSkyCultureTerritoryMap()
+    }, () => {
+      this.settingsStore.skyCultureTerritoryMapLoading = false
+      this.settingsStore.skyCultureTerritoryMapError = '未能读取该年份的文化区域。'
+    })
+  }
+
+
+  // ===== 时空文化推荐（原宿主 schedule/dismiss/jump） =====
+
+  scheduleSuggestion(trigger: string, explicitYear?: number): void {
+    if (!this.settingsStore.skyCultureSmartRecommend) return
+    const ctx = this.hooks.suggestionContext?.()
+    if (ctx === undefined) return
+    const year = explicitYear !== undefined ? Math.round(explicitYear)
+      : Math.round(this.settingsStore.skyCultureSimulationYear)
+    if (trigger === 'time') {
+      if (Math.abs(year - this.lastSuggestedEraYear) < 80) return
+      if (Number.isFinite(ctx.timeRate) && Math.abs(ctx.timeRate) > 10) return
+    }
+    this.lastSuggestedEraYear = year
+    const recs = recommendSkyCultures({
+      latitude: ctx.latitude,
+      longitude: ctx.longitude,
+      simulationYear: year,
+      earthObserver: true,
+      currentCultureId: this.viewStore.currentSkyCultureId,
+      items: this.viewStore.skyCultureList
+    })
+    if (recs.length === 0) return
+    const top = recs[0]
+    if (top.id === this.viewStore.currentSkyCultureId) return
+    if (trigger === 'location' && !top.isLocalMatch) return
+    if (trigger === 'time' && !top.isEraMatch) return
+    let displayName = this.settingsStore.skyCultureDisplayName(top.id, top.id)
+    for (const item of this.viewStore.skyCultureList) {
+      if (item.id === top.id) {
+        displayName = this.settingsStore.skyCultureDisplayName(item.id, item.name)
+        break
+      }
+    }
+    this.dismissSuggestion()
+    this.hooks.showSuggestion?.(top.id, displayName, top.reasonZh)
+    this.skyCultureSuggestTimer = setTimeout(() => {
+      this.dismissSuggestion()
+    }, 4800) as number
+  }
+
+  dismissSuggestion(): void {
+    if (this.skyCultureSuggestTimer !== 0) {
+      clearTimeout(this.skyCultureSuggestTimer)
+      this.skyCultureSuggestTimer = 0
+    }
+    this.hooks.clearSuggestion?.()
+  }
+
+  jumpToYear(year: number): void {
+    const jd = yearToJulianDay(year)
+    this.port.fire('setTimeToJD', jd.toFixed(4))
+    this.settingsStore.skyCultureSimulationYear = year
+    this.lastSuggestedEraYear = year
+    const label = year < 0 ? ('公元前 ' + Math.abs(year) + ' 年') : ('公元 ' + year + ' 年')
+    this.hooks.flashHint('已跳转至' + label + '星空')
+    setTimeout(() => {
+      this.hooks.refreshState()
+      this.refreshSkyCultureSimulationYear(true)
+    }, 380)
+  }
+
 }

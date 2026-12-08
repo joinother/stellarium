@@ -5,8 +5,14 @@ import test from 'node:test';
 
 const root = new URL('../harmonyos/ets-source/', import.meta.url);
 const read = name => readFileSync(new URL(name, root), 'utf8');
-const plain = source => stripTypeScriptTypes(source.replace(/^import .*\n/gm, '').replace(/^@Observed\s*$/gm, '').replaceAll('export ', ''));
+const plain = source => stripTypeScriptTypes(source
+  .replace(/^import\s+(?:type\s+)?[\s\S]*?from\s+'[^']+'\s*$/gm, '')
+  .replace(/^import\s+'[^']+'\s*$/gm, '')
+  .replace(/^export\s+\{[\s\S]*?\}\s+from\s+'[^']+'\s*$/gm, '')
+  .replace(/^@Observed\s*$/gm, '').replaceAll('export ', ''));
 const policy = plain(read('qability/AstronomyNotificationPolicy.ts'));
+const regionScope = plain(read('state/ObserverRegionScope.ts'));
+const timingPolicy = plain(read('qability/AstronomyNotificationTiming.ts'));
 const subscriptionPolicy = plain(read('state/OnlineContentContract.ts')) + plain(read('qability/AstronomySubscriptionPolicy.ts'));
 const controller = plain(read('capability/NotificationController.ets'));
 const notificationText = new Function('I18n', plain(read('capability/NotificationText.ets')) + ';return notificationText')({ getLanguage: () => 'zh_CN' });
@@ -31,7 +37,7 @@ function fixture(initial) {
   };
   reminders.cancelOwned = async item => reminders.cancel(item.reminderId);
   const notifications = { status: async () => state.notificationStatus ?? { ok: true, notificationEnabled: true }, requestAuthorization: async () => true };
-  const Controller = new Function('preferences', 'AstronomyReminderService', 'AstronomyNotificationService', 'hasCurrentPrivacyConsent', 'notificationText', policy + subscriptionPolicy + controller + ';return NotificationController')(preferences, reminders, notifications, () => state.consent !== false, notificationText);
+  const Controller = new Function('preferences', 'AstronomyReminderService', 'AstronomyNotificationService', 'hasCurrentPrivacyConsent', 'notificationText', 'ROCKET_LAUNCH_FEATURE_ENABLED', 'primePrivacyConsentCache', 'invalidatePrivacyConsentCache', policy + regionScope + timingPolicy + subscriptionPolicy + controller + ';return NotificationController')(preferences, reminders, notifications, () => state.consent !== false, notificationText, false, () => {}, () => {});
   const hooks = { canInteract: () => state.foreground !== false, openCalendar: () => { state.calendarOpens++; }, hostContext: () => ({ abilityInfo: { bundleName: 'org.runtime.app' } }), flashHint: text => state.hints.push(text), almanacSolarTerms: () => { throw Error('stale simulation snapshot'); }, loadAlmanac: () => {}, moonPhases: () => { throw Error('stale simulation snapshot'); }, loadMoonPhases: () => {}, meteorShowers: () => { throw Error('stale simulation snapshot'); }, loadMeteorShowers: () => {} };
   const instance = new Controller(store, hooks);
   return { state, store, instance, hooks, notifications, reminders };
@@ -143,7 +149,9 @@ test('rolling refresh coalesces concurrent runs and disable cancels only categor
   assert.equal(state.items.length, 3);
   assert.equal(state.scheduled.length, 2);
   assert.equal(state.scheduled[0].payload.panel, 'calendar');
-  assert.equal(state.scheduled[0].payload.leadMinutes, 0);
+  // Astronomy uses the smart timing plan (~1h before an unknown-kind event); the
+  // satellite pass keeps the persisted pass lead.
+  assert.ok(state.scheduled[0].payload.leadMinutes >= 59 && state.scheduled[0].payload.leadMinutes <= 61);
   assert.equal(state.scheduled[1].payload.leadMinutes, 15);
   instance.setAstronomyEventsEnabled(false);
   await instance.preferenceQueue;
@@ -311,18 +319,29 @@ test('failed feed preserves active reminders; quiet hours respect satellite-only
   model.store.satellitePassEnabled = true;
   model.store.dndEnabled = true;
   model.store.dndSatelliteOnly = true;
-  model.store.dndEndMinutes = model.store.dndStartMinutes;
+  // Quiet window around the future event's smart fire minutes (astronomy ~60m
+  // before, satellite 15m before). Equal start/end is a zero-length window now.
+  const eventClock = new Date(Date.now() + 86400000);
+  const eventMinute = eventClock.getHours() * 60 + eventClock.getMinutes();
+  model.store.dndStartMinutes = (eventMinute + 1440 - 120) % 1440;
+  model.store.dndEndMinutes = (eventMinute + 120) % 1440;
   model.instance.persistPreferences();
   await model.instance.preferenceQueue;
   await model.instance.refreshSubscriptions();
   // Satellite-only quiet hours silence satellite passes while keeping nighttime astronomy events.
   assert.equal(model.state.items.some(item => item.subscription === 'astronomy'), true);
   assert.equal(model.state.items.some(item => item.subscription === 'satellite'), false);
-  // Disabling satellite-only applies quiet hours to all subscriptions.
+  // Disabling satellite-only applies quiet hours to all subscriptions: the
+  // satellite pass is skipped and the astronomy alert is shifted out of the
+  // window (rather than dropped) to a much earlier lead.
+  model.state.items = [];
   model.instance.setDndSatelliteOnly(false);
   await model.instance.preferenceQueue;
   await model.instance.refreshSubscriptions();
-  assert.equal(model.state.items.length, 0);
+  assert.equal(model.state.items.some(item => item.subscription === 'satellite'), false);
+  const shifted = model.state.items.find(item => item.subscription === 'astronomy');
+  assert.ok(shifted);
+  assert.ok(shifted.leadMinutes > 60);
   const broken = subscriptionFixture();
   broken.state.listError = true;
   await broken.instance.refreshSubscriptions();
@@ -330,7 +349,7 @@ test('failed feed preserves active reminders; quiet hours respect satellite-only
 });
 
 test('rolling selection is bounded, validates observer and ignores past, duplicate and too-soon passes', () => {
-  const select = new Function(policy + subscriptionPolicy + ';return subscriptionCandidates')();
+  const select = new Function(policy + regionScope + timingPolicy + subscriptionPolicy + ';return subscriptionCandidates')();
   const now = Date.now();
   const events = Array.from({ length: 20 }, (_, index) => {
     const at = now + (index + 1) * 3600000;
@@ -340,11 +359,15 @@ test('rolling selection is bounded, validates observer and ignores past, duplica
   assert.equal(select(feed, 'satellite', preferenceValue(), now, now + 86400000).length, 6);
   assert.throws(() => select({ ...feed, observerKey: '' }, 'satellite', preferenceValue(), now, now + 86400000));
   assert.throws(() => select({ ...feed, generatedAt: now - 600000 }, 'satellite', preferenceValue(), now, now + 86400000));
-  assert.equal(select(feed, 'satellite', preferenceValue({ dndEnabled: true, dndStartMinutes: 0, dndEndMinutes: 0 }), now, now + 86400000).length, 0);
+  // A full-day quiet window (except the current minute, since equal endpoints now
+  // mean a zero-length window) silences every hourly pass.
+  const nowMinute = new Date(now).getHours() * 60 + new Date(now).getMinutes();
+  assert.equal(select(feed, 'satellite', preferenceValue({ dndEnabled: true,
+    dndStartMinutes: (nowMinute + 1) % 1440, dndEndMinutes: nowMinute }), now, now + 86400000).length, 0);
 });
 
 test('meteor and planetary events fill the finite window before solar terms', () => {
-  const select = new Function(policy + subscriptionPolicy + ';return subscriptionCandidates')();
+  const select = new Function(policy + regionScope + timingPolicy + subscriptionPolicy + ';return subscriptionCandidates')();
   const now = Date.now();
   const events = Array.from({ length: 7 }, (_, index) => {
     const at = now + (index + 1) * 3600000;
@@ -366,7 +389,9 @@ test('remote Push Kit policy is separate and urgent messages cannot bypass priva
   assert.equal(accepts(message, prefs, true, true, now), true);
   assert.equal(accepts(message, prefs, false, true, now), false);
   assert.equal(accepts(message, prefs, true, false, now), false);
-  assert.equal(accepts(message, { ...prefs, dndEnabled: true, dndStartMinutes: 0, dndEndMinutes: 0 }, true, true, now), false);
+  const nowMinute = new Date(now).getHours() * 60 + new Date(now).getMinutes();
+  assert.equal(accepts(message, { ...prefs, dndEnabled: true,
+    dndStartMinutes: nowMinute, dndEndMinutes: (nowMinute + 1) % 1440 }, true, true, now), false);
   assert.equal(accepts({ ...message, expiresAt: now }, prefs, true, true, now), false);
 });
 
@@ -392,7 +417,8 @@ test('manual event schedules exact event route using persisted lead and runtime 
   for (const key of ['jd', 'target', 'tab', 'kind']) assert.equal(call.payload[key], selected[key]);
   assert.equal(call.payload.panel, 'calendar');
   assert.equal(call.payload.eventId, selected.id);
-  assert.equal(call.payload.leadMinutes, 15);
+  // Manual bookings follow the same smart timing plan as the calendar preview.
+  assert.ok(call.payload.leadMinutes >= 59 && call.payload.leadMinutes <= 61);
   assert.equal(call.bundle, 'org.runtime.app');
   assert.equal(call.prefs.dndEnabled, false);
   assert.equal(store.astronomyNotificationBusy, false);
@@ -435,13 +461,13 @@ test('a first preference write before load rolls back to initial defaults on flu
   store.passLeadMinutes = 30;
   instance.persistPreferences();
   await instance.preferenceQueue;
-  assert.equal(store.passLeadMinutes, 5);
-  assert.equal(JSON.parse(state.cached).passLeadMinutes, 5);
+  assert.equal(store.passLeadMinutes, 10);
+  assert.equal(JSON.parse(state.cached).passLeadMinutes, 10);
 });
 
 test('list failure preserves prior list/count and permission state; individual zero cancellation refreshes', async () => {
   const { state, store, instance } = fixture();
-  state.items = [{ reminderId: 0, title: 'event' }];
+  state.items = [{ reminderId: 0, title: 'event', eventId: '' }];
   await instance.refreshStatus();
   assert.equal(store.astronomyReminderListLoaded, true);
   assert.equal(store.astronomyReminders[0].reminderId, 0);
@@ -479,7 +505,7 @@ test('busy/manual privacy/partial-failure results are explicit without retrying 
   assert.equal(state.scheduled.length, 0);
   state.consent = true;
   state.scheduleResult = { ok: false, partial: true, error: 'cleanup needed' };
-  state.items = [{ reminderId: 0 }, { reminderId: 1 }];
+  state.items = [{ reminderId: 0, eventId: '' }, { reminderId: 1, eventId: '' }];
   assert.deepEqual(await instance.scheduleEvent(event()), { ok: false, partial: true, error: 'cleanup needed', message: 'cleanup needed' });
   assert.equal(store.astronomyReminders.length, 2);
   assert.equal(state.scheduled.length, 1);
@@ -554,13 +580,14 @@ test('list refresh failure cannot replace a completed scheduling outcome', async
 test('notification UI exposes categories, quiet-hours scope and registered reminder management without dead digest/custom controls', () => {
   const section = read('panels/settings/NotificationSection.ets');
   const ui = section.slice(section.indexOf('  build() {'));
-  assert.match(ui, /onToggleAstronomyEvents\(enabled\)/);
-  assert.match(ui, /onToggleSatellitePass\(enabled\)/);
+  for (const topic of ['meteor', 'planet', 'moon', 'solar_term', 'satellite']) {
+    assert.match(ui, new RegExp(`onToggleTopic\\('${topic}', v\\)`));
+  }
   assert.match(ui, /onToggleDndSatelliteOnly\(enabled\)/);
   assert.match(ui, /onRefreshReminders\(\)/);
   assert.match(ui, /onCancelReminder\(item\.reminderId\)/);
   assert.match(ui, /onClearReminders\(\)/);
-  assert.doesNotMatch(ui, /onOpenCalendar|chooseDateTime|onToggleDigest|onScheduleCountdown/);
+  assert.doesNotMatch(ui, /chooseDateTime|onToggleDigest|onScheduleCountdown/);
   assert.match(section, /reminderListError/);
 });
 
@@ -617,7 +644,7 @@ test('tailored astronomy notification copy formats moon phases, micromoon, solst
   await model.instance.scheduleEvent({ id: 'nm', kind: 'moon-phase', phaseIndex: 0, title: '新月', at: future, jd, body: '', target: 'Moon', panel: 'astro', tab: 6 });
   assert.match(model.state.scheduled.at(-1).payload.content, /今晚迎来新月/);
   await model.instance.scheduleEvent({ id: 'sm', kind: 'moon-phase', phaseIndex: 2, isSupermoon: true, title: '超级满月', at: future, jd, body: '', target: 'Moon', panel: 'astro', tab: 6 });
-  assert.match(model.state.scheduled.at(-1).payload.content, /超级满月.*15 分钟/);
+  assert.match(model.state.scheduled.at(-1).payload.content, /迎来超级满月.*抬头赏月/);
   await model.instance.scheduleEvent({ id: 'mm', kind: 'moon-phase', phaseIndex: 2, distanceKm: 405500, title: '满月', at: future, jd, body: '', target: 'Moon', panel: 'astro', tab: 6 });
   assert.match(model.state.scheduled.at(-1).payload.content, /微满月/);
   await model.instance.scheduleEvent({ id: 'eq-n', kind: 'solar-term', phaseIndex: 5, title: '春分', at: future, jd, body: '', target: 'Sun', panel: 'astro', tab: 8 });
@@ -628,7 +655,7 @@ test('tailored astronomy notification copy formats moon phases, micromoon, solst
   await model.instance.scheduleEvent({ id: 'opp', kind: 'planetary-event', subtype: 'opposition', primary: 'Saturn', secondary: 'Sun', title: '土星冲日', at: future, jd, body: '', target: 'Saturn', panel: 'astro', tab: 0 });
   assert.match(model.state.scheduled.at(-1).payload.content, /土星 冲日/);
   await model.instance.scheduleEvent({ id: 'elo-w', kind: 'planetary-event', subtype: 'greatest-elongation', direction: 'west', primary: 'Mercury', secondary: 'Sun', title: '水星西大距', at: future, jd, body: '', target: 'Mercury', panel: 'astro', tab: 0 });
-  assert.match(model.state.scheduled.at(-1).payload.content, /面向东方低空.*水星/);
+  assert.match(model.state.scheduled.at(-1).payload.content, /东方低空.*水星/);
   await model.instance.scheduleEvent({ id: 'conj', kind: 'planetary-event', subtype: 'conjunction', primary: 'Venus', secondary: 'Jupiter', separationDegrees: 0.6, title: '金星合木星', at: future, jd, body: '', target: 'Venus', panel: 'astro', tab: 0 });
   assert.match(model.state.scheduled.at(-1).payload.content, /金星 与 木星 近距离相合（约 0\.6°）/);
 });

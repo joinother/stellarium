@@ -237,19 +237,21 @@ test('share intent is registered and routed into the observer pipeline', () => {
 
 test('Stellarium opens the in-app share sheet for route planning and place details', () => {
   const host = read('pages/MainWindowNativeNode.ets');
+  const sharePort = read('bridge/ohos/HostLocationSharePort.ets');
+  const mapHandoff = read('common/derive/mapHandoff.ets');
   assert.match(host, /mapActionPickerOpen: boolean/);
   assert.match(host, /ForEach\(this\.mapViewApps\(\)/);
   // Route planning is fully delegated to the system navigation panel.
-  assert.match(host, /startAbilityByType\('navigation'/);
-  assert.match(host, /'sceneType': 1/);
+  assert.match(sharePort, /startAbilityByType\('navigation'/);
+  assert.match(sharePort, /'sceneType': 1/);
   assert.doesNotMatch(host, /openMapRoutePlan|amapuri:\/\/route|baidumap:\/\/map\/direction/);
   // View place keeps Petal/Baidu adapters and the generic geo outlet.
-  assert.match(host, /petalMaps\.openMapPoiDetail\(context, \{/);
-  assert.match(host, /'baidumap:\/\/map\/marker\?location='/);
-  assert.match(host, /'geo:' \+ point \+ '\?q=' \+ point/);
+  assert.match(sharePort, /petalMaps\.openMapPoiDetail\(this\.context\(\), \{/);
+  assert.match(mapHandoff, /'baidumap:\/\/map\/marker\?location='/);
+  assert.match(mapHandoff, /'geo:' \+ point \+ '\?q=' \+ point/);
   assert.match(host, /loc_map_unavailable/);
   // No direct-guidance option.
-  assert.doesNotMatch(host, /'sceneType': 2/);
+  assert.doesNotMatch(sharePort, /'sceneType': 2/);
   assert.doesNotMatch(host, /showActionMenu|openMapNavi|locationMapChooser|locationAmapWeb/);
   assert.doesNotMatch(host, /bundleManager/);
 

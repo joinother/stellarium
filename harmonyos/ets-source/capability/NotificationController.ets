@@ -316,7 +316,7 @@ export class NotificationController {
     }, delayMs)
   }
 
-  setAstronomyEventsEnabled(enabled: boolean, immediate: boolean = false): void {
+  setAstronomyEventsEnabled(enabled: boolean, immediate: boolean = false, reconcile: boolean = true): void {
     this.store.astronomyEventsEnabled = enabled
     if (enabled && !this.store.topicMeteor && !this.store.topicPlanet && !this.store.topicMoon && !this.store.topicSolarTerm) {
       this.store.topicMeteor = true
@@ -329,12 +329,12 @@ export class NotificationController {
       this.store.topicMoon = false
       this.store.topicSolarTerm = false
     }
-    this.persistPreferences(true, ['astronomy'], immediate ? 0 : 220)
+    this.persistPreferences(reconcile, ['astronomy'], immediate ? 0 : 220)
   }
 
-  setSatellitePassEnabled(enabled: boolean, immediate: boolean = false): void {
+  setSatellitePassEnabled(enabled: boolean, immediate: boolean = false, reconcile: boolean = true): void {
     this.store.satellitePassEnabled = enabled
-    this.persistPreferences(true, ['satellite'], immediate ? 0 : 220)
+    this.persistPreferences(reconcile, ['satellite'], immediate ? 0 : 220)
   }
 
   setInAppSatellitePassAlertEnabled(enabled: boolean): void {
@@ -564,8 +564,11 @@ export class NotificationController {
     }
     this.store.astronomySubscriptionOk = false
     this.store.satelliteSubscriptionOk = false
-    if (category === 'astronomy') this.setAstronomyEventsEnabled(enabled, true)
-    else this.setSatellitePassEnabled(enabled, true)
+    // The explicit refresh below is the only reconciliation for this change; letting the
+    // preference write schedule a second debounced reconcile invalidates the in-flight
+    // revision and makes changeSubscription report a false failure.
+    if (category === 'astronomy') this.setAstronomyEventsEnabled(enabled, true, false)
+    else this.setSatellitePassEnabled(enabled, true, false)
     await this.refreshSubscriptions([category])
     await this.preferenceQueue
     const actual = category === 'astronomy' ? this.store.astronomyEventsEnabled : this.store.satellitePassEnabled
@@ -676,11 +679,12 @@ export class NotificationController {
         if (!current()) return
         if (category === 'satellite') {
           this.localSatelliteCoveredUntilMs = 0
+          let cancelFailed = false
           for (const item of owned) {
             if (!current()) return
             const cancelled = await AstronomyReminderService.cancelOwned(item)
             if (!current()) return
-            if (!cancelled.ok) lastError = '已有本地过境提醒未能全部取消，请重试。'
+            if (!cancelled.ok) cancelFailed = true
           }
           // 方案 B 混合架构：若云端推送通道可用（即使本地 TLE 尚未刷新或处于模拟时间），
           // 保持开关开启并把 localSatelliteCoveredUntilMs 置 0，交由服务端最新 TLE + 5 km 模糊网格无缝接管。
@@ -689,7 +693,9 @@ export class NotificationController {
             continue
           }
           this.store.satellitePassEnabled = false
-          lastError = '卫星订阅暂不可用，已关闭。'
+          // A failed cancellation is the actionable problem: tell the user which
+          // reminders could not be removed instead of only saying the feed failed.
+          lastError = cancelFailed ? '已有本地过境提醒未能全部取消，请重试。' : '卫星订阅暂不可用，已关闭。'
           this.subscriptionStatus(category, lastError)
           continue
         }

@@ -37,7 +37,10 @@ function legacy(name, extra = {}) {
     catalogId: '', objectType: '', objectTypeI18n: '', magnitude: -999, constellation: '',
     raHours: 0, decDegrees: 0, hasManualCoords: false, coordSource: 'none',
     observedAt: 1761304020000, observedAtOffsetMinutes: 480, observedTimeZone: '',
-    observedJd: -1, observedTimeMode: 'live', notes: '', addedAt: 0, heroImagePath: '',
+    observedJd: -1, observedTimeMode: 'live',
+    hasObservedLocation: false, observedLatitude: 0, observedLongitude: 0, observedAltitude: 0,
+    observedLocationName: '', observedPlanet: '',
+    notes: '', addedAt: 0, heroImagePath: '',
     ...extra,
   }
 }

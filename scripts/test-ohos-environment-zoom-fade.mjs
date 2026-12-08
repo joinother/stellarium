@@ -29,7 +29,7 @@ test('LandscapeMgr and Landscape apply mist zoom fade with draw skip and optiona
 	assert.match(lmgrC, /landscape\/flag_zoom_fade_environment/);
 	assert.match(lmgrC, /mistHorizon\.zoomOpacity = EnvironmentZoomFade::mistVisibility\(currentFov\);/);
 	assert.match(lmgrC, /EnvironmentZoomFade::combinedLandscapeTransparency\(baseTransparency, envZoom\)/);
-	assert.match(lmgrC, /const bool drawGround = pushed < 0\.999;/);
+	assert.match(lmgrC, /const bool drawGround = !groundDrawSuppressed && \(pushed < 0\.999\);/);
 	assert.match(lmgrC, /if \(mistHorizon\.effectiveOpacity\(\) > 0\.001f\)/);
 	assert.match(landH, /float effectiveOpacity\(\) const \{ return opacity \* zoomOpacity; \}/);
 	assert.match(landC, /const float drawOpacity = effectiveOpacity\(\);/);

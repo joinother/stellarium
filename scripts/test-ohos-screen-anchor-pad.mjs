@@ -4,7 +4,10 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const device = process.argv[2];
-if (!device) throw new Error('Usage: node scripts/test-ohos-screen-anchor-pad.mjs <device> [report.json]');
+if (!device) {
+  console.log('SKIP: pass a connected device ID to run the pad screen-anchor regression');
+  process.exit(0);
+}
 const root = new URL('../', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const report = { device, cases: [], results: {}, startedAt: new Date().toISOString() };
 const pause = milliseconds => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);

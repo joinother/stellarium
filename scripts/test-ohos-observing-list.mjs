@@ -43,6 +43,12 @@ function legacy(name, extra = {}) {
     observedTimeZone: '',
     observedJd: -1,
     observedTimeMode: 'live',
+    hasObservedLocation: false,
+    observedLatitude: 0,
+    observedLongitude: 0,
+    observedAltitude: 0,
+    observedLocationName: '',
+    observedPlanet: '',
     notes: '',
     addedAt: 0,
     heroImagePath: '',
@@ -194,6 +200,7 @@ test('desktop observing lists import known and custom objects', () => {
   assert.equal(parsed.records[0].objectType, 'Galaxy');
   assert.equal(parsed.records[1].custom, true);
   assert.ok(parsed.records[1].key.startsWith('custom:'));
+  assert.equal(parsed.hasRecordsBlock, false);
 });
 
 test('our own export imports back with records and hero key', () => {
@@ -208,6 +215,102 @@ test('our own export imports back with records and hero key', () => {
   assert.equal(parsed.heroKey, 'M 31');
   assert.equal(parsed.records.length, 1);
   assert.equal(parsed.records[0].observedAt, 1761304020000);
+  assert.equal(parsed.hasRecordsBlock, true);
+});
+
+test('full records keep the observation location across export and import', () => {
+  const record = legacy('M 31', {
+    observedAt: 1761304020000, observedAtOffsetMinutes: 480,
+    observedJd: 2461000.5, observedTimeMode: 'simulated',
+    hasObservedLocation: true, observedLatitude: 31.23, observedLongitude: 121.47,
+    observedAltitude: 12, observedLocationName: '上海', observedPlanet: 'Earth',
+    notes: 'seeing 3/5',
+  });
+  const location = {
+    source: 'named', name: '南京', countyName: '', latitude: 32.06, longitude: 118.78,
+    altitude: 12, planet: 'Earth',
+  };
+  const json = m.buildObservingExportJson([record], '', location, new Date('2026-12-05T12:00:00+08:00'));
+  const parsed = m.parseObservingImportText(json);
+  assert.equal(parsed.hasRecordsBlock, true);
+  const imported = parsed.records[0];
+  assert.equal(imported.hasObservedLocation, true);
+  assert.equal(imported.observedLatitude, 31.23);
+  assert.equal(imported.observedLongitude, 121.47);
+  assert.equal(imported.observedAltitude, 12);
+  assert.equal(imported.observedLocationName, '上海');
+  assert.equal(imported.observedPlanet, 'Earth');
+  assert.equal(imported.observedJd, 2461000.5);
+  assert.equal(imported.observedTimeMode, 'simulated');
+  assert.equal(imported.notes, 'seeing 3/5');
+});
+
+test('targets-only import strips recorded state but keeps the target coordinates', () => {
+  const record = legacy('custom:abc', {
+    displayName: '我的目标', custom: true, designation: '我的目标',
+    hasManualCoords: true, coordSource: 'j2000', raHours: 5.588, decDegrees: -5.39,
+    observedAt: 1761305000000, observedAtOffsetMinutes: 480,
+    observedJd: 2461001.5, observedTimeMode: 'simulated',
+    hasObservedLocation: true, observedLatitude: 31.23, observedLongitude: 121.47,
+    observedAltitude: 12, observedLocationName: '上海', observedPlanet: 'Earth',
+    notes: 'manual note',
+  });
+  const stripped = m.stripObservedRecordState(record);
+  assert.equal(stripped.key, 'custom:abc');
+  assert.equal(stripped.hasManualCoords, true);
+  assert.equal(stripped.raHours, 5.588);
+  assert.equal(stripped.decDegrees, -5.39);
+  assert.equal(stripped.observedAt, -1);
+  assert.equal(stripped.observedAtOffsetMinutes, -1);
+  assert.equal(stripped.observedJd, -1);
+  assert.equal(stripped.observedTimeMode, 'live');
+  assert.equal(stripped.hasObservedLocation, false);
+  assert.equal(stripped.observedLocationName, '');
+  assert.equal(stripped.notes, '');
+});
+
+test('observedStateJd prefers the simulated instant and converts live timestamps', () => {
+  assert.equal(m.observedStateJd(legacy('A', {
+    observedAt: 1000, observedJd: 2461000.5, observedTimeMode: 'simulated',
+  })), 2461000.5);
+  assert.equal(m.observedStateJd(legacy('B', {
+    observedAt: 86400000, observedTimeMode: 'live',
+  })), 2440588.5);
+  assert.equal(m.observedStateJd(legacy('C', {
+    observedAt: 1000, observedTimeMode: 'simulated',
+  })), -1);
+  assert.equal(m.observedStateJd(legacy('D', { observedAt: -1 })), -1);
+});
+
+test('latestObservedRecordWithLocation picks the newest record with a location', () => {
+  const older = legacy('Old', {
+    observedAt: 1000, hasObservedLocation: true, observedLatitude: 10, observedLongitude: 20,
+    observedAltitude: 0, observedLocationName: 'A', observedPlanet: 'Earth',
+  });
+  const newer = legacy('New', {
+    observedAt: 2000, hasObservedLocation: true, observedLatitude: 30, observedLongitude: 40,
+    observedAltitude: 0, observedLocationName: 'B', observedPlanet: 'Earth',
+  });
+  const noLocation = legacy('NoLoc', { observedAt: 3000 });
+  assert.equal(m.latestObservedRecordWithLocation([older, newer, noLocation]).key, 'New');
+  assert.equal(m.latestObservedRecordWithLocation([noLocation]), null);
+});
+
+test('merge keeps the local observation location when the local timestamp wins', () => {
+  const local = legacy('M 31', {
+    observedAt: 1000, hasObservedLocation: true, observedLatitude: 1, observedLongitude: 2,
+    observedAltitude: 3, observedLocationName: 'Local', observedPlanet: 'Earth',
+  });
+  const incoming = legacy('M 31', {
+    observedAt: 2000, hasObservedLocation: true, observedLatitude: 9, observedLongitude: 9,
+    observedAltitude: 9, observedLocationName: 'Incoming', observedPlanet: 'Earth',
+  });
+  const merged = m.mergeImportedRecords([local], [incoming])[0];
+  assert.equal(merged.observedAt, 1000);
+  assert.equal(merged.observedLocationName, 'Local');
+  const mergedUnobserved = m.mergeImportedRecords([legacy('M 31')], [incoming])[0];
+  assert.equal(mergedUnobserved.observedAt, 2000);
+  assert.equal(mergedUnobserved.observedLocationName, 'Incoming');
 });
 
 test('observed records sort by effective observation time', () => {

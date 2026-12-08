@@ -16,6 +16,9 @@ import { ArchaeoStore } from '../state/ArchaeoStore'
 
 export interface OcularHostHooks {
   flashHint(text: ResourceStr): void
+  ensureOcularsPanel?(): void
+  setOcularEditorRequest?(request: string): void
+  setOcularsScrollRequest?(request: string): void
 }
 
 export class OcularController {
@@ -28,6 +31,7 @@ export class OcularController {
   // 乐观回滚代际（草稿字段由控制器自持）。
   private equationOfTimeMutationId: number = 0
   private archaeoMutationId: number = 0
+  private uiCommandSeq: number = 0
 
   constructor(port: CommandPort, telescopeStore: TelescopeStore, mosaicStore: MosaicStore,
     equationOfTimeStore: EquationOfTimeStore, archaeoStore: ArchaeoStore, hooks: OcularHostHooks) {
@@ -37,6 +41,44 @@ export class OcularController {
     this.equationOfTimeStore = equationOfTimeStore
     this.archaeoStore = archaeoStore
     this.hooks = hooks
+  }
+
+  // CLI 目镜命令：宿主只解析事件并转交；返回 false 表示不是目镜命令。
+  handleUiCommand(commandName: string, payload: string, responseOk: boolean): boolean {
+    const ensurePanel = (): void => { this.hooks.ensureOcularsPanel?.() }
+    if (commandName === 'setOcularsTab') {
+      ensurePanel()
+      this.telescopeStore.ocularPanelTab = Number(payload.trim())
+      return true
+    }
+    if (commandName === 'openOcularEquipmentEditor') {
+      const parts = payload.trim().split('|')
+      const kind = parts[0]
+      const index = parts.length > 1 ? Number(parts[1]) : -1
+      this.uiCommandSeq += 1
+      this.hooks.setOcularEditorRequest?.(kind + '|' + index.toString() + '|' + this.uiCommandSeq.toString())
+      ensurePanel()
+      return true
+    }
+    if (commandName === 'closeOcularEquipmentEditor') {
+      this.uiCommandSeq += 1
+      this.hooks.setOcularEditorRequest?.('close|0|' + this.uiCommandSeq.toString())
+      return true
+    }
+    if (commandName === 'setOcularsScroll') {
+      ensurePanel()
+      this.uiCommandSeq += 1
+      this.hooks.setOcularsScrollRequest?.(Number(payload.trim()).toString() + '|' + this.uiCommandSeq.toString())
+      return true
+    }
+    if (commandName === 'addOcularEquipment' || commandName === 'updateOcularEquipment' ||
+      commandName === 'deleteOcularEquipment' || commandName === 'moveOcularEquipment' ||
+      commandName === 'importOcularEquipment' || commandName === 'setTelradFov' ||
+      commandName === 'setOcularSetting' || commandName === 'selectOcularInstrument') {
+      if (responseOk) this.telescopeStore.loadOculars(false)
+      return true
+    }
+    return false
   }
 
   // 目镜总开关写回（乐观写 store → 桥 → 以回包 applied 修正 → loadOculars）。

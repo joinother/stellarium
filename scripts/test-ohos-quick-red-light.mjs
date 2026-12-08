@@ -55,24 +55,27 @@ test('the host owns red-light state, dispatches it and renders a full-screen ove
   assert.match(host, /onClick\(\(\) => \{ this\.setRedLight\(false\) \}\)/);
   assert.match(host, /if \(this\.redLightOn\) \{ this\.setRedLight\(false\); return \}/);
   assert.match(host, /if \(!foreground && this\.redLightOn\) this\.setRedLight\(false\)/);
-  assert.match(host, /aboutToDisappear\(\): void \{\s*if \(this\.redLightOn\)/);
+  assert.match(host, /aboutToDisappear\(\): void \{\s*this\.redLightCtl\(\)\.dispose\(\)/);
 });
 
 test('red light applies the chosen brightness and keeps the screen on, then restores both', () => {
   const host = read('pages/MainWindowNativeNode.ets');
+  const controller = read('capability/RedLightController.ets');
   assert.match(host, /window\.getLastWindow\(context\)/);
   assert.match(host, /setWindowBrightness\(enabled \? this\.redLightBrightness : -1\.0\)/);
   assert.match(host, /setWindowKeepScreenOn\(enabled\)/);
-  assert.match(host, /redLightWindowChain/);
+  assert.match(controller, /windowChain/);
   assert.match(host, /@State private redLightBrightness: number = 1\.0/);
 });
 
 test('red light exposes a localized brightness slider with persisted value', () => {
   const host = read('pages/MainWindowNativeNode.ets');
+  const controller = read('capability/RedLightController.ets');
   assert.match(host, /Slider\(\{ value: this\.redLightBrightness, min: 0\.05, max: 1, step: 0\.01/);
   assert.match(host, /this\.changeRedLightBrightness\(value, mode\)/);
   assert.match(host, /private changeRedLightBrightness\(value: number, mode: SliderChangeMode\): void/);
-  assert.match(host, /scheduleRedLightBrightness/);
+  assert.match(controller, /scheduleBrightness/);
+  assert.match(controller, /setTimeout\([\s\S]*?32/);
   assert.match(host, /applyRedLightBrightness/);
   assert.match(host, /store\.get\('redLightBrightness', 1\.0\)/);
   assert.match(host, /store\.put\('redLightBrightness', value\)/);

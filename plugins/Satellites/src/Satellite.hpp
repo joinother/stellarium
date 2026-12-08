@@ -332,6 +332,10 @@ public:
 	//! Share-card capture only: draw the orbit with the visible-satellite alpha
 	//! even when the satellite is below the horizon or hide-invisible is on.
 	void setForceVisibleOrbit(bool b) { forceVisibleOrbit = b; }
+	//! Share-card capture only: multiply the orbit ribbon thickness so the
+	//! trajectory stays legible on the exported card.
+	void setOrbitLineThicknessMultiplier(float mul);
+	float getOrbitLineThicknessMultiplier() const { return orbitLineThicknessMultiplier; }
 	bool isStationComplexMember() const { return !stationComplexParentId.isEmpty(); }
 	bool isStationComplexPrimary() const { return !stationComplexId.isEmpty() && stationComplexParentId.isEmpty(); }
 	QString getStationComplexId() const { return stationComplexId; }
@@ -377,6 +381,11 @@ public:
 	//! @param core current StelCore
 	//! @param JD Julian day, UTC. (Satellites don't use JDE!)
 	void update(const StelCore *core, const double JD, bool updateOrbit = true);
+
+	//! Replace the cached Sun/Moon pointers after SolarSystem::reloadPlanets().
+	//! @param sunNow the current Sun object.
+	//! @param moonNow the current Moon object.
+	void refreshSolarSystemPointers(const PlanetP& sunNow, const PlanetP& moonNow);
 
 	double getDoppler(double freq) const;
 	static bool showLabels;
@@ -484,6 +493,7 @@ private:
 	//! Flag indicating whether an orbit section should be displayed.
 	bool orbitDisplayed;  // draw orbit enabled/disabled
 	bool forceVisibleOrbit = false; // capture-only: ignore horizon/hide-invisible dimming
+	float orbitLineThicknessMultiplier = 1.0f; // capture-only orbit ribbon emphasis
 	bool orbitPreview = false;
 	//! Runtime hints for staggered SGP4 propagation in Satellites::update().
 	mutable bool lastFrameOnScreen = false;

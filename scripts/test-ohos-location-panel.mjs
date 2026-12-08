@@ -27,6 +27,8 @@ const more = readFileSync(
   new URL('../harmonyos/ets-source/panels/panels/MorePanel.ets', import.meta.url), 'utf8');
 const locationPort = readFileSync(
   new URL('../harmonyos/ets-source/bridge/LocationPort.ets', import.meta.url), 'utf8');
+const locationImpl = readFileSync(
+  new URL('../harmonyos/ets-source/bridge/ohos/HostLocationPort.ets', import.meta.url), 'utf8');
 const fullScreen = readFileSync(
   new URL('../harmonyos/ets-source/panels/location/LocationFullScreenMap.ets', import.meta.url), 'utf8');
 const sessionSections = readFileSync(
@@ -39,11 +41,11 @@ const models = readFileSync(
   new URL('../harmonyos/ets-source/common/types/MainWindowModels.ets', import.meta.url), 'utf8');
 
 test('GPS asks for a precise single fix so altitude is available', () => {
-  assert.match(host, /locatingPriority: geoLocationManager\.LocatingPriority\.PRIORITY_ACCURACY/);
-  assert.match(host, /locatingTimeoutMs:\s*10000/);
-  assert.match(host, /results\[1\] === 0/);
-  assert.match(host, /return 'precise'/);
-  assert.match(host, /\[gps\] fix lat=/);
+  assert.match(locationImpl, /locatingPriority: geoLocationManager\.LocatingPriority\.PRIORITY_ACCURACY/);
+  assert.match(locationImpl, /locatingTimeoutMs:\s*10000/);
+  assert.match(locationImpl, /results\[1\] === 0/);
+  assert.match(locationImpl, /return 'precise'/);
+  assert.match(locationImpl, /\[gps\] fix lat=/);
   assert.match(controller, /permission !== 'precise'/);
   assert.match(controller, /m_gps_precise_required/);
 });
@@ -61,7 +63,7 @@ test('panel dragging and scrolling disable the expensive backdrop blur and shado
   assert.match(host, /if \(!this\.panelDragging\) this\.panelDragging = true/);
   assert.match(host, /onFinish: \(\) => \{ this\.panelDragging = false \}/);
   assert.match(host, /\.onScrollStart\(\(\) => \{ if \(!this\.panelScrolling\) this\.panelScrolling = true \}\)/);
-  assert.match(host, /\.onScrollStop\(\(\) => \{\s*this\.panelScrolling = false\s*\n\s*this\.updatePanelScrollBlur\(/);
+  assert.match(host, /\.onScrollStop\(\(\) => \{\s*this\.panelScrolling = false\s*\n\s*const offsetY[\s\S]{0,120}this\.updatePanelScrollBlur\(/);
   assert.match(host, /this\.panelScrolling = false\s*\n\s*this\.panelTouching = false\s*\n\s*this\.timeWheelTouchPending = false\s*\n\s*this\.timeWheelTouchDragging = false\s*\n\s*\/\/ 时间面板首帧/);
 });
 
@@ -122,9 +124,9 @@ test('picker uses search/map/region tabs and removes duplicate coordinates', () 
   assert.match(host, /activePanel === 'place' && this\.sessionToolStore\.observerPlanet === 'Earth'[\s\S]{0,160}useDeviceLocation/);
   assert.match(host, /headerActionAccent: this\.activePanel === 'place'/);
   assert.match(shellHeader, /headerActionAccent/);
-  assert.match(shellHeader, /this\.headerActionAccent \? this\.c\.accent : this\.c\.input/);
+  assert.match(shellHeader, /this\.headerActionAccent \? this\.c\.accent : \(this\.hoveredAction \? this\.c\.overlayButton : this\.c\.input\)/);
   assert.match(shellHeader, /this\.headerActionAccent \? this\.c\.onAccent : this\.c\.text/);
-  assert.match(shellHeader, /id\('panel-header-action'\)[\s\S]{0,900}id\('panel-close'\)/);
+  assert.match(shellHeader, /id\('panel-header-action'\)[\s\S]{0,3000}id\('panel-close'\)/);
 });
 
 test('non-Earth altitude is read-only and Earth altitude is clamped', () => {
@@ -169,17 +171,35 @@ test('saved locations carry coordinates and support rename, delete and recent us
 });
 
 test('online map picks use the smallest reverse-geocoded administrative division', () => {
-  assert.match(fullScreen, /smallestAdminDivision/);
+  // The Map Kit call and field extraction are centralised in HostLocationPort;
+  // the map/controller only consume the shared result.
+  assert.match(locationImpl, /smallestAdminDivision/);
+  assert.match(locationImpl, /reverseGeocodePlace/);
+  assert.match(fullScreen, /reverseGeocodePlace/);
+  // The controller also retries the shared lookup after the observer commit,
+  // so a dropped/skipped map-side refinement cannot leave a city fallback.
+  assert.match(controller, /resolveMapPlaceName/);
+  assert.match(controller, /lastPickedRefine/);
+  // The refined name is also pushed back to the engine so getState/getObserverInfo
+  // cannot overwrite the live title with the immediate city fallback.
+  assert.match(controller, /syncRefinedMapNameToEngine/);
+  assert.match(controller, /lastSyncedMapName/);
+  assert.match(host, /pickerMatchesEngine/);
   assert.match(reverseName, /adminLevel5/);
   assert.match(reverseName, /adminLevel4/);
   assert.match(reverseName, /adminLevel3/);
   assert.match(reverseName, /adminLevel2/);
   assert.match(reverseName, /adminLevel1/);
+  // Some regions expose the street/town as subLocality or a neighborhood.
+  assert.match(reverseName, /subLocality2/);
+  assert.match(reverseName, /subLocality1/);
+  assert.match(reverseName, /neighborhoods/);
   // The pick card shows one short admin name, not a street/address string.
   assert.doesNotMatch(fullScreen, /streetNumber\?\.streetName/);
   assert.doesNotMatch(fullScreen, /neighborhoods\[0\].*return/);
   assert.match(fullScreen, /resolveName/);
-  assert.match(fullScreen, /this\.selectedName = nextName/);
+  assert.match(fullScreen, /resolveCommittedName/);
+  assert.match(fullScreen, /this\.selectedName = place\.displayName/);
   // The applied label must keep the reverse-geocoded name for map picks.
   assert.match(labels, /source === 'map'[\s\S]{0,220}displayName !== I18n\.t\('custom_location'\)/);
   // Search-result names are passed explicitly and must not be overwritten by
@@ -205,7 +225,7 @@ test('saved locations persist through the preferences port', () => {
   assert.match(locationPort, /writeSavedLocations/);
   assert.match(host, /readSavedLocations: \(\): Promise<string> => this\.hostLocationPort\.readSavedLocations\(\)/);
   assert.match(host, /writeSavedLocations: \(json: string\)/);
-  assert.match(host, /store\.put\('savedLocations', json\)/);
+  assert.match(locationImpl, /store\.put\('savedLocations', json\)/);
   assert.match(store, /hooks\.readSavedLocations\(\)/);
   assert.match(store, /hooks\.writeSavedLocations\(json\)/);
   assert.doesNotMatch(store, /AppStorage\.setOrCreate<Record<string, Object>>\('stellariumPrefs'/);
@@ -236,13 +256,13 @@ test('GPS reports accuracy and permission guidance', () => {
 
 test('GPS label appends the reverse-geocoded smallest admin division', () => {
   assert.match(locationPort, /reverseGeocodePlaceName/);
-  assert.match(host, /async reverseGeocodePlaceName/);
-  assert.match(host, /site\.reverseGeocode/);
-  assert.match(host, /smallestAdminDivision/);
+  assert.match(locationImpl, /async reverseGeocodePlaceName/);
+  assert.match(locationImpl, /site\.reverseGeocode/);
+  assert.match(locationImpl, /smallestAdminDivision/);
   assert.match(controller, /gpsPlaceDetail/);
   assert.match(pickerStore, /gpsPlaceDetail/);
   assert.match(controller, /resolveGpsPlaceName/);
-  assert.match(controller, /METERED_MAP_APIS_ENABLED/);
+  assert.match(locationImpl, /METERED_MAP_APIS_ENABLED/);
   assert.match(controller, /gpsNameRequestId/);
   assert.match(host, /locationPickerStore\.gpsPlaceDetail/);
   assert.match(labels, /detail: string = ''/);
@@ -251,14 +271,17 @@ test('GPS label appends the reverse-geocoded smallest admin division', () => {
 
 test('GPS admin division is persisted with the observer location record', () => {
   assert.match(models, /detail\?: string/);
-  assert.match(controller, /detail: this\.pickerStore\.locationSource === 'gps' \? this\.pickerStore\.gpsPlaceDetail : ''/);
+  assert.match(controller, /detail: this\.pickerStore\.locationSource === 'gps' \? \(this\.pickerStore\.gpsPlaceDetail \?\? ''\) : ''/);
   // The enrichment writes the record after the name arrives, and restore reads
   // it back before committing the observer.
   assert.match(controller, /this\.pickerStore\.gpsPlaceDetail = detail[\s\S]{0,220}saveObserverLocationToStorage/);
   assert.match(controller, /const detail = typeof rec\.detail === 'string' \? rec\.detail : ''/);
   assert.match(controller, /this\.pickerStore\.gpsPlaceDetail = source === 'gps' \? detail : ''/);
-  // Legacy records without `detail` are re-resolved once after the commit.
-  assert.match(controller, /restoreDetailPending/);
+  // Enrichment starts only after the observer commit, so a fast reverse
+  // geocode can no longer be dropped by the picker-coordinate race. Legacy
+  // records without `detail` are filled by the same commit-triggered path.
+  assert.match(controller, /source === 'gps' && targetPlanet === 'Earth'[\s\S]{0,160}resolveGpsPlaceName/);
+  assert.doesNotMatch(controller, /restoreDetailPending/);
   assert.match(controller, /pickerAtLocation/);
 });
 

@@ -74,7 +74,7 @@ test('julianDayToIsoDate converts Stellarium GRS reference epochs accurately', (
 });
 
 test('meteor engine renders multi-spectral tapered ribbons with flare, afterglow and preview salvo', () => {
-  assert.match(meteorSrc, /m_segments\(24\)/);
+  assert.match(meteorSrc, /m_segments\(48\)/);
   assert.match(meteorSrc, /initInViewport\(/);
   assert.match(meteorSrc, /m_hasTerminalFlare/);
   assert.match(meteorSrc, /m_hasAfterglow/);
@@ -85,7 +85,7 @@ test('meteor engine renders multi-spectral tapered ribbons with flare, afterglow
   // The upstream legacy thickness formula is intentionally retained in calculateThicknessLegacy().
   assert.match(meteorSrc, /calculateThicknessLegacy/);
   assert.match(meteorSrc, /FOV > 100\.0/);
-  assert.match(sporadicSrc, /roseMagenta/);
+  assert.match(sporadicSrc, /iceBlue/);
   assert.match(sporadicSrc, /emerald/);
   assert.match(sporadicSrc, /amberGold/);
   assert.match(sporadicMgrSrc, /void SporadicMeteorMgr::triggerPreviewSalvo\(/);

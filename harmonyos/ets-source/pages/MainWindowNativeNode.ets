@@ -1,4 +1,4 @@
-import { abilityAccessCtrl, bundleManager, common, Permissions, Want } from '@kit.AbilityKit'
+import { abilityAccessCtrl, common, Permissions, Want } from '@kit.AbilityKit'
 import { geoLocationManager } from '@kit.LocationKit'
 import { sensor } from '@kit.SensorServiceKit'
 import { curves, UIContext, window } from '@kit.ArkUI'
@@ -12,6 +12,11 @@ import { hasCurrentPrivacyConsent } from '../qability/PrivacyConsent'
 import { HapticFeedback, DEFAULT_HAPTIC_ENABLED, DEFAULT_HAPTIC_INTENSITY } from '../capability/HapticFeedback'
 import { createHapticFeedback } from '../capability/HarmonyHapticFeedback'
 import { AstronomyCalendarController, AstronomyCalendarHostHooks, AstronomyCalendarReminderResult } from '../capability/AstronomyCalendarController'
+import { CalendarLandingController, CalendarLandingHostHooks } from '../capability/CalendarLandingController'
+import { StarCatalogController, StarCatalogHostHooks } from '../capability/StarCatalogController'
+import { SkyHoverController, SkyHoverHostHooks } from '../capability/SkyHoverController'
+import { RedLightController, RedLightHostHooks } from '../capability/RedLightController'
+import { QuickPanelInteractionController, QuickPanelInteractionHostHooks } from '../capability/QuickPanelInteractionController'
 import { AstronomyCalendarStore } from '../state/AstronomyCalendarStore'
 import { AstronomyCalendarCache } from '../state/AstronomyCalendarCache'
 import { AstronomyCalendarEvent, EclipseLocalProbeResult, MeteorShowerForecastResult } from '../state/AstronomyCalendarEvent'
@@ -69,8 +74,8 @@ import {
 import { gyroRotateAboutAxis, gyroMultiplyQuaternions, gyroFilterDeviceVector, gyroCross, gyroRotateAboutVertical, gyroScreenAxisForDisplay, shortestGyroAzimuthDelta, wrapGyroAzimuth, gyroNormalizeVector, gyroNormalizeQuaternion, gyroConjugateQuaternion, gyroDot, gyroMagneticHeadingFromDeviceVectors } from '../common/derive/gyro'
 import { dateToJD, jdToLocalTimeText, graphModeLabel, graphStartOptionLabel, planetMetricUnit, planetPairBodyName, phenomenonCaption, hecPointColor, hecLayoutPositions, hecPointLeft, hecPointTop, messierNumberOf, minorPlanetNumberOf, fmtDegMin, clamp, distance } from '../common/derive/astro'
 import { resourceText, describeDecodeError, zhNameOf, zhType, planetZh, sensZh, scriptZh, scriptDesc, pluginZh, pluginDesc, pluginHostName, pluginFeatureRoute, approximateTimeZoneDisplay, panelTitleFor, celestialTitle, quickLocationLabel } from '../common/derive/labels'
-import { isSafeSkyCultureArtPath, cleanSkyCultureDescription, cleanSkyCultureNarration, isCliPanelName, formatRate, configDitheringLabel, isRecordable } from '../common/derive/skycult'
-import { formatObservedFullDateTime, formatObservedTime, formatObservedTimeForShare, selectObservingShareTargets } from '../common/derive/observing'
+import { isSafeSkyCultureArtPath, cleanSkyCultureDescription, cleanSkyCultureNarration, isCliPanelName, isPanelContentHandled, formatRate, configDitheringLabel, isRecordable } from '../common/derive/skycult'
+import { formatObservedFullDateTime, formatObservedTime, formatObservedTimeForShare, latestObservedRecordWithLocation, observedStateJd, selectObservingShareTargets, stripObservedRecordState } from '../common/derive/observing'
 import {
   buildObservingCopyText, buildObservingExportJson, mergeImportedRecords,
   observingExportFileName, parseObservingImportText, ObservingImportResult,
@@ -78,6 +83,15 @@ import {
   parseObservingFocusLink, ObservingShareLinkPayload
 } from '../common/derive/observingExport'
 import { nearestCityName } from '../common/derive/location'
+import { parseCalendarCardRoute } from '../common/derive/calendarLanding'
+import { starCatalogCellularOnly, starCatalogNeedsCellularConfirm } from '../common/derive/starCatalogPolicy'
+import {
+  buildSatellitePassPreview,
+  isSatellitePassInLiveWindow,
+  pickUpcomingSatellitePass,
+  satelliteLiveRisingHint,
+  satellitePassJumpJd
+} from '../common/derive/satellitePass'
 import {
   isValidDecDegrees, isValidHourAngleHours, isValidRaHours, parseDegreesValue, parseHoursValue
 } from '../common/derive/coords'
@@ -88,6 +102,15 @@ import { catalogIconForModule, catalogIconForObjectType, wutCategoryOptions, wut
 import { objectInspectorDeepSkyImageName, objectInspectorFallbackVisualKind, objectInspectorPlanetTexturePath, objectInspectorStarColor } from '../common/derive/media'
 import { qrQuietZonePx } from '../common/derive/qrLayout'
 import { BridgeClient } from '../bridge/BridgeClient'
+import { HostCommandPort } from '../bridge/ohos/HostCommandPort'
+import { HostMediaPort } from '../bridge/ohos/HostMediaPort'
+import { HostPlatformPort } from '../bridge/ohos/HostPlatformPort'
+import { HostSensorPort } from '../bridge/ohos/HostSensorPort'
+import { HostObservingSharePort } from '../bridge/ohos/HostObservingSharePort'
+import { HostObservingImportPort } from '../bridge/ohos/HostObservingImportPort'
+import { HostLocationPort } from '../bridge/ohos/HostLocationPort'
+import { HostLocationSharePort } from '../bridge/ohos/HostLocationSharePort'
+import { HostSettingsPort } from '../bridge/ohos/HostSettingsPort'
 import { CommandPort } from '../bridge/CommandPort'
 import { RocketCatalogData, RocketSimulationData, RocketSimulationRequest } from '../state/RocketLaunchTypes'
 import {
@@ -106,6 +129,7 @@ import { BusinessError } from '@kit.BasicServicesKit'
 import { SensorPort, SensorProbeInfo } from '../bridge/SensorPort'
 import { LocationPort, LocationFix } from '../bridge/LocationPort'
 import { LocationController, LocationHostHooks } from '../capability/LocationController'
+import { LocationShareController } from '../capability/LocationShareController'
 import { LocationStoreHostHooks, LocationDraft } from '../state/LocationStore'
 import { decodeLocalImage, releaseDecodedImage } from '../common/media/ImageDecoder'
 import { copyTextToClipboard } from '../common/platform/Clipboard'
@@ -158,7 +182,7 @@ import { ScriptPlaybackController, ScriptPlaybackHostHooks } from '../capability
 import { GuideController, GuideControllerHooks } from '../capability/GuideController'
 import { SettingsController, TimeSettingsHostHooks } from '../capability/SettingsController'
 import { TimeController, TimeHostHooks } from '../capability/TimeController'
-import { SkyCultureController, SkyCultureHostHooks } from '../capability/SkyCultureController'
+import { SkyCultureController, SkyCultureHostHooks, SkyCultureSuggestionContext } from '../capability/SkyCultureController'
 import { SkyCultureMakerController, SkyCultureMakerHostHooks } from '../capability/SkyCultureMakerController'
 import { BehaviorHostHooks } from '../capability/ControllerHooks'
 import { SearchController, SearchHostHooks } from '../capability/SearchController'
@@ -361,622 +385,6 @@ interface DockPanelMemoryEntry {
   configTab: number
 }
 
-// 使域 store 能在不 import NAPI 的前提下调用桥；行为与直接调用宿主方法完全一致
-// （callNativeWhenReady 仍走宿主的录制记录，默认重试参数 200ms × 60 显式传入）。
-// 用具名 class 实现接口，避免 ArkTS 匿名对象字面量越界；先例 state/TimeWheelController.ets。
-class HostCommandPort implements CommandPort {
-  private readonly requestFn: (name: string, payload: string) => StellariumBridgeResponse
-  private readonly whenReadyFn: (name: string, payload: string, onOk: (r: StellariumBridgeResponse) => void, onFailure?: (r: StellariumBridgeResponse) => void, attempt?: number, intervalMs?: number, maxAttempts?: number) => void
-  private readonly interactiveFn: (name: string, payload: string, onOk: (r: StellariumBridgeResponse) => void, onFailure?: (r: StellariumBridgeResponse) => void) => void
-  private readonly longRunningFn: (name: string, payload: string, onOk: (r: StellariumBridgeResponse) => void, onFailure?: (r: StellariumBridgeResponse) => void, onProgress?: (r: StellariumBridgeResponse) => void, maxAttempts?: number, isCancelled?: () => boolean) => void
-  private readonly fireFn: (name: string, payload: string) => void
-
-  constructor(
-    requestFn: (name: string, payload: string) => StellariumBridgeResponse,
-    whenReadyFn: (name: string, payload: string, onOk: (r: StellariumBridgeResponse) => void, onFailure?: (r: StellariumBridgeResponse) => void, attempt?: number, intervalMs?: number, maxAttempts?: number) => void,
-    interactiveFn: (name: string, payload: string, onOk: (r: StellariumBridgeResponse) => void, onFailure?: (r: StellariumBridgeResponse) => void) => void,
-    longRunningFn: (name: string, payload: string, onOk: (r: StellariumBridgeResponse) => void, onFailure?: (r: StellariumBridgeResponse) => void, onProgress?: (r: StellariumBridgeResponse) => void, maxAttempts?: number, isCancelled?: () => boolean) => void,
-    fireFn: (name: string, payload: string) => void
-  ) {
-    this.requestFn = requestFn
-    this.whenReadyFn = whenReadyFn
-    this.interactiveFn = interactiveFn
-    this.longRunningFn = longRunningFn
-    this.fireFn = fireFn
-  }
-
-  request(name: string, payload: string = ''): StellariumBridgeResponse {
-    return this.requestFn(name, payload)
-  }
-
-  requestWhenReady(name: string, payload: string, onOk: (r: StellariumBridgeResponse) => void, onFailure?: (r: StellariumBridgeResponse) => void, attempt?: number, intervalMs?: number, maxAttempts?: number): void {
-    this.whenReadyFn(name, payload, onOk, onFailure, attempt, intervalMs, maxAttempts)
-  }
-
-  requestInteractive(name: string, payload: string, onOk: (r: StellariumBridgeResponse) => void, onFailure?: (r: StellariumBridgeResponse) => void): void {
-    this.interactiveFn(name, payload, onOk, onFailure)
-  }
-
-  requestLongRunning(name: string, payload: string, onOk: (r: StellariumBridgeResponse) => void, onFailure?: (r: StellariumBridgeResponse) => void, onProgress?: (r: StellariumBridgeResponse) => void, maxAttempts?: number, isCancelled?: () => boolean): void {
-    this.longRunningFn(name, payload, onOk, onFailure, onProgress, maxAttempts, isCancelled)
-  }
-
-  fire(name: string, payload: string = ''): void {
-    this.fireFn(name, payload)
-  }
-}
-
-// 避免 ArkTS 匿名对象字面量越界；先例 HostCommandPort。
-class HostMediaPort implements MediaPort {
-  // 宿主 UI 上下文工厂经 configure 惰性注入（适配器在字段初始化时构造，此时 getUIContext 尚不可用）。
-  private contextFactory: (() => common.UIAbilityContext) | null = null
-
-  configure(contextFactory: () => common.UIAbilityContext): void {
-    this.contextFactory = contextFactory
-  }
-
-  fileExists(path: string): boolean {
-    return fileIo.accessSync(path)
-  }
-
-  openReadOnlyFile(path: string, label: string): number {
-    const file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY)
-    hilog.info(0x0000, 'StellariumArkUI',
-      '[detail-media] create image source kind=%{public}s path=%{public}s fd=%{public}s',
-      label, path, file.fd.toString())
-    return file.fd
-  }
-
-  closeFile(fd: number, label: string): void {
-    try {
-      fileIo.closeSync(fd)
-    } catch (err) {
-      hilog.warn(0x0000, 'StellariumArkUI', '[detail-media] file close failed kind=%{public}s error=%{public}s',
-        label, JSON.stringify(err))
-    }
-  }
-
-  createImageSource(fd: number, label: string): image.ImageSource {
-    return image.createImageSource(fd)
-  }
-
-  createPixelMap(source: image.ImageSource, label: string, desiredSize?: ImageDecodeSize): Promise<image.PixelMap> {
-    const pixelMapPromise = label === 'model'
-      ? (desiredSize === undefined
-        ? source.createPixelMapUsingAllocator({
-          desiredPixelFormat: image.PixelMapFormat.RGBA_8888,
-          desiredDynamicRange: image.DecodingDynamicRange.SDR
-        }, image.AllocatorType.SHARE_MEMORY)
-        : source.createPixelMapUsingAllocator({
-          desiredSize: desiredSize,
-          desiredPixelFormat: image.PixelMapFormat.RGBA_8888,
-          desiredDynamicRange: image.DecodingDynamicRange.SDR
-        }, image.AllocatorType.SHARE_MEMORY))
-      : (desiredSize === undefined
-        ? source.createPixelMap()
-        : source.createPixelMap({ desiredSize: desiredSize }))
-    if (label === 'model') {
-      return pixelMapPromise.then((pixelMap: image.PixelMap) => {
-        hilog.info(0x0000, 'StellariumArkUI',
-          '[detail-media] decode promise settled kind=%{public}s bytes=%{public}s',
-          label, pixelMap.getPixelBytesNumber().toString())
-        return pixelMap
-      })
-    }
-    return pixelMapPromise
-  }
-
-  releaseImageSource(source: image.ImageSource, label: string): void {
-    source.release().catch((err: Error) => {
-      hilog.warn(0x0000, 'StellariumArkUI', '[detail-media] image source release failed kind=%{public}s error=%{public}s',
-        label, JSON.stringify(err))
-    })
-  }
-
-  releasePixelMap(pixelMap: image.PixelMap | undefined, label: string): void {
-    if (pixelMap === undefined) {
-      return
-    }
-    pixelMap.release().then(() => {
-      hilog.info(0x0000, 'StellariumArkUI', '[detail-media] released pixel map kind=%{public}s', label)
-    }).catch((err: Error) => {
-      hilog.warn(0x0000, 'StellariumArkUI', '[detail-media] pixel map release failed kind=%{public}s error=%{public}s',
-        label, JSON.stringify(err))
-    })
-  }
-
-  saveFileAs(sourcePath: string, fileName: string, suffixLabel: string, onDone: (result: MediaSaveResult) => void): void {
-    const factory = this.contextFactory
-    if (factory === null) {
-      onDone(MediaSaveResult.Failed)
-      return
-    }
-    const run = async (): Promise<void> => {
-      try {
-        const context = factory()
-        const saveOptions = new picker.DocumentSaveOptions()
-        saveOptions.newFileNames = [fileName]
-        saveOptions.fileSuffixChoices = [suffixLabel]
-        const selectedUris = await new picker.DocumentViewPicker(context).save(saveOptions)
-        if (selectedUris.length === 0 || selectedUris[0].length === 0) {
-          onDone(MediaSaveResult.Cancelled)
-          return
-        }
-        await fileIo.copy(fileUri.getUriFromPath(sourcePath), selectedUris[0])
-        onDone(MediaSaveResult.Saved)
-      } catch (error) {
-        hilog.error(0x0000, 'StellariumArkUI', 'Export file failed: %{public}s', String(error))
-        onDone(MediaSaveResult.Failed)
-      }
-    }
-    void run()
-  }
-
-  saveTextFileAs(text: string, fileName: string, suffixLabel: string, onDone: (result: MediaSaveResult) => void): void {
-    const factory = this.contextFactory
-    if (factory === null) {
-      onDone(MediaSaveResult.Failed)
-      return
-    }
-    const run = async (): Promise<void> => {
-      try {
-        const context = factory()
-        const saveOptions = new picker.DocumentSaveOptions()
-        saveOptions.newFileNames = [fileName]
-        saveOptions.fileSuffixChoices = [suffixLabel]
-        const selectedUris = await new picker.DocumentViewPicker(context).save(saveOptions)
-        if (selectedUris.length === 0 || selectedUris[0].length === 0) {
-          onDone(MediaSaveResult.Cancelled)
-          return
-        }
-        const scratchPath = context.cacheDir + '/' + fileName
-        const file = fileIo.openSync(scratchPath, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE)
-        const encoder = new util.TextEncoder('utf-8')
-        const bytes = encoder.encodeInto(text)
-        fileIo.writeSync(file.fd, bytes.buffer)
-        fileIo.closeSync(file)
-        await fileIo.copy(fileUri.getUriFromPath(scratchPath), selectedUris[0])
-        try { fileIo.unlinkSync(scratchPath) } catch (error) {}
-        onDone(MediaSaveResult.Saved)
-      } catch (error) {
-        hilog.error(0x0000, 'StellariumArkUI', 'Export text file failed: %{public}s', String(error))
-        onDone(MediaSaveResult.Failed)
-      }
-    }
-    void run()
-  }
-
-  deleteFile(path: string): void {
-    try {
-      fileIo.unlinkSync(path)
-    } catch (error) {
-    }
-  }
-
-  pickDocumentToDir(dirName: string, fileSuffixFilters: string[], fallbackFileName: string): Promise<MediaImportResult> {
-    const factory = this.contextFactory
-    if (factory === null) {
-      const missing: MediaImportResult = { cancelled: true, path: '' }
-      return Promise.resolve(missing)
-    }
-    const run = async (): Promise<MediaImportResult> => {
-      const context = factory()
-      const options = new picker.DocumentSelectOptions()
-      options.fileSuffixFilters = fileSuffixFilters
-      options.maxSelectNumber = 1
-      const selectedUris = await new picker.DocumentViewPicker(context).select(options)
-      if (selectedUris.length === 0 || selectedUris[0].length === 0) {
-        const cancelled: MediaImportResult = { cancelled: true, path: '' }
-        return cancelled
-      }
-      const importDir = context.filesDir + '/' + dirName
-      fileIo.mkdirSync(importDir, true)
-      const sourceName = selectedUris[0].substring(selectedUris[0].lastIndexOf('/') + 1).replace(/[^A-Za-z0-9._-]/g, '_')
-      const sourcePath = importDir + '/' + (sourceName.length > 0 ? sourceName : fallbackFileName)
-      await fileIo.copy(selectedUris[0], fileUri.getUriFromPath(sourcePath))
-      const imported: MediaImportResult = { cancelled: false, path: sourcePath }
-      return imported
-    }
-    return run()
-  }
-
-  // 后缀过滤、单文件、源名清洗 `[^A-Za-z0-9._-]` → `_`、importDir 落盘；最终名由 buildFileName 提供）。
-  pickDocumentToDirNamed(dirName: string, fileSuffixFilters: string[], buildFileName: (sourceName: string) => string): Promise<MediaImportResult> {
-    const factory = this.contextFactory
-    if (factory === null) {
-      const missing: MediaImportResult = { cancelled: true, path: '' }
-      return Promise.resolve(missing)
-    }
-    const run = async (): Promise<MediaImportResult> => {
-      const context = factory()
-      const options = new picker.DocumentSelectOptions()
-      options.fileSuffixFilters = fileSuffixFilters
-      options.maxSelectNumber = 1
-      const selectedUris = await new picker.DocumentViewPicker(context).select(options)
-      if (selectedUris.length === 0 || selectedUris[0].length === 0) {
-        const cancelled: MediaImportResult = { cancelled: true, path: '' }
-        return cancelled
-      }
-      const importDir = context.filesDir + '/' + dirName
-      fileIo.mkdirSync(importDir, true)
-      const sourceName = selectedUris[0].substring(selectedUris[0].lastIndexOf('/') + 1).replace(/[^A-Za-z0-9._-]/g, '_')
-      const sourcePath = importDir + '/' + buildFileName(sourceName)
-      await fileIo.copy(selectedUris[0], fileUri.getUriFromPath(sourcePath))
-      const imported: MediaImportResult = { cancelled: false, path: sourcePath }
-      return imported
-    }
-    return run()
-  }
-
-  importScriptDocument(): Promise<MediaImportResult> {
-    const factory = this.contextFactory
-    if (factory === null) {
-      const missing: MediaImportResult = { cancelled: true, path: '' }
-      return Promise.resolve(missing)
-    }
-    const run = async (): Promise<MediaImportResult> => {
-      const context = factory()
-      const options = new picker.DocumentSelectOptions()
-      options.fileSuffixFilters = ['Stellarium 脚本|.ssc']
-      options.maxSelectNumber = 1
-      const selectedUris = await new picker.DocumentViewPicker(context).select(options)
-      if (selectedUris.length === 0 || selectedUris[0].length === 0) {
-        const cancelledResult: MediaImportResult = { cancelled: true, path: '' }
-        return cancelledResult
-      }
-      const scriptDir = context.filesDir + '/stellarium_userdir/scripts'
-      fileIo.mkdirSync(scriptDir, true)
-      const baseName = HostMediaPort.scriptImportFileName(selectedUris[0])
-      let fileName = baseName
-      let destinationPath = scriptDir + '/' + fileName
-      if (fileIo.accessSync(destinationPath)) {
-        fileName = baseName.replace(/\.ssc$/i, '') + '-' + Date.now().toString() + '.ssc'
-        destinationPath = scriptDir + '/' + fileName
-      }
-      await fileIo.copy(selectedUris[0], fileUri.getUriFromPath(destinationPath))
-      const imported: MediaImportResult = { cancelled: false, path: destinationPath }
-      return imported
-    }
-    return run()
-  }
-
-  private static scriptImportFileName(uri: string): string {
-    let name = uri.substring(uri.lastIndexOf('/') + 1)
-    const queryIndex = name.indexOf('?')
-    if (queryIndex >= 0) name = name.substring(0, queryIndex)
-    try {
-      name = decodeURIComponent(name)
-    } catch (_error) {
-    }
-    name = name.trim().replace(/[\\/:*?"<>|\u0000-\u001F]/g, '_')
-    if (name.length === 0 || !name.toLowerCase().endsWith('.ssc')) {
-      name = 'imported-' + Date.now().toString() + '.ssc'
-    }
-    if (name.length > 120) {
-      name = name.substring(0, 116) + '.ssc'
-    }
-    return name
-  }
-
-  importLandscapeDocument(): Promise<MediaImportResult> {
-    const factory = this.contextFactory
-    if (factory === null) {
-      const missing: MediaImportResult = { cancelled: true, path: '' }
-      return Promise.resolve(missing)
-    }
-    const run = async (): Promise<MediaImportResult> => {
-      const context = factory()
-      const options = new picker.DocumentSelectOptions()
-      options.fileSuffixFilters = ['Stellarium 地景 ZIP|.zip']
-      options.maxSelectNumber = 1
-      const selectedUris = await new picker.DocumentViewPicker(context).select(options)
-      if (selectedUris.length === 0 || selectedUris[0].length === 0) {
-        const cancelled: MediaImportResult = { cancelled: true, path: '' }
-        return cancelled
-      }
-      const importDir = context.filesDir + '/stellarium_userdir/landscape-imports'
-      fileIo.mkdirSync(importDir, true)
-      const baseName = HostMediaPort.landscapeImportFileName(selectedUris[0])
-      let fileName = baseName
-      let destinationPath = importDir + '/' + fileName
-      if (fileIo.accessSync(destinationPath)) {
-        fileName = baseName.replace(/\.zip$/i, '') + '-' + Date.now().toString() + '.zip'
-        destinationPath = importDir + '/' + fileName
-      }
-      await fileIo.copy(selectedUris[0], fileUri.getUriFromPath(destinationPath))
-      const imported: MediaImportResult = { cancelled: false, path: destinationPath }
-      return imported
-    }
-    return run()
-  }
-
-  private static landscapeImportFileName(uri: string): string {
-    let name = uri.substring(uri.lastIndexOf('/') + 1)
-    const queryIndex = name.indexOf('?')
-    if (queryIndex >= 0) name = name.substring(0, queryIndex)
-    try { name = decodeURIComponent(name) } catch (_error) {}
-    name = name.trim().replace(/[\\/:*?"<>|\u0000-\u001F]/g, '_')
-    if (name.length === 0 || !name.toLowerCase().endsWith('.zip')) name = 'imported-landscape-' + Date.now().toString() + '.zip'
-    if (name.length > 120) name = name.substring(0, 116) + '.zip'
-    return name
-  }
-
-  // ── 对象模型渲染：worker 光栅化结果的像素图创建与 PNG 回退读回。 ──
-  createPixelMapFromRgba(pixels: ArrayBuffer, width: number, height: number, label: string): Promise<image.PixelMap> {
-    return image.createPixelMap(pixels, {
-      size: { width: width, height: height },
-      srcPixelFormat: image.PixelMapFormat.RGBA_8888,
-      pixelFormat: image.PixelMapFormat.RGBA_8888,
-      alphaType: image.AlphaType.UNPREMUL,
-      editable: false
-    }).then((pixelMap: image.PixelMap) => {
-      hilog.info(0x0000, 'StellariumArkUI',
-        '[detail-model] render pixel map created kind=%{public}s bytes=%{public}s',
-        label, pixelMap.getPixelBytesNumber().toString())
-      return pixelMap
-    })
-  }
-
-  readPixelMapPixels(pixelMap: image.PixelMap, buffer: ArrayBuffer, label: string): void {
-    try {
-      pixelMap.readPixelsToBufferSync(buffer)
-    } catch (err) {
-      hilog.warn(0x0000, 'StellariumArkUI', '[detail-model] pixel readback failed kind=%{public}s error=%{public}s',
-        label, JSON.stringify(err))
-      throw err as Error
-    }
-  }
-
-  // store/控制器不 import fileIo）。尺寸不符或 IO 失败抛 Error，语义与原地一致。
-  readRawSidecar(path: string, expectedBytes: number, label: string): ArrayBuffer {
-    let file: fileIo.File | undefined = undefined
-    try {
-      const pixels = new ArrayBuffer(expectedBytes)
-      file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY)
-      const bytesRead = fileIo.readSync(file.fd, pixels)
-      fileIo.closeSync(file)
-      file = undefined
-      if (bytesRead !== expectedBytes) {
-        throw new Error(label + ' has unexpected size: ' + bytesRead.toString())
-      }
-      return pixels
-    } catch (err) {
-      if (file !== undefined) {
-        try {
-          fileIo.closeSync(file)
-        } catch (_closeErr) { }
-      }
-      throw err as Error
-    }
-  }
-
-  readTextFile(path: string, maxBytes: number, label: string): string {
-    const buffer = this.readBinaryFile(path, maxBytes, label)
-    const decoder = util.TextDecoder.create('utf-8')
-    const text = decoder.decodeToString(new Uint8Array(buffer))
-    // Windows 编辑器可能写入 UTF-8 BOM；JSON.parse 不接受它。
-    return text.charCodeAt(0) === 0xFEFF ? text.substring(1) : text
-  }
-
-  readBinaryFile(path: string, maxBytes: number, label: string): ArrayBuffer {
-    let file: fileIo.File | undefined = undefined
-    try {
-      const stat = fileIo.statSync(path)
-      if (stat.size <= 0 || stat.size > maxBytes) {
-        throw new Error(label + ' has invalid size: ' + stat.size.toString())
-      }
-      const buffer = new ArrayBuffer(stat.size)
-      file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY)
-      const bytesRead = fileIo.readSync(file.fd, buffer)
-      fileIo.closeSync(file)
-      file = undefined
-      if (bytesRead !== stat.size) {
-        throw new Error(label + ' short read: ' + bytesRead.toString() + '/' + stat.size.toString())
-      }
-      return buffer
-    } catch (err) {
-      if (file !== undefined) {
-        try {
-          fileIo.closeSync(file)
-        } catch (_closeErr) { }
-      }
-      throw err as Error
-    }
-  }
-
-  // ── 屏幕录制：NAPI 细节收在本具名适配器，控制器只依赖端口。 ──
-  private screenCapture?: media.AVScreenCaptureRecorder
-  private screenCaptureFile?: fileIo.File
-
-  screenVideoDir(): string {
-    const factory = this.contextFactory
-    if (factory === null) {
-      return ''
-    }
-    return factory().filesDir + '/recordings/videos'
-  }
-
-  makeDir(path: string): void {
-    // 目标目录已存在时 fileIo.mkdirSync(path, true) 仍会抛 EEXIST("File exists")，
-    // 未捕获会中断整个屏幕录制启动（表现为“没有生成有效视频”）。建目录只需 best-effort。
-    try { fileIo.mkdirSync(path, true) } catch (error) {
-      hilog.warn(0x0000, 'StellariumArkUI', 'makeDir failed path=%{public}s err=%{public}s', path, String(error))
-    }
-  }
-
-  fileSize(path: string): number {
-    try {
-      return fileIo.statSync(path).size
-    } catch (error) {
-      return 0
-    }
-  }
-
-  hasActiveScreenCapture(): boolean {
-    return this.screenCapture !== undefined
-  }
-
-  private closeScreenCaptureFile(): void {
-    if (this.screenCaptureFile !== undefined) {
-      try { fileIo.closeSync(this.screenCaptureFile.fd) } catch (error) {}
-      this.screenCaptureFile = undefined
-    }
-  }
-
-  async beginScreenCapture(filePath: string, onState: (state: ScreenCaptureState) => void, onError: (message: string) => void): Promise<void> {
-    this.screenCaptureFile = fileIo.openSync(filePath,
-      fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC)
-    const displayInfo = display.getDefaultDisplaySync()
-    const frameWidth = Math.max(64, Math.floor(displayInfo.width / 64) * 64)
-    const frameHeight = Math.max(2, Math.floor(displayInfo.height / 2) * 2)
-    const recorder = await media.createAVScreenCaptureRecorder()
-    this.screenCapture = recorder
-    recorder.on('stateChange', (state: media.AVScreenCaptureStateCode) => {
-      if (state === media.AVScreenCaptureStateCode.SCREENCAPTURE_STATE_STARTED) {
-        onState(ScreenCaptureState.Started)
-      } else if (state === media.AVScreenCaptureStateCode.SCREENCAPTURE_STATE_CANCELED) {
-        onState(ScreenCaptureState.Canceled)
-      } else if (state === media.AVScreenCaptureStateCode.SCREENCAPTURE_STATE_STOPPED_BY_USER) {
-        onState(ScreenCaptureState.StoppedByUser)
-      } else if (state === media.AVScreenCaptureStateCode.SCREENCAPTURE_STATE_INTERRUPTED_BY_OTHER ||
-        state === media.AVScreenCaptureStateCode.SCREENCAPTURE_STATE_STOPPED_BY_CALL ||
-        state === media.AVScreenCaptureStateCode.SCREENCAPTURE_STATE_STOPPED_BY_USER_SWITCHES) {
-        onState(ScreenCaptureState.Interrupted)
-      }
-    })
-    recorder.on('error', (error) => {
-      hilog.error(0x0000, 'StellariumArkUI', 'Screen capture error: %{public}s', String(error))
-      onError('录屏失败')
-    })
-    const file = this.screenCaptureFile
-    const config: media.AVScreenCaptureRecordConfig = {
-      fd: file.fd,
-      frameWidth: frameWidth,
-      frameHeight: frameHeight,
-      videoBitrate: 10000000,
-      displayId: displayInfo.id,
-      fillMode: media.AVScreenCaptureFillMode.PRESERVE_ASPECT_RATIO,
-      preset: media.AVScreenCaptureRecordPreset.SCREEN_RECORD_PRESET_H264_AAC_MP4
-    }
-    await recorder.init(config)
-    await recorder.startRecording()
-  }
-
-  async stopScreenCapture(): Promise<void> {
-    const recorder = this.screenCapture
-    this.screenCapture = undefined
-    if (recorder !== undefined) {
-      try { recorder.off('stateChange') } catch (error) {}
-      try { recorder.off('error') } catch (error) {}
-      try { await recorder.stopRecording() } catch (error) {}
-      try { await recorder.release() } catch (error) {}
-    }
-    this.closeScreenCaptureFile()
-  }
-
-  async releaseScreenCapture(): Promise<void> {
-    const recorder = this.screenCapture
-    this.screenCapture = undefined
-    if (recorder !== undefined) {
-      try { recorder.off('stateChange') } catch (error) {}
-      try { recorder.off('error') } catch (error) {}
-      try { await recorder.release() } catch (error) {}
-    }
-    this.closeScreenCaptureFile()
-  }
-
-  async saveVideoToGallery(path: string): Promise<boolean> {
-    const factory = this.contextFactory
-    if (factory === null) {
-      return false
-    }
-    try {
-      const context = factory()
-      const helper = photoAccessHelper.getPhotoAccessHelper(context)
-      const request = photoAccessHelper.MediaAssetChangeRequest.createVideoAssetRequest(
-        context, fileUri.getUriFromPath(path))
-      await helper.applyChanges(request)
-      return true
-    } catch (error) {
-      hilog.error(0x0000, 'StellariumArkUI', 'Save video to gallery failed: %{public}s', String(error))
-      return false
-    }
-  }
-
-  setPointerVisible(visible: boolean): void {
-    try {
-      if (canIUse('SystemCapability.MultimodalInput.Input.Pointer')) {
-        pointer.setPointerVisibleSync(visible)
-      }
-    } catch (error) {
-      hilog.warn(0x0000, 'StellariumArkUI', 'setPointerVisible failed: %{public}s', String(error))
-    }
-  }
-}
-
-class HostPlatformPort implements PlatformPort {
-  private contextFactory: (() => common.UIAbilityContext) | null = null
-  private expandedFactory: (() => boolean) | null = null
-
-  configure(contextFactory: () => common.UIAbilityContext, expandedFactory: () => boolean): void {
-    this.contextFactory = contextFactory
-    this.expandedFactory = expandedFactory
-  }
-
-  async writeClipboardText(text: string): Promise<boolean> {
-    const result = await writeClipboardText(text)
-    return result.ok
-  }
-
-  shareFile(
-    path: string,
-    utdType: string,
-    title: string,
-    description: string,
-    anchorId: string,
-    expanded: boolean,
-    onDone: (ok: boolean) => void,
-  ): void {
-    const factory = this.contextFactory
-    if (factory === null) {
-      onDone(false)
-      return
-    }
-    const run = async (): Promise<void> => {
-      try {
-        const context = factory()
-        const data = new systemShare.SharedData({
-          utd: utdType,
-          uri: fileUri.getUriFromPath(path),
-          title: title,
-          description: description
-        })
-        const controller = new systemShare.ShareController(data)
-        if (expanded && anchorId.length > 0) {
-          try {
-            await controller.show(context, { anchor: anchorId })
-            onDone(true)
-            return
-          } catch (anchorErr) {
-            hilog.warn(0x0000, 'StellariumArkUI', 'Share anchor=%{public}s failed, retrying without anchor: %{public}s',
-              anchorId, String(anchorErr))
-          }
-        }
-        await controller.show(context, {})
-        onDone(true)
-      } catch (error) {
-        hilog.error(0x0000, 'StellariumArkUI', 'Share failed: %{public}s', String(error))
-        onDone(false)
-      }
-    }
-    void run()
-  }
-
-  speak(text: string): void {
-    // 基础 SDK 无 @kit.CoreSpeechKit；此处保留槽位，暂不发声（朗读文本由 SpeechService 生成后显示）。
-  }
-}
-
 interface SkyHoverPickCandidate {
   name?: string
   englishName?: string
@@ -988,771 +396,6 @@ interface SkyHoverPickCandidate {
 interface SkyHoverProbeResponse extends StellariumBridgeResponse {
   found?: boolean
   pickCandidates?: SkyHoverPickCandidate[]
-}
-
-// 宿主 → SensorPort 的具名适配器。转发 sensor.* 查询/订阅/退订。
-class HostSensorPort implements SensorPort {
-  // 控制器只给 label（不 import sensor 命名空间），适配器在此映射到 SensorId。
-  private static sensorIdForLabel(label: string): sensor.SensorId {
-    if (label === 'gyroscope') return sensor.SensorId.GYROSCOPE
-    if (label === 'gravity') return sensor.SensorId.GRAVITY
-    if (label === 'magnetic-field') return sensor.SensorId.MAGNETIC_FIELD
-    if (label === 'orientation-fallback') return sensor.SensorId.ORIENTATION
-    return sensor.SensorId.ROTATION_VECTOR
-  }
-
-  // 2in1 桌面设备（如 MateBook Pro）的 SensorService 会暴露 virtual_gyro / virtual_acc 占位传感器，
-  // 并非真实物理陀螺仪；据此过滤虚拟/模拟传感器，避免在无硬件陀螺仪设备上误显示陀螺仪入口。
-  static isVirtualSensor(info: SensorProbeInfo | undefined): boolean {
-    if (info === undefined) return false
-    const name = (info.sensorName || '').toLowerCase()
-    return name.indexOf('virtual') >= 0 || name.indexOf('mock') >= 0
-  }
-
-  probeSensor(label: string): SensorProbeInfo | undefined {
-    const sensorType = HostSensorPort.sensorIdForLabel(label)
-    try {
-      const info = sensor.getSingleSensorSync(sensorType)
-      hilog.info(0x0000, 'StellariumArkUI', '[gyro-probe] sensor=%{public}s supported=true name=%{public}s vendor=%{public}s',
-        label, info.sensorName, info.vendorName)
-      return { sensorName: info.sensorName, vendorName: info.vendorName }
-    } catch (error) {
-      hilog.warn(0x0000, 'StellariumArkUI', '[gyro-probe] sensor=%{public}s supported=false error=%{public}s', label, JSON.stringify(error))
-      return undefined
-    }
-  }
-
-  subscribeRotationVector(callback: (data: sensor.RotationVectorResponse) => void, intervalNs: number): void {
-    sensor.on(sensor.SensorId.ROTATION_VECTOR, callback, { interval: intervalNs })
-  }
-
-  unsubscribeRotationVector(callback: (data: sensor.RotationVectorResponse) => void): void {
-    sensor.off(sensor.SensorId.ROTATION_VECTOR, callback)
-  }
-
-  subscribeOrientation(callback: (data: sensor.OrientationResponse) => void, intervalNs: number): void {
-    sensor.on(sensor.SensorId.ORIENTATION, callback, { interval: intervalNs })
-  }
-
-  unsubscribeOrientation(callback: (data: sensor.OrientationResponse) => void): void {
-    sensor.off(sensor.SensorId.ORIENTATION, callback)
-  }
-
-  subscribeGravity(callback: (data: sensor.GravityResponse) => void, intervalNs: number): void {
-    sensor.on(sensor.SensorId.GRAVITY, callback, { interval: intervalNs })
-  }
-
-  unsubscribeGravity(callback: (data: sensor.GravityResponse) => void): void {
-    sensor.off(sensor.SensorId.GRAVITY, callback)
-  }
-
-  subscribeMagneticField(callback: (data: sensor.MagneticFieldResponse) => void, intervalNs: number): void {
-    sensor.on(sensor.SensorId.MAGNETIC_FIELD, callback, { interval: intervalNs })
-  }
-
-  unsubscribeMagneticField(callback: (data: sensor.MagneticFieldResponse) => void): void {
-    sensor.off(sensor.SensorId.MAGNETIC_FIELD, callback)
-  }
-}
-
-// 宿主 → LocationPort 的具名适配器。承载 abilityAccessCtrl / geoLocationManager /
-// @ohos.data.preferences 三处 NAPI，使 LocationController 不 import NAPI。
-// UI 上下文工厂经 configure 惰性注入（适配器在字段初始化时构造，此时 getUIContext 尚不可用）。
-// 观测记录分享图适配器：picker/图片/二维码/快照/PNG 编码/文件清理都收在宿主侧。
-// ObservingListController / 面板只依赖 ObservingSharePort。
-class HostObservingSharePort implements ObservingSharePort {
-  private contextFactory: (() => common.UIAbilityContext) | null = null
-  private uiContextFactory: (() => UIContext) | null = null
-  private expandedFactory: (() => boolean) | null = null
-  private readonly mediaPort: MediaPort
-  private readonly platformPort: PlatformPort
-
-  constructor(mediaPort: MediaPort, platformPort: PlatformPort) {
-    this.mediaPort = mediaPort
-    this.platformPort = platformPort
-  }
-
-  configure(contextFactory: () => common.UIAbilityContext, uiContextFactory: () => UIContext,
-    expandedFactory: () => boolean): void {
-    this.contextFactory = contextFactory
-    this.uiContextFactory = uiContextFactory
-    this.expandedFactory = expandedFactory
-  }
-
-  private context(): common.UIAbilityContext {
-    const factory = this.contextFactory
-    if (factory === null) throw new Error('HostObservingSharePort not configured')
-    return factory()
-  }
-
-  cacheDir(): string {
-    return this.context().cacheDir
-  }
-
-  async resolveDetailAsset(relativePath: string): Promise<string> {
-    try {
-      const context = this.context()
-      const resolvedPath = await resolveStellariumDetailMediaAsset(context.getApplicationContext(), relativePath)
-      if (resolvedPath.length === 0) return ''
-      const absolute = context.getApplicationContext().filesDir + '/stellarium/' + resolvedPath
-      return this.fileExists(absolute) ? absolute : ''
-    } catch (_e) {
-      return ''
-    }
-  }
-
-  ensureDir(path: string): void {
-    try {
-      fileIo.mkdirSync(path, true)
-    } catch (_e) {
-      // 目录已存在。
-    }
-  }
-
-  fileSize(path: string): number {
-    try {
-      return fileIo.statSync(path).size
-    } catch (_e) {
-      return 0
-    }
-  }
-
-  // 分享缓存只保留最近 keepCount 个 UI 分享文件；CLI 固定路径不参与删除。
-  pruneShareCache(dir: string, keepPath: string, keepCount: number): void {
-    try {
-      const names = fileIo.listFileSync(dir)
-      const paths: string[] = []
-      const times: number[] = []
-      for (const name of names) {
-        if (!name.startsWith('observing-share-') || !name.endsWith('.png')) continue
-        const path = dir + '/' + name
-        if (path === keepPath) continue
-        try {
-          paths.push(path)
-          times.push(fileIo.statSync(path).mtime)
-        } catch (_e) {
-          // 文件在扫描期间被删除时跳过。
-        }
-      }
-      while (paths.length > keepCount) {
-        let oldest = 0
-        for (let i = 1; i < paths.length; i++) {
-          if (times[i] < times[oldest]) oldest = i
-        }
-        try {
-          fileIo.unlinkSync(paths[oldest])
-        } catch (_e) {
-          // 删除失败时仅放弃本次清理。
-        }
-        paths.splice(oldest, 1)
-        times.splice(oldest, 1)
-      }
-    } catch (_e) {
-      // 目录不存在或无权限时忽略。
-    }
-  }
-
-  async pickHeroImage(): Promise<string> {
-    try {
-      const context = this.context()
-      const picker = new photoAccessHelper.PhotoViewPicker()
-      const options = new photoAccessHelper.PhotoSelectOptions()
-      options.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE
-      options.maxSelectNumber = 1
-      const result = await picker.select(options)
-      if (result.photoUris.length === 0) return ''
-      const uri = result.photoUris[0]
-      const dir = context.filesDir + '/observing-hero'
-      try {
-        fileIo.mkdirSync(dir, true)
-      } catch (_e) {
-        // 目录已存在。
-      }
-      const lower = uri.toLowerCase()
-      const dot = lower.lastIndexOf('.')
-      let extension = 'jpg'
-      if (dot > 0) {
-        const candidate = lower.substring(dot + 1).replace(/[^a-z0-9]/g, '')
-        if (candidate.length > 0 && candidate.length <= 5) extension = candidate
-      }
-      const name = Date.now().toString(36) + Math.floor(Math.random() * 1679616).toString(36) + '.' + extension
-      const destination = dir + '/' + name
-      const sourceFile = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY)
-      try {
-        await fileIo.copyFile(sourceFile.fd, destination)
-      } finally {
-        fileIo.closeSync(sourceFile)
-      }
-      return destination
-    } catch (error) {
-      hilog.warn(0x0000, 'StellariumArkUI', '[observing-share] pick hero image failed: %{public}s', String(error))
-      return ''
-    }
-  }
-
-  async decodeImage(path: string, maxWidth: number, maxHeight: number): Promise<image.PixelMap> {
-    // 沙箱绝对路径不能直接传给 image.createImageSource（file:// URI 在真机上
-    // 解析失败）；用 fd 与详情卡同一解码路径（ObjectInspectorMediaController）。
-    const file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY)
-    const source = image.createImageSource(file.fd)
-    try {
-      return await this.pixelMapFromSource(source, maxWidth, maxHeight)
-    } finally {
-      try {
-        source.release()
-      } catch (_error) {
-        // 已释放。
-      }
-      try {
-        fileIo.closeSync(file)
-      } catch (_error) {
-        // 已关闭。
-      }
-    }
-  }
-
-  // 预渲染行星艺术图（calendar_*_detail）直接来自 app.media 资源，避免等距圆柱贴图
-  // 全出血裁成一条云带。资源名由 observingHeroPlanetArtName 纯函数给出。
-  async decodeMediaImage(resName: string, maxWidth: number, maxHeight: number): Promise<image.PixelMap> {
-    const bytes = await this.context().resourceManager.getMediaByName(resName)
-    const source = image.createImageSource(bytes.buffer as ArrayBuffer)
-    try {
-      return await this.pixelMapFromSource(source, maxWidth, maxHeight)
-    } finally {
-      try {
-        source.release()
-      } catch (_error) {
-        // 已释放。
-      }
-    }
-  }
-
-  // 同步取尺寸：异步 getImageInfo() 在个别真机/图片上可能长期不 settle，
-  // 分享管线宁可解码失败也不能卡死（外层有看门狗兜底）。
-  private async pixelMapFromSource(source: image.ImageSource, maxWidth: number,
-    maxHeight: number): Promise<image.PixelMap> {
-    const info = source.getImageInfoSync()
-    const width = info.size.width
-    const height = info.size.height
-    const scale = Math.min(1, Math.min(maxWidth / width, maxHeight / height))
-    const desiredWidth = Math.max(1, Math.round(width * scale))
-    const desiredHeight = Math.max(1, Math.round(height * scale))
-    return await source.createPixelMap({ desiredSize: { width: desiredWidth, height: desiredHeight } })
-  }
-
-  async generateQr(text: string, size: number): Promise<image.PixelMap> {
-    const rawSize = Math.max(256, size * 2)
-    const raw = await generateBarcode.createBarcode(text, {
-      scanType: scanCore.ScanType.QR_CODE,
-      width: rawSize,
-      height: rawSize,
-      margin: 1,
-      level: generateBarcode.ErrorCorrectionLevel.LEVEL_M,
-      // 6 位十六进制：真机上带 alpha 的 0xFFFFFFFF 会被忽略并留下透明背景，
-      // 导致静区被渲染成模块色/黑底，二维码与白底之间出现黑框。
-      backgroundColor: 0xFFFFFF,
-      pixelMapColor: 0x000000
-    })
-    return await this.normalizeQrToSymbol(raw, size)
-  }
-
-  // ScanKit 的位图在真机上可能是「蓝模块 + 黑色/透明背景」，直接伸缩会把黑底
-  // 一起留下，二维码在灰度相机里无法识别。这里读取原始像素，按模块色/alpha
-  // 找到符号包围盒，再重建一张纯黑模块 + 纯白底的新位图；留白交给卡片底板
-  // 统一控制（大码 14px / 小码 7px）。任何一步失败都退回原始位图。
-  private async normalizeQrToSymbol(raw: image.PixelMap, target: number): Promise<image.PixelMap> {
-    try {
-      const info = raw.getImageInfoSync()
-      const width = info.size.width
-      const height = info.size.height
-      if (width <= 0 || height <= 0) throw new Error('QR image has empty bounds')
-      if (info.pixelFormat !== image.PixelMapFormat.RGBA_8888 &&
-        info.pixelFormat !== image.PixelMapFormat.BGRA_8888) {
-        throw new Error('QR pixel format is not RGBA/BGRA')
-      }
-      const stride = info.stride > 0 ? info.stride : width * 4
-      const buffer = new ArrayBuffer(stride * height)
-      await raw.readPixelsToBuffer(buffer)
-      const bytes = new Uint8Array(buffer)
-      const bgra = info.pixelFormat === image.PixelMapFormat.BGRA_8888
-      const rOff = bgra ? 2 : 0
-      const bOff = bgra ? 0 : 2
-      const total = width * height
-      let transparent = 0
-      let blue = 0
-      for (let y = 0; y < height; y++) {
-        const row = y * stride
-        for (let x = 0; x < width; x++) {
-          const p = row + x * 4
-          if (bytes[p + 3] < 128) transparent++
-          const b = bytes[p + bOff]
-          if (b > 150 && b > bytes[p + rOff] + 60 && b > bytes[p + 1] + 40) blue++
-        }
-      }
-      const usesAlpha = transparent > total * 0.15
-      const hasBlue = blue > total * 0.05
-      const isModule = (p: number): boolean => {
-        if (usesAlpha) return bytes[p + 3] >= 128
-        if (hasBlue) {
-          const b = bytes[p + bOff]
-          return b > 150 && b > bytes[p + rOff] + 60 && b > bytes[p + 1] + 40
-        }
-        return bytes[p] < 128 && bytes[p + 1] < 128 && bytes[p + 2] < 128
-      }
-      let minX = width
-      let minY = height
-      let maxX = -1
-      let maxY = -1
-      for (let y = 0; y < height; y++) {
-        const row = y * stride
-        for (let x = 0; x < width; x++) {
-          if (!isModule(row + x * 4)) continue
-          if (x < minX) minX = x
-          if (y < minY) minY = y
-          if (x > maxX) maxX = x
-          if (y > maxY) maxY = y
-        }
-      }
-      if (maxX < minX || maxY < minY) throw new Error('QR symbol bounds not found')
-      // ScanKit may paint its quiet zone with the module color when the
-      // background option is ignored, leaving a solid foreground frame between
-      // the QR and the white tile. Strip full-module border rows/columns
-      // (two at a time to avoid eating a genuine QR edge row) so only the
-      // symbol remains; the white tile supplies the real quiet zone.
-      const rowFullModule = (y: number): boolean => {
-        const row = y * stride
-        for (let x = minX; x <= maxX; x++) {
-          if (!isModule(row + x * 4)) return false
-        }
-        return true
-      }
-      const colFullModule = (x: number): boolean => {
-        for (let y = minY; y <= maxY; y++) {
-          if (!isModule(y * stride + x * 4)) return false
-        }
-        return true
-      }
-      for (let pass = 0; pass < 8; pass++) {
-        let changed = false
-        while (minY + 1 < maxY && rowFullModule(minY) && rowFullModule(minY + 1)) {
-          minY++
-          changed = true
-        }
-        while (maxY > minY + 1 && rowFullModule(maxY) && rowFullModule(maxY - 1)) {
-          maxY--
-          changed = true
-        }
-        while (minX + 1 < maxX && colFullModule(minX) && colFullModule(minX + 1)) {
-          minX++
-          changed = true
-        }
-        while (maxX > minX + 1 && colFullModule(maxX) && colFullModule(maxX - 1)) {
-          maxX--
-          changed = true
-        }
-        if (!changed) break
-      }
-      const spanX = maxX - minX + 1
-      const spanY = maxY - minY + 1
-      if (spanX < width * 0.2 || spanY < height * 0.2) throw new Error('QR symbol bounds too small')
-      const side = Math.max(spanX, spanY)
-      let sx = Math.round((minX + maxX + 1) / 2 - side / 2)
-      let sy = Math.round((minY + maxY + 1) / 2 - side / 2)
-      let sw = side
-      let sh = side
-      if (sx < 0) { sw += sx; sx = 0 }
-      if (sy < 0) { sh += sy; sy = 0 }
-      if (sx + sw > width) sw = width - sx
-      if (sy + sh > height) sh = height - sy
-      if (sw < 2 || sh < 2) throw new Error('QR source crop too small')
-      // 按模块数烘焙 ≥4 模块静区（§16.2.2）。左上角定位图案是 7 模块实心 run，
-      // 用它估算模块数；估算失败按 v1（21 模块）保守留白。
-      let finderRun = 0
-      const finderRow = minY * stride
-      for (let x = minX; x <= maxX; x++) {
-        if (!isModule(finderRow + x * 4)) break
-        finderRun++
-      }
-      const quiet = qrQuietZonePx(Math.max(spanX, spanY), finderRun, target)
-      const inner = target - quiet * 2
-      if (inner <= 0) throw new Error('QR quiet zone leaves no symbol area')
-      const outBuffer = new ArrayBuffer(target * target * 4)
-      const out = new Uint8Array(outBuffer)
-      for (let y = 0; y < target; y++) {
-        for (let x = 0; x < target; x++) {
-          const o = (y * target + x) * 4
-          const inside = x >= quiet && y >= quiet && x < quiet + inner && y < quiet + inner
-          let dark = false
-          if (inside) {
-            const srcX = sx + Math.floor((x - quiet) * sw / inner)
-            const srcY = sy + Math.floor((y - quiet) * sh / inner)
-            dark = isModule(srcY * stride + srcX * 4)
-          }
-          // 近黑深蓝（SC_BG_TOP）与主题一致，亮度仍足够让相机按黑色二值化。
-          out[o] = dark ? 11 : 255
-          out[o + 1] = dark ? 18 : 255
-          out[o + 2] = dark ? 32 : 255
-          out[o + 3] = 255
-        }
-      }
-      const normalized = await image.createPixelMap(outBuffer, {
-        size: { width: target, height: target },
-        // 输入缓冲默认按 BGRA 解释；显式声明 RGBA，避免深蓝模块被读成棕红。
-        srcPixelFormat: image.PixelMapFormat.RGBA_8888,
-        pixelFormat: image.PixelMapFormat.RGBA_8888,
-        alphaType: image.AlphaType.OPAQUE,
-        editable: false
-      })
-      raw.release()
-      return normalized
-    } catch (error) {
-      try {
-        raw.release()
-      } catch (_e) {
-        // 已在其他路径释放。
-      }
-      hilog.warn(0x0000, 'StellariumArkUI', '[observing-share] QR normalize failed: %{public}s', String(error))
-      // 不回调原始位图：ScanKit 可能返回蓝模块+黑底，直接使用会得到无法扫描的黑框二维码。
-      // 交给调用方置 qrFailed，显示失败占位并引导 JSON 导出（§16.2.3）。
-      throw new Error('QR normalization failed: ' + String(error))
-    }
-  }
-
-  async captureCard(id: string): Promise<image.PixelMap> {
-    const factory = this.uiContextFactory
-    if (factory === null) throw new Error('HostObservingSharePort not configured')
-    return await factory().getComponentSnapshot().get(id, { waitUntilRenderFinished: true })
-  }
-
-  async packPng(pixelMap: image.PixelMap, path: string): Promise<void> {
-    const packer = image.createImagePacker()
-    const file = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY)
-    try {
-      await packer.packToFile(pixelMap, file.fd, { format: 'image/png', quality: 100 })
-    } finally {
-      fileIo.closeSync(file)
-      try {
-        await packer.release()
-      } catch (_error) {
-        // 已释放。
-      }
-    }
-  }
-
-  releasePixelMap(pixelMap: image.PixelMap | undefined): void {
-    if (pixelMap === undefined) return
-    try {
-      pixelMap.release()
-    } catch (_error) {
-      // 已释放。
-    }
-  }
-
-  sharePng(path: string, fileName: string, onDone: (ok: boolean) => void): void {
-    const expanded = this.expandedFactory !== null ? this.expandedFactory() : true
-    this.platformPort.shareFile(path, utd.UniformDataType.PNG, fileName,
-      I18n.t('obs_share_system_title'), 'obs-share', expanded, onDone)
-  }
-
-  savePngAs(path: string, fileName: string, onDone: (result: MediaSaveResult) => void): void {
-    this.mediaPort.saveFileAs(path, fileName, I18n.t('obs_save_png_filter'), onDone)
-  }
-
-  deleteFile(path: string): void {
-    this.mediaPort.deleteFile(path)
-  }
-
-  fileExists(path: string): boolean {
-    return this.mediaPort.fileExists(path)
-  }
-}
-
-class HostLocationPort implements LocationPort {
-  private contextFactory: (() => common.UIAbilityContext) | null = null
-  private locationWatchCallback: ((loc: geoLocationManager.Location) => void) | null = null
-
-  configure(contextFactory: () => common.UIAbilityContext): void {
-    this.contextFactory = contextFactory
-  }
-
-  private context(): common.UIAbilityContext {
-    const factory = this.contextFactory
-    if (factory === null) {
-      throw new Error('HostLocationPort not configured')
-    }
-    return factory()
-  }
-
-  hasPreciseLocationPermission(): boolean {
-    try {
-      const bundleInfo = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION)
-      const tokenId = bundleInfo.appInfo.accessTokenId
-      const atManager = abilityAccessCtrl.createAtManager()
-      const status = atManager.checkAccessTokenSync(tokenId, 'ohos.permission.LOCATION')
-      return status === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED
-    } catch (_err) {
-      return false
-    }
-  }
-
-  async requestLocationPermissions(): Promise<string> {
-    const context = this.context()
-    const atManager = abilityAccessCtrl.createAtManager()
-    const permissions: Array<Permissions> = [
-      'ohos.permission.APPROXIMATELY_LOCATION',
-      'ohos.permission.LOCATION'
-    ]
-    const permissionResult = await atManager.requestPermissionsFromUser(context, permissions)
-    const results = permissionResult.authResults
-    hilog.info(0x0000, 'StellariumArkUI', '[gps] permission results=%{public}s',
-      JSON.stringify(results))
-    // The second entry is precise LOCATION and is required for GNSS altitude.
-    if (results.length > 1 && results[1] === 0) return 'precise'
-    if (results.length > 0 && results[0] === 0) return 'approximate'
-    return 'denied'
-  }
-
-  async getCurrentLocation(): Promise<LocationFix> {
-    // Use the single-fix accuracy priority rather than the old
-    // DAILY_LIFE_SERVICE request: the low-power path may return a
-    // network-derived fix whose altitude is 0 or absent. GNSS is allowed to
-    // take a little longer here because the location panel waits explicitly.
-    const current = await geoLocationManager.getCurrentLocation({
-      locatingPriority: geoLocationManager.LocatingPriority.PRIORITY_ACCURACY,
-      locatingTimeoutMs: 10000,
-      needPoi: false
-    })
-    const altitude = Number.isFinite(current.altitude) ? current.altitude : 0
-    hilog.info(0x0000, 'StellariumArkUI',
-      '[gps] fix lat=%{public}s lon=%{public}s alt=%{public}s altAcc=%{public}s acc=%{public}s',
-      current.latitude.toString(), current.longitude.toString(), altitude.toString(),
-      current.altitudeAccuracy === undefined ? 'unknown' : current.altitudeAccuracy.toString(),
-      current.accuracy.toString())
-    return {
-      latitude: current.latitude,
-      longitude: current.longitude,
-      altitude,
-      accuracy: current.accuracy,
-      altitudeAccuracy: current.altitudeAccuracy
-    }
-  }
-
-  async getQuickCurrentLocation(): Promise<LocationFix> {
-    const current = await geoLocationManager.getCurrentLocation({
-      locatingPriority: geoLocationManager.LocatingPriority.PRIORITY_LOCATING_SPEED,
-      locatingTimeoutMs: 4000,
-      needPoi: false
-    })
-    const altitude = Number.isFinite(current.altitude) ? current.altitude : 0
-    hilog.info(0x0000, 'StellariumArkUI',
-      '[gps] quick-fix lat=%{public}s lon=%{public}s alt=%{public}s altAcc=%{public}s acc=%{public}s',
-      current.latitude.toString(), current.longitude.toString(), altitude.toString(),
-      current.altitudeAccuracy === undefined ? 'unknown' : current.altitudeAccuracy.toString(),
-      current.accuracy.toString())
-    return {
-      latitude: current.latitude,
-      longitude: current.longitude,
-      altitude,
-      accuracy: current.accuracy,
-      altitudeAccuracy: current.altitudeAccuracy
-    }
-  }
-
-  startLocationWatch(minDistanceMeters: number, minIntervalSec: number, onFix: (fix: LocationFix) => void): void {
-    this.stopLocationWatch()
-    const request: geoLocationManager.LocationRequest = {
-      priority: geoLocationManager.LocationRequestPriority.LOW_POWER,
-      scenario: geoLocationManager.LocationRequestScenario.DAILY_LIFE_SERVICE,
-      timeInterval: Math.max(60, Math.round(minIntervalSec)),
-      distanceInterval: Math.max(500, Math.round(minDistanceMeters)),
-      maxAccuracy: 0
-    }
-    const cb = (loc: geoLocationManager.Location): void => {
-      const altitude = Number.isFinite(loc.altitude) ? loc.altitude : 0
-      onFix({
-        latitude: loc.latitude,
-        longitude: loc.longitude,
-        altitude,
-        accuracy: loc.accuracy,
-        altitudeAccuracy: loc.altitudeAccuracy
-      })
-    }
-    try {
-      geoLocationManager.on('locationChange', request, cb)
-      this.locationWatchCallback = cb
-    } catch (err) {
-      hilog.warn(0x0000, 'StellariumArkUI', '[gps] startLocationWatch failed: %{public}s', JSON.stringify(err))
-    }
-  }
-
-  stopLocationWatch(): void {
-    if (this.locationWatchCallback === null) return
-    const cb = this.locationWatchCallback
-    this.locationWatchCallback = null
-    try {
-      geoLocationManager.off('locationChange', cb)
-    } catch (_err) {
-      // Ignore already-unregistered errors.
-    }
-  }
-
-  // 系统位置服务逆地理编码（仅观测记录地点快照使用）：返回县一级行政区名。
-  // getAddressesFromLocation 的联网由系统位置服务代理，应用侧无需 INTERNET 权限；
-  // 设备离线、Geocoder 不可用或调用失败时静默返回空串，由调用方回退本地城市库。
-  async reverseGeocodeCountyName(latitude: number, longitude: number): Promise<string> {
-    try {
-      if (!geoLocationManager.isGeocoderAvailable()) return ''
-      // 逆地理编码由系统位置服务代理网络查询；GPS 首次分享时服务可能长时间不 settle。
-      // 4s 超时后按失败处理，由调用方回退本地城市库（§16.2.1）。
-      let timedOut = false
-      const timeout = new Promise<geoLocationManager.GeoAddress[]>((resolve) => {
-        setTimeout(() => {
-          timedOut = true
-          resolve([])
-        }, 4000)
-      })
-      const addresses = await Promise.race([
-        geoLocationManager.getAddressesFromLocation({
-          latitude: latitude,
-          longitude: longitude,
-          maxItems: 1,
-          locale: I18n.isChineseLanguage() ? 'zh' : 'en'
-        }),
-        timeout
-      ])
-      if (timedOut) {
-        hilog.warn(0x0000, 'StellariumArkUI', '[observing] county geocode timed out after 4000ms')
-        return ''
-      }
-      if (addresses.length === 0) return ''
-      const first = addresses[0]
-      const county = first.subLocality !== undefined && first.subLocality !== null ? first.subLocality.trim() : ''
-      if (county.length > 0) return county
-      const locality = first.locality !== undefined && first.locality !== null ? first.locality.trim() : ''
-      return locality
-    } catch (err) {
-      hilog.warn(0x0000, 'StellariumArkUI', '[observing] county geocode failed: %{public}s', JSON.stringify(err))
-      return ''
-    }
-  }
-
-  // GPS is WGS84; Map Kit reverse geocoding expects the map (GCJ02) coordinate
-  // in the mainland. Rectify first, then take only the smallest admin division.
-  async reverseGeocodePlaceName(latitude: number, longitude: number): Promise<string> {
-    try {
-      let mapPoint: mapCommon.LatLng = { latitude: latitude, longitude: longitude }
-      try {
-        const points = await map.rectifyCoordinate(this.context(), [{
-          coordinateType: mapCommon.CoordinateType.WGS84,
-          location: mapPoint
-        }])
-        if (points && points.length > 0) mapPoint = points[0].location
-      } catch (_error) {
-        // Overseas points are already WGS84-compatible; keep the raw point.
-      }
-      const reverse = await site.reverseGeocode({
-        location: mapPoint,
-        radius: 1000,
-        language: I18n.isChineseLanguage() ? 'zh' : 'en'
-      })
-      return smallestAdminDivision(reverse.addressComponent)
-    } catch (_error) {
-      hilog.warn(0x0000, 'StellariumArkUI', '[gps] reverse geocode failed')
-      return ''
-    }
-  }
-
-  async readObserverLocation(): Promise<string> {
-    try {
-      const store = await preferences.getPreferences(this.context(), LOCATION_STORE)
-      return (await store.get('location', '')) as string
-    } catch (e) {
-      return ''
-    }
-  }
-
-  async writeObserverLocation(json: string): Promise<void> {
-    try {
-      const store = await preferences.getPreferences(this.context(), LOCATION_STORE)
-      await store.put('location', json)
-      await store.flush()
-    } catch (e) {
-      hilog.warn(0xD002, 'Stellarium', 'save observer location failed: %{public}s', String(e))
-    }
-  }
-
-  async readSavedLocations(): Promise<string> {
-    try {
-      const store = await preferences.getPreferences(this.context(), LOCATION_STORE)
-      return (await store.get('savedLocations', '')) as string
-    } catch (e) {
-      hilog.warn(0xD002, 'Stellarium', 'read saved locations failed: %{public}s', String(e))
-      return ''
-    }
-  }
-
-  async writeSavedLocations(json: string): Promise<void> {
-    try {
-      const store = await preferences.getPreferences(this.context(), LOCATION_STORE)
-      await store.put('savedLocations', json)
-      await store.flush()
-    } catch (e) {
-      hilog.warn(0xD002, 'Stellarium', 'save saved locations failed: %{public}s', String(e))
-    }
-  }
-}
-
-// 宿主 → SettingsPersistencePort 的具名适配器：承载 @ohos.data.preferences，
-// 使 SettingsRepository 不 import NAPI。store 名与 key 由 SettingsRepository 定义。
-class HostSettingsPort implements SettingsPersistencePort {
-  private contextFactory: (() => common.UIAbilityContext) | null = null
-
-  configure(contextFactory: () => common.UIAbilityContext): void {
-    this.contextFactory = contextFactory
-  }
-
-  private context(): common.UIAbilityContext {
-    const factory = this.contextFactory
-    if (factory === null) {
-      throw new Error('HostSettingsPort not configured')
-    }
-    return factory()
-  }
-
-  async read(): Promise<string | null> {
-    try {
-      const store = await preferences.getPreferences(this.context(), UI_SETTINGS_STORE)
-      const value = await store.get(UI_SETTINGS_KEY, '')
-      return typeof value === 'string' && value.length > 0 ? value : null
-    } catch (error) {
-      hilog.warn(0x0000, 'StellariumArkUI', '[settings] read failed')
-      return null
-    }
-  }
-
-  async write(json: string): Promise<boolean> {
-    try {
-      const store = await preferences.getPreferences(this.context(), UI_SETTINGS_STORE)
-      await store.put(UI_SETTINGS_KEY, json)
-      await store.flush()
-      return true
-    } catch (error) {
-      hilog.warn(0x0000, 'StellariumArkUI', '[settings] write failed')
-      return false
-    }
-  }
-
-  async clear(): Promise<boolean> {
-    try {
-      const store = await preferences.getPreferences(this.context(), UI_SETTINGS_STORE)
-      await store.delete(UI_SETTINGS_KEY)
-      await store.flush()
-      return true
-    } catch (error) {
-      hilog.warn(0x0000, 'StellariumArkUI', '[settings] clear failed')
-      return false
-    }
-  }
 }
 
 @Component
@@ -1796,8 +439,7 @@ export struct WindowNativeNode {
   // 快速面板「红光手电」：全屏纯红叠层 + 可调应用窗口亮度 + 常亮。
   @State private redLightOn: boolean = false
   @State private redLightBrightness: number = 1.0
-  private redLightWindowChain: Promise<void> = Promise.resolve()
-  private redLightBrightnessTimer: number = -1
+  private redLightControllerImpl: RedLightController | null = null
   @State private landingBannerVisible: boolean = false
   // 日食/月食沙盘地图临时试看位置状态（不覆写持久化常用观测点，不触发云端推送位置同步，一键还原）
   @State private eclipsePreviewActive: boolean = false
@@ -1919,17 +561,16 @@ export struct WindowNativeNode {
   @State private skyHoverPeekMeta: string = ''
   @State private skyHoverPeekX: number = 0
   @State private skyHoverPeekY: number = 0
-  private skyHoverTimer: number = -1
-  private skyHoverRefreshTimer: number = -1
-  private skyHoverProbeInFlight: boolean = false
-  private skyHoverReqSeq: number = 0
-  private skyHoverAnchorX: number = -1000
-  private skyHoverAnchorY: number = -1000
+  private skyHoverControllerImpl: SkyHoverController | null = null
   // 位置域端口适配器（aboutToAppear 里 configure UI 上下文）。
   private hostLocationPort: HostLocationPort = new HostLocationPort()
+  private hostLocationSharePort: HostLocationSharePort = new HostLocationSharePort()
+  private locationShareControllerImpl: LocationShareController | null = null
   private hostObservingSharePort: HostObservingSharePort =
     new HostObservingSharePort(this.hostMediaPort, this.hostPlatformPort)
   private observingProximityShare: ObservingProximityShare = new ObservingProximityShare()
+  private hostObservingImportPort: HostObservingImportPort =
+    new HostObservingImportPort(this.hostMediaPort)
   @State private observingShareCard: ObservingShareCardModel = new ObservingShareCardModel()
   // 隐藏分享卡仅在渲染期间挂载，避免常驻布局/合成开销（§16.2.9）。
   @State private observingShareCardMounted: boolean = false
@@ -2036,6 +677,8 @@ export struct WindowNativeNode {
   @State private panelTouching: boolean = false
   // 全屏地图是页面级覆盖层；放在宿主根 Stack 才能盖住浮动面板和 Dock。
   @State private locationMapFullscreen: boolean = false
+  // 本次全屏地图会话是否至少选过一个点；关闭时才补一次文化建议。
+  private locationMapPickDirty: boolean = false
   // 「地图与导航」选择地图应用的大弹窗（仿系统选择导航方式面板）。
   @State private mapActionPickerOpen: boolean = false
   @State private mapActionName: string = ''
@@ -2046,8 +689,6 @@ export struct WindowNativeNode {
   @State private skyCultureSuggestId: string = ''
   @State private skyCultureSuggestName: string = ''
   @State private skyCultureSuggestReason: string = ''
-  private skyCultureSuggestTimer: number = 0
-  private lastSuggestedEraYear: number = new Date().getFullYear()
   // 平板/展开布局的快捷面板同样可上拉展开，底部与 Dock 对齐。
   @State private expandedPanelDragOffsetY: number = 0
   // 时间面板“时间轮 + 倒带/实时”两块的自然高度（vp），用于平板紧凑高度。
@@ -2193,6 +834,7 @@ export struct WindowNativeNode {
   @State private hapticIntensity: number = DEFAULT_HAPTIC_INTENSITY
   @State private calendarStore: AstronomyCalendarStore = new AstronomyCalendarStore()
   private calendarController: AstronomyCalendarController | undefined = undefined
+  private calendarLandingControllerImpl: CalendarLandingController | undefined = undefined
   private pendingCalendarEvent: string = ''
   // The gyro control itself becomes a live compass while it is enabled.
   @State private currentFovText: string = '--'
@@ -2243,6 +885,7 @@ export struct WindowNativeNode {
   // 各簇的非面板字段（scenery3dCurrentId、catalogHealthLoaded、catalogManifestPresent）由宿主持有。
   @State private sceneryStore: SceneryStore = new SceneryStore()
   @State private catalogStore: CatalogStore = new CatalogStore()
+  private starCatalogControllerImpl: StarCatalogController | undefined = undefined
   @State private meteorStore: MeteorStore = new MeteorStore()
   @State private commandStore: CommandStore = new CommandStore()
   @State private catalogHealthLoaded: boolean = false
@@ -2368,7 +1011,7 @@ export struct WindowNativeNode {
       this.polarScopeCtl().syncPolarScopeTimer()
       this.astroCalcCtl().syncAstroCalcContextTimer()
       this.telescopeCtl().syncTelescopeLivePosition()
-      this.catalogStore.resumePollingIfNeeded()
+      this.starCatalogCtl().resumePollingIfNeeded()
       return
     }
 
@@ -2377,7 +1020,7 @@ export struct WindowNativeNode {
     if (this.locationControllerImpl !== null) {
       this.locationControllerImpl.onApplicationForegroundChanged(false)
     }
-    this.catalogStore.stopPolling()
+    this.starCatalogCtl().stopPolling()
     this.foregroundRefreshPaused = this.timeCtl().hasPanelTimer() || this.detailRefreshCtl().hasDetailTimer()
     this.timeCtl().stopPanelTimers()
     this.viewCoordinateCtl().stopViewCoordinateTimer()
@@ -2673,6 +1316,7 @@ export struct WindowNativeNode {
     )
     // 配置位置端口适配器（权限/定位/preferences NAPI 在此收口）。
     this.hostLocationPort.configure((): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext)
+    this.hostLocationSharePort.configure((): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext)
     this.hostObservingSharePort.configure(
       (): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext,
       (): UIContext => this.getUIContext(),
@@ -2686,6 +1330,8 @@ export struct WindowNativeNode {
         this.flashHint(I18n.format(key, [payload.leadName]))
       }
     )
+    this.hostObservingImportPort.configure(
+      (): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext)
     // 配置统一设置持久化端口，并异步加载上次保存的 UI 偏好（引擎权威项不在此列）。
     this.hostSettingsPort.configure((): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext)
     this.settingsRepository.attachPort(this.hostSettingsPort)
@@ -2754,29 +1400,8 @@ export struct WindowNativeNode {
       refreshState: (): void => { this.refreshState() }
     })
     this.layerPresetStore.load()
-    // 星表下载域复用同一 HostCommandPort 实例。其消费方（CatalogsPanel）为
-    // @ObjectLink，字段赋值即刷新，该域无 publish* 发布点，故 onChanged 传空实现。
-    this.catalogStore.attachPort(hostPort, () => {})
-    // 代际 languageRefreshSerial（起单一持有者为 LanguageStore）、读写 SearchStore 的
-    // pendingPluginCatalogId / searchCategory / categoryModuleId，并调用搜索域动作 loadCategoryObjects
-    //（起为 SearchStore 方法）与 CLI 发布点 publishSearchBrowserState —— 全部经
-    // CatalogHostHooks 具名注入。
-    this.catalogStore.attachHooks({
-      languageSerial: (): number => this.languageStore.languageRefreshSerial,
-      // download 启动/轮询的 UI 提示经 CatalogHostHooks.flashHint 注入。
-      flashHint: (text: ResourceStr): void => { this.flashHint(text) },
-      pendingPluginCatalogId: (): string => this.searchStore.pendingPluginCatalogId,
-      clearPendingPluginCatalogId: (): void => { this.searchStore.pendingPluginCatalogId = '' },
-      searchCategory: (): string => this.searchStore.searchCategory,
-      categoryModuleId: (): string => this.searchStore.categoryModuleId,
-      loadCategoryObjects: (category: string, moduleIdOverride: string): void => { this.searchStore.loadCategoryObjects(category, moduleIdOverride) },
-      publishSearchBrowserState: (): void => { this.publishSearchBrowserState() },
-      // 「跨域共用」标志（catalogHealthLoaded / catalogManifestPresent）仍由宿主持有、经 setter 注入，
-      // satelliteCatalogHealth 归属 SatelliteStore 亦经 setter 注入（store 不 import 他 store）。
-      setCatalogHealthLoaded: (loaded: boolean): void => { this.catalogHealthLoaded = loaded },
-      setCatalogManifestPresent: (present: boolean): void => { this.catalogManifestPresent = present },
-      setSatelliteCatalogHealth: (health: CatalogHealthEntry): void => { this.satelliteStore.satelliteCatalogHealth = health }
-    })
+    // 星表域复用同一 HostCommandPort 实例；控制器持有桥、600ms 轮询与请求序号。
+    this.starCatalogCtl()
     // 登记的「引擎自用 / 已登记约定」字段 scenery3dCurrentId 仍由宿主持有，加载器经
     // SceneryHostHooks.setScenery3dCurrentId 注入（宿主保留字段本身）。
     this.sceneryStore.attachPort(hostPort)
@@ -2826,7 +1451,6 @@ export struct WindowNativeNode {
     // 导览域的引擎/定时器/桥在 GuideController；跨域/UI/引擎动作经
     // guideCtl() 的具名 hooks 注入（state/GuideStore 为纯状态）。
     this.guideCtl()
-    this.skyCultureSettingsStore.attachPort(hostPort, () => {})
     this.objectDetailStore.attachPort(hostPort, () => {})
     this.objectDetailStore.attachHooks({
       requestSatellitePasses: (expectedName: string): void => { this.requestSatellitePasses(expectedName) }
@@ -2859,11 +1483,6 @@ export struct WindowNativeNode {
     // 渐进字段）仍由宿主持有、登记 B3，只经 hooks 注入调用；skyCultureActiveColorTarget /
     // drawSkyCultureTerritoryMap / skyCultureCurrentId / applySkyCultureMakerDraft / ensurePluginLoaded /
     // skyCultureMakerDraftFromResponse 同经具名 hooks 注入（store 不 import 桥/UI/他 store）。
-    this.skyCultureSettingsStore.attachHooks({
-      skyCultureActiveColorTarget: (): string => this.skyCultureActiveColorTarget(),
-      drawSkyCultureTerritoryMap: (): void => { this.drawSkyCultureTerritoryMap() },
-      skyCultureCurrentId: (): string => this.skyCultureViewStore.currentSkyCultureId
-    })
     this.skyCultureViewStore.attachPort(hostPort, () => {})
     this.skyCultureViewStore.attachHooks({
       invalidateSkyCultureDetails: (): void => { ++this.skyCultureDetailsRequestId },
@@ -3087,141 +1706,7 @@ export struct WindowNativeNode {
         return
       }
       const response = event['response'] as StellariumBridgeResponse
-      if (commandName === 'setOcularsTab') {
-        const tab = Number(String(event['payload'] ?? '').trim())
-        if (!this.panelVisible || this.activePanel !== 'oculars') this.openPanelFromCli('oculars')
-        this.telescopeStore.ocularPanelTab = tab
-        return
-      }
-      if (commandName === 'openOcularEquipmentEditor') {
-        const parts = String(event['payload'] ?? '').trim().split('|')
-        const kind = parts[0]
-        const index = parts.length > 1 ? Number(parts[1]) : -1
-        this.ocularEditorRequest = kind + '|' + index.toString() + '|' +
-          (++this.ocularEditorRequestSeq).toString()
-        if (!this.panelVisible || this.activePanel !== 'oculars') this.openPanelFromCli('oculars')
-        return
-      }
-      if (commandName === 'closeOcularEquipmentEditor') {
-        this.ocularEditorRequest = 'close|0|' + (++this.ocularEditorRequestSeq).toString()
-        return
-      }
-      if (commandName === 'setObservingTab') {
-        const tab = String(event['payload'] ?? '').trim()
-        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
-        this.obsListStore.setActiveTab(tab)
-        return
-      }
-      if (commandName === 'setObservingTargetObserved') {
-        const payload = String(event['payload'] ?? '').trim()
-        const separator = payload.lastIndexOf('|')
-        if (separator <= 0) return
-        const key = payload.substring(0, separator).trim()
-        const value = payload.substring(separator + 1).trim()
-        let observed = true
-        let timestamp = -1
-        if (value === '0') {
-          observed = false
-        } else if (value !== '1') {
-          const parsed = Number(value)
-          if (!Number.isFinite(parsed) || parsed <= 0) return
-          timestamp = Math.floor(parsed)
-        }
-        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
-        this.markObservingTargetObserved(key, observed, timestamp)
-        return
-      }
-      if (commandName === 'setObservingNotes') {
-        const payload = String(event['payload'] ?? '').trim()
-        let key = ''
-        let notes = ''
-        if (payload.startsWith('{')) {
-          try {
-            const parsed = JSON.parse(payload) as Record<string, Object>
-            key = parsed['key'] !== undefined && parsed['key'] !== null ? String(parsed['key']).trim() : ''
-            notes = parsed['notes'] !== undefined && parsed['notes'] !== null ? String(parsed['notes']) : ''
-          } catch (_e) {
-            return
-          }
-        } else {
-          const separator = payload.indexOf('|')
-          if (separator <= 0) return
-          key = payload.substring(0, separator).trim()
-          notes = payload.substring(separator + 1)
-        }
-        if (key.length === 0) return
-        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
-        this.obsListStore.setNotes(key, notes.trim())
-        return
-      }
-      if (commandName === 'clearObservingTimestamps') {
-        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
-        this.clearObservingTimestamps()
-        return
-      }
-      if (commandName === 'addObservingCustomTarget') {
-        const parts = String(event['payload'] ?? '').split('|')
-        if (parts.length < 3 || parts.length > 4) return
-        const name = parts[0].trim()
-        if (name.length === 0) return
-        const input: ObservingCustomTargetInput = {
-          name: name,
-          raText: parts[1],
-          decText: parts[2],
-          mode: parts.length > 3 ? parts[3].trim() : 'j2000',
-          notes: '',
-          centerAfter: false,
-          overrideKey: ''
-        }
-        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
-        this.submitObservingCustomTarget(input, (ok: boolean, errorCode: string) => {
-          if (!ok) {
-            this.flashHint(errorCode === 'convert' ? I18n.t('obs_convert_unavailable')
-              : (errorCode === 'dec' ? I18n.t('obs_custom_bad_dec') : I18n.t('obs_custom_bad_ra')))
-          }
-        })
-        return
-      }
-      if (commandName === 'exportObservingJson') {
-        this.resolveObservingLocation((location: ObservingLocationSnapshot) => {
-          const now = new Date()
-          const json = buildObservingExportJson(this.obsListStore.records, this.obsListStore.heroKey, location, now,
-            I18n.t('obs_copied_title'))
-          try {
-            const path = this.writeObservingExportCache(json)
-            const bytes = fileIo.statSync(path).size
-            AppStorage.setOrCreate('stellariumObservingExportState', JSON.stringify({
-              ok: true, requestId: requestId, path: path, bytes: bytes
-            }))
-          } catch (e) {
-            AppStorage.setOrCreate('stellariumObservingExportState', JSON.stringify({
-              ok: false, requestId: requestId, error: String(e)
-            }))
-          }
-        })
-        return
-      }
-      if (commandName === 'exportObservingShareCard') {
-        this.renderObservingShareCard(true, true, requestId)
-        return
-      }
-      if (commandName === 'setObservingHero') {
-        const key = String(event['payload'] ?? '').trim()
-        if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
-        this.obsListStore.setHeroKey(key)
-        return
-      }
-      if (commandName === 'setOcularsScroll') {
-        const value = Number(String(event['payload'] ?? '').trim())
-        if (!this.panelVisible || this.activePanel !== 'oculars') this.openPanelFromCli('oculars')
-        this.ocularsScrollRequest = value.toString() + '|' + (++this.ocularsScrollRequestSeq).toString()
-        return
-      }
-      if ((commandName === 'addOcularEquipment' || commandName === 'updateOcularEquipment' ||
-        commandName === 'deleteOcularEquipment' || commandName === 'moveOcularEquipment' ||
-        commandName === 'importOcularEquipment' || commandName === 'setTelradFov' ||
-        commandName === 'setOcularSetting' || commandName === 'selectOcularInstrument') && response.ok === true) {
-        this.telescopeStore.loadOculars(false)
+      if (this.ocularCtl().handleUiCommand(commandName, String(event['payload'] ?? ''), response.ok === true)) {
         return
       }
       if (commandName === 'setUiLayoutMode') {
@@ -3265,6 +1750,18 @@ export struct WindowNativeNode {
       }
       if (commandName === 'refreshSatelliteCatalog' || commandName === 'importSatelliteTle') {
         this.satelliteStore.loadSatellites(true, true)
+      }
+      if (commandName === 'applyObserverLocation') {
+        // UI 命令：name|lat|lon|alt；经 LocationController 同步面板状态与持久化位置。
+        const parts = String(event['payload'] ?? '').split('|')
+        if (parts.length < 4) return
+        const latitude = Number(parts[1])
+        const longitude = Number(parts[2])
+        const altitude = Number(parts[3])
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !Number.isFinite(altitude)) return
+        const name = parts[0].trim().length > 0 ? parts[0].trim() : I18n.t('m_current_location')
+        this.locationCtl().setLocation(name, latitude, longitude, altitude, 'Earth')
+        return
       }
       if (commandName === 'setLocationMapProvider') {
         this.locationCtl().setLocationMapProvider(String(event['payload'] ?? '').trim())
@@ -3603,23 +2100,9 @@ export struct WindowNativeNode {
 
   // 启动期自动定位（只触发一次）。GPS 可用时更新为真实位置，不可用时回退到已保存/默认位置。
   aboutToDisappear(): void {
-    if (this.redLightOn) {
-      this.redLightOn = false
-      void this.applyRedLightWindow(false)
-    }
-    if (this.redLightBrightnessTimer >= 0) {
-      clearTimeout(this.redLightBrightnessTimer)
-      this.redLightBrightnessTimer = -1
-    }
-    if (this.quickWheelResetTimer >= 0) {
-      clearTimeout(this.quickWheelResetTimer)
-      this.quickWheelResetTimer = -1
-    }
-    if (this.skyHoverTimer >= 0) {
-      clearTimeout(this.skyHoverTimer)
-      this.skyHoverTimer = -1
-    }
-    this.stopSkyHoverRefresh()
+    this.redLightCtl().dispose()
+    this.quickPanelCtl().cancelPending()
+    this.skyHoverCtl().cancelPending()
     this.stopStartupChoreographyTimer()
     if (this.sharedLocationRetryTimer >= 0) {
       clearTimeout(this.sharedLocationRetryTimer)
@@ -3684,7 +2167,7 @@ export struct WindowNativeNode {
     this.astroCalcCtl().stopAstroCalcContextTimer()
     this.telescopeCtl().stopTelescopeLivePosition(false)
     this.scriptPlaybackCtl().stopScriptStatusPolling()
-    this.catalogStore.stopPolling()
+    this.starCatalogCtl().stopPolling()
     this.recordingCtl().stop()
     this.unregisterFoldListeners()
     this.unsubscribeApplicationLifecycle()
@@ -4244,6 +2727,31 @@ export struct WindowNativeNode {
     })
   }
 
+  // 星表下载/轮询/导入/卸载与三类 loader 归控制器；宿主提供搜索域/健康标志 hook。
+  private starCatalogCtl(): StarCatalogController {
+    if (this.starCatalogControllerImpl === undefined) {
+      const hooks: StarCatalogHostHooks = {
+        languageSerial: (): number => this.languageStore.languageRefreshSerial,
+        flashHint: (text: ResourceStr): void => { this.flashHint(text) },
+        pendingPluginCatalogId: (): string => this.searchStore.pendingPluginCatalogId,
+        clearPendingPluginCatalogId: (): void => { this.searchStore.pendingPluginCatalogId = '' },
+        searchCategory: (): string => this.searchStore.searchCategory,
+        categoryModuleId: (): string => this.searchStore.categoryModuleId,
+        loadCategoryObjects: (category: string, moduleIdOverride: string): void => {
+          this.searchStore.loadCategoryObjects(category, moduleIdOverride)
+        },
+        publishSearchBrowserState: (): void => { this.publishSearchBrowserState() },
+        setCatalogHealthLoaded: (loaded: boolean): void => { this.catalogHealthLoaded = loaded },
+        setCatalogManifestPresent: (present: boolean): void => { this.catalogManifestPresent = present },
+        setSatelliteCatalogHealth: (health: CatalogHealthEntry): void => {
+          this.satelliteStore.satelliteCatalogHealth = health
+        }
+      }
+      this.starCatalogControllerImpl = new StarCatalogController(this.commandPort(), this.catalogStore, hooks)
+    }
+    return this.starCatalogControllerImpl
+  }
+
   private calendarCtl(): AstronomyCalendarController {
     const dir = this.stellariumFilesDir()
     if (dir.length > 0) {
@@ -4458,6 +2966,117 @@ export struct WindowNativeNode {
       this.calendarController.setLanguage(I18n.getLanguage())
     }
     return this.calendarController
+  }
+
+  // 天象卡片/通知的星图落地分支：控制器负责选星、居中、时间校验与实时卫星窗口，
+  // 宿主只提供面板、横幅、陀螺仪、存储写回等 UI/桥动作。
+  private calendarLandingCtl(): CalendarLandingController {
+    if (this.calendarLandingControllerImpl === undefined) {
+      const hooks: CalendarLandingHostHooks = {
+        clearRoute: (): void => { this.clearConsumedCardRoute() },
+        closePanelsAndShowSky: (): void => { this.setPanel('', true, true) },
+        setPendingCalendarEvent: (json: string): void => { this.pendingCalendarEvent = json },
+        openPanel: (panel: string): void => { this.openPanelFromCli(panel) },
+        refreshState: (): void => { this.refreshState() },
+        flashHint: (text: ResourceStr): void => {
+          if (this.flashHint !== undefined) this.flashHint(text)
+        },
+        dismissLandingBanner: (): void => {
+          if (this.dismissLandingBanner !== undefined) this.dismissLandingBanner()
+        },
+        setConfigTab: (tab: number): void => { this.configTab = tab },
+        setSatelliteHints: (): void => { this.satelliteCtl().setSatelliteFlag('hints', true) },
+        satelliteOrbitLines: (): boolean =>
+          this.satelliteStore !== undefined && this.satelliteStore.satOrbitLines,
+        enableSatelliteOrbitLines: (): void => { this.satelliteCtl().setSatelliteFlag('orbitLines', true) },
+        auroraEnabled: (): boolean => this.layerStore.auroraEnabled,
+        enableAurora: (): void => {
+          this.layerStore.auroraEnabled = true
+          this.commandPort().fire('setSkyDisplaySetting', 'auroraEnabled|1')
+        },
+        applySelectedObject: (response: StellariumBridgeResponse): void => {
+          this.applySelectedObject(response, false, '', true)
+        },
+        toggleGyroscope: (enabled: boolean): void => { this.gyroCtl().toggleGyroscope(enabled) },
+        gyroscopeEnabled: (): boolean =>
+          this.gyroStore !== undefined && this.gyroStore.gyroscopeEnabled === true,
+        setLandingBannerTitle: (title: string): void => { this.landingBannerTitle = title },
+        observerPlanet: (): string =>
+          this.sessionToolStore !== undefined ? (this.sessionToolStore.observerPlanet?.trim() || 'Earth') : 'Earth',
+        setObserverPlanet: (name: string, after: () => void): void => {
+          this.callInteractive('setObserverPlanet', name, () => {
+            if (this.sessionToolStore !== undefined) this.sessionToolStore.observerPlanet = name
+            after()
+          })
+        },
+        calendarShowMonth: (): void => { this.calendarCtl().showMonthEvents() },
+        calendarLoadMonth: (year: number, month: number): void => {
+          this.calendarCtl().loadMonth(year, month)
+        },
+        setCalendarActionMessage: (message: string): void => {
+          this.calendarStore.actionMessage = message
+        },
+        applyCalendarCategory: (category: string): void => {
+          this.calendarStore.selectedCategories = [category]
+          this.calendarStore.highlightOnly = false
+          this.calendarStore.searchQuery = ''
+          this.calendarStore.filterRevision += 1
+        },
+        syncRemoteCalendarFeed: (force: boolean): void => { this.syncRemoteCalendarFeed(force) },
+        prepareAstroRoute: (tab: number, posMode: number): void => {
+          const targetGroup = (tab === 0 || tab === 1 || tab === 6) ? 1 : ((tab === 3 || tab === 7 || tab === 8) ? 2 : 0)
+          if (Number.isInteger(posMode) && posMode >= 0 && posMode <= 2) {
+            this.astroStore.positionMode = posMode
+          }
+          if (Number.isInteger(tab) && tab >= 0 && tab <= 9) {
+            this.astroStore.astroTab = tab
+            this.astroStore.astroGroup = targetGroup
+          }
+        },
+        applyAstroRoute: (tab: number, posMode: number): void => {
+          const targetGroup = (tab === 0 || tab === 1 || tab === 6) ? 1 : ((tab === 3 || tab === 7 || tab === 8) ? 2 : 0)
+          if (Number.isInteger(posMode) && posMode >= 0 && posMode <= 2) {
+            this.astroStore.positionMode = posMode
+          }
+          if (Number.isInteger(tab) && tab >= 0 && tab <= 9) {
+            this.astroStore.astroTab = tab
+            this.astroStore.astroGroup = targetGroup
+            this.astroCalcCtl().selectAstroTab(tab)
+          }
+          if (posMode === 1) {
+            this.astroCalcCtl().loadHeliocentricPositions()
+          }
+        },
+        animateAstro: (targetJd: number, title: string, after: () => void): void => {
+          this.timeTransitionCtl().animate(targetJd, title, after)
+        },
+        schedule: (delayMs: number, action: () => void): void => {
+          setTimeout(action, delayMs)
+        },
+        refreshDockClock: (): void => {
+          if (this.refreshDockClock !== undefined) this.refreshDockClock()
+        },
+        syncSimulatedDateLabel: (jd: number): void => {
+          if (this.syncSimulatedDateLabel !== undefined) this.syncSimulatedDateLabel(jd)
+        },
+        resetRateToRealTime: (): void => { this.timeCtl().resetRateToRealTime() },
+        hasLandingTimeShift: (): boolean => this.landingBannerHasTimeShift,
+        setLandingTimeShift: (value: boolean): void => { this.landingBannerHasTimeShift = value },
+        showLandingBanner: (title: string, source: string, target: string, shifted: boolean,
+          eventId: string, eventAtIso: string): void => {
+          if (this.showLandingBanner !== undefined) {
+            this.showLandingBanner(title, source, target, shifted, eventId, eventAtIso)
+          }
+        },
+        handleSatelliteLiveView: (eventId: string, satId: string, eventAtMs: number,
+          source: string): void => {
+          this.handleSatelliteLandingLiveView(eventId, satId, eventAtMs, source)
+        }
+      }
+      this.calendarLandingControllerImpl = new CalendarLandingController()
+      this.calendarLandingControllerImpl.attach(this.commandPort(), hooks)
+    }
+    return this.calendarLandingControllerImpl
   }
 
   private isFeatureCliCommand(name: string): boolean {
@@ -4710,6 +3329,34 @@ export struct WindowNativeNode {
   // /天空输入控制器惰性构造。桥 fire 经同一 HostCommandPort；宿主保留动作（isUiPoint /
   // skyZoomButtonAt / dockActionAt 热路径、路由/选中/缩放/详情刷新收放/Dock/陀螺退出/面板拖动落盘）
   // 经 SkyInputHostHooks 具名注入，控制器不 import NAPI/UI。
+  // 悬停探针：防抖/复检/单飞与浮标几何在控制器；@State 与 UI 命中测试经 hooks 注入。
+  private skyHoverCtl(): SkyHoverController {
+    if (this.skyHoverControllerImpl === null) {
+      const hooks: SkyHoverHostHooks = {
+        isPeekVisible: (): boolean => this.skyHoverPeekVisible,
+        setPeekVisible: (visible: boolean): void => { this.skyHoverPeekVisible = visible },
+        peekName: (): string => this.skyHoverPeekName,
+        setPeekName: (name: string): void => { this.skyHoverPeekName = name },
+        peekMeta: (): string => this.skyHoverPeekMeta,
+        setPeekMeta: (meta: string): void => { this.skyHoverPeekMeta = meta },
+        setPeekPosition: (x: number, y: number): void => {
+          this.skyHoverPeekX = x
+          this.skyHoverPeekY = y
+        },
+        skyWidth: (): number => this.skyWidth,
+        skyHeight: (): number => this.skyHeight,
+        blocked: (): boolean => this.polarScopeStore.polarScopeVisible || this.tools.angleMeasureEnabled ||
+          this.redLightOn || this.skyDragging,
+        skyDragging: (): boolean => this.skyDragging,
+        isUiPoint: (x: number, y: number): boolean => this.isUiPoint(x, y),
+        selectedName: (): string => this.objectDetailStore.selectedName,
+        infoWindowVisible: (): boolean => this.infoWindowStore.infoWinVisible
+      }
+      this.skyHoverControllerImpl = new SkyHoverController(this.commandPort(), hooks)
+    }
+    return this.skyHoverControllerImpl
+  }
+
   private skyInputCtl(): SkyInputController {
     if (this.skyInputControllerImpl === null) {
       const hooks: SkyInputHostHooks = {
@@ -4830,6 +3477,14 @@ export struct WindowNativeNode {
 
   // 位置域控制器惰性构造。NAPI（权限/定位/preferences）经 HostLocationPort；跨域写
   // （SessionToolStore.observerPlanet、位置头部三 @State）与 GPS 门禁经 LocationHostHooks 注入。
+  private locationShareCtl(): LocationShareController {
+    if (this.locationShareControllerImpl === null) {
+      this.locationShareControllerImpl = new LocationShareController()
+      this.locationShareControllerImpl.attach(this.hostLocationSharePort)
+    }
+    return this.locationShareControllerImpl
+  }
+
   private locationCtl(): LocationController {
     if (this.locationControllerImpl === null) {
       const hooks: LocationHostHooks = {
@@ -5030,7 +3685,23 @@ export struct WindowNativeNode {
         animatePickerCollapse: (action: () => void): void => {
           this.getUIContext().animateTo({ duration: 180, curve: curves.springMotion(0.46, 0.86) }, action)
         },
-        correctSkyCultureRowScroll: (id: string, delta: number): void => { this.correctSkyCultureRowScroll(id, delta) }
+        correctSkyCultureRowScroll: (id: string, delta: number): void => { this.correctSkyCultureRowScroll(id, delta) },
+        drawSkyCultureTerritoryMap: (): void => { this.drawSkyCultureTerritoryMap() },
+        suggestionContext: (): SkyCultureSuggestionContext => ({
+          latitude: this.locationPickerStore.locationPickerLatitude,
+          longitude: this.locationPickerStore.locationPickerLongitude,
+          timeRate: this.timeStore.lastSyncedTimeRate
+        }),
+        showSuggestion: (id: string, name: string, reason: string): void => {
+          this.skyCultureSuggestId = id
+          this.skyCultureSuggestName = name
+          this.skyCultureSuggestReason = reason
+        },
+        clearSuggestion: (): void => {
+          this.skyCultureSuggestId = ''
+          this.skyCultureSuggestName = ''
+          this.skyCultureSuggestReason = ''
+        }
       }
       this.skyCultureControllerImpl = new SkyCultureController(
         this.commandPort(), this.hostMediaPort, this.skyCultureViewStore, this.skyCultureSettingsStore, hooks
@@ -5067,7 +3738,14 @@ export struct WindowNativeNode {
     if (this.ocularControllerImpl === null) {
       this.ocularControllerImpl = new OcularController(
         this.commandPort(), this.telescopeStore, this.mosaicStore, this.equationOfTimeStore, this.archaeoStore,
-        { flashHint: (text: ResourceStr): void => { this.flashHint(text) } }
+        {
+          flashHint: (text: ResourceStr): void => { this.flashHint(text) },
+          ensureOcularsPanel: (): void => {
+            if (!this.panelVisible || this.activePanel !== 'oculars') this.openPanelFromCli('oculars')
+          },
+          setOcularEditorRequest: (request: string): void => { this.ocularEditorRequest = request },
+          setOcularsScrollRequest: (request: string): void => { this.ocularsScrollRequest = request }
+        }
       )
     }
     return this.ocularControllerImpl
@@ -5321,7 +3999,7 @@ export struct WindowNativeNode {
           this.syncDockClockTimer()
         },
         refreshCatalogCategoriesIfSearchVisible: (): void => {
-          if (this.activePanel === 'search') this.catalogStore.loadObjectCatalogCategories(this.languageStore.languageRefreshSerial)
+          if (this.activePanel === 'search') this.starCatalogCtl().loadObjectCatalogCategories(this.languageStore.languageRefreshSerial)
         },
         setViewTab: (value: number): void => { this.viewTab = value },
         openAstroTab: (tab: number, graphMode?: number): void => {
@@ -5734,7 +4412,7 @@ export struct WindowNativeNode {
     }
   }
 
-  //（桥经 CommandPort.request，UI 提示经 CatalogHostHooks.flashHint）。
+  //（桥经 CommandPort.request，UI 提示经 StarCatalogHostHooks.flashHint）。
 
   // ===== 书签本地持久化（@ohos.data.preferences）=====
   private async saveObservingListToStorage(): Promise<void> {
@@ -6110,20 +4788,8 @@ export struct WindowNativeNode {
       if (endMs > now) return
     }
     const list = eventsOverride ?? this.calendarStore.events
-    const windowMs = 30 * 60 * 1000
-    let soonest: AstronomyCalendarEvent | undefined = undefined
-    for (const ev of list) {
-      if (ev.kind !== 'satellite-pass') continue
-      const startMs = ev.satStartAt ?? ev.at
-      const endMs = ev.satEndAt ?? (ev.at + 5 * 60 * 1000)
-      if (endMs <= now) continue
-      if (startMs - now > windowMs) continue
-      if (ev.id === this.satPromptDismissedId && this.liveViewActiveEventId !== ev.id) continue
-      if (soonest === undefined || startMs < (soonest.satStartAt ?? soonest.at)) {
-        soonest = ev
-      }
-    }
-    this.satPromptEvent = soonest
+    this.satPromptEvent = pickUpcomingSatellitePass(list, now,
+      this.satPromptDismissedId, this.liveViewActiveEventId)
     if (this.satPromptScanTimer === 0 && list.some((e: AstronomyCalendarEvent) => e.kind === 'satellite-pass')) {
       this.satPromptScanTimer = setInterval(() => {
         this.refreshUpcomingSatellitePassPrompt()
@@ -6152,48 +4818,10 @@ export struct WindowNativeNode {
   }
 
   private previewSatellitePassAlertCard(): void {
-    const zh = I18n.getLanguage().startsWith('zh')
-    const now = Date.now()
-    const realSoon = this.calendarStore.events.find((ev: AstronomyCalendarEvent) => {
-      if (ev.kind !== 'satellite-pass') return false
-      const startMs = ev.satStartAt ?? ev.at
-      const endMs = ev.satEndAt ?? (startMs + 360000)
-      return endMs > now && startMs - now <= 60 * 60 * 1000
-    })
-    let cardEvent: AstronomyCalendarEvent
-    if (realSoon !== undefined) {
-      cardEvent = realSoon
-    } else {
-      const riseMs = now + (4 * 60 + 35) * 1000
-      const durSec = 360
-      const endMs = riseMs + durSec * 1000
-      const peakMs = riseMs + Math.round(durSec * 500)
-      cardEvent = {
-        id: 'satellite-pass-48274-preview',
-        kind: 'satellite-pass',
-        title: zh ? '中国空间站 天宫' : 'Tiangong CSS',
-        at: peakMs,
-        jd: peakMs / 86400000 + 2440587.5,
-        body: zh ? '西北升起 · 过顶仰角 72° · 东南落下' : 'Rises NW · Peak 72° · Sets SE',
-        target: 'CSS (TIANHE)',
-        panel: 'satellites',
-        tab: 0,
-        satCatalogId: '48274',
-        satArchetype: 'station',
-        satMaxAlt: 72,
-        satVisible: true,
-        satDurationSec: durSec,
-        satAzimuthSummary: zh ? '西北 308° → 东南 132°' : 'NW 308° → SE 132°',
-        satStartAt: riseMs,
-        satEndAt: endMs,
-        satStartAz: 308,
-        satEndAz: 132,
-        satMag: -3.2
-      }
-    }
     this.setPanel('', true, true)
     this.satPromptDismissedId = ''
-    this.satPromptEvent = cardEvent
+    this.satPromptEvent = buildSatellitePassPreview(this.calendarStore.events, Date.now(),
+      I18n.getLanguage().startsWith('zh'))
   }
 
   private trackSatellitePassEvent(ev: AstronomyCalendarEvent): void {
@@ -6226,45 +4854,12 @@ export struct WindowNativeNode {
 
   // 判断卫星过境是否处于“实时观测窗口”（正在过境中，或距升起 ≤ 15 分钟 / 距最高点 ≤ 20 分钟）。
   // 窗口内点击通知或天象日历查看时，保持真实实时星空而不快进仿真时间，便于对照真实天空观测。
-  private isSatellitePassInLiveWindow(
-    nowMs: number,
-    peakOrAtMs: number,
-    satStartMs?: number,
-    satEndMs?: number
-  ): boolean {
-    const leadBeforeStartMs = 15 * 60 * 1000
-    const leadBeforePeakMs = 20 * 60 * 1000
-    const graceAfterPeakMs = 10 * 60 * 1000
-    const startMs = satStartMs !== undefined && Number.isFinite(satStartMs) && satStartMs > 0 ? satStartMs : NaN
-    const endMs = satEndMs !== undefined && Number.isFinite(satEndMs) && satEndMs > 0 ? satEndMs : NaN
-    if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs) {
-      return nowMs >= startMs - leadBeforeStartMs && nowMs <= endMs
-    }
-    if (Number.isFinite(startMs)) {
-      const deltaStart = startMs - nowMs
-      return deltaStart <= leadBeforeStartMs && deltaStart >= -graceAfterPeakMs
-    }
-    if (Number.isFinite(peakOrAtMs)) {
-      const deltaPeak = peakOrAtMs - nowMs
-      return deltaPeak <= leadBeforePeakMs && deltaPeak >= -graceAfterPeakMs
-    }
-    return false
+  private isSatellitePassInLiveWindow(nowMs: number, peakOrAtMs: number, satStartMs?: number, satEndMs?: number): boolean {
+    return isSatellitePassInLiveWindow(nowMs, peakOrAtMs, satStartMs, satEndMs)
   }
 
   private satelliteLiveRisingHint(nowMs: number, satStartMs?: number, peakOrAtMs?: number): string {
-    const zh = I18n.getLanguage().startsWith('zh')
-    const refMs = satStartMs !== undefined && Number.isFinite(satStartMs) && satStartMs > nowMs
-      ? satStartMs
-      : (peakOrAtMs !== undefined && Number.isFinite(peakOrAtMs) && peakOrAtMs > nowMs ? peakOrAtMs : NaN)
-    if (Number.isFinite(refMs)) {
-      const mins = Math.max(1, Math.round((refMs - nowMs) / 60000))
-      return zh
-        ? `该卫星约 ${mins} 分钟后升起，当前显示实时星空（已开启轨道线并锁定）`
-        : `Satellite rises in ~${mins} min; showing live sky with orbit line locked`
-    }
-    return zh
-      ? '该卫星即将升起，当前显示实时星空（已开启轨道线并锁定）'
-      : 'Satellite rising soon; showing live sky with orbit line locked'
+    return satelliteLiveRisingHint(nowMs, satStartMs, peakOrAtMs, I18n.getLanguage().startsWith('zh'))
   }
 
   private handleSatelliteLandingLiveView(eventId: string, satId: string, eventAtMs: number, _landingSource: string): void {
@@ -6550,9 +5145,14 @@ export struct WindowNativeNode {
       if (routeId.length > 0) {
         this.lastConsumedCardRouteId = routeId
       }
-      const panel = String(route['panel'] ?? '').trim()
-      const kind = typeof route['kind'] === 'string' ? String(route['kind']).trim() : ''
-      const landingSource = typeof route['landingSource'] === 'string' ? String(route['landingSource']).trim() : ''
+      const card = parseCalendarCardRoute(rawRoute)
+      if (card === null) {
+        this.clearConsumedCardRoute()
+        return
+      }
+      const panel = card.panel
+      const kind = card.kind
+      const landingSource = card.landingSource
       // 小组件下线期间仅屏蔽桌面卡片路由，保留本地提醒 / 云端推送 / 天象日历内部跳转。
       if (!WIDGETS_FEATURE_ENABLED) {
         const isWidgetCardRoute = landingSource === 'card' ||
@@ -6564,12 +5164,8 @@ export struct WindowNativeNode {
       }
       hilog.info(0x0000, 'StellariumArkUI', '[push-route] consume panel=%{public}s kind=%{public}s source=%{public}s',
         panel, kind, landingSource)
-      const rawTarget = typeof route['target'] === 'string' ? String(route['target']).trim() : ''
-      const rawRoutePlanet = typeof route['observerPlanet'] === 'string' ? String(route['observerPlanet']).trim() : ''
-      const isSunFocusRoute = rawRoutePlanet.toLowerCase() === 'sun'
-      const target = rawTarget.length > 0 ? rawTarget : (isSunFocusRoute ? 'Sun' : '')
-      const routePlanet = isSunFocusRoute ? 'Earth' : rawRoutePlanet
-      const landingTitle = typeof route['landingTitle'] === 'string' ? String(route['landingTitle']).trim() : ''
+      const target = card.target
+      const routePlanet = card.routePlanet
       if (routePlanet.length > 0) {
         // 卡片显式携带星球视角时始终切换并立即同步刷新该星球桌面卡片缓存
         this.callInteractive('setObserverPlanet', routePlanet, () => {
@@ -6580,193 +5176,13 @@ export struct WindowNativeNode {
       } else if (this.scheduleCardSnapshotSync !== undefined) {
         this.scheduleCardSnapshotSync(450)
       }
-      const rawJd = route['jd'] === undefined ? NaN : Number(route['jd'])
-      const eventAtIso = typeof route['eventAt'] === 'string' ? String(route['eventAt']) : ''
-      const eventAtMs = new Date(eventAtIso).getTime()
-      const targetJd = Number.isFinite(rawJd) && rawJd > 0 ? rawJd
-        : (Number.isFinite(eventAtMs) ? eventAtMs / 86400000 + 2440587.5 : NaN)
-
       // 扩展落地页：通知设置直达、星图直飞 / 找星（陀螺仪）、卫星过境直达目标卫星与过境时刻。
       if (panel === 'notification-settings') {
-        this.clearConsumedCardRoute()
-        this.pendingCalendarEvent = ''
-        if (this.dismissLandingBanner !== undefined) this.dismissLandingBanner()
-        this.configTab = -1
-        this.openPanelFromCli('settings')
+        this.calendarLandingCtl().handleNotificationSettings()
         return
       }
-      const hasValidTargetJd = Number.isFinite(targetJd) && targetJd > 0
       if (panel === 'sky' || (panel === 'satellites' && kind === 'satellite-pass' && target.length > 0)) {
-        this.clearConsumedCardRoute()
-        this.pendingCalendarEvent = ''
-        this.setPanel('', true, true)
-        const eventId = typeof route['eventId'] === 'string' ? String(route['eventId']).trim() : ''
-        const satMatch = /^(?:satellite-pass-|pass:)(\d+)(?:[-:]|$)/.exec(eventId)
-        const satId = satMatch ? satMatch[1] : (/^\d+$/.test(target) ? target : '')
-        const isSatelliteLanding = panel === 'satellites' || kind === 'satellite-pass'
-        const cardinalAltAz = target === 'North' ? '180|18|0.8'
-          : (target === 'East' ? '90|18|0.8'
-            : (target === 'South' ? '0|18|0.8'
-              : (target === 'West' ? '270|18|0.8' : '')))
-        const searchArg = cardinalAltAz.length > 0 ? ''
-          : ((isSatelliteLanding && satId.length > 0) ? `object|Satellite|${satId}` : target)
-        if (isSatelliteLanding) {
-          this.satelliteCtl().setSatelliteFlag('hints', true)
-          if (this.satelliteStore !== undefined && !this.satelliteStore.satOrbitLines) {
-            this.satelliteCtl().setSatelliteFlag('orbitLines', true)
-          }
-        } else if (kind === 'aurora-alert' && !this.layerStore.auroraEnabled) {
-          this.layerStore.auroraEnabled = true
-          this.commandPort().fire('setSkyDisplaySetting', 'auroraEnabled|1')
-        }
-        const focusTarget = (liveRisingHint: string): void => {
-          if (searchArg.length > 0) {
-            this.callInteractive('searchObject', searchArg, (response: StellariumBridgeResponse) => {
-              this.applySelectedObject(response, false, '', true)
-              // 若着陆横幅标题仍是纯 NORAD 编号（如桌面卡片路由 target=20580），回填本地化卫星名。
-              if (isSatelliteLanding && landingTitle.length === 0 && typeof response.name === 'string' && response.name.trim().length > 0) {
-                this.landingBannerTitle = '卫星过境 · ' + response.name.trim()
-              }
-              if (kind === 'find') {
-                this.gyroCtl().toggleGyroscope(true)
-                this.refreshState()
-              } else {
-                const gyroActive = this.gyroStore !== undefined && this.gyroStore.gyroscopeEnabled === true
-                if (!gyroActive && response.found !== false) {
-                  // 通知/卡片/日历天象落地主动把相关星体平滑居中聚焦到画面中心；不调用 setTracking(1)，
-                  // 以保留鸿蒙版默认的「固定星体」（s_viewLock）在居中动画结束后自动锁定目标位置。
-                  this.callInteractive('moveToSelected', '', () => {
-                    if (isSatelliteLanding && response.aboveHorizon === false && this.flashHint !== undefined) {
-                      this.flashHint(liveRisingHint.length > 0
-                        ? liveRisingHint
-                        : (I18n.getLanguage().startsWith('zh')
-                          ? '该卫星当前位于地平线以下，可点击下方详情预演下次过境'
-                          : 'Satellite is currently below the horizon; open details to preview its next pass'))
-                    }
-                    this.refreshState()
-                  })
-                } else {
-                  // 若云端推送的目标星体（如 MPC 新收录亮彗星）暂不在本机星表中，自动回退打开天象日历并定位该事件
-                  if (response.found === false && landingSource === 'push') {
-                    const calendar = this.calendarCtl()
-                    calendar.showMonthEvents()
-                    this.calendarStore.selectedCategories = ['dynamic']
-                    this.calendarStore.highlightOnly = false
-                    this.calendarStore.searchQuery = ''
-                    this.calendarStore.filterRevision += 1
-                    const at = Number.isFinite(eventAtMs) ? eventAtMs : Date.now()
-                    const date = new Date(at)
-                    if (eventId.length > 0) {
-                      this.pendingCalendarEvent = JSON.stringify({
-                        eventId: eventId,
-                        eventAt: at,
-                        kind: kind,
-                        target: target,
-                        landingSource: 'push',
-                        waitingRemote: true
-                      })
-                    }
-                    calendar.loadMonth(date.getFullYear(), date.getMonth() + 1)
-                    this.syncRemoteCalendarFeed(true)
-                    this.openPanelFromCli('calendar')
-                  }
-                  this.refreshState()
-                }
-              }
-            })
-          } else if (cardinalAltAz.length > 0 && !(this.gyroStore !== undefined && this.gyroStore.gyroscopeEnabled === true)) {
-            this.callNativeFire('moveToAltAz', cardinalAltAz)
-            this.refreshState()
-          } else {
-            if (kind === 'find') this.gyroCtl().toggleGyroscope(true)
-            this.refreshState()
-          }
-        }
-        // 通知落地时间校验：
-        // - 若通知对应的天象/卫星过境时效已过（超过宽限窗口），保持实时星空，不再把时间倒回过去，也不弹出「时间已更改」胶囊；
-        // - 卫星过境在实时观测窗口内（正在过境中，或距升起 ≤ 15 分钟 / 距最高点 ≤ 20 分钟，完整覆盖提前 5/10/15 分钟提醒）
-        //   或普通天象在 ±5 分钟内，保持真实实时星空，不改仿真时间、不弹「时间已更改」胶囊，并正常露出实时倒计时引导卡；
-        // - 仅当需要跳往较远的未来预演时刻时才调用 setJD 并展示「时间已更改」胶囊。
-        const isNotificationLanding = landingSource === 'reminder' || landingSource === 'push' ||
-          (landingSource.length === 0 && isSatelliteLanding)
-        const targetMs = Number.isFinite(eventAtMs)
-          ? eventAtMs
-          : (hasValidTargetJd ? (targetJd - 2440587.5) * 86400000 : NaN)
-        const nowMs = Date.now()
-        const deltaMs = Number.isFinite(targetMs) ? targetMs - nowMs : NaN
-        const matchedSatPass = isSatelliteLanding
-          ? this.calendarStore.events.find((ev: AstronomyCalendarEvent) =>
-              ev.kind === 'satellite-pass' && (ev.id === eventId ||
-                (satId.length > 0 && ev.satCatalogId === satId && Number.isFinite(targetMs) && Math.abs(ev.at - targetMs) < 3600000)))
-          : undefined
-        const satEndMs = matchedSatPass?.satEndAt
-        const expiredGraceMs = isSatelliteLanding ? 10 * 60 * 1000 : 15 * 60 * 1000
-        const notificationExpired = isNotificationLanding && (
-          (satEndMs !== undefined && Number.isFinite(satEndMs) && nowMs > satEndMs + 2 * 60 * 1000) ||
-          (satEndMs === undefined && Number.isFinite(deltaMs) && deltaMs < -expiredGraceMs)
-        )
-        const satInLiveWindow = isSatelliteLanding && !notificationExpired &&
-          this.isSatellitePassInLiveWindow(nowMs, targetMs, matchedSatPass?.satStartAt, satEndMs)
-        const nearLiveWindowMs = 5 * 60 * 1000
-        const nearLiveNow = satInLiveWindow || (Number.isFinite(deltaMs) && Math.abs(deltaMs) < nearLiveWindowMs)
-        const shouldShiftTime = hasValidTargetJd && !notificationExpired && !nearLiveNow
-        const liveRisingHint = satInLiveWindow
-          ? this.satelliteLiveRisingHint(nowMs, matchedSatPass?.satStartAt, targetMs)
-          : ''
-        const runSkyLanding = (): void => {
-          if (shouldShiftTime) {
-            // 直接跳转至事件时刻，不做缓慢的时间旋转动画，随后立即选中并平滑居中目标星体。
-            this.callInteractive('setJD', targetJd.toString(), () => {
-              if (this.refreshDockClock !== undefined) this.refreshDockClock()
-              if (this.syncSimulatedDateLabel !== undefined) this.syncSimulatedDateLabel(targetJd)
-              focusTarget('')
-            })
-          } else {
-            if (notificationExpired && this.flashHint !== undefined) {
-              this.flashHint(I18n.getLanguage().startsWith('zh')
-                ? '该提醒事件已过，当前显示实时星空'
-                : 'This reminder has passed; showing live sky')
-            }
-            if (this.landingBannerHasTimeShift) {
-              this.landingBannerHasTimeShift = false
-              this.callInteractive('triggerAction', 'actionReturn_To_Current_Time', () => {
-                this.timeCtl().resetRateToRealTime()
-                if (this.refreshDockClock !== undefined) this.refreshDockClock()
-                focusTarget(liveRisingHint)
-              })
-            } else {
-              focusTarget(liveRisingHint)
-            }
-          }
-        }
-        const targetPlanet = typeof route['observerPlanet'] === 'string' ? String(route['observerPlanet']).trim() : ''
-        const currentPlanet = this.sessionToolStore !== undefined ? (this.sessionToolStore.observerPlanet?.trim() || 'Earth') : 'Earth'
-        if (targetPlanet.length > 0 && targetPlanet.toLowerCase() !== currentPlanet.toLowerCase()) {
-          this.callInteractive('setObserverPlanet', targetPlanet, () => {
-            if (this.sessionToolStore !== undefined) {
-              this.sessionToolStore.observerPlanet = targetPlanet
-            }
-            runSkyLanding()
-          })
-        } else {
-          runSkyLanding()
-        }
-        if (this.showLandingBanner !== undefined) {
-          const fallbackTitle = landingTitle.length > 0
-            ? landingTitle
-            : (isSatelliteLanding ? ('卫星过境 · ' + target) : target)
-          this.showLandingBanner(
-            fallbackTitle,
-            landingSource.length > 0 ? landingSource : (isSatelliteLanding ? 'reminder' : 'card'),
-            target,
-            shouldShiftTime,
-            eventId,
-            eventAtIso
-          )
-        }
-        if (satInLiveWindow) {
-          this.handleSatelliteLandingLiveView(eventId, satId, targetMs, landingSource)
-        }
+        this.calendarLandingCtl().handle(card, this.calendarStore.events)
         return
       }
 
@@ -6774,89 +5190,17 @@ export struct WindowNativeNode {
         this.clearConsumedCardRoute()
         return
       }
-      this.clearConsumedCardRoute()
-      const tab = route['tab'] === undefined ? NaN : Number(String(route['tab']))
-      this.pendingCalendarEvent = ''
       if (panel === 'calendar') {
-        const at = eventAtMs
-        const id = typeof route['eventId'] === 'string' ? String(route['eventId']).trim() : ''
-        const calendar = this.calendarCtl()
-        calendar.showMonthEvents()
-        if (id.length > 0 && Number.isFinite(at)) {
-          const date = new Date(at)
-          this.pendingCalendarEvent = JSON.stringify({
-            eventId: id,
-            eventAt: at,
-            kind: kind,
-            target: target,
-            landingSource: landingSource,
-            waitingRemote: landingSource === 'push'
-          })
-          calendar.loadMonth(date.getFullYear(), date.getMonth() + 1)
-        } else if (landingSource === 'push') {
-          const now = new Date()
-          calendar.loadMonth(now.getFullYear(), now.getMonth() + 1)
-        } else if (id.length > 0 || route['eventAt'] !== undefined) {
-          this.calendarStore.actionMessage = I18n.getLanguage().startsWith('zh')
-            ? '通知缺少有效事件信息，请查看天象列表。' : 'This notification has incomplete event details. Please check the event list.'
-        }
-        if (landingSource === 'push') {
-          if (kind === 'spaceflight' || kind === 'rocket') {
-            this.calendarStore.selectedCategories = ['rocket']
-            this.calendarStore.highlightOnly = false
-            this.calendarStore.searchQuery = ''
-            this.calendarStore.filterRevision += 1
-          } else if (kind === 'comet-alert' || kind === 'aurora-alert' || kind === 'transient') {
-            this.calendarStore.selectedCategories = ['dynamic']
-            this.calendarStore.highlightOnly = false
-            this.calendarStore.searchQuery = ''
-            this.calendarStore.filterRevision += 1
-          } else if (kind === 'meteor-peak') {
-            this.calendarStore.selectedCategories = ['meteor']
-            this.calendarStore.highlightOnly = false
-            this.calendarStore.searchQuery = ''
-            this.calendarStore.filterRevision += 1
-          }
-          this.syncRemoteCalendarFeed(true)
-          if (landingTitle.length > 0) {
-            this.flashHint(landingTitle)
-          }
-        }
+        this.calendarLandingCtl().handleCalendar(card)
+        return
       }
       if (panel === 'astro') {
-        const posMode = route['positionMode'] === undefined ? NaN : Number(String(route['positionMode']))
-        const targetGroup = (tab === 0 || tab === 1 || tab === 6) ? 1 : ((tab === 3 || tab === 7 || tab === 8) ? 2 : 0)
-        if (Number.isInteger(posMode) && posMode >= 0 && posMode <= 2) {
-          this.astroStore.positionMode = posMode
-        }
-        if (Number.isInteger(tab) && tab >= 0 && tab <= 9) {
-          this.astroStore.astroTab = tab
-          this.astroStore.astroGroup = targetGroup
-        }
-        this.openPanelFromCli(panel)
-        const applyAstroRoute = (): void => {
-          if (Number.isInteger(posMode) && posMode >= 0 && posMode <= 2) {
-            this.astroStore.positionMode = posMode
-          }
-          if (Number.isInteger(tab) && tab >= 0 && tab <= 9) {
-            this.astroStore.astroTab = tab
-            this.astroStore.astroGroup = targetGroup
-            this.astroCalcCtl().selectAstroTab(tab)
-          }
-          if (posMode === 1) {
-            this.astroCalcCtl().loadHeliocentricPositions()
-          }
-        }
-        if (Number.isFinite(targetJd) && targetJd > 0) {
-          this.timeTransitionCtl().animate(targetJd, landingTitle.length > 0 ? landingTitle : '太阳系日心轨盘', () => {
-            setTimeout(applyAstroRoute, 200)
-          })
-        } else {
-          setTimeout(applyAstroRoute, 260)
-        }
-      } else {
-        this.openPanelFromCli(panel)
+        this.calendarLandingCtl().handleAstro(card)
+        return
       }
+      this.clearConsumedCardRoute()
+      this.pendingCalendarEvent = ''
+      this.openPanelFromCli(panel)
     } catch (error) {
       this.clearConsumedCardRoute()
       hilog.warn(0x0000, 'StellariumArkUI', '[form-route] ignored malformed route: %{public}s', String(error))
@@ -6926,7 +5270,7 @@ export struct WindowNativeNode {
       return
     }
     this.openPanelFromCli('observing')
-    this.applyObservingImportText(uri, 'merge')
+    this.applyObservingImportText(uri, 'merge', 'targets')
   }
 
   // 地图 → 星象仪：消费 QAbility 解析出的观测点，直接切到地球并注入星图。
@@ -7006,30 +5350,8 @@ export struct WindowNativeNode {
     const latitude = this.mapActionLatitude
     const longitude = this.mapActionLongitude
     this.mapActionPickerOpen = false
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) ||
-      latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return
-    const gcj = wgs84ToGcj02Point(latitude, longitude)
-    const wantParam: Record<string, Object> = {
-      'sceneType': 1,
-      'destinationName': name,
-      'destinationLatitude': gcj[0],
-      'destinationLongitude': gcj[1],
-      'vehicleType': 0
-    }
-    const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-    const abilityStartCallback: common.AbilityStartCallback = {
-      onError: (code: number, callbackName: string, message: string): void => {
-        hilog.warn(0x0000, 'StellariumArkUI',
-          `[location-map] navigation panel failed: ${code} ${callbackName} ${message}`)
-        this.flashHint(I18n.t('loc_map_unavailable'))
-      }
-    }
-    context.startAbilityByType('navigation', wantParam, abilityStartCallback).then((): void => {
-      hilog.info(0x0000, 'StellariumArkUI', '[location-map] opened system route-planning app panel')
-    }).catch((error: Error): void => {
-      hilog.warn(0x0000, 'StellariumArkUI', `[location-map] navigation panel unavailable: ${error.message}`)
-      this.flashHint(I18n.t('loc_map_unavailable'))
-    })
+    this.locationShareCtl().launchRoute(name, latitude, longitude,
+      (): void => { this.flashHint(I18n.t('loc_map_unavailable')) })
   }
 
   private launchPlaceAction(vendor: string): void {
@@ -7037,64 +5359,18 @@ export struct WindowNativeNode {
     const latitude = this.mapActionLatitude
     const longitude = this.mapActionLongitude
     this.mapActionPickerOpen = false
-    if (vendor === 'petal') this.openPlaceInPetalMaps(name, latitude, longitude)
-    else if (vendor === 'baidu') this.openPlaceInBaiduMaps(name, latitude, longitude)
-    else if (vendor === 'other') this.openPlaceInOtherMaps(name, latitude, longitude)
+    this.locationShareCtl().launchPlace(vendor, name, latitude, longitude,
+      (): void => { this.flashHint(I18n.t('loc_map_unavailable')) })
   }
 
-  private petalCoordinateAllowed(latitude: number, longitude: number): boolean {
-    if (Number.isFinite(latitude) && Number.isFinite(longitude) &&
-      latitude >= -85.2 && latitude <= 85.2 && longitude >= -180 && longitude <= 180) return true
-    this.flashHint(I18n.t('loc_map_unavailable'))
-    return false
-  }
 
-  private openPlaceInPetalMaps(name: string, latitude: number, longitude: number): void {
-    if (!this.petalCoordinateAllowed(latitude, longitude)) return
-    const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-    petalMaps.openMapPoiDetail(context, {
-      destinationPosition: { latitude: latitude, longitude: longitude },
-      destinationName: name,
-      coordinateType: mapCommon.CoordinateType.WGS84
-    }).then((): void => {
-      hilog.info(0x0000, 'StellariumArkUI', '[location-map] opened Petal Maps place details')
-    }).catch((error: Error): void => {
-      hilog.warn(0x0000, 'StellariumArkUI', `[location-map] Petal Maps place details unavailable: ${error.message}`)
-      this.flashHint(I18n.t('loc_map_unavailable'))
-    })
-  }
 
   // 百度：GCJ-02 + coord_type=gcj02。
-  private openPlaceInBaiduMaps(name: string, latitude: number, longitude: number): void {
-    const gcj = wgs84ToGcj02Point(latitude, longitude)
-    const uri = 'baidumap://map/marker?location=' + gcj[0] + ',' + gcj[1] +
-      '&title=' + encodeURIComponent(name) + '&content=' + encodeURIComponent(name) +
-      '&coord_type=gcj02&src=skyinstrument'
-    this.openMapDeepLink(uri, 'Baidu Maps place details')
-  }
 
   // 其他支持 geo: 的应用：标准 geo URI（RFC 5870，WGS84），由系统选择打开方式。
   // 花瓣地图不会解码 q 参数标签中的百分号编码，编码后的中文会原样显示成
   // “%E5%BD%93...”，因此标签直接使用未编码文本，只折叠换行/制表符。
-  private openPlaceInOtherMaps(name: string, latitude: number, longitude: number): void {
-    const point = latitude + ',' + longitude
-    const label = name.replace(/[\r\n\t]+/g, ' ').trim()
-    const uri = 'geo:' + point + '?q=' + point + (label.length > 0 ? '(' + label + ')' : '')
-    this.openMapDeepLink(uri, 'system place chooser')
-  }
 
-  private openMapDeepLink(uri: string, tag: string): void {
-    const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-    context.startAbility({
-      action: 'ohos.want.action.viewData',
-      uri: uri
-    }).then((): void => {
-      hilog.info(0x0000, 'StellariumArkUI', `[location-map] opened ${tag}`)
-    }).catch((error: Error): void => {
-      hilog.warn(0x0000, 'StellariumArkUI', `[location-map] ${tag} unavailable: ${error.message}`)
-      this.flashHint(I18n.t('loc_map_unavailable'))
-    })
-  }
 
   private locationMapLabel(name: string): string {
     const trimmed = name.trim()
@@ -7103,40 +5379,31 @@ export struct WindowNativeNode {
     return I18n.t('loc_shared_point')
   }
 
-  // 红光手电：纯红全屏叠层 + 可调窗口亮度 + 屏幕常亮；关闭时恢复系统亮度。
-  // 亮度写入串行化，避免快速开关/拖动滑块时旧请求最后落地。
-  private setRedLight(enabled: boolean): void {
-    if (this.redLightOn === enabled) return
-    this.redLightOn = enabled
-    if (!enabled && this.redLightBrightnessTimer >= 0) {
-      clearTimeout(this.redLightBrightnessTimer)
-      this.redLightBrightnessTimer = -1
+  // 红光手电：纯红全屏叠层 + 可调窗口亮度 + 屏幕常亮；窗口写入串行链在控制器。
+  private redLightCtl(): RedLightController {
+    if (this.redLightControllerImpl === null) {
+      const hooks: RedLightHostHooks = {
+        isOn: (): boolean => this.redLightOn,
+        setOn: (on: boolean): void => { this.redLightOn = on },
+        setBrightness: (value: number): void => { this.redLightBrightness = value },
+        applyWindow: (enabled: boolean): Promise<void> => this.applyRedLightWindow(enabled),
+        applyBrightness: (): Promise<void> => this.applyRedLightBrightness(),
+        persistBrightness: (): void => { this.saveRedLightBrightness() },
+        logFailure: (message: string): void => {
+          hilog.warn(0x0000, 'StellariumArkUI', '%{public}s', message)
+        }
+      }
+      this.redLightControllerImpl = new RedLightController(hooks)
     }
-    this.redLightWindowChain = this.redLightWindowChain
-      .then(() => this.applyRedLightWindow(enabled))
-      .catch((error: Error): void => {
-        hilog.warn(0x0000, 'StellariumArkUI', `[red-light] window update failed: ${error.message}`)
-      })
+    return this.redLightControllerImpl
+  }
+
+  private setRedLight(enabled: boolean): void {
+    this.redLightCtl().setEnabled(enabled)
   }
 
   private changeRedLightBrightness(value: number, mode: SliderChangeMode): void {
-    this.redLightBrightness = Math.max(0.05, Math.min(1.0, value))
-    if (this.redLightOn) this.scheduleRedLightBrightness()
-    if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) this.saveRedLightBrightness()
-  }
-
-  // 拖动时以约 30 ms 合并一次窗口亮度写入，避免每帧都跨线程设置亮度。
-  private scheduleRedLightBrightness(): void {
-    if (!this.redLightOn || this.redLightBrightnessTimer >= 0) return
-    this.redLightBrightnessTimer = setTimeout(() => {
-      this.redLightBrightnessTimer = -1
-      if (!this.redLightOn) return
-      this.redLightWindowChain = this.redLightWindowChain
-        .then(() => this.applyRedLightBrightness())
-        .catch((error: Error): void => {
-          hilog.warn(0x0000, 'StellariumArkUI', `[red-light] brightness update failed: ${error.message}`)
-        })
-    }, 32) as number
+    this.redLightCtl().changeBrightness(value, mode === SliderChangeMode.End || mode === SliderChangeMode.Click)
   }
 
   private async applyRedLightBrightness(): Promise<void> {
@@ -7438,7 +5705,7 @@ export struct WindowNativeNode {
         this.wutStore.loadWutTargets()
       }
       if (panel === 'search') {
-        this.catalogStore.loadObjectCatalogCategories(this.languageStore.languageRefreshSerial)
+        this.starCatalogCtl().loadObjectCatalogCategories(this.languageStore.languageRefreshSerial)
         if (this.searchStore.categoryObjects.length === 0) this.searchStore.loadCategoryObjects(this.searchStore.searchCategory)
         this.ensureCalendarPreviewLoaded()
       }
@@ -7475,7 +5742,7 @@ export struct WindowNativeNode {
         this.arCtl().loadCapabilities()
       } else if (panel === 'settings') {
         this.refreshState()
-        this.catalogStore.loadCatalogHealth()
+        this.starCatalogCtl().loadCatalogHealth()
         this.settingsCtl().loadConfigurationSettings()
         if (this.configTab === -1) void this.notificationCtl().refreshStatus()
         if (this.configTab === 6) this.pluginStore.loadPluginList()
@@ -7486,7 +5753,7 @@ export struct WindowNativeNode {
         this.locationStore.loadSavedLocations()
       } else if (panel === 'catalogs') {
         // 离线与在线模式都加载：面板统一显示 9 级星表（引擎 checked 状态为准，桥不可用回退静态快照）。
-        this.catalogStore.loadStarCatalogs()
+        this.starCatalogCtl().loadStarCatalogs()
       } else if (panel === 'bookmarks') {
         this.bookmarkStore.loadBookmarks()
       } else if (panel === 'oculars') {
@@ -7500,7 +5767,7 @@ export struct WindowNativeNode {
       } else if (panel === 'navStars') {
         this.pluginFeatureCtl().ensurePluginLoaded('NavStars', () => { this.navStarsStore.loadNavStars(false) })
       } else if (panel === 'satellites') {
-        this.catalogStore.loadCatalogHealth()
+        this.starCatalogCtl().loadCatalogHealth()
         this.pluginFeatureCtl().ensurePluginLoaded('Satellites', () => { this.satelliteStore.loadSatellites(true, true) })
       } else if (panel === 'meteorshowers') {
         this.pluginFeatureCtl().ensurePluginLoaded('MeteorShowers', () => { this.meteorStore.loadMeteorShowers() })
@@ -7771,12 +6038,23 @@ export struct WindowNativeNode {
     this.layerCtl().selectConfigTab(id)
   }
 
+  // 全屏位置地图是页面级覆盖层；顶部返回和系统侧滑都走这里，关闭后补一次
+  // 位置相关的文化建议（连续点选期间不再逐次触发）。
+  private closeLocationFullMap(): void {
+    this.locationMapFullscreen = false
+    if (!this.locationMapPickDirty) return
+    this.locationMapPickDirty = false
+    setTimeout(() => { this.scheduleSpacetimeCultureSuggest('location') }, 450)
+  }
+
   // 系统返回请求（ApplicationRoot.onBackPress → AppStorage → 此处执行应用内返回）。
   // 顺序 = 叠层由上到下：全屏叠层 → 信息窗 → 极轴镜 → 面板 → 主界面两次确认退出。
   private onRequestBack(): void {
     if (this.requestBackToken === 0) return
     // 分享大弹窗是宿主级叠层：返回手势先关弹窗，再处理它下面的位置面板。
     if (this.mapActionPickerOpen) { this.mapActionPickerOpen = false; return }
+    // 全屏地图必须优先于后面的位置面板关闭，否则侧滑会先关面板而留下地图。
+    if (this.locationMapFullscreen) { this.closeLocationFullMap(); return }
     if (this.redLightOn) { this.setRedLight(false); return }
     if (this.objectMediaStore.objectInspectorMediaFullscreen) {
       this.objectInspectorMediaCtl().closeObjectInspectorMediaPreview()
@@ -8363,6 +6641,7 @@ export struct WindowNativeNode {
   }
 
   private handleSkyKeyboard(event: KeyEvent, panelOnly: boolean = false): boolean {
+    if (this.keyboardTextInputFocused) return false
     if (event.type === KeyType.Down && event.keyCode === 2070 && this.scriptStore.screenVideoRecording) {
       void this.recordingCtl().stopScreenVideoRecording()
       return true
@@ -8446,135 +6725,10 @@ export struct WindowNativeNode {
  * 这两项是观星高频功能，手机端保留顶部快捷入口；它们与底部 Dock
  * 共享同一状态和命令，不再依赖已经弃用的左侧栏。
  */
-  private stopSkyHoverRefresh(): void {
-    if (this.skyHoverRefreshTimer >= 0) {
-      clearInterval(this.skyHoverRefreshTimer)
-      this.skyHoverRefreshTimer = -1
-    }
-    this.skyHoverProbeInFlight = false
-  }
+  private clearSkyHoverPeek(): void { this.skyHoverCtl().clear() }
 
-  private startSkyHoverRefresh(probeX: number, probeY: number, seq: number): void {
-    if (this.skyHoverRefreshTimer >= 0) return
-    // 浮标显示期间每 200ms 在静止光标处轻量复检：卫星等移动目标离开鼠标尖后立即消隐（或切换为新目标）。
-    this.skyHoverRefreshTimer = setInterval(() => {
-      if (seq !== this.skyHoverReqSeq || !this.skyHoverPeekVisible || this.skyDragging ||
-        this.polarScopeStore.polarScopeVisible || this.tools.angleMeasureEnabled ||
-        this.redLightOn || this.isUiPoint(probeX, probeY)) {
-        this.stopSkyHoverRefresh()
-        if (this.skyHoverPeekVisible && (this.skyDragging || this.isUiPoint(probeX, probeY))) {
-          this.skyHoverPeekVisible = false
-        }
-        return
-      }
-      this.probeSkyHoverAt(probeX, probeY, seq, true)
-    }, 200) as number
-  }
+  private handleSkyHoverMove(x: number, y: number): void { this.skyHoverCtl().handleMove(x, y) }
 
-  private probeSkyHoverAt(probeX: number, probeY: number, seq: number, isRefresh: boolean): void {
-    if (isRefresh && this.skyHoverProbeInFlight) return
-    if (seq !== this.skyHoverReqSeq || this.skyDragging || this.isUiPoint(probeX, probeY)) return
-    this.skyHoverProbeInFlight = true
-    const payload = probeX.toString() + '|' + probeY.toString() + '|' +
-      Math.round(this.skyWidth).toString() + '|' + Math.round(this.skyHeight).toString() + '|mouse'
-    this.commandPort().requestInteractive('probeSelectAt', payload, (raw: StellariumBridgeResponse) => {
-      this.skyHoverProbeInFlight = false
-      if (seq !== this.skyHoverReqSeq || this.skyDragging || this.isUiPoint(probeX, probeY)) return
-      const r = raw as SkyHoverProbeResponse
-      const list = r.pickCandidates
-      if (r.ok !== true || r.found !== true || list === undefined || list.length === 0) {
-        this.skyHoverPeekVisible = false
-        this.stopSkyHoverRefresh()
-        return
-      }
-      const first = list[0]
-      const rawName = (first.name && first.name.trim().length > 0)
-        ? first.name.trim()
-        : (first.englishName ? first.englishName.trim() : '')
-      if (rawName.length === 0) {
-        this.skyHoverPeekVisible = false
-        this.stopSkyHoverRefresh()
-        return
-      }
-      // 已选中并展开详情卡的同一天体不再重复叠加微预览气泡。
-      if (this.infoWindowStore.infoWinVisible &&
-        (this.objectDetailStore.selectedName === rawName ||
-          (first.englishName !== undefined && this.objectDetailStore.selectedName === first.englishName))) {
-        this.skyHoverPeekVisible = false
-        this.stopSkyHoverRefresh()
-        return
-      }
-      const displayName = zhNameOf(rawName)
-      const typeLabel = zhType((first.type && first.type.length > 0) ? first.type : (first.objectType ?? ''))
-      let meta = typeLabel
-      if (typeof first.magnitude === 'number' && Number.isFinite(first.magnitude) && first.magnitude < 30) {
-        const magText = first.magnitude.toFixed(1) + ' 等'
-        meta = meta.length > 0 ? (meta + ' · ' + magText) : magText
-      }
-      this.skyHoverAnchorX = probeX
-      this.skyHoverAnchorY = probeY
-      if (this.skyHoverPeekName !== displayName) this.skyHoverPeekName = displayName
-      if (this.skyHoverPeekMeta !== meta) this.skyHoverPeekMeta = meta
-      // 按中英文字符宽度估算浮标实际宽度，近右缘时自动翻到光标左侧，避免长星名（如 Gaia DR3 19 位编号）被窗口右缘挤裁。
-      const maxTextW = Math.min(340, Math.max(200, this.skyWidth - 48))
-      let nameEst = 0
-      for (let i = 0; i < displayName.length; i++) {
-        nameEst += displayName.charCodeAt(i) > 255 ? 13.0 : 7.8
-      }
-      let metaEst = 0
-      for (let i = 0; i < meta.length; i++) {
-        metaEst += meta.charCodeAt(i) > 255 ? 11.0 : 6.6
-      }
-      const estPillW = Math.min(maxTextW + 36, Math.max(104, Math.max(nameEst, metaEst) + 38))
-      const preferRightX = probeX + 16
-      const rawX = (preferRightX + estPillW <= this.skyWidth - 12) ? preferRightX : (probeX - estPillW - 14)
-      this.skyHoverPeekX = clamp(rawX, 12, Math.max(12, this.skyWidth - estPillW - 12))
-      this.skyHoverPeekY = clamp(probeY - 48, 14, Math.max(14, this.skyHeight - 108))
-      this.skyHoverPeekVisible = true
-      this.startSkyHoverRefresh(probeX, probeY, seq)
-    }, () => {
-      this.skyHoverProbeInFlight = false
-    })
-  }
-
-  private clearSkyHoverPeek(): void {
-    this.skyHoverReqSeq += 1
-    if (this.skyHoverTimer >= 0) {
-      clearTimeout(this.skyHoverTimer)
-      this.skyHoverTimer = -1
-    }
-    this.stopSkyHoverRefresh()
-    if (this.skyHoverPeekVisible) {
-      this.skyHoverPeekVisible = false
-    }
-  }
-
-  private handleSkyHoverMove(x: number, y: number): void {
-    if (this.polarScopeStore.polarScopeVisible || this.tools.angleMeasureEnabled ||
-      this.redLightOn || this.skyDragging ||
-      this.skyWidth <= 0 || this.skyHeight <= 0) {
-      this.clearSkyHoverPeek()
-      return
-    }
-    if (this.skyHoverPeekVisible && distance(x, y, this.skyHoverAnchorX, this.skyHoverAnchorY) > 16) {
-      this.skyHoverPeekVisible = false
-      this.stopSkyHoverRefresh()
-    }
-    if (this.skyHoverTimer >= 0) {
-      clearTimeout(this.skyHoverTimer)
-      this.skyHoverTimer = -1
-    }
-    const probeX = Math.round(x)
-    const probeY = Math.round(y)
-    const seq = ++this.skyHoverReqSeq
-    this.stopSkyHoverRefresh()
-    this.skyHoverTimer = setTimeout(() => {
-      this.skyHoverTimer = -1
-      this.probeSkyHoverAt(probeX, probeY, seq, false)
-    }, 260) as number
-  }
-
-  // 常驻时钟胶囊悬停滚轮微调时间（±10 分钟 / 格），实时更新时钟显示与星空姿态。
   private scrubTimeByMinutes(deltaMinutes: number): void {
     this.clearSkyHoverPeek()
     const baseJd = this.lastSimulationJd > 2000000 ? this.lastSimulationJd : (Date.now() / 86400000.0 + 2440587.5)
@@ -9184,45 +7338,38 @@ export struct WindowNativeNode {
   @State private quickPulsarsOn: boolean = false
   @State private quickQuasarsOn: boolean = false
   @StorageProp('stellariumDesktopFullscreen') private desktopFullscreenOn: boolean = false
-  private quickWheelAccum: number = 0
-  private quickWheelResetTimer: number = -1
-  private quickTouchActive: boolean = false
-  private quickTouchStartY: number = 0
-  private quickTouchSnapped: boolean = false
+  private quickPanelInteractionImpl: QuickPanelInteractionController | null = null
 
   private quickRubberBand(raw: number, maxSpan: number, coeff: number): number {
     if (raw <= 0) return 0
     return maxSpan * (1 - Math.exp(-raw / coeff))
   }
 
+  private quickPanelCtl(): QuickPanelInteractionController {
+    if (this.quickPanelInteractionImpl === null) {
+      const hooks: QuickPanelInteractionHostHooks = {
+        expanded: (): boolean => this.quickPanelStore.expanded,
+        candidateAtTop: (): boolean => this.isQuickCandidateAtTop(),
+        setDampOffset: (value: number): void => { this.quickDampOffset = value },
+        setDampProgress: (value: number): void => { this.quickDampProgress = value },
+        commitExpanded: (expanded: boolean): void => { this.commitQuickExpandState(expanded) },
+        snapBack: (): void => { this.snapQuickDampingBack() }
+      }
+      this.quickPanelInteractionImpl = new QuickPanelInteractionController(hooks)
+    }
+    return this.quickPanelInteractionImpl
+  }
+
   private resetQuickDampingImmediate(): void {
-    if (this.quickWheelResetTimer >= 0) {
-      clearTimeout(this.quickWheelResetTimer)
-      this.quickWheelResetTimer = -1
-    }
-    if (this.skyHoverTimer >= 0) {
-      clearTimeout(this.skyHoverTimer)
-      this.skyHoverTimer = -1
-    }
-    this.stopSkyHoverRefresh()
-    this.quickWheelAccum = 0
-    this.quickTouchActive = false
-    this.quickTouchSnapped = false
+    this.quickPanelCtl().resetImmediate()
+    this.skyHoverCtl().cancelPending()
     this.quickDampOffset = 0
     this.quickDampProgress = 0
   }
 
   private snapQuickDampingBack(): void {
-    if (this.quickWheelResetTimer >= 0) {
-      clearTimeout(this.quickWheelResetTimer)
-      this.quickWheelResetTimer = -1
-    }
-    if (this.skyHoverTimer >= 0) {
-      clearTimeout(this.skyHoverTimer)
-      this.skyHoverTimer = -1
-    }
-    this.stopSkyHoverRefresh()
-    this.quickWheelAccum = 0
+    this.quickPanelCtl().cancelPending()
+    this.skyHoverCtl().cancelPending()
     if (this.quickDampOffset === 0 && this.quickDampProgress === 0) return
     this.getUIContext().animateTo({
       duration: 280, curve: curves.springMotion(0.46, 0.86)
@@ -9233,16 +7380,8 @@ export struct WindowNativeNode {
   }
 
   private commitQuickExpandState(expanded: boolean): void {
-    if (this.quickWheelResetTimer >= 0) {
-      clearTimeout(this.quickWheelResetTimer)
-      this.quickWheelResetTimer = -1
-    }
-    if (this.skyHoverTimer >= 0) {
-      clearTimeout(this.skyHoverTimer)
-      this.skyHoverTimer = -1
-    }
-    this.stopSkyHoverRefresh()
-    this.quickWheelAccum = 0
+    this.quickPanelCtl().cancelPending()
+    this.skyHoverCtl().cancelPending()
     void this.haptics().menu()
     this.getUIContext().animateTo({
       duration: 340, curve: curves.springMotion(0.46, 0.86),
@@ -9272,49 +7411,10 @@ export struct WindowNativeNode {
   private handleQuickPanelAxis(event: AxisEvent): void {
     if (this.activePanel !== 'quick' || this.quickPanelStore.editable) return
     if (event.action === AxisAction.CANCEL || event.action === AxisAction.END) {
-      this.snapQuickDampingBack()
+      this.quickPanelCtl().endAxis()
       return
     }
-    const vertical = event.getVerticalAxisValue()
-    if (!Number.isFinite(vertical) || Math.abs(vertical) < 0.001) return
-    const EXPAND_THRESHOLD = 42
-    const COLLAPSE_THRESHOLD = 52
-    if (!this.quickPanelStore.expanded) {
-      if (vertical > 0) {
-        this.quickWheelAccum += vertical
-        const progress = clamp(this.quickWheelAccum / EXPAND_THRESHOLD, 0, 1)
-        if (this.quickWheelAccum >= EXPAND_THRESHOLD) {
-          this.commitQuickExpandState(true)
-          return
-        }
-        this.quickDampOffset = this.quickRubberBand(this.quickWheelAccum * 0.65, 28, 30)
-        this.quickDampProgress = progress
-        if (this.quickWheelResetTimer >= 0) clearTimeout(this.quickWheelResetTimer)
-        this.quickWheelResetTimer = setTimeout(() => {
-          this.quickWheelResetTimer = -1
-          this.snapQuickDampingBack()
-        }, 280) as number
-      } else if (this.quickWheelAccum > 0) {
-        this.snapQuickDampingBack()
-      }
-      return
-    }
-    // 展开态：候选区在顶部且继续向上回滚时给反向阻尼，越过阈值收起。
-    if (vertical < 0 && this.isQuickCandidateAtTop()) {
-      this.quickWheelAccum += Math.abs(vertical)
-      if (this.quickWheelAccum >= COLLAPSE_THRESHOLD) {
-        this.commitQuickExpandState(false)
-        return
-      }
-      this.quickDampOffset = -this.quickRubberBand(this.quickWheelAccum * 0.45, 22, 28)
-      if (this.quickWheelResetTimer >= 0) clearTimeout(this.quickWheelResetTimer)
-      this.quickWheelResetTimer = setTimeout(() => {
-        this.quickWheelResetTimer = -1
-        this.snapQuickDampingBack()
-      }, 280) as number
-    } else if (vertical > 0 && this.quickWheelAccum > 0) {
-      this.snapQuickDampingBack()
-    }
+    this.quickPanelCtl().handleAxis(event.getVerticalAxisValue())
   }
 
   // 触屏上滑/下滑阻尼限位（面板正文内任意位置上滑即可越过阻尼展开，无需精准抓顶部细条）。
@@ -9324,39 +7424,11 @@ export struct WindowNativeNode {
     if (points.length === 0) return
     const y = touchWindowY(points[0])
     if (event.type === TouchType.Down) {
-      this.quickTouchActive = true
-      this.quickTouchStartY = y
-      this.quickTouchSnapped = false
-      return
-    }
-    if (event.type === TouchType.Move && this.quickTouchActive && !this.quickTouchSnapped) {
-      const dy = y - this.quickTouchStartY
-      if (!this.quickPanelStore.expanded && dy < -6) {
-        const raw = -dy - 6
-        if (raw >= 44) {
-          this.quickTouchSnapped = true
-          this.commitQuickExpandState(true)
-          return
-        }
-        this.quickDampOffset = this.quickRubberBand(raw, 28, 34)
-        this.quickDampProgress = clamp(raw / 44, 0, 1)
-      } else if (this.quickPanelStore.expanded && dy > 10 && this.isQuickCandidateAtTop()) {
-        const raw = dy - 10
-        if (raw >= 52) {
-          this.quickTouchSnapped = true
-          this.commitQuickExpandState(false)
-          return
-        }
-        this.quickDampOffset = -this.quickRubberBand(raw, 22, 34)
-      }
-      return
-    }
-    if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-      this.quickTouchActive = false
-      if (!this.quickTouchSnapped) {
-        this.snapQuickDampingBack()
-      }
-      this.quickTouchSnapped = false
+      this.quickPanelCtl().touchDown(y)
+    } else if (event.type === TouchType.Move) {
+      this.quickPanelCtl().touchMove(y)
+    } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+      this.quickPanelCtl().touchEnd()
     }
   }
 
@@ -11037,352 +9109,100 @@ export struct WindowNativeNode {
   private observingListCtl(): ObservingListController {
     if (this.observingListControllerImpl === null) {
       this.observingListControllerImpl = new ObservingListController()
-      this.observingListControllerImpl.attachPort(this.commandPort())
+      this.observingListControllerImpl.attach(this.commandPort(), this.obsListStore,
+        this.locationPickerStore, this.hostObservingImportPort, this.hostMediaPort,
+        this.hostPlatformPort, this.hostLocationPort, {
+          flashHint: (text: ResourceStr): void => this.flashHint(text),
+          refreshDockClock: (): void => this.refreshDockClock(),
+          searchObject: (name: string): void => this.searchObject(name),
+          setLocation: (name: string, latitude: number, longitude: number, altitude: number,
+            planet: string, after: () => void): void => {
+            this.locationCtl().setLocation(name, latitude, longitude, altitude, planet, true, 'named', after)
+          },
+          displayName: (record: ObservingTargetRecord): string => this.observingShareName(record),
+          ensureObservingPanel: (): void => {
+            if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
+          },
+          publishExportState: (json: string): void => {
+            AppStorage.setOrCreate('stellariumObservingExportState', json)
+          }
+        })
     }
     return this.observingListControllerImpl
   }
 
   private addWutTargetToObservingList(target: WutTarget): void {
-    const name = (target.englishName ?? '').trim()
-    if (name.length === 0 || this.obsListStore.hasTarget(name)) { return }
-    const type = target.type ?? ''
-    const meta: ObservingTargetMeta = {
-      catalogId: '',
-      objectType: type,
-      objectTypeI18n: type.length > 0 ? zhType(type) : '',
-      magnitude: target.magnitude ?? -999,
-      constellation: target.constellation ?? ''
-    }
-    this.obsListStore.addKnownTarget(name, target.name ?? '', meta)
-    this.flashHint(I18n.t('i0080'))
+    this.observingListCtl().addWutTarget(target, (type: string): string => zhType(type))
   }
 
   private removeObservingTarget(name: string): void {
-    this.obsListStore.removeTargetByName(name)
-    this.flashHint(I18n.t('i0079'))
+    this.observingListCtl().removeTarget(name)
   }
 
-  // 标记/撤销已观测：单条写入 + toast；随后 best-effort 补写模拟时间与地点时区。
-  // 观测时间用记录时区偏移（东正）显示，不随设备之后改时区而漂移。
   private markObservingTargetObserved(key: string, observed: boolean, timestamp: number): void {
-    const at = this.obsListStore.setObserved(key, observed, timestamp)
-    if (at < 0) return
-    const offset = -new Date(at).getTimezoneOffset()
-    this.flashHint(I18n.format('obs_observed_toast', [formatObservedTime(at, offset)]))
+    this.observingListCtl().markObserved(key, observed, timestamp)
   }
 
   private clearObservingTimestamps(): void {
-    this.obsListStore.clearObservedTimestamps()
-    this.flashHint(I18n.t('obs_times_cleared'))
+    this.observingListCtl().clearTimestamps()
   }
 
-  // 观测列表行居中：已知目标走 searchObject；自定义/带记录坐标的目标走 gotoRADec（J2000），
-  // 固定第三参 0 关闭 select_nearest，并先清旧选中，避免视角移到空白天区后旧目标仍高亮。
   private centerObservingRecord(record: ObservingTargetRecord): void {
-    if (record.custom || record.hasManualCoords) {
-      this.callInteractive('clearSelection', '', () => {})
-      const payload = record.raHours.toString() + '|' + record.decDegrees.toString() + '|0'
-      this.callInteractive('gotoRADec', payload, (r: StellariumBridgeResponse) => {
-        this.flashHint(r.ok === true ? I18n.t('msg_goto_coord') : I18n.t('msg_navigation_failed'))
-      })
-      return
-    }
-    this.searchObject(record.englishName.length > 0 ? record.englishName : record.key)
+    this.observingListCtl().centerRecord(record)
   }
 
-  private newCustomObservingKey(): string {
-    return 'custom:' + Date.now().toString(36) + Math.floor(Math.random() * 1679616).toString(36)
+  private applyObservedLocation(record: ObservingTargetRecord, after: () => void): void {
+    this.observingListCtl().applyObservedLocation(record, after)
   }
 
-  // 自定义目标 / 已知目标记录实际坐标：面板已做纯语法校验，这里再次解析并负责换算与写入。
-  // mode=date/hourangle 经 ObservingListController.convertCoords 转为 J2000；
-  // 桥不可达时回 'convert'，面板提示「坐标换算需要引擎支持」。
+  private jumpToObservedState(record: ObservingTargetRecord): void {
+    this.observingListCtl().jumpToObservedState(record)
+  }
+
+  private jumpToImportedObservation(records: ObservingTargetRecord[]): void {
+    this.observingListCtl().jumpToImportedObservation(records)
+  }
+
   private submitObservingCustomTarget(input: ObservingCustomTargetInput,
     onResult: (ok: boolean, errorCode: string) => void): void {
-    const raValue = parseHoursValue(input.raText)
-    const decValue = parseDegreesValue(input.decText)
-    const mode = input.mode === 'date' || input.mode === 'hourangle' ? input.mode : 'j2000'
-    if (mode === 'hourangle') {
-      if (!isValidHourAngleHours(raValue)) {
-        onResult(false, 'ra')
-        return
-      }
-    } else if (!isValidRaHours(raValue)) {
-      onResult(false, 'ra')
-      return
-    }
-    if (!isValidDecDegrees(decValue)) {
-      onResult(false, 'dec')
-      return
-    }
-    const apply = (raJ2000: number, decJ2000: number, coordSource: string): void => {
-      let target: ObservingTargetRecord | null = null
-      if (input.overrideKey.length > 0) {
-        this.obsListStore.setManualCoords(input.overrideKey, raJ2000, decJ2000, coordSource)
-        target = this.obsListStore.recordByKey(input.overrideKey)
-        this.flashHint(I18n.t('obs_custom_coords_saved'))
-      } else {
-        const name = input.name.trim()
-        const key = this.newCustomObservingKey()
-        const record: ObservingTargetRecord = {
-          key: key,
-          englishName: '',
-          displayName: name,
-          custom: true,
-          designation: name,
-          catalogId: '',
-          objectType: 'custom',
-          objectTypeI18n: I18n.t('obs_custom_type'),
-          magnitude: -999,
-          constellation: '',
-          raHours: raJ2000,
-          decDegrees: decJ2000,
-          hasManualCoords: true,
-          coordSource: coordSource,
-          observedAt: -1,
-          observedAtOffsetMinutes: -1,
-          observedTimeZone: '',
-          observedJd: -1,
-          observedTimeMode: 'live',
-          notes: input.notes,
-          addedAt: Date.now(),
-          heroImagePath: ''
-        }
-        this.obsListStore.addCustomTarget(record)
-        target = this.obsListStore.recordByKey(key)
-        this.flashHint(I18n.format('obs_custom_added', [name]))
-      }
-      if (input.centerAfter && target !== null) this.centerObservingRecord(target)
-      onResult(true, '')
-    }
-    if (mode === 'j2000') {
-      apply(raValue, decValue, 'j2000')
-      return
-    }
-    this.observingListCtl().convertCoords(mode, raValue, decValue,
-      (ok: boolean, raJ2000: number, decJ2000: number) => {
-        if (!ok) {
-          onResult(false, 'convert')
-          return
-        }
-        apply(raJ2000, decJ2000, mode)
-      })
+    this.observingListCtl().submitCustomTarget(input, onResult)
   }
 
   // 地点快照（§7）：source 取持久化观测点来源；GPS 优先用已持久化的县区名，
   // 缺失时才调用系统逆地理编码；其余来源走本地城市库，非地球只显示引擎名。
   private resolveObservingLocation(onDone: (snapshot: ObservingLocationSnapshot) => void): void {
-    // 必须恰好收口一次：getObserverInfo 在渲染泵忙碌/启动期可能超过交互式轮询预算，
-    // 若不交回常规就绪轮询并给出最终兜底，分享/导出管线会静默悬挂。
-    const deliver = (r: StellariumBridgeResponse): void => {
-      const latitude = Number(r.latitude)
-      const longitude = Number(r.longitude)
-      const altitude = Number(r.altitude)
-      const planet = r.planet !== undefined && r.planet !== null && String(r.planet).length > 0 ? String(r.planet) : 'Earth'
-      const engineName = r.name !== undefined && r.name !== null ? String(r.name).trim() : ''
-      const source = this.locationPickerStore.locationSource.length > 0 ? this.locationPickerStore.locationSource : 'named'
-      const done = (name: string, countyName: string): void => {
-        onDone({
-          source: source,
-          name: name,
-          countyName: countyName,
-          latitude: Number.isFinite(latitude) ? latitude : 0,
-          longitude: Number.isFinite(longitude) ? longitude : 0,
-          altitude: Number.isFinite(altitude) ? altitude : 0,
-          planet: planet
-        })
-      }
-      if (planet !== 'Earth') {
-        // 非地球只显示引擎名；名称为空时仅显示坐标，不伪造地点名。
-        done(engineName, '')
-        return
-      }
-      const engineNameUsable = engineName.length > 0 && engineName !== I18n.t('custom_location') &&
-        engineName !== I18n.t('m_current_location')
-      if (source !== 'gps' && engineNameUsable) {
-        done(engineName, '')
-        return
-      }
-      const localFallback = (): void => {
-        const city = nearestCityName(latitude, longitude)
-        done(city.length > 0 ? city : (engineNameUsable ? engineName : ''), '')
-      }
-      if (source === 'gps') {
-        const storedCounty = this.locationPickerStore.gpsPlaceDetail.trim()
-        if (storedCounty.length > 0) {
-          done(storedCounty + I18n.t('obs_location_gps_suffix'), storedCounty)
-          return
-        }
-        this.hostLocationPort.reverseGeocodeCountyName(latitude, longitude).then((county: string) => {
-          if (county.length > 0) {
-            done(county + I18n.t('obs_location_gps_suffix'), county)
-          } else {
-            localFallback()
-          }
-        }).catch(() => { localFallback() })
-        return
-      }
-      localFallback()
-    }
-    this.callInteractive('getObserverInfo', '', deliver, () => {
-      // 交互式预算耗尽后改用常规就绪轮询（约 6s）；仍失败则用位置面板缓存坐标收口。
-      this.callNativeWhenReady('getObserverInfo', '', deliver, 0, 200, 30, () => {
-        const source = this.locationPickerStore.locationSource.length > 0 ? this.locationPickerStore.locationSource : 'named'
-        onDone({
-          source: source,
-          name: '',
-          countyName: '',
-          latitude: this.locationPickerStore.locationPickerLatitude,
-          longitude: this.locationPickerStore.locationPickerLongitude,
-          altitude: this.locationPickerStore.locationPickerAltitude,
-          planet: 'Earth'
-        })
-      })
-    })
+    this.observingListCtl().resolveLocation(onDone)
   }
 
   private copyObservingList(): void {
-    const records = this.obsListStore.records
-    if (records.length === 0) return
-    this.resolveObservingLocation((location: ObservingLocationSnapshot) => {
-      const text = buildObservingCopyText(records, location, new Date(), I18n.t('obs_unobserved'),
-        (record: ObservingTargetRecord): string => record.displayName.length > 0 ? record.displayName
-          : this.wutStore.observingDisplayName(record.englishName.length > 0 ? record.englishName : record.key),
-        I18n.t('obs_copied_title'), I18n.t('obs_copy_location_label'), I18n.t('obs_location_unknown'))
-      copyTextToClipboard(this.hostPlatformPort, text, I18n.format('obs_copied', [records.length.toString()]),
-        { flashHint: (hint: ResourceStr): void => this.flashHint(hint) })
-    })
+    this.observingListCtl().copyList()
   }
 
   // 导出 JSON（「另存为」）：完整记录块 + 桌面兼容块。
   private exportObservingJsonToUser(): void {
-    this.resolveObservingLocation((location: ObservingLocationSnapshot) => {
-      const now = new Date()
-      const json = buildObservingExportJson(this.obsListStore.records, this.obsListStore.heroKey, location, now,
-            I18n.t('obs_copied_title'))
-      this.hostMediaPort.saveTextFileAs(json, observingExportFileName(now), 'JSON|.json', (result: MediaSaveResult) => {
-        if (result === MediaSaveResult.Saved) this.flashHint(I18n.t('obs_exported'))
-        else if (result === MediaSaveResult.Failed) this.flashHint(I18n.t('obs_share_failed'))
-      })
-    })
+    this.observingListCtl().exportJson()
   }
 
   // CLI exportObservingJson 固定缓存路径（不弹 picker）。
   private writeObservingExportCache(json: string): string {
-    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext
-    const dir = ctx.cacheDir + '/observing-share'
-    try {
-      fileIo.mkdirSync(dir, true)
-    } catch (_e) {
-      // 目录已存在时 mkdirSync 会抛 EEXIST；继续写入。
-    }
-    const path = dir + '/observing-log.json'
-    const file = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY)
-    try {
-      fileIo.writeSync(file.fd, json)
-    } finally {
-      fileIo.closeSync(file)
-    }
-    return path
+    return this.observingListCtl().writeExportCache(json)
   }
 
   // 导入 JSON：格式检测与对象逆映射在纯函数，宿主负责 picker/扫码、合并策略与提示。
-  private applyObservingImportText(text: string, mode: string): void {
-    let parsed: ObservingImportResult
-    try {
-      parsed = parseObservingImportText(text)
-    } catch (_e) {
-      this.flashHint(I18n.t('obs_import_failed'))
-      return
-    }
-    if (!parsed.ok) {
-      this.flashHint(parsed.error === 'newer_version' ? I18n.t('obs_import_newer') : I18n.t('obs_import_failed'))
-      return
-    }
-    this.flashHint(I18n.t('obs_import_resolving'))
-    this.observingListCtl().resolveImportedRecords(parsed.records,
-      (imported: ObservingTargetRecord[], _resolvedCount: number, skippedByResolver: number) => {
-        try {
-          if (mode === 'replace') {
-            const heroKey = parsed.heroKey.length > 0 && imported.some((record: ObservingTargetRecord) =>
-              record.key === parsed.heroKey) ? parsed.heroKey : ''
-            this.obsListStore.replaceAll(imported, heroKey)
-          } else {
-            const merged = mergeImportedRecords(this.obsListStore.records, imported)
-            const currentHero = this.obsListStore.heroKey
-            const heroExists = currentHero.length > 0 && merged.some((record: ObservingTargetRecord) =>
-              record.key === currentHero)
-            this.obsListStore.replaceAll(merged, heroExists ? currentHero : parsed.heroKey)
-          }
-          const skipped = parsed.skipped + skippedByResolver
-          const suffix = skipped > 0 ? '，' + I18n.format('obs_import_skipped', [skipped.toString()]) : ''
-          this.flashHint(I18n.format('obs_imported', [imported.length.toString()]) + suffix)
-        } catch (_e) {
-          this.flashHint(I18n.t('obs_import_failed'))
-        }
-      })
+  // content = 'targets'（仅目标）| 'full'（完整记录，含观测地点/时间/备注）。
+  private applyObservingImportText(text: string, strategy: string, content: string): void {
+    this.observingListCtl().applyImportText(text, strategy, content)
   }
 
-  private importObservingJsonFromFile(mode: string): void {
-    this.hostMediaPort.pickDocumentToDir('observing-imports',
-      ['JSON|.json', 'Stellarium 观测列表|.sol', 'Stellarium 观测列表|.ol'], 'observing-log.json')
-      .then((result: MediaImportResult) => {
-        if (result.cancelled) return
-        try {
-          const text = this.hostMediaPort.readTextFile(result.path, 1048576, 'observing list')
-          this.hostMediaPort.deleteFile(result.path)
-          this.applyObservingImportText(text, mode)
-        } catch (_e) {
-          this.flashHint(I18n.t('obs_import_failed'))
-        }
-      })
+  private importObservingJsonFromFile(strategy: string, content: string): void {
+    this.observingListCtl().importFromFile(strategy, content)
   }
 
   // 扫码导入：系统 ScanKit 默认 UI，扫分享卡二维码后复用同一 JSON 解析/合并管线。
-  private scanObservingImportQr(mode: string): void {
-    this.requestCameraPermission().then((granted: boolean) => {
-      if (!granted) {
-        this.flashHint(I18n.t('obs_import_permission_denied'))
-        return
-      }
-      try {
-        const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-        scanBarcode.startScanForResult(context, { scanTypes: [scanCore.ScanType.QR_CODE] })
-          .then((result: scanBarcode.ScanResult) => {
-            const text = result.originalValue !== undefined && result.originalValue !== null
-              ? String(result.originalValue) : ''
-            if (text.length === 0) {
-              this.flashHint(I18n.t('obs_import_scan_failed'))
-              return
-            }
-            this.applyObservingImportText(text, mode)
-          })
-          .catch((error: BusinessError) => {
-            if (error.code === 1000500002) {
-              this.flashHint(I18n.t('obs_import_scan_cancelled'))
-            } else {
-              this.flashHint(I18n.t('obs_import_scan_failed'))
-            }
-          })
-      } catch (_e) {
-        this.flashHint(I18n.t('obs_import_scan_failed'))
-      }
-    }).catch(() => {
-      this.flashHint(I18n.t('obs_import_scan_failed'))
-    })
+  private scanObservingImportQr(strategy: string, content: string): void {
+    this.observingListCtl().scanImport(strategy, content)
   }
 
-  private async requestCameraPermission(): Promise<boolean> {
-    try {
-      const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-      const atManager = abilityAccessCtrl.createAtManager()
-      const permissions: Array<Permissions> = ['ohos.permission.CAMERA']
-      const result = await atManager.requestPermissionsFromUser(context, permissions)
-      return result.authResults.length > 0 && result.authResults[0] === 0
-    } catch (_e) {
-      return false
-    }
-  }
 
   // ---- 观测记录分享图（§8.6–§8.9）----
 
@@ -11532,20 +9352,7 @@ export struct WindowNativeNode {
   // 标记后的 best-effort 元数据补写（getSimulationTime / getObserverInfo）。
   // 桥不可达（UI-only 模拟器）时保持 -1/''，不阻塞标记；store 会校验 observedAt 未变才写。
   private enrichObservedRecord(key: string, observedAt: number, detectTimeMode: boolean = true): void {
-    this.callInteractive('getSimulationTime', '', (r: StellariumBridgeResponse) => {
-      if (r.ok !== true) return
-      const jd = Number(r.jd)
-      if (Number.isFinite(jd)) this.obsListStore.setObservedJd(key, observedAt, jd)
-      // 核心判据：isRealtime 容忍启动时钟偏移；字段缺失（旧引擎）按实时处理，
-      // 显式时间戳（CLI/恢复数据）强制实时。
-      this.obsListStore.setObservedTimeMode(key, observedAt,
-        detectTimeMode && r.isRealtime === false ? 'simulated' : 'live')
-    })
-    this.callInteractive('getObserverInfo', '', (r: StellariumBridgeResponse) => {
-      if (r.ok !== true) return
-      const timeZone = r.timeZone !== undefined && r.timeZone !== null ? String(r.timeZone) : ''
-      if (timeZone.length > 0) this.obsListStore.setObservedTimeZone(key, observedAt, timeZone)
-    })
+    this.observingListCtl().enrichObservedRecord(key, observedAt, detectTimeMode)
   }
 
   // 精确到角秒：地球自转约 15″/秒，300ms 刷新时用户能直接看到坐标连续变化。
@@ -11715,8 +9522,8 @@ export struct WindowNativeNode {
       this.skyCultureViewStore.detailsReady = true
       this.skyCultureViewStore.pendingId = ''
       this.skyCultureViewStore.detailsLoading = false
-      this.skyCultureSettingsStore.loadSkyCultureConstellationSelectionFlags()
-      this.skyCultureSettingsStore.loadSkyCultureVisualSettings()
+      this.skyCultureCtl().loadSkyCultureConstellationSelectionFlags()
+      this.skyCultureCtl().loadSkyCultureVisualSettings()
     }, () => {
       if (requestId !== this.skyCultureDetailsRequestId) return
       this.skyCultureViewStore.pendingId = ''
@@ -11870,15 +9677,7 @@ export struct WindowNativeNode {
     const startJD = typeof pass.startJD === 'number' && Number.isFinite(pass.startJD) ? pass.startJD : 0
     const peakJD = typeof pass.peakJD === 'number' && Number.isFinite(pass.peakJD) ? pass.peakJD : 0
     const endJD = typeof pass.endJD === 'number' && Number.isFinite(pass.endJD) ? pass.endJD : 0
-    let targetJD = 0
-    if (startJD > 0 && peakJD > startJD) {
-      // Land ~25% into the rising pass arc so the satellite is cleanly above horizon and climbing
-      targetJD = startJD + (peakJD - startJD) * 0.25
-    } else if (peakJD > 0) {
-      targetJD = peakJD
-    } else if (startJD > 0) {
-      targetJD = startJD
-    }
+    const targetJD = satellitePassJumpJd(startJD, peakJD, endJD)
     if (targetJD <= 0) return
     if (!this.satelliteStore.satOrbitLines) {
       this.satelliteCtl().setSatelliteFlag('orbitLines', true)
@@ -12215,63 +10014,16 @@ export struct WindowNativeNode {
 // ----- 图层 / 显示 -----
 
   private dismissSkyCultureSuggest(): void {
-    if (this.skyCultureSuggestTimer !== 0) {
-      clearTimeout(this.skyCultureSuggestTimer)
-      this.skyCultureSuggestTimer = 0
-    }
-    this.skyCultureSuggestId = ''
-    this.skyCultureSuggestName = ''
-    this.skyCultureSuggestReason = ''
+    this.skyCultureCtl().dismissSuggestion()
   }
 
   private scheduleSpacetimeCultureSuggest(trigger: string, explicitYear?: number): void {
-    if (!this.skyCultureSettingsStore.skyCultureSmartRecommend) return
     if (this.sessionToolStore.observerPlanet !== 'Earth') return
-    const year = explicitYear !== undefined ? Math.round(explicitYear) : Math.round(this.skyCultureSettingsStore.skyCultureSimulationYear)
-    // 时间场景仅在手动大幅跨越历史年代（≥80年且非快进播放态）时推荐，避免打扰日常调时。
-    if (trigger === 'time') {
-      if (Math.abs(year - this.lastSuggestedEraYear) < 80) return
-      if (Number.isFinite(this.timeStore.lastSyncedTimeRate) && Math.abs(this.timeStore.lastSyncedTimeRate) > 10) return
-    }
-    this.lastSuggestedEraYear = year
-    const recs = recommendSkyCultures({
-      latitude: this.locationPickerStore.locationPickerLatitude,
-      longitude: this.locationPickerStore.locationPickerLongitude,
-      simulationYear: year,
-      earthObserver: true,
-      currentCultureId: this.skyCultureViewStore.currentSkyCultureId,
-      items: this.skyCultureViewStore.skyCultureList
-    })
-    if (recs.length === 0) return
-    const top = recs[0]
-    if (top.id === this.skyCultureViewStore.currentSkyCultureId) return
-    // 位置切换只推荐强地域匹配；年代跳跃只推荐强年代匹配。
-    if (trigger === 'location' && !top.isLocalMatch) return
-    if (trigger === 'time' && !top.isEraMatch) return
-    let displayName = this.skyCultureSettingsStore.skyCultureDisplayName(top.id, top.id)
-    for (const item of this.skyCultureViewStore.skyCultureList) {
-      if (item.id === top.id) {
-        displayName = this.skyCultureSettingsStore.skyCultureDisplayName(item.id, item.name)
-        break
-      }
-    }
-    this.dismissSkyCultureSuggest()
-    this.skyCultureSuggestId = top.id
-    this.skyCultureSuggestName = displayName
-    this.skyCultureSuggestReason = top.reasonZh
-    this.skyCultureSuggestTimer = setTimeout(() => {
-      this.dismissSkyCultureSuggest()
-    }, 4800) as number
+    this.skyCultureCtl().scheduleSuggestion(trigger, explicitYear)
   }
 
   private jumpToSkyCultureYear(year: number): void {
-    const jd = yearToJulianDay(year)
-    this.callNativeFire('setTimeToJD', jd.toFixed(4))
-    this.skyCultureSettingsStore.skyCultureSimulationYear = year
-    this.lastSuggestedEraYear = year
-    const label = year < 0 ? ('公元前 ' + Math.abs(year) + ' 年') : ('公元 ' + year + ' 年')
-    this.flashHint('已跳转至' + label + '星空')
-    setTimeout(() => { this.refreshState(); this.skyCultureCtl().refreshSkyCultureSimulationYear(true) }, 380)
+    this.skyCultureCtl().jumpToYear(year)
   }
 
   private changeFovBySlider(val: number): void {
@@ -12427,7 +10179,7 @@ export struct WindowNativeNode {
         this.searchStore.searchSuggestions = []
         // 仅在搜索面板处于打开状态时立即重拉目录，避免在设置页切语言时额外触发重查询
         if (this.activePanel === 'search') {
-          this.catalogStore.loadObjectCatalogCategories(languageSerial)
+          this.starCatalogCtl().loadObjectCatalogCategories(languageSerial)
           this.searchStore.loadCategoryObjects(this.searchStore.searchCategory, selectedCategoryModuleId)
           const query = this.searchStore.searchText.trim()
           if (query.length > 0) this.searchCtl().fetchSuggestions(query, languageSerial)
@@ -12718,10 +10470,20 @@ export struct WindowNativeNode {
       this.coordinateText = this.locationStore.formatDegrees(result.latitude, 'N', 'S') + ' / ' + this.locationStore.formatDegrees(result.longitude, 'E', 'W')
       if (result.locationName !== undefined && result.locationName.length > 0) {
         const planetName = result.planetName && result.planetName.length > 0 ? result.planetName : 'Earth'
+        // 地图点选的异步精修名称可能刚写入 picker，而引擎 getState 仍返回
+        // 即时提交时的城市兜底名。坐标一致时优先用 picker 的精修名，避免
+        // 一次 getState 回包把标题改回城市级；引擎随后会被同名静默提交修正。
+        const pickerMatchesEngine = this.locationPickerStore.locationSource === 'map' &&
+          Math.abs(this.locationPickerStore.locationPickerLatitude - result.latitude) <= 0.0001 &&
+          Math.abs(this.locationPickerStore.locationPickerLongitude - result.longitude) <= 0.0001 &&
+          this.locationPickerStore.locationPickerName.length > 0 &&
+          this.locationPickerStore.locationPickerName !== I18n.t('custom_location')
+        const engineLocationName = pickerMatchesEngine
+          ? this.locationPickerStore.locationPickerName : result.locationName
         // 位置名按来源 + 观测星球取值（GPS / 自定义位置 / 名称），与快捷面板标题栏同一规则；
         // 否则引擎回读的「自定义位置」会把自动定位结果冲掉。
         this.locationText = quickLocationLabel(this.locationPickerStore.locationSource,
-          this.locationPickerStore.locationDisplayName(result.locationName), planetName,
+          this.locationPickerStore.locationDisplayName(engineLocationName), planetName,
           this.locationPickerStore.locationSource === 'gps' ? this.locationPickerStore.gpsPlaceDetail : '') +
           // 与「观测星球」下拉使用同一标签：木卫、地球全览点等引擎本地化名称
           // 不能只走 planetZh 的十大天体表，否则位置条目会退回英文。
@@ -12922,13 +10684,13 @@ export struct WindowNativeNode {
   // 在线下载大星表前检测移动数据网络（>= 50 MB 且走蜂窝流量时弹出二次确认，避免误耗大额流量）。
   private requestStarCatalogDownload(item: StarCatalogItem): void {
     const start = (): void => {
-      this.catalogStore.startCatalogDownload(item.id)
+      this.starCatalogCtl().startCatalogDownload(item.id)
     }
     if (this.catalogStore.catalogBusy || this.catalogStore.hasMissingPrerequisite(item.id)) {
       start()
       return
     }
-    if (item.sizeMb < 50) {
+    if (!starCatalogNeedsCellularConfirm(item.sizeMb)) {
       start()
       return
     }
@@ -12937,9 +10699,9 @@ export struct WindowNativeNode {
       return connection.getNetCapabilities(netHandle)
     }).then((caps: connection.NetCapabilities) => {
       const bearers = caps?.bearerTypes ?? []
-      const isCellular = bearers.includes(connection.NetBearType.BEARER_CELLULAR) &&
-        !bearers.includes(connection.NetBearType.BEARER_WIFI) &&
-        !bearers.includes(connection.NetBearType.BEARER_ETHERNET)
+      const isCellular = starCatalogCellularOnly(bearers,
+        connection.NetBearType.BEARER_CELLULAR, connection.NetBearType.BEARER_WIFI,
+        connection.NetBearType.BEARER_ETHERNET)
       if (!isCellular) {
         start()
         return
@@ -12979,7 +10741,7 @@ export struct WindowNativeNode {
       },
       secondaryButton: {
         value: zh ? '确认卸载' : 'Remove',
-        action: () => { this.catalogStore.removeStarCatalog(item.id) }
+        action: () => { this.starCatalogCtl().removeStarCatalog(item.id) }
       }
     })
   }
@@ -13062,7 +10824,7 @@ export struct WindowNativeNode {
         this.flashHint(I18n.t('catalog_import_failed'))
         return
       }
-      this.catalogStore.importLocalCatalog(stagedPath, cleanupStaged)
+      this.starCatalogCtl().importLocalCatalog(stagedPath, cleanupStaged)
     }
     run().catch((error: Error) => {
       hilog.error(0xD002, 'Stellarium', '[star-catalog] stage flow failed: %{public}s',
@@ -14144,25 +11906,27 @@ export struct WindowNativeNode {
           // 全屏选点标题/搜索占位/离线分区与「观测星球」下拉共用同一中文标签。
           planetLabel: (en: string) => this.sessionToolStore.observerPlanetLabel(en),
           contextOf: (item: LocSearchItem) => this.locationPickerStore.locationResultContext(item, this.sessionToolStore.observerPlanet),
-          onPick: (latitude: number, longitude: number, altitude: number, name: string, source: string) => {
+          onPick: (latitude: number, longitude: number, altitude: number, name: string, source: string,
+            refineName: boolean) => {
+            this.locationMapPickDirty = true
             this.locationPickerStore.locationPickerName = name
             this.locationPickerStore.locationPickerAltitude = Math.round(altitude)
             this.locationPickerStore.locationSource = source
             this.locationPickerStore.applyPickedCoordinates(latitude, longitude)
-            // 平板/折叠屏弹窗保持打开，右侧星图即时更新；手机全屏仍自动返回。
-            if (!this.isExpandedLayout) this.locationMapFullscreen = false
-            // "选此点" now applies the observer immediately; previously it
-            // only filled the draft and the user had to press Apply again.
-            this.locationCtl().applyPickerLocation()
-            if (source === 'gps' && this.sessionToolStore.observerPlanet === 'Earth') {
-              this.locationCtl().enrichGpsPlaceName(latitude, longitude)
-            }
-            setTimeout(() => { this.scheduleSpacetimeCultureSuggest('location') }, 450)
+            // Map selection is the commit action now; the map stays open so
+            // the user can keep fine-tuning and exits via back/swipe.
+            this.locationCtl().applyPickedLocation(name, latitude, longitude, Math.round(altitude),
+              source, refineName)
+          },
+          onPickRefined: (latitude: number, longitude: number, name: string, source: string) => {
+            // The smallest admin division arrives after the observer commit;
+            // only the already-applied label/persistence changes.
+            this.locationCtl().refinePickedLocation(latitude, longitude, name, source)
           },
           onShare: (latitude: number, longitude: number, name: string) => {
             this.openLocationSharePanel(name, latitude, longitude)
           },
-          onClose: () => { this.locationMapFullscreen = false }
+          onClose: () => { this.closeLocationFullMap() }
         })
           .width('100%').height('100%')
         }
@@ -14684,7 +12448,7 @@ export struct WindowNativeNode {
   }
 
   @Builder
-  panelContent() {
+  panelContentPrimary() {
     if (this.activePanel === 'more') {
       MorePanel({
         actions: moreActions(),
@@ -14762,7 +12526,12 @@ export struct WindowNativeNode {
         onSync: () => { this.telescopeCtl().lx200SyncSelected() },
         onAbort: () => { this.telescopeCtl().lx200Abort() }
       })
-    } else if (this.activePanel === 'time') {
+    }
+  }
+
+  @Builder
+  panelContentTimePlace() {
+    if (this.activePanel === 'time') {
       // 不经参数传递，变化可正常触发重建）；面板首屏直接给时间转轴与时间控制按钮
       // Sky Guide 风格时间拖动滑块（-365天 ~ +365天）：置于面板最前，手机端打开即可直接拖动
       TimePanel({
@@ -14816,7 +12585,10 @@ export struct WindowNativeNode {
         fixedObserverPoint: this.sessionToolStore.isObserverOverviewPoint(),
         previewMapAllowed: this.privacyNativeStartupAllowed && this.applicationInForeground && this.cachedPrivacyConsent,
         mapSuspended: this.locationMapFullscreen,
-        onOpenFullMap: () => { this.locationMapFullscreen = true },
+        onOpenFullMap: () => {
+          this.locationMapPickDirty = false
+          this.locationMapFullscreen = true
+        },
         planetLabel: (en: string) => this.sessionToolStore.observerPlanetLabel(en),
         contextOf: (item: LocSearchItem) => this.locationPickerStore.locationResultContext(item, this.sessionToolStore.observerPlanet),
         onSearchLocations: (query: string) => { this.locationStore.searchLocations(query) },
@@ -14939,7 +12711,7 @@ export struct WindowNativeNode {
         onSetDefault: () => { this.skyCultureCtl().setCurrentSkyCultureAsDefault() },
         onSyncTimeFollowTimer: () => { this.skyCultureCtl().syncSkyCultureTimeFollowTimer() },
         onRefreshSimulationYear: () => { this.skyCultureCtl().refreshSkyCultureSimulationYear(true) },
-        onLoadTerritoryMap: () => { this.skyCultureSettingsStore.loadSkyCultureTerritoryMap() },
+        onLoadTerritoryMap: () => { this.skyCultureCtl().loadSkyCultureTerritoryMap() },
         onMapReady: () => { this.drawSkyCultureTerritoryMap() },
         onMapAreaChange: (width: number, height: number) => { this.skyCultureMapRenderWidth = width; this.skyCultureMapRenderHeight = height; this.drawSkyCultureTerritoryMap() },
         onLoadObserverInfo: (force: boolean) => { this.locationPickerStore.loadObserverInfo(force) },
@@ -14947,7 +12719,12 @@ export struct WindowNativeNode {
         onOpenArtPreview: (art: SkyCultureArtItem) => { this.skyCultureCtl().openSkyCultureArtPreview(art) },
         onJumpToCultureYear: (year: number) => { this.jumpToSkyCultureYear(year) }
       })
-    } else if (this.activePanel === 'quick') {
+    }
+  }
+
+  @Builder
+  panelContentQuickSearchSettings() {
+    if (this.activePanel === 'quick') {
       QuickPanel({
         store: this.quickPanelStore,
         nightModeStore: this.nightModeStore,
@@ -15222,7 +12999,12 @@ export struct WindowNativeNode {
         refreshNotificationStatus: () => { void this.notificationCtl().refreshStatus() },
         flashPermissionHint: (text: string) => { this.flashHint(text) }
       })
-    } else if (this.activePanel === 'calendar') {
+    }
+  }
+
+  @Builder
+  panelContentCalendarAstro() {
+    if (this.activePanel === 'calendar') {
       AstronomyCalendarPanel({
         calendarStore: this.calendarStore,
         language: this.i18nLang,
@@ -15494,12 +13276,17 @@ export struct WindowNativeNode {
       CatalogsPanel({
         catalogStore: this.catalogStore,
         onDownload: (item: StarCatalogItem) => { this.requestStarCatalogDownload(item) },
-        onCancelDownload: () => { this.catalogStore.cancelCatalogDownload() },
+        onCancelDownload: () => { this.starCatalogCtl().cancelCatalogDownload() },
         onRemoveCatalog: (item: StarCatalogItem) => { this.confirmRemoveStarCatalog(item) },
         onOpenCatalogSource: (url: string) => { this.openExternalUrl(url) },
         onImportCatalog: () => { this.importCatalogFile() }
       })
-    } else if (this.activePanel === 'bookmarks') {
+    }
+  }
+
+  @Builder
+  panelContentInstruments() {
+    if (this.activePanel === 'bookmarks') {
       BookmarkPanel({
         store: this.bookmarkStore,
         selectedName: this.objectDetailStore.selectedName,
@@ -15655,7 +13442,12 @@ export struct WindowNativeNode {
         onSetMode: (mode: string) => { this.arCtl().setMode(mode) },
         onSetRevealProgress: (value: number) => { this.arCtl().setRevealProgress(value) }
       })
-    } else if (this.activePanel === 'skyCultureMaker') {
+    }
+  }
+
+  @Builder
+  panelContentSkyCultureTools() {
+    if (this.activePanel === 'skyCultureMaker') {
       SkyCultureMakerPanel({
         store: this.skyCultureMakerStore,
         panelWidth: this.panelWidth,
@@ -15792,6 +13584,7 @@ export struct WindowNativeNode {
         onAddTarget: (target: WutTarget) => { this.addWutTargetToObservingList(target) },
         onRemoveTarget: (key: string) => { this.removeObservingTarget(key) },
         onCenterRecord: (record: ObservingTargetRecord) => { this.centerObservingRecord(record) },
+        onJumpObserved: (record: ObservingTargetRecord) => { this.jumpToObservedState(record) },
         onToggleObserved: (key: string, observed: boolean, timestamp: number) => {
           this.markObservingTargetObserved(key, observed, timestamp)
         },
@@ -15799,8 +13592,8 @@ export struct WindowNativeNode {
         onClearObservedTimes: () => { this.clearObservingTimestamps() },
         onCopyList: () => { this.copyObservingList() },
         onExportJson: () => { this.exportObservingJsonToUser() },
-        onImportJson: (mode: string) => { this.importObservingJsonFromFile(mode) },
-        onScanImport: (mode: string) => { this.scanObservingImportQr(mode) },
+        onImportJson: (strategy: string, content: string) => { this.importObservingJsonFromFile(strategy, content) },
+        onScanImport: (strategy: string, content: string) => { this.scanObservingImportQr(strategy, content) },
         onSetTab: (tab: string) => { this.obsListStore.setActiveTab(tab) },
         onSetHero: (key: string) => {
           this.obsListStore.setHeroKey(key)
@@ -15820,7 +13613,12 @@ export struct WindowNativeNode {
         typeOf: (type: string) => zhType(type),
         displayNameOf: (name: string) => this.wutStore.observingDisplayName(name)
       })
-    } else if (this.activePanel === 'telescope') {
+    }
+  }
+
+  @Builder
+  panelContentRemaining() {
+    if (this.activePanel === 'telescope') {
       TelescopePanel({
         store: this.telescopeStore,
         onBeginNew: () => { this.telescopeCtl().beginNewTelescopeProfile() },
@@ -15883,7 +13681,7 @@ export struct WindowNativeNode {
           this.audioStore.playAudioLogo()
         }
       })
-    } else {
+    } else if (this.activePanel.length > 0 && !isPanelContentHandled(this.activePanel)) {
       ConfigFallbackPanel({
         gyroStore: this.gyroStore,
         layerStore: this.layerStore,
@@ -15913,5 +13711,16 @@ export struct WindowNativeNode {
         saveScreenshot: () => { saveScreenshot(this.commandPort(), this.hostMediaPort, { flashHint: (text: ResourceStr): void => this.flashHint(text), screenshotSaving: (): boolean => this.tools.screenshotSaving, setScreenshotSaving: (saving: boolean): void => { this.tools.screenshotSaving = saving } }) }
       })
     }
+  }
+
+  @Builder
+  panelContent() {
+    this.panelContentPrimary()
+    this.panelContentTimePlace()
+    this.panelContentQuickSearchSettings()
+    this.panelContentCalendarAstro()
+    this.panelContentInstruments()
+    this.panelContentSkyCultureTools()
+    this.panelContentRemaining()
   }
 }

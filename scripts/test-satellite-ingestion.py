@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def build_parser(folder):
-    source = (ROOT / 'plugins/Satellites/src/Satellites.cpp').read_text()
-    header = (ROOT / 'plugins/Satellites/src/Satellites.hpp').read_text()
+    source = (ROOT / 'plugins/Satellites/src/Satellites.cpp').read_text(encoding='utf-8')
+    header = (ROOT / 'plugins/Satellites/src/Satellites.hpp').read_text(encoding='utf-8')
     record = header[header.index('struct TleData\n'):header.index('//! TLE update source')]
     helpers = source[source.index('struct SatCsvEntry'):source.index('#undef TLE_POS_MUST_BE_LE')]
     parsers = source[source.index('static bool parseSatelliteCsvLine'):source.index('void Satellites::loadExtraData')]

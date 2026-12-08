@@ -47,7 +47,9 @@ test('localized names and raw texture names preserve the agreed UI schema', () =
   assert.match(planetList, /entry\["displayName"\] = planet->getNameI18n\(\)/);
   assert.match(planetList, /entry\["mapTexture"\] = name == "Earth" \? QString\(\) : planet->getTextMapName\(\)/);
   assert.doesNotMatch(planetList, /assets\/|stellarium\/textures\/|surface/);
-  assert.doesNotMatch(switchPlanet, /" surface"|"garching"|"jupiter"|"mars"/);
+  // Landscape IDs and the "{planet} surface" location label are engine-side data,
+  // not UI display/texture names; keep them out of the observer-planet schema.
+  assert.doesNotMatch(switchPlanet, /setTextMapName|mapTexture|displayName\s*=/);
 });
 
 test('observer picker metadata exposes stable planet types and moon parents', () => {

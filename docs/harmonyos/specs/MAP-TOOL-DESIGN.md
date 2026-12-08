@@ -191,15 +191,16 @@ await controller.setSphereMapEnabled(true, {
 - 离线/隐私未放行/地图失败 = `worldmap.jpg`；非地球 = 星球贴图；角标分别为 `地形图 / 离线概览 / 星球概览`。固定观测点仍是 `obs_*.jpg` + “全览点”，不可点击。
 - 图钉：地图/地点选点用红钉，GPS 选点用蓝钉；在线地图的 Marker 在 Map Kit 内绘制，离线/星球按等距圆柱投影定位。全屏地图打开时通过 `suspended` 卸载小地图，避免两个 `MapComponent` 同时存活。
 - **夜间模式**：App 日间模式使用 `DayNightMode.AUTO` 跟随系统深浅色；App 夜间模式强制 `NIGHT`。全屏与小地图在 `onWillApplyTheme` 检测主题切换后调用 `setDayNightMode`，图层切换后重新应用。全屏与小地图叠加 `mapNightTint`（夜间 `rgba(165,0,0,0.42)`）红色半透明遮罩，遮罩不拦截手势；离线/星球贴图继续用 `nightMask`。按钮全部走 ThemeSlots 红黑配色。
-- **计费开关**：`common/config/OhosFeatureFlags.ets` 的 `METERED_MAP_APIS_ENABLED` 只屏蔽两个按次计费的服务端接口——`site.searchByText`、`site.reverseGeocode`。在线花瓣底图、地形/卫星图层（包括面板内的小地图）、GPS 和离线数据不在开关范围内。打包时用 `-DisableMeteredMapApis`（Windows）或 `OHOS_METERED_MAP_APIS=0`（bash sync）把构建树里的常量改为 false；`scripts/apply-ohos-feature-flags.mjs` 找不到声明时直接构建失败，避免开关静默失效。
+- **统一 Map Kit 服务开关**：`common/config/OhosFeatureFlags.ets` 的 `METERED_MAP_APIS_ENABLED` 统一控制两个服务端接口——`site.searchByText`（按次计费）和 `site.reverseGeocode`（当前官方口径免费，但保留同一开关作为唯一特性入口）。关闭后全屏搜索与逆地理都回退离线，GPS 只显示“GPS”。在线花瓣底图、地形/卫星图层（包括面板内的小地图）、GPS 和离线数据不在开关范围内。打包时用 `-DisableMeteredMapApis`（Windows）或 `OHOS_METERED_MAP_APIS=0`（bash sync）把构建树里的常量改为 false；`scripts/apply-ohos-feature-flags.mjs` 找不到声明时直接构建失败，避免开关静默失效。
 
 ### 4.7 位置面板 P0/P1 收敛（2026-11-12）
 
 - **两行位置信息**：恢复原三行标签/值样式，但只保留两行——位置一行；坐标与海拔合并为一行。选择器不再重复坐标。
 - **自动定位**：移到面板标题栏右侧、关闭按钮左侧（`panel-header-action`），仅地球显示，使用原有蓝色 accent 配色（`headerActionAccent`）；标题栏动作直接调用 `LocationController.useDeviceLocation()`。
-- **点选命名**：全屏在线地图点选调用一次 `site.reverseGeocode`，只取最小行政区名称（`adminLevel5` 起逐级回退到 `adminLevel1`/城市）替代“自定义位置”，不拼接街道、门牌或完整地址；搜索结果保留所选 POI 名称。Map Kit `mapClick` 的 `LatLng` 不含高程，海拔仍按离线城市/最近地点补全。
+- **点选命名**：全屏地图点按/坐标输入等选点优先用离线最近城市名/海拔即时提交，随后通过统一入口 `HostLocationPort.reverseGeocodePlace()` 精修名称，只取最小行政区（`adminLevel5` 起逐级回退到 `adminLevel1`，再回退 `subLocality2/1`、neighborhood，城市名只作最后兜底）；城市名只用于离线海拔匹配，不作为最终显示名。精修不依赖在线花瓣底图；提交成功后控制器会再用同一入口兜底一次，同名坐标短时缓存。搜索结果保留所选 POI 名称。Map Kit `mapClick` 的 `LatLng` 不含高程，海拔仍按离线城市/最近地点补全。
+- **全屏地图即时选点**：移除“选此点”确认按钮；地图点按、坐标输入、在线/离线搜索结果、外星地点、GPS 蓝点和 GPS 定位按钮都立即提交观测点。地图保持打开，用户通过顶部返回或系统侧滑返回退出；快速连点只保留最后一次提交。异步逆地理先精修名称/标题/持久化，再用同坐标静默 `setObserverPlanet` 把名称同步给引擎，避免下一次 `getState`/`getObserverInfo` 回读城市兜底名；不会把观测点移到新位置。
 - **已保存位置**：独立卡片，带“已保存位置”小标题、数量徽标、保存按钮；条目改为向下排列的纵向列表，限制约三行高度并启用纵向滚动条，便于识别可滑动区域；新保存的位置插入最前并保持持久化顺序。最近使用有独立小标题。
-- **GPS 名称**：GPS 定位成功后异步调用 `site.reverseGeocode`，把最小行政区名称追加到“GPS”标签后（如“GPS · 天河区”）；失败或计费开关关闭时只显示“GPS”。名称写入 `ObserverLocationRecord.detail` 随观测点持久化，重启后直接复用；旧记录缺少该字段时在恢复提交后补查一次。
+- **GPS 名称**：GPS 观测点提交成功后异步调用同一公共逆地理入口，把最小行政区名称追加到“GPS”标签后（如“GPS · 天河区”）；失败或开关关闭时只显示“GPS”。提交后才查询，避免逆地理先返回时被 picker 坐标校验丢弃。名称写入 `ObserverLocationRecord.detail` 随观测点持久化，重启后直接复用；旧记录缺少该字段时也走提交后补查。
 - **三个 tab**：搜索 / 地图 / 地区，一次只呈现一种选点方式；已保存与最近使用在下方独立区，不再把搜索、地图、层级、硬编码城市全部纵向堆叠。
 - **非地球海拔只读**：值来自离线地点数据（通常 0）；地球海拔输入夹在 -500..9000 m，控制器再次夹取，防止其他入口绕过。
 - **即时应用**：搜索、地区、GPS、全屏选点与海拔提交都立即应用；成功、失败与 GPS 权限提示都只用普通文字提示，不带“撤销/重试”按钮。GPS 权限被拒绝时提示到系统设置开启“位置”权限（应用没有公开接口直接打开权限页）。
@@ -286,8 +287,9 @@ await controller.setSphereMapEnabled(true, {
 
 - 顶部：返回、搜索框、当前星球/图层状态。
 - 中部：地图画布 + Marker + 当前位置。
-- 底部：坐标读数、`使用此点`、`取消`。
-- 搜索结果显示在搜索框下方；选中后移动相机并放 Marker，不立即提交。
+- 底部：当前选点名称、坐标/海拔读数与“地图操作”入口；不再有“选此点/取消”确认按钮。
+- 搜索结果显示在搜索框下方；选中结果即移动相机、放 Marker 并立即提交观测点。
+- 地图点按/坐标输入/GPS 蓝点/GPS 定位同样立即提交；地图保持打开，顶部返回或系统侧滑返回关闭。
 - 离线无搜索时：保留搜索框但显示“离线仅支持本地城市/任务地点”，或隐藏搜索框、保留“地点列表”按钮。
 - 非地球：显示星球徽标，关闭在线搜索；保留本地任务列表。
 

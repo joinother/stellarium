@@ -10,6 +10,7 @@ const picker = readFileSync(new URL('../harmonyos/ets-source/panels/location/Loc
 const overview = readFileSync(new URL('../harmonyos/ets-source/panels/location/LocationOverviewCard.ets', import.meta.url), 'utf8')
 const searchPanel = readFileSync(new URL('../harmonyos/ets-source/panels/location/LocationSearchPanel.ets', import.meta.url), 'utf8')
 const featureFlags = readFileSync(new URL('../harmonyos/ets-source/common/config/OhosFeatureFlags.ets', import.meta.url), 'utf8')
+const locationImpl = readFileSync(new URL('../harmonyos/ets-source/bridge/ohos/HostLocationPort.ets', import.meta.url), 'utf8')
 const theme = readFileSync(new URL('../harmonyos/ets-source/state/StellariumTheme.ets', import.meta.url), 'utf8')
 const flagApplier = readFileSync(new URL('../scripts/apply-ohos-feature-flags.mjs', import.meta.url), 'utf8')
 const buildPs = readFileSync(new URL('../scripts/build-ohos-hap-windows.ps1', import.meta.url), 'utf8')
@@ -94,8 +95,18 @@ test('full-screen map is Map Kit only, with search and a retryable error state',
   assert.match(fullScreen, /Text\(this\.surfaceLabel\(\)\)/)
   // Separate pill-shaped title and circular back button, both with glass backing.
   assert.match(fullScreen, /Text\(this\.surfaceLabel\(\)\)[\s\S]{0,800}borderRadius\(UI_RADIUS_PILL\)/)
-  assert.match(fullScreen, /\.width\(44\)\.height\(44\)[\s\S]{0,160}borderRadius\(UI_RADIUS_PILL\)/)
+  assert.match(fullScreen, /\.width\(40\)\.height\(40\)[\s\S]{0,160}borderRadius\(UI_RADIUS_PILL\)/)
   assert.doesNotMatch(fullScreen, /map_tool_title/)
+})
+
+test('map picks apply immediately and keep the map open', () => {
+  assert.match(host, /applyPickedLocation\(name, latitude, longitude, Math\.round\(altitude\),[\s\S]{0,80}refineName\)/)
+  assert.match(host, /onPickRefined/)
+  assert.match(host, /locationMapPickDirty/)
+  assert.match(host, /closeLocationFullMap/)
+  assert.doesNotMatch(host, /enrichGpsPlaceName/)
+  assert.match(fullScreen, /commitDraft/)
+  assert.doesNotMatch(fullScreen, /map_use_point/)
 })
 
 test('full-screen map has no raster fallback', () => {
@@ -107,7 +118,14 @@ test('full-screen map has no raster fallback', () => {
 })
 
 test('full-screen map resolves altitude and has Earth-only GPS', () => {
-  assert.match(fullScreen, /site\.reverseGeocode/)
+  // Rev-geocode lives in the LocationPort implementation now; the map only
+  // asks for the shared result and applies the pick immediately.
+  assert.doesNotMatch(fullScreen, /site\.reverseGeocode/)
+  assert.match(fullScreen, /reverseGeocodePlace/)
+  assert.match(fullScreen, /commitDraft/)
+  assert.match(fullScreen, /onPickRefined/)
+  assert.doesNotMatch(fullScreen, /map_use_point/)
+  assert.doesNotMatch(fullScreen, /selectDraft/)
   assert.match(fullScreen, /altitudeForCityName/)
   assert.match(fullScreen, /altitudeForPoint/)
   assert.match(fullScreen, /map_altitude_city/)
@@ -197,10 +215,15 @@ test('location overview card is a read-only static terrain preview', () => {
 
 test('metered Map Kit APIs have a build-time switch', () => {
   assert.match(featureFlags, /METERED_MAP_APIS_ENABLED/)
-  // Search and reverse geocoding are the only metered calls left; the panel's
-  // terrain preview and the online Petal basemap are free and stay enabled.
+  // Search and reverse geocoding are the only server calls behind the switch;
+  // reverse geocoding is currently free but intentionally kept under the same
+  // central feature switch. The panel's terrain preview and the online Petal
+  // basemap stay enabled.
   assert.match(fullScreen, /if \(this\.onlineSearchAllowed\(\)\)/)
-  assert.match(fullScreen, /!this\.localGlobe && this\.onlineSearchAllowed\(\)/)
+  // Reverse geocoding no longer depends on the online basemap: it needs only
+  // foreground/privacy consent; the shared port applies the metered switch.
+  assert.match(fullScreen, /private async resolveCommittedName[\s\S]{0,420}localGlobeAllowed/)
+  assert.match(locationImpl, /METERED_MAP_APIS_ENABLED/)
   assert.match(flagApplier, /metered-map-apis/)
   assert.match(flagApplier, /METERED_MAP_APIS_ENABLED/)
   assert.match(buildSourcesSh, /apply-ohos-feature-flags\.mjs/)

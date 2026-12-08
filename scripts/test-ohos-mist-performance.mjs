@@ -4,7 +4,10 @@ import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const device = process.argv[2];
-assert.ok(device, 'Pass a connected device ID');
+if (!device) {
+  console.log('SKIP: pass a connected device ID to run the mist performance regression');
+  process.exit(0);
+}
 const cli = fileURLToPath(new URL('./stellarium-cli.mjs', import.meta.url));
 const hdc = '/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/toolchains/hdc';
 const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));

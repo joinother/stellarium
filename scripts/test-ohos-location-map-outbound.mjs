@@ -27,14 +27,16 @@ test('Amap and Baidu links receive GCJ02 destination coordinates', () => {
 
 test('route planning uses the unified system navigation panel', () => {
   const host = read('pages/MainWindowNativeNode.ets');
+  const port = read('bridge/ohos/HostLocationSharePort.ets');
   assert.match(host, /private launchRoutePlanningSystemPanel\(\): void/);
-  assert.match(host, /startAbilityByType\('navigation'/);
-  assert.match(host, /'sceneType': 1/);
-  assert.match(host, /'destinationName': name/);
-  assert.match(host, /'destinationLatitude': gcj\[0\]/);
-  assert.match(host, /'destinationLongitude': gcj\[1\]/);
-  assert.match(host, /'vehicleType': 0/);
-  assert.match(host, /wgs84ToGcj02Point\(latitude, longitude\)/);
+  assert.match(host, /locationShareCtl\(\)\.launchRoute/);
+  assert.match(port, /startAbilityByType\('navigation'/);
+  assert.match(port, /'sceneType': 1/);
+  assert.match(port, /'destinationName': name/);
+  assert.match(port, /'destinationLatitude': gcj\[0\]/);
+  assert.match(port, /'destinationLongitude': gcj\[1\]/);
+  assert.match(port, /'vehicleType': 0/);
+  assert.match(port, /wgs84ToGcj02Point\(latitude, longitude\)/);
   // Per-app route links and route rows are gone.
   assert.doesNotMatch(host, /openMapRoutePlan|openRouteInPetalMaps|openRouteInAmap|openRouteInBaiduMaps/);
   assert.doesNotMatch(host, /amapuri:\/\/route|baidumap:\/\/map\/direction/);
@@ -42,16 +44,18 @@ test('route planning uses the unified system navigation panel', () => {
 
 test('view place keeps Petal/Baidu adapters and a geo system outlet', () => {
   const host = read('pages/MainWindowNativeNode.ets');
+  const port = read('bridge/ohos/HostLocationSharePort.ets');
+  const handoff = read('common/derive/mapHandoff.ets');
   // Petal: Map Kit POI detail with WGS84 coordinates.
-  assert.match(host, /petalMaps\.openMapPoiDetail\(context, \{/);
-  assert.match(host, /coordinateType: mapCommon\.CoordinateType\.WGS84/);
+  assert.match(port, /petalMaps\.openMapPoiDetail\(this\.context\(\), \{/);
+  assert.match(port, /coordinateType: mapCommon\.CoordinateType\.WGS84/);
   // Baidu: GCJ-02 marker link.
-  assert.match(host, /'baidumap:\/\/map\/marker\?location='/);
-  assert.match(host, /'&coord_type=gcj02&src=skyinstrument'/);
+  assert.match(handoff, /'baidumap:\/\/map\/marker\?location='/);
+  assert.match(handoff, /'&coord_type=gcj02&src=skyinstrument'/);
   // Other apps: geo: URI handed to the system "open with" chooser (WGS84).
   // Petal Maps renders percent escapes literally in the title, so the label
   // must stay unencoded.
-  const otherFn = host.match(/private openPlaceInOtherMaps\([\s\S]*?\n  \}/)?.[0] ?? '';
+  const otherFn = handoff.match(/export function buildGeoPlaceUri\([\s\S]*?\n\}/)?.[0] ?? '';
   assert.match(otherFn, /'geo:' \+ point \+ '\?q=' \+ point/);
   assert.match(otherFn, /'\(' \+ label \+ '\)'/);
   assert.doesNotMatch(otherFn, /encodeURIComponent/);

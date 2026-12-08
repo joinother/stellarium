@@ -67,7 +67,7 @@ assert.ok(restoredLabels >= 55);
 
 const observing = panel('panels/ObservingPanel.ets');
 assert.match(observing, /targetTitleOf\(target\)\)\.fontSize\(panelFontSize\(14, this.readableUi\)\)/);
-assert.match(observing, /displayNameOf\(name\)\)\.fontSize\(panelFontSize\(15, this.readableUi\)\)/);
+assert.match(observing, /resolveObservingDisplayName\(record, this\.displayNameOf\)/);
 assert.match(observing, /I18n\.t\('observing_list_saved'\)\)\.fontSize\(10\)/);
 assert.match(observing, /I18n\.t\('observing_refresh'\)\)\.fontSize\(10\)/);
 assert.match(panel('telescope/OcularGeneralTab.ets'), /sliderCard\(I18n\.t\('ocular_mask_opacity'\)/);
@@ -82,7 +82,7 @@ assert.match(panel('layers/LayerSwitchRow.ets'), /\.height\(this\.hasHint\(\) \?
 assert.match(panel('shell/PanelHeader.ets'), /fontSize\(panelFontSize\(18, this.readableUi\)\)/);
 const notifications = panel('settings/NotificationSection.ets');
 assert.match(notifications, /topicSwitchRow\(/);
-assert.match(notifications, /Toggle\(\{ type: ToggleType\.Switch, isOn: isOn \}\)\s*\.width\(44\)\.height\(24\)/);
+assert.match(notifications, /Toggle\(\{ type: ToggleType\.Switch, isOn: (?:isOn|param\.isOn) \}\)\s*\.width\(44\)\.height\(24\)/);
 assert.match(notifications, /\.padding\(\{ left: 12, right: 10, top: 8, bottom: 8 \}\)/);
 assert.match(panel('layers/LayerSpectralSection.ets'), /height\(this.readableUi \? 34 : 28\)/);
 for (const name of ['InfoRow', 'NavStarsToggleRow', 'SettingsChoiceButton', 'SettingsSwitchRow']) {
