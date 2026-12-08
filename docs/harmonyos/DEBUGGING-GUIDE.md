@@ -462,7 +462,7 @@ cmake --build /Users/jiexuanyang/stellarium-src/build --parallel
 
 建议顺序：
 
-1. `docs/harmonyos/AGENTS.md`
+1. `AGENTS.md`（仓库根）
 2. `docs/harmonyos/SIGNING-GUIDE.md`
 3. 本文档
 4. `docs/harmonyos/KNOWN-ISSUES.md`

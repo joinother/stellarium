@@ -274,7 +274,7 @@ Comp({ timeStore: this.timeStore })
 | 装机 | install + start | 均成功 |
 | 交互冒烟 | 语义 CLI（按 `DEVELOPMENT-MCP-WORKFLOW.md`，**不用坐标点击**） | 关键命令返回正常 |
 | 契约 | 33 panel id / 41 个 `.id()` 锚点比对 | 完全一致 |
-| 视觉 | 仅在改布局时按 `AGENTS.md` §7.9 | 构建+安装+启动成功即为通过 |
+| 视觉 | 仅在改布局时按仓库根 `AGENTS.md` 的语义 CLI / 截图约定 | 构建+安装+启动成功即为通过 |
 | 回滚 | 每阶段一个提交点 | `git revert` 单次即可回退 |
 
 ---
@@ -396,7 +396,7 @@ Select-String -Path scripts\sync-ohos-build-sources.sh -Pattern 'find .* -type f
 
 1. 用户评审本文；确认范围、阶段划分与是否接受"不做 V2 迁移"。
 2. 评审通过后执行 Phase 0（固化回归契约），再从 Phase 1 开始逐阶段推进。
-3. 每阶段完成后汇报，**按 `AGENTS.md` §2.6 由用户明确要求后才提交**。
+3. 每阶段完成后汇报，**按仓库根 `AGENTS.md` 的提交约定，由用户明确要求后才提交**。
 
 ---
 

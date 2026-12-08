@@ -1,5 +1,12 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-08] 根 AGENTS.md 强化宿主模块边界
+
+- **修改文件：** `AGENTS.md`、`docs/harmonyos/AGENTS.md`（删除）、`docs/harmonyos/DEBUGGING-GUIDE.md`、`docs/harmonyos/HANDOFF.md`、`docs/harmonyos/release/DEVECO-COLLAB.md`、`docs/harmonyos/research/ARKTS-PAGES-REFACTOR-PLAN.md`、`docs/harmonyos/specs/CODEBASE-OVERVIEW.html`、`docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** 把原“ArkTS UI structure”条目扩写为“ArkTS module boundaries”：明确 `MainWindowNativeNode.ets` 只是组合根（目标 ≤12,000 行），按归属路由新代码（面板 UI / 分组装配 / `@Observed` store / `capability/*Controller` / `bridge/ohos/*Port` / `common/derive`），禁止再向宿主添加面板体、加载器、定时器、NAPI 适配器、领域状态或新的 `private` 方法簇；补充面板兜底门禁（`ConfigFallbackPanel` 仅对未处理面板名渲染，改动分组必须跑 `test-ohos-panel-builders.mjs`）、控制器/HostHooks/端口硬边界与新模块测试/构建/CHANGELOG 要求。删除架构描述已过时的 `docs/harmonyos/AGENTS.md`，把仍然有效的提交策略（仅用户明确要求时提交）与联网功能登记约定迁入仓库根 `AGENTS.md`，并把各文档中的引用改指仓库根。
+- **修改原因：** 近期 `panelContent` 分组拆分暴露出宿主职责回涨和跨组兜底重复渲染；需要让后续 AI 工具在编辑前按架构归属选文件，避免再次把功能代码堆回宿主编排文件。旧 `docs/harmonyos/AGENTS.md` 的架构/分支状态停留在早期阶段，且与仓库根约定重复。
+- **验证结果：** 文档变更，无代码/构建影响；全仓已无指向 `docs/harmonyos/AGENTS.md` 的活引用（`CHANGELOG.md` 历史记录与 `build/` 产物除外）；新条目引用的 `ARKTS-PAGES-REFACTOR-PLAN.md` §13.1/§14.8/§15.7/§17.2/§17.4 与 `isPanelContentHandled()`/测试名均已核对存在。
+
 ## [2026-12-08] 修复分组 panelContent 兜底页重复渲染
 
 - **修改文件：** `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`harmonyos/ets-source/common/derive/skycult.ets`、`scripts/test-ohos-panel-builders.mjs`、`docs/harmonyos/CHANGELOG.md`。
