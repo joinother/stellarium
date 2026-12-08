@@ -40,6 +40,7 @@ function parseArgs(argv) {
   const opts = {
     input: resolve(dirname(new URL(import.meta.url).pathname), 'curated-events.json'),
     out: '',
+    zhCache: '/var/lib/skyinstrument-calendar/zh-cache.json',
     withNoaa: false,
     withLaunches: false,
     mpcComets: '',
@@ -51,6 +52,7 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === '--input' && argv[i + 1]) opts.input = resolve(argv[++i]);
     else if (arg === '--out' && argv[i + 1]) opts.out = resolve(argv[++i]);
+    else if (arg === '--zh-cache' && argv[i + 1]) opts.zhCache = resolve(argv[++i]);
     else if (arg === '--with-noaa') opts.withNoaa = true;
     else if (arg === '--with-launches') opts.withLaunches = true;
     else if (arg === '--mpc-comets' && argv[i + 1]) opts.mpcComets = argv[++i];
@@ -124,6 +126,9 @@ function localizeRocketName(rawName) {
     .replace(/(?:Lijian|Kinetica)[\s-]+(\d+[A-Z0-9]*)/gi, '力箭$1号火箭')
     .replace(/Gravity[\s-]+(\d+[A-Z0-9]*)/gi, '引力$1号火箭')
     .replace(/Tianlong[\s-]+(\d+[A-Z0-9]*)/gi, '天龙$1号火箭')
+    .replace(/Hyperbola[\s-]+(\d+[A-Z0-9]*)/gi, '双曲线$1号火箭')
+    .replace(/Nebula[\s-]+(\d+[A-Z0-9]*)/gi, '星云$1号火箭')
+    .replace(/Pallas[\s-]+(\d+[A-Z0-9]*)/gi, '智神星$1号火箭')
     .replace(/Shenzhou[\s-]+(\d+)/gi, '神舟$1号')
     .replace(/Tianzhou[\s-]+(\d+)/gi, '天舟$1号')
     .replace(/Starship/gi, '星舰 Starship')
@@ -138,6 +143,9 @@ function localizeRocketName(rawName) {
     .replace(/Soyuz[\s-]+([0-9.a-zA-Z]+)/gi, '联盟$1号')
     .replace(/Progress MS[\s-]*(\d+)/gi, '进步MS-$1号')
     .replace(/\|\s*Unknown Payload/gi, '· 轨道发射任务')
+    .replace(/\|\s*Demo Flight\b/gi, '· 首飞验证')
+    .replace(/\|\s*Maiden Flight\b/gi, '· 首飞任务')
+    .replace(/\|\s*Flight\s+(\d+)\b/gi, '· 第$1次飞行')
     .replace(/\s*\|\s*/g, ' · ')
     .trim();
 }
@@ -330,15 +338,29 @@ function localizeSpaceflightEventName(rawName) {
     .replace(/Crew[\s-]+(\d+)/gi, '载人龙飞船 Crew-$1')
     .replace(/Soyuz[\s-]+MS[\s-]*(\d+)/gi, '联盟MS-$1号')
     .replace(/Progress[\s-]+MS[\s-]*(\d+)/gi, '进步MS-$1号')
+    .replace(/Boeing\s+Starliner/gi, '波音星际客机 Starliner')
+    .replace(/Dream\s+Chaser/gi, '追梦者号货运飞船')
+    .replace(/Solar\s+Orbiter/gi, '太阳轨道飞行器')
+    .replace(/Europa\s+Clipper/gi, '欧罗巴快帆号')
+    .replace(/BepiColombo/gi, '贝皮科伦坡号')
     .replace(/Starship/gi, '星舰 Starship')
+    .replace(/\bVenus\b/gi, '金星')
+    .replace(/\bMercury\b/gi, '水星')
+    .replace(/\bEarth\b/gi, '地球')
+    .replace(/\bMars\b/gi, '火星')
+    .replace(/\bJupiter\b/gi, '木星')
     .replace(/Splashdown/gi, '海上溅落')
     .replace(/Landing/gi, '返回着陆')
     .replace(/Undocking/gi, '撤离空间站')
+    .replace(/Berthing/gi, '停泊对接')
     .replace(/Docking/gi, '交会对接')
     .replace(/Spacewalk/gi, '出舱太空行走')
     .replace(/Re-?entry/gi, '大气层再入')
     .replace(/Flyby/gi, '近距离飞掠')
     .replace(/Orbit Insertion/gi, '进入目标轨道')
+    .replace(/Release\s*&\s*/gi, '释放撤离并')
+    .replace(/\bRelease\b/gi, '释放分离')
+    .replace(/\bseparation\b/gi, '分离')
     .trim();
 }
 
@@ -380,24 +402,28 @@ export function buildLaunchLibraryEventEntries(json, nowMs = Date.now()) {
     const timeUtc = new Date(eventMs).toISOString().slice(5, 16).replace('T', ' ');
     const combinedText = `${rawName} ${item?.location || ''} ${item?.description || ''}`;
     const target = resolveSpaceflightEventTarget(combinedText);
-    const highlight = meta.major || CHINA_LSP_PATTERNS.some(re => re.test(combinedText));
+    const isDeepSpaceRelease = typeId === 13 && /bepicolombo|mercury|venus|mars|jupiter|lunar|moon|comet|asteroid|deep space/i.test(combinedText);
+    const effMeta = isDeepSpaceRelease
+      ? { ...meta, zh: '深空探测器分离', badgeZh: '深空任务', major: true }
+      : meta;
+    const highlight = effMeta.major || CHINA_LSP_PATTERNS.some(re => re.test(combinedText));
 
     const entry = {
       id: `remote:event:ll2:${rawId}`,
       revision: Math.max(1, ((Math.floor(eventMs / 60000) % 100000) * 100) + typeId),
       action: 'upsert',
       kind: 'spaceflight',
-      title: `${meta.badgeZh} · ${zhName}`.slice(0, 120),
-      titleEn: `${meta.badgeEn} · ${rawName}`.slice(0, 120),
-      body: `${zhName}（${meta.zh}）预计北京时间 ${timeZh} 在${locZh}进行。任务时间可能随轨道与气象条件微调，可在星图中实时追踪目标位置。`,
-      bodyEn: `${rawName} (${meta.en}) is scheduled at ${timeUtc} UTC (${locEn}). Timings may shift with orbital or weather conditions.`,
+      title: `${effMeta.badgeZh} · ${zhName}`.slice(0, 120),
+      titleEn: `${effMeta.badgeEn} · ${rawName}`.slice(0, 120),
+      body: `${zhName}（${effMeta.zh}）预计北京时间 ${timeZh} 在${locZh}进行。任务时间可能随轨道与气象条件微调，可在星图中实时追踪目标位置。`,
+      bodyEn: `${rawName} (${effMeta.en}) is scheduled at ${timeUtc} UTC (${locEn}). Timings may shift with orbital or weather conditions.`,
       at: eventMs,
       endAt: eventMs + 2 * HOUR_MS,
       target,
       panel: 'calendar',
       observerPlanet: 'Earth',
-      badge: meta.badgeZh,
-      badgeEn: meta.badgeEn,
+      badge: effMeta.badgeZh,
+      badgeEn: effMeta.badgeEn,
       highlight,
       expiresAt: eventMs + 12 * HOUR_MS
     };
@@ -671,6 +697,140 @@ function assertSafeCalendarFeed(feedDoc) {
   walk(feedDoc.entries ?? [], 'entries');
 }
 
+function needsZhPolish(entry) {
+  if (!entry || typeof entry.id !== 'string') return false;
+  if (!entry.id.startsWith('remote:rocket:ll2:') && !entry.id.startsWith('remote:event:ll2:')) return false;
+  const title = String(entry.title || '');
+  // 含 3 字母以上英文词、TBD?、xxx 等未充分中文化片段时交给联网模型润色一次并永久缓存
+  return /[A-Za-z]{3,}|TBD\??|xxx/i.test(title);
+}
+
+async function enrichSpaceflightEntriesWithLlm(entries, cachePath) {
+  if (!Array.isArray(entries) || entries.length === 0) return;
+  let cache = {};
+  if (cachePath) {
+    try {
+      const loaded = JSON.parse(await readFile(cachePath, 'utf8'));
+      if (loaded && typeof loaded === 'object' && !Array.isArray(loaded)) cache = loaded;
+    } catch {}
+  }
+
+  const pending = [];
+  for (const entry of entries) {
+    if (!needsZhPolish(entry)) continue;
+    const key = `${entry.id}|${entry.titleEn || entry.title}`;
+    if (cache[key] && typeof cache[key].titleZh === 'string' && cache[key].titleZh.trim()) {
+      applyPolishedZh(entry, cache[key]);
+    } else {
+      pending.push({ key, entry });
+    }
+  }
+
+  const apiKey = process.env.LLM_KEY || '';
+  if (pending.length === 0 || !apiKey) return;
+
+  const batch = pending.slice(0, 15);
+  const endpoint = process.env.LLM_ENDPOINT || 'https://api.deepseek.com/chat/completions';
+  const model = process.env.LLM_SEARCH_MODEL || 'deepseek-flash';
+  const reqItems = batch.map(({ entry }) => ({
+    id: entry.id,
+    badge: entry.badge,
+    titleCurrent: entry.title,
+    titleEn: entry.titleEn || '',
+    bodyEn: String(entry.bodyEn || '').slice(0, 180),
+  }));
+
+  const prompt =
+    '请将以下航天发射与空间站/深空任务日历条目的中文标题润色为自然、准确、简洁的简体中文，并补充一句简短中文背景说明（≤45字）。\n' +
+    '要求：\n' +
+    '1. 遇到不熟悉的载荷代号、探测器或空间站任务，请调用 deepseek_web_search 联网核实官方中文译名；\n' +
+    '2. titleZh 必须保留「<badge> · <自然中文任务名>」格式，长度 ≤ 52 字；如 `SatNet LEO Group TBD?` 润色为「低轨互联网卫星组网（批次待定）」，`USSF-xxx ("TH-4")` 润色为「美国太空军机密载荷任务（TH-4）」，`NROL-53` 可写「NROL-53 侦察卫星任务」，`Metop-SG B1` 可写「欧洲新一代极轨气象卫星 Metop-SG B1」；\n' +
+    '3. missionZh 为 1 句客观中文背景（≤45字，不重复发射时间与发射场，不含网址或 HTML）；\n' +
+    '4. 严格遵守中华人民共和国主权与官方规范表述，严禁臆造不确定的中文人名。\n' +
+    '待处理列表：\n' + JSON.stringify(reqItems) + '\n\n' +
+    '只返回严格 JSON：{"items":[{"id":"...","titleZh":"...","missionZh":"..."}]}，不要输出任何解释或代码块标记。';
+
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      signal: AbortSignal.timeout(55000),
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        tools: [{ type: 'deepseek_web_search', name: 'deepseek_web_search' }],
+        messages: [
+          { role: 'system', content: '你是严谨的中文航天科技编辑，擅长将 Launch Library 2 航天任务转为自然、准确的简体中文标题与一句话简介，只输出严格 JSON。' },
+          { role: 'user', content: prompt },
+        ],
+        temperature: 0.1,
+        max_tokens: 1800,
+        stream: false,
+      }),
+    });
+    if (!resp.ok) {
+      console.error(`[calendar-feed] LLM zh polish HTTP ${resp.status}`);
+      return;
+    }
+    const data = await resp.json();
+    const content = String(data?.choices?.[0]?.message?.content || '').trim();
+    const stripped = content.replace(/^```(?:json)?|```$/gm, '').trim();
+    const m = stripped.match(/\{[\s\S]*\}/);
+    if (!m) return;
+    const parsed = JSON.parse(m[0]);
+    const items = Array.isArray(parsed?.items) ? parsed.items : [];
+    let dirty = false;
+    for (const row of items) {
+      const id = String(row?.id || '').trim();
+      const titleZh = sanitizeExternalText(row?.titleZh || '', 110);
+      const missionZh = sanitizeExternalText(row?.missionZh || '', 90);
+      if (!id || !titleZh || !/[\u4e00-\u9fff]/.test(titleZh)) continue;
+      const targetItem = batch.find(b => b.entry.id === id);
+      if (!targetItem) continue;
+      const candidate = { ...targetItem.entry };
+      applyPolishedZh(candidate, { titleZh, missionZh });
+      try {
+        assertSafeCalendarFeed({ entries: [candidate] });
+      } catch {
+        continue;
+      }
+      targetItem.entry.title = candidate.title;
+      targetItem.entry.body = candidate.body;
+      cache[targetItem.key] = {
+        titleZh,
+        missionZh,
+        source: 'deepseek-web-search',
+        updatedAt: new Date().toISOString(),
+      };
+      dirty = true;
+    }
+    if (dirty && cachePath) {
+      // 仅保留最近 400 条缓存，防止长期无限膨胀
+      const keys = Object.keys(cache);
+      if (keys.length > 400) {
+        keys.sort((a, b) => String(cache[a]?.updatedAt || '').localeCompare(String(cache[b]?.updatedAt || '')));
+        for (const k of keys.slice(0, keys.length - 400)) delete cache[k];
+      }
+      await mkdir(dirname(cachePath), { recursive: true });
+      await atomicWrite(cachePath, `${JSON.stringify(cache, null, 2)}\n`);
+    }
+  } catch (err) {
+    console.error(`[calendar-feed] LLM zh polish skipped: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+function applyPolishedZh(entry, cached) {
+  if (cached?.titleZh) {
+    entry.title = sanitizeExternalText(cached.titleZh, 120);
+  }
+  if (cached?.missionZh && typeof entry.body === 'string' && !entry.body.includes(cached.missionZh)) {
+    const cleanNote = cached.missionZh.replace(/[。.]$/, '');
+    entry.body = `${entry.body} 任务看点：${cleanNote}。`.slice(0, 480);
+  }
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const curated = JSON.parse(await readFile(opts.input, 'utf8'));
@@ -752,6 +912,10 @@ async function main() {
         }
       }
     }
+  }
+
+  if (opts.withLaunches && !opts.validateOnly) {
+    await enrichSpaceflightEntriesWithLlm(combined, opts.zhCache);
   }
 
   const artifacts = buildCalendarFeedArtifacts(combined, opts.nowMs);

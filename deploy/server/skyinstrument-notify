@@ -96,21 +96,27 @@ def send_email(conf, subject, text, html):
     if html:
         msg.attach(MIMEText(html, 'html', 'utf-8'))
     msg['Subject'] = Header(subject, 'utf-8')
-    msg['From'] = formataddr((sec.get('FROM_NAME', '星象仪'), sec['SMTP_USER']))
+    from_name = sec.get('FROM_NAME', '星象仪')
+    msg['From'] = formataddr((Header(from_name, 'utf-8').encode(), sec['SMTP_USER']))
     msg['To'] = sec.get('MAIL_TO', sec['SMTP_USER'])
     port = int(sec.get('SMTP_PORT', '465'))
-    try:
-        if port == 465:
-            s = smtplib.SMTP_SSL(host, port, timeout=25)
-        else:
-            s = smtplib.SMTP(host, port, timeout=25)
-            s.starttls()
-        s.login(sec['SMTP_USER'], sec['SMTP_PASS'])
-        s.sendmail(sec['SMTP_USER'], [msg['To']], msg.as_string())
-        s.quit()
-        return True, 'email 已发送至 %s' % msg['To']
-    except Exception as exc:  # noqa: BLE001
-        return False, 'email 失败：%s: %s' % (type(exc).__name__, exc)
+    last_exc = None
+    for attempt in range(2):
+        try:
+            if port == 465:
+                s = smtplib.SMTP_SSL(host, port, timeout=25)
+            else:
+                s = smtplib.SMTP(host, port, timeout=25)
+                s.starttls()
+            s.login(sec['SMTP_USER'], sec['SMTP_PASS'])
+            s.sendmail(sec['SMTP_USER'], [msg['To']], msg.as_string())
+            s.quit()
+            return True, 'email 已发送至 %s' % msg['To']
+        except Exception as exc:  # noqa: BLE001
+            last_exc = exc
+            if attempt == 0:
+                time.sleep(5)
+    return False, 'email 失败：%s: %s' % (type(last_exc).__name__, last_exc)
 
 
 def post_json(url, payload, headers=None, timeout=20):

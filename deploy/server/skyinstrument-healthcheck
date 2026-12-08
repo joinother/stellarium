@@ -1,43 +1,54 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""星象仪站点每日安全自检。
+"""星象仪 & 今夜星每日安全自检。
 
 检查项：
   1. 最近备份是否在 26 小时内生成
-  2. 最近一次哈希比对是否无差异、记录是否在 8 天内
+  2. 最近一次静态文件哈希比对是否无差异、记录是否在 8 天内
   3. HTTPS 证书剩余有效期是否大于 14 天
   4. 根分区使用率是否低于 85%
-  5. 站点 nginx 服务与备份/比对定时器是否处于活动状态
-  6. 本机访问站点是否返回 200
+  5. 站点 nginx、今夜星 API 与核心定时器是否处于活动状态
+  6. 本机访问首页与今夜星隐私页是否返回 200
   7. 首页是否仍包含备案号与投诉举报邮箱（防篡改抽查）
+  8. 今夜星 API /healthz 存活、鉴权与响应签名状态
+  9. Gitee 异地安全记录同步是否正常（防 90 天令牌静默过期）
 
 产出：/srv/skyinstrument/security-records/healthcheck-YYYYMMDD.txt
-异常时：若存在 /etc/skyinstrument/mail.conf，则向其中配置的收件人发信
+异常时：关键项异常立即通过 skyinstrument-notify 发 HTML 告警邮件；其余留给 08:00 日报
 退出码：全部正常为 0，任一异常为 1（systemd 会标记该单元为 failed）
 """
 import glob
+import html as _html
+import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime
 
 RECORDS = '/srv/skyinstrument/security-records'
 BACKUP_DIR = '/srv/backup'
-MAIL_CONF = '/etc/skyinstrument/mail.conf'
+GIT_SYNC_LOG = '/var/log/skyinstrument-git-sync.log'
 NOTIFY = '/usr/local/sbin/skyinstrument-notify'
 SITE_HOST = 'skyinstrument.cn'
+NW_HEALTHZ = 'http://127.0.0.1:8090/healthz'
 
-# 统一 PATH：通过云助手/不同入口执行时环境变量可能不完整，
-# 导致 openssl、curl、df、systemctl 找不到而被误判为异常。
 os.environ['PATH'] = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 
 results = []
 
 # 只有这些项目失败才即时发信；其余问题留到每日 08:00 的汇总邮件
-CRITICAL_ITEMS = ('磁盘使用率低于 85%', '证书剩余大于 14 天', '本机访问首页返回 200',
-                  'skyinstrument-website.service 处于活动状态', '备份在 26 小时内')
+CRITICAL_ITEMS = (
+    '磁盘使用率低于 85%',
+    '证书剩余大于 14 天',
+    '本机访问首页返回 200',
+    'skyinstrument-website.service 处于活动状态',
+    'nightwindow-api.service 处于活动状态',
+    '今夜星 API /healthz 正常',
+    '备份在 26 小时内',
+)
 
 
 def add(name, ok, detail):
@@ -45,7 +56,7 @@ def add(name, ok, detail):
 
 
 def run(cmd, timeout=20):
-    # 服务器 Python 为 3.6，不支持 capture_output/text 参数，这里用兼容写法。
+    # 服务器 Python 为 3.6，使用兼容写法。
     try:
         p = subprocess.run(cmd, shell=True, timeout=timeout,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -99,18 +110,62 @@ else:
     add('磁盘使用率低于 85%', used < 85, '当前 %d%%' % used)
 
 # 5. 服务与定时器
-for unit in ('skyinstrument-website.service', 'skyinstrument-backup.timer', 'skyinstrument-verify.timer'):
+for unit in (
+    'skyinstrument-website.service',
+    'nightwindow-api.service',
+    'skyinstrument-backup.timer',
+    'skyinstrument-verify.timer',
+    'skyinstrument-git-sync.timer',
+):
     rc, out, _ = run('systemctl is-active %s' % unit)
     add('%s 处于活动状态' % unit, out == 'active', out or 'unknown')
 
-# 6. 本机访问站点
+# 6. 本机访问站点与今夜星隐私页
 rc, out, _ = run("curl -s -o /dev/null -w '%%{http_code}' -H 'Host: %s' https://127.0.0.1/ --max-time 10 -k" % SITE_HOST)
 add('本机访问首页返回 200', out == '200', 'HTTP %s' % (out or 'no-response'))
+
+rc, out, _ = run("curl -s -o /dev/null -w '%%{http_code}' -H 'Host: %s' https://127.0.0.1/nw-privacy.html --max-time 10 -k" % SITE_HOST)
+add('今夜星隐私页返回 200', out == '200', 'HTTP %s' % (out or 'no-response'))
 
 # 7. 内容抽查（防篡改）
 rc, body, _ = run("curl -s -H 'Host: %s' https://127.0.0.1/ --max-time 10 -k" % SITE_HOST)
 add('首页含 ICP 备案号', '新ICP备2026008516号-1' in body, '命中' if '新ICP备2026008516号-1' in body else '未命中')
 add('首页含投诉举报邮箱', '1134873571@qq.com' in body, '命中' if '1134873571@qq.com' in body else '未命中')
+
+# 8. 今夜星 API /healthz 与鉴权/签名校验
+rc, out, _ = run("curl -s --max-time 8 '%s'" % NW_HEALTHZ)
+if rc != 0 or not out:
+    add('今夜星 API /healthz 正常', False, '接口无响应')
+else:
+    try:
+        hd = json.loads(out)
+        auth = hd.get('auth') or {}
+        qw = hd.get('qw') or {}
+        ok_api = bool(hd.get('ok')) and bool(auth.get('reqAuth')) and bool(auth.get('resSign'))
+        m_calls = int(qw.get('monthCalls', 0) or 0)
+        m_limit = int(qw.get('monthlyLimit', 48000) or 48000)
+        pct = (m_calls * 100.0 / m_limit) if m_limit else 0.0
+        detail = 'mode=%s, resSign=%s, 和风本月 %d/%d (%.1f%%), tier=%s' % (
+            auth.get('mode', '?'), auth.get('resSign', False),
+            m_calls, m_limit, pct, qw.get('tier', '?')
+        )
+        add('今夜星 API /healthz 正常', ok_api, detail)
+    except Exception as exc:  # noqa: BLE001
+        add('今夜星 API /healthz 正常', False, 'JSON 解析失败：%s' % exc)
+
+# 9. Gitee 异地同步状态（防 90 天令牌过期静默失败）
+_, sync_state, _ = run('systemctl is-failed skyinstrument-git-sync.service')
+if sync_state == 'failed':
+    add('Gitee 异地同步正常', False, 'skyinstrument-git-sync.service 最近一次执行失败（请检查 Gitee 令牌是否过期）')
+elif not os.path.exists(GIT_SYNC_LOG):
+    add('Gitee 异地同步正常', False, '缺少同步日志 %s' % GIT_SYNC_LOG)
+else:
+    age_h = (time.time() - os.path.getmtime(GIT_SYNC_LOG)) / 3600.0
+    lines = [l.strip() for l in open(GIT_SYNC_LOG, encoding='utf-8', errors='replace').read().splitlines() if l.strip()]
+    tail = [l for l in lines if l.startswith('[')]
+    last_line = tail[-1] if tail else (lines[-1] if lines else '')
+    bad_sync = ('失败' in last_line) or ('中止' in last_line) or (age_h > 36)
+    add('Gitee 异地同步正常', not bad_sync, '距今 %.1f 小时｜%s' % (age_h, last_line[-80:]))
 
 # 输出报告
 failed = [r for r in results if not r[1]]
@@ -135,9 +190,9 @@ with open(report_path, 'w', encoding='utf-8') as fh:
     fh.write(report)
 print(report)
 
+
 def build_html(rows, failed_count):
-    """生成告警邮件正文（HTML）。表格逐行高亮异常项，避免纯文本 Markdown 在
-    邮件客户端里挤成一团。"""
+    """生成告警邮件正文（HTML）。表格逐行高亮异常项，避免纯文本 Markdown 在邮件客户端里挤成一团。"""
     now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     if failed_count == 0:
         head_color, head_text = '#0a7d32', '全部通过'
@@ -147,7 +202,7 @@ def build_html(rows, failed_count):
         '<div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,'
         '\'Helvetica Neue\',Arial,\'PingFang SC\',\'Microsoft YaHei\',sans-serif;'
         'max-width:720px;margin:0 auto;color:#1f2328;font-size:14px;line-height:1.6">',
-        '<h2 style="margin:0 0 4px;font-size:18px">星象仪 · 服务器自检告警</h2>',
+        '<h2 style="margin:0 0 4px;font-size:18px">星象仪 &amp; 今夜星 · 服务器自检报告</h2>',
         '<p style="margin:0 0 16px;color:#57606a;font-size:13px">检查时间：%s</p>' % now,
         '<p style="margin:0 0 16px;padding:10px 14px;border-radius:6px;'
         'background:%s;color:#fff;font-weight:600;display:inline-block">%s</p>'
@@ -168,7 +223,7 @@ def build_html(rows, failed_count):
             '<td style="padding:8px 10px;border:1px solid #d0d7de">%s</td>'
             '<td style="padding:8px 10px;border:1px solid #d0d7de;color:%s;font-weight:600">%s</td>'
             '<td style="padding:8px 10px;border:1px solid #d0d7de;color:#57606a">%s</td>'
-            '</tr>' % (bg, name, color, label, detail)
+            '</tr>' % (bg, _html.escape(name), color, label, _html.escape(detail))
         )
     parts += [
         '</tbody></table>',
@@ -180,42 +235,34 @@ def build_html(rows, failed_count):
     return ''.join(parts)
 
 
-# 发信
-critical_failed = [r for r in failed if r[0] in CRITICAL_ITEMS]
-if failed and not critical_failed:
-    print('存在 %d 项非关键问题，留给每日汇总邮件' % len(failed))
-
-if critical_failed:
-    import tempfile
-    import subprocess as _sp
+def send_via_notify(level, subject):
     tf = tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False, encoding='utf-8')
     tf.write(report)
     tf.close()
+    hf = tempfile.NamedTemporaryFile('w', suffix='.html', delete=False, encoding='utf-8')
+    hf.write(build_html(results, len(failed)))
+    hf.close()
     try:
-        r = _sp.run([NOTIFY, '--level', 'critical',
-                     '--subject', '[星象仪告警] %d 项自检异常' % len(critical_failed),
-                     '--text-file', tf.name],
-                    stdout=_sp.PIPE, stderr=_sp.STDOUT, universal_newlines=True, timeout=60)
+        r = subprocess.run([NOTIFY, '--level', level, '--subject', subject,
+                            '--text-file', tf.name, '--html-file', hf.name],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           universal_newlines=True, timeout=60)
         print((r.stdout or '').strip())
     finally:
-        if os.path.exists(tf.name):
-            os.unlink(tf.name)
+        for p in (tf.name, hf.name):
+            if os.path.exists(p):
+                os.unlink(p)
+
+
+# 发信
+critical_failed = [r for r in failed if r[0] in CRITICAL_ITEMS]
+if critical_failed:
+    names = '、'.join(r[0] for r in critical_failed[:2])
+    send_via_notify('critical', '[星象仪&今夜星告警] %d 项关键异常：%s' % (len(critical_failed), names))
 elif failed:
     print('存在 %d 项非关键问题，留给每日汇总邮件' % len(failed))
 
 if '--send-test' in sys.argv and not failed:
-    import tempfile
-    import subprocess as _sp
-    tf = tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False, encoding='utf-8')
-    tf.write(report)
-    tf.close()
-    try:
-        r = _sp.run([NOTIFY, '--level', 'daily', '--subject', '[星象仪] 自检报告排版测试',
-                     '--text-file', tf.name],
-                    stdout=_sp.PIPE, stderr=_sp.STDOUT, universal_newlines=True, timeout=60)
-        print((r.stdout or '').strip())
-    finally:
-        if os.path.exists(tf.name):
-            os.unlink(tf.name)
+    send_via_notify('daily', '[星象仪&今夜星] 自检报告排版测试')
 
 sys.exit(1 if failed else 0)

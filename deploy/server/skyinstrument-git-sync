@@ -51,6 +51,13 @@ mkdir -p metrics
 if [ -f /var/lib/skyinstrument/ai-usage.json ]; then
     cp -f /var/lib/skyinstrument/ai-usage.json metrics/ai-usage.json
 fi
+# 今夜星运行数据：和风 API 用量与匿名实况云况校准反馈（不含 wx-cache.json 缓存与密钥）
+if [ -f /var/lib/nightwindow/qw-usage.json ]; then
+    cp -f /var/lib/nightwindow/qw-usage.json metrics/nw-qw-usage.json
+fi
+if [ -f /var/lib/nightwindow/feedback.jsonl ]; then
+    cp -f /var/lib/nightwindow/feedback.jsonl metrics/nw-feedback.jsonl
+fi
 
 # 2b. 清理源端已不存在的旧副本（避免历史文件（如误放的密钥）永久阻塞同步）
 for f in records/*.txt records/*.md manifests/*.sha256 metrics/*.json; do
@@ -65,7 +72,7 @@ done
 
 # 3. 敏感信息扫描（命中即中止）
 leaks=$(grep -rIlE 'sk-[a-zA-Z0-9]{20,}|SMTP_PASS=[^_*]|LTAI[0-9A-Za-z]{12,}|BEGIN (RSA|OPENSSH|EC) PRIVATE KEY|bdjwyriplyzrjcae' \
-        manifests records ledger 2>/dev/null | head -10)
+        manifests records ledger metrics 2>/dev/null | head -10)
 if [ -n "$leaks" ]; then
     log "中止：以下文件中发现疑似密钥，请清理后重试："
     echo "$leaks" | while read -r f; do log "  - $f"; done

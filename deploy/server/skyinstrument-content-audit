@@ -335,7 +335,7 @@ def judge_image_uncached(path, rel):
     except Exception:  # noqa: BLE001
         return None
     model = conf.get('LLM_VISION_MODEL', 'deepseek-flash')
-    body = json.dumps({
+    payload_obj = {
         'model': model,
         'messages': [{'role': 'user', 'content': [
             {'type': 'text',
@@ -345,9 +345,12 @@ def judge_image_uncached(path, rel):
             {'type': 'image_url',
              'image_url': {'url': 'data:image/%s;base64,%s' % (mime, b64)}},
         ]}],
-        'max_tokens': 600,
+        'max_tokens': 300,
         'temperature': 0.1,
-    }).encode('utf-8')
+    }
+    if 'flash' in model:
+        payload_obj['thinking'] = {'type': 'disabled'}
+    body = json.dumps(payload_obj).encode('utf-8')
     req = urllib.request.Request(conf.get('LLM_ENDPOINT', 'https://api.deepseek.com/chat/completions'),
                                  data=body, method='POST')
     req.add_header('Content-Type', 'application/json')
@@ -360,10 +363,13 @@ def judge_image_uncached(path, rel):
         u = data.get('usage') or {}
         usage_add(prompt=int(u.get('prompt_tokens', 0)),
                   completion=int(u.get('completion_tokens', 0)))
-        content = data['choices'][0]['message']['content'].strip()
-        m = re.search(r'\{.*\}', content, re.S)
+        content = (data['choices'][0]['message'].get('content') or '').strip()
+        stripped = re.sub(r'^```(?:json)?|```$', '', content, flags=re.M).strip()
+        m = re.search(r'\{.*\}', stripped, re.S)
         if not m:
-            return {'risk': 'no', 'desc': content[:40] or '模型未给出结论'}
+            ai_record(False, '图片判定输出无法解析：' + content[:60])
+            return None
+        ai_record(True)
         return json.loads(m.group(0))
     except Exception as exc:  # noqa: BLE001
         ai_record(False, '图片判定失败：%s' % type(exc).__name__)
@@ -786,7 +792,7 @@ def main():
         else:
             add('中', '非常规文件类型', rel, '被服务目录中出现 %s 类型文件' % (os.path.splitext(p)[1] or '无扩展名'))
 
-    # 图片审查：dHash 比对，变了才调模型看一眼
+    # 图片审查：新增图片或 dHash 变化达到阈值时调用 deepseek-flash Vision 识图复核（结果按内容哈希缓存）
     image_notes = []
     try:
         from PIL import Image  # noqa: F401
@@ -794,6 +800,7 @@ def main():
             img_state = json.load(open(IMAGE_STATE, encoding='utf-8'))
         except Exception:  # noqa: BLE001
             img_state = {}
+        had_img_baseline = bool(img_state)
         img_files = [f for f in files
                      if os.path.splitext(f)[1].lower() in ('.png', '.jpg', '.jpeg', '.webp', '.gif')]
         checked = 0
@@ -806,22 +813,28 @@ def main():
                 add('中', '图片无法解析', rel, str(exc)[:60])
                 continue
             old = img_state.get(rel)
-            if old is None:
-                img_state[rel] = h
-                continue
-            dist = hamming(h, int(old, 16)) if isinstance(old, str) else hamming(h, old)
-            if dist < IMAGE_DIFF_BITS:
-                img_state[rel] = h
-                continue
+            is_new = (old is None)
+            if is_new:
+                dist = 64
+                # 首次建基线仅记录指纹；已有基线后再出现的新图片必须立即做 Vision 合规审查
+                if not had_img_baseline:
+                    img_state[rel] = h
+                    continue
+            else:
+                dist = hamming(h, int(old, 16)) if isinstance(old, str) else hamming(h, old)
+                if dist < IMAGE_DIFF_BITS:
+                    img_state[rel] = h
+                    continue
             checked += 1
             verdict = judge_image(p, rel)
             img_state[rel] = h
+            tag_desc = '新增图片' if is_new else ('指纹差异 %d 位' % dist)
             if verdict and str(verdict.get('risk', '')).lower() in ('yes', 'true', 'risk'):
-                add('中', '图片内容可疑', rel, 'AI：%s（指纹差异 %d 位）'
-                    % (verdict.get('desc', ''), dist))
+                add('中', '图片内容可疑', rel, 'AI Vision：%s（%s）'
+                    % (verdict.get('desc', ''), tag_desc))
                 image_notes.append((rel, 'risk', verdict.get('desc', ''), dist))
             else:
-                image_notes.append((rel, 'ok', (verdict or {}).get('desc', '仅指纹变化') if verdict else '仅指纹变化', dist))
+                image_notes.append((rel, 'ok', (verdict or {}).get('desc', tag_desc) if verdict else tag_desc, dist))
         json.dump(img_state, open(IMAGE_STATE, 'w', encoding='utf-8'))
     except ImportError:
         pass      # 未安装 Pillow 时跳过图片审查
@@ -1080,7 +1093,8 @@ def main():
             send_mail(report, len(issues))
             for key in fresh:
                 mark_alerted(key)
-    sys.exit(1 if issues else 0)
+    has_real_issue = any(lv in ('高', '中') for lv, _k, _w, _d in issues)
+    sys.exit(1 if has_real_issue else 0)
 
 
 def judge_free(page, text):
@@ -1258,7 +1272,8 @@ def judge_uncached(kind, page, payload):
             '1. 出现在隐藏元素（display:none 等）中的推广文字、链接，几乎都是恶意注入，判 risk；\n'
             '2. 页面正文中的合规提示语、免责声明、禁止性举例，不应视为违规；\n'
             '3. 卫星轨道数据（JSON/CSV/3LE）中出现推广文案、外链，属于异常，判 risk；\n'
-            '4. 只依据给出的实际文本判断，不要假设文件性质。\n'
+            '4. 若命中词涉及人名、航天员、航天任务载荷、天文学名词或正规机构，请调用 deepseek_web_search 联网核实其是否为真实正规名词（如发现明显错译成涉政人物名应判 needs_review 或 risk）；\n'
+            '5. 其余场景只依据给出的实际文本判断，不要臆测。\n'
             '文件：%s\n规则命中：%s\n隐藏元素内文本：%s\n命中片段：%s\n\n'
             '请只输出一行 JSON，不要解释：'
             '{"verdict":"risk|false_positive|needs_review","reason":"不超过40字的中文理由"}'
@@ -1273,7 +1288,22 @@ def judge_uncached(kind, page, payload):
             '{"verdict":"ok|risk|needs_review","reason":"不超过40字的中文理由"}'
             % (page, payload['excerpt'])
         )
-    body = json.dumps({
+    # 规则命中复核优先启用 deepseek-flash + deepseek_web_search 联网核验（失败自动降级离线模型）
+    use_web = (kind == 'rule_hit')
+    attempts = []
+    if use_web:
+        attempts.append({
+            'model': conf.get('LLM_SEARCH_MODEL', 'deepseek-flash'),
+            'tools': [{'type': 'deepseek_web_search', 'name': 'deepseek_web_search'}],
+            'messages': [
+                {'role': 'system', 'content': '你是严谨的网站内容合规审核员，遇到人名/航天载荷/专有名词可联网核实，只输出 JSON。'},
+                {'role': 'user', 'content': prompt},
+            ],
+            'temperature': 0.1,
+            'max_tokens': 800,
+            'stream': False,
+        })
+    attempts.append({
         'model': conf.get('LLM_MODEL', 'deepseek-chat'),
         'messages': [
             {'role': 'system', 'content': '你是严谨的网站内容合规审核员，只输出 JSON。'},
@@ -1282,17 +1312,33 @@ def judge_uncached(kind, page, payload):
         'temperature': 0.1,
         'max_tokens': 200,
         'stream': False,
-    }).encode('utf-8')
-    req = urllib.request.Request(conf.get('LLM_ENDPOINT', 'https://api.deepseek.com/chat/completions'),
-                                 data=body, method='POST')
-    req.add_header('Content-Type', 'application/json')
-    req.add_header('Authorization', 'Bearer ' + conf['LLM_KEY'])
+    })
     if not reserve_ai_call():
         return None
+    last_exc = None
+    data = None
+    for idx, req_obj in enumerate(attempts):
+        body = json.dumps(req_obj).encode('utf-8')
+        req = urllib.request.Request(conf.get('LLM_ENDPOINT', 'https://api.deepseek.com/chat/completions'),
+                                     data=body, method='POST')
+        req.add_header('Content-Type', 'application/json')
+        req.add_header('Authorization', 'Bearer ' + conf['LLM_KEY'])
+        try:
+            with urllib.request.urlopen(req, timeout=(40 if idx == 0 and use_web else 20)) as resp:
+                data = json.loads(resp.read().decode('utf-8'))
+            if (data.get('choices') and (data['choices'][0].get('message') or {}).get('content')):
+                break
+        except Exception as exc:  # noqa: BLE001
+            last_exc = exc
+            if idx == 0 and len(attempts) > 1:
+                continue
+    if data is None:
+        ai_record(False, '%s: %s' % (type(last_exc).__name__, last_exc))
+        usage_add(failed=1)
+        print('大模型判定失败：%s: %s' % (type(last_exc).__name__, last_exc), file=sys.stderr)
+        return None
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            data = json.loads(resp.read().decode('utf-8'))
-        content = data['choices'][0]['message']['content'].strip()
+        content = (data['choices'][0]['message'].get('content') or '').strip()
         stripped = re.sub(r'^```(?:json)?|```$', '', content, flags=re.M).strip()
         m = re.search(r'\{.*\}', stripped, re.S)
         if not m:

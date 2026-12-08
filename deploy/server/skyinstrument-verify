@@ -1,6 +1,8 @@
 #!/bin/bash
-# 每周一次：把线上站点重新算哈希，与最近一次备份清单比对，检出非预期改动
+# 每周一次：把线上静态资产重新算哈希，与最近一次备份清单比对，检出非预期改动
 # 产出：security-records/hash-diff-YYYYMMDD.txt（无差异也会留一份记录）
+# 说明：仅比对静态代码与配置（站点、nginx、conf.d、TLE 源清单、systemd 单元、今夜星 API 代码），
+#       自动排除会持续增长的运行态数据（nightwindow/*、skyinstrument-push/*），避免误报。
 set -euo pipefail
 
 BACKUP_DIR=/srv/backup
@@ -16,31 +18,54 @@ if [ -z "$LATEST" ]; then
 fi
 
 WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
-mkdir -p "$WORK/current" "$WORK/skyinstrument-website"
-cp -a /srv/skyinstrument/website/current/. "$WORK/current/"
-cp -a /etc/skyinstrument-website/nginx.conf "$WORK/skyinstrument-website/"
-cp -a /opt/tle-mirror/sources.json "$WORK/sources.json"
 LIVE=$(mktemp)
+BASE=$(mktemp)
+trap 'rm -rf "$WORK" "$LIVE" "$BASE"' EXIT
+
+# 1. 组装当前线上静态资产树（路径结构与 skyinstrument-backup 打包一致）
+mkdir -p "$WORK/current" "$WORK/skyinstrument-website" "$WORK/conf.d" "$WORK/etc/systemd/system"
+cp -aL /srv/skyinstrument/website/current/. "$WORK/current/"
+cp -a /etc/skyinstrument-website/nginx.conf "$WORK/skyinstrument-website/nginx.conf"
+if [ -d /etc/skyinstrument-website/conf.d ]; then
+    cp -a /etc/skyinstrument-website/conf.d/. "$WORK/conf.d/"
+fi
+cp -a /opt/tle-mirror/sources.json "$WORK/sources.json"
+for u in /etc/systemd/system/skyinstrument-*.service /etc/systemd/system/skyinstrument-*.timer; do
+    [ -f "$u" ] && cp -a "$u" "$WORK/etc/systemd/system/"
+done
+if [ -f /etc/systemd/system/nightwindow-api.service ]; then
+    cp -a /etc/systemd/system/nightwindow-api.service "$WORK/nightwindow-api.service"
+fi
+if [ -d /opt/nightwindow-api ]; then
+    mkdir -p "$WORK/nightwindow-api"
+    for f in /opt/nightwindow-api/*.js; do
+        [ -f "$f" ] && cp -a "$f" "$WORK/nightwindow-api/"
+    done
+fi
+
 ( cd "$WORK" && find . -type f -print0 | sort -z | xargs -0 sha256sum ) > "$LIVE"
 
-CHANGED=$(diff -u "$LATEST" "$LIVE" | grep -cE '^[+-][^+-]' || true)
+# 2. 从基准清单中过滤掉动态运行数据（skyinstrument-push/* 与 nightwindow/*）
+grep -vE '  \./(skyinstrument-push|nightwindow)/' "$LATEST" | sort -k2 > "$BASE"
+sort -k2 "$LIVE" -o "$LIVE"
+
+CHANGED=$(diff -u "$BASE" "$LIVE" | grep -cE '^[+-][^+-]' || true)
 
 {
     echo "# 文件哈希比对记录"
     echo ""
     echo "- 比对时间：$(date '+%F %T')"
-    echo "- 基准清单：$LATEST"
-    echo "- 线上文件数：$(wc -l < "$LIVE")"
+    echo "- 基准清单：$LATEST（已排除动态运行态数据）"
+    echo "- 线上静态文件数：$(wc -l < "$LIVE")"
     echo "- 差异行数：$CHANGED"
     echo ""
     if [ "$CHANGED" -eq 0 ]; then
-        echo "结论：线上文件与最近一次备份完全一致，未发现非预期改动。"
+        echo "结论：线上静态文件与最近一次备份完全一致，未发现非预期改动。"
     else
         echo "结论：发现差异，需人工确认是否为本人正常发布。差异明细如下："
         echo ""
         echo '```diff'
-        diff -u "$LATEST" "$LIVE" || true
+        diff -u "$BASE" "$LIVE" || true
         echo '```'
     fi
 } > "$OUT"

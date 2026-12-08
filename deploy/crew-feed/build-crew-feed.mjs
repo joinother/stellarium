@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // 构建星象仪空间站在轨航天员中文化静态源（/v1/spaceflight/crew.json + manifest.json）。
 // 数据来源：本地镜像 /srv/tle-mirror/v1/catalogs/spaceflight/people-in-space.json（零重复抓上游、已去外链脱敏）；
-// 中文名优先取永久缓存，未命中时调用服务器 DeepSeek AI 一次性翻译并写入 /var/lib/skyinstrument/crew-zh-cache.json；
+// 查名优先级：人工权威表 overrides.json > 永久缓存 > 国内权威源（中国载人航天官网 cmse.gov.cn/hty + 百度百科开放 API）
+// + DeepSeek 联网搜索（deepseek-flash + deepseek_web_search）核验正名；严禁离线大模型盲猜中国籍航天员拼音姓名；
 // 发布前强制执行中国主权与规范地名校验（中国香港特别行政区/中国澳门特别行政区/中国台湾地区/西藏/新疆等）及内容安全门禁。
 
 import { createHash, createPrivateKey, randomUUID, sign as cryptoSign } from 'node:crypto'
@@ -267,11 +268,118 @@ async function lookupZhWikiNames(people) {
   return result
 }
 
-async function translateBatchWithLlm(unresolved, conf) {
+function toChineseNumeral(num) {
+  const n = Number(num)
+  if (!Number.isInteger(n) || n <= 0 || n >= 100) return String(num)
+  const digits = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九']
+  if (n < 10) return digits[n]
+  if (n < 20) return `十${n % 10 ? digits[n % 10] : ''}`
+  const tens = Math.floor(n / 10)
+  const ones = n % 10
+  return `${digits[tens]}十${ones ? digits[ones] : ''}`
+}
+
+function isChineseRegionPerson(person) {
+  const norm = normalizeRegionCompliance(person?.country, person?.flag_code)
+  return norm.flagCode === 'cn'
+}
+
+async function lookupCmseAstronauts() {
+  const names = new Set()
+  try {
+    const resp = await fetch('https://www.cmse.gov.cn/hty/', {
+      signal: AbortSignal.timeout(8000),
+      headers: { 'user-agent': 'SkyInstrumentMirror/1.0 (+https://skyinstrument.cn)' },
+    })
+    if (!resp.ok) return []
+    const html = await resp.text()
+    for (const m of html.matchAll(/航天员\s*([\u4e00-\u9fff·]{2,12})/g)) {
+      const cleaned = cleanZhName(m[1])
+      if (cleaned && cleaned.length >= 2 && cleaned.length <= 12) names.add(cleaned)
+    }
+  } catch (err) {
+    console.warn(`[crew-feed] cmse.gov.cn lookup skipped: ${err?.message || err}`)
+  }
+  return [...names]
+}
+
+async function lookupBaiduBaikeCrews(unresolved) {
+  const keys = new Set()
+  for (const p of unresolved) {
+    const sc = String(p?.spacecraft || '').trim()
+    const sz = /^Shenzhou\s+(\d+)$/i.exec(sc)
+    if (sz) {
+      keys.add(`神舟${toChineseNumeral(sz[1])}号`)
+    } else if (/^Soyuz\s+/i.test(sc)) {
+      keys.add(translateSpacecraftZh(sc).replace(/\s+/g, ''))
+    }
+  }
+  const results = []
+  for (const bkKey of keys) {
+    try {
+      const url = `https://baike.baidu.com/api/openapi/BaikeLemmaCardApi?scope=103&format=json&appid=379020&bk_key=${encodeURIComponent(bkKey)}&bk_length=400`
+      const resp = await fetch(url, {
+        signal: AbortSignal.timeout(8000),
+        headers: { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36' },
+      })
+      if (!resp.ok) continue
+      const data = await resp.json()
+      if (!data || !data.title) continue
+      const crewNames = []
+      for (const card of (Array.isArray(data.card) ? data.card : [])) {
+        const cname = String(card?.name || '')
+        if (!/(乘组|航天员|宇航员)/.test(cname)) continue
+        for (const v of (Array.isArray(card?.value) ? card.value : [])) {
+          const plain = String(v || '').replace(/<[^>]*>/g, '').replace(/\[\d+\]/g, '').trim()
+          for (const part of plain.split(/[、,，\s/]+/)) {
+            const c = cleanZhName(part)
+            if (c && c.length >= 2) crewNames.push(c)
+          }
+        }
+      }
+      if (crewNames.length > 0 || data.abstract) {
+        results.push({
+          spacecraft: bkKey,
+          crew: [...new Set(crewNames)],
+          abstract: String(data.abstract || '').slice(0, 240),
+        })
+      }
+    } catch (err) {
+      console.warn(`[crew-feed] baike lookup (${bkKey}) skipped: ${err?.message || err}`)
+    }
+  }
+  return results
+}
+
+function parseLlmTranslationList(content, unresolved, sourceTag) {
+  const out = new Map()
+  const stripped = String(content || '').replace(/^```(?:json)?|```$/gm, '').trim()
+  const match = stripped.match(/\{[\s\S]*\}/)
+  if (!match) return out
+  const parsed = JSON.parse(match[0])
+  const list = Array.isArray(parsed?.translations) ? parsed.translations : []
+  for (const row of list) {
+    const name = typeof row?.name === 'string' ? row.name.trim() : ''
+    const nameZh = cleanZhName(row?.nameZh)
+    if (!name || !nameZh) continue
+    const matchPerson = unresolved.find((p) => p.name === name)
+    if (!matchPerson) continue
+    out.set(`${matchPerson.name}|${matchPerson.country}`, {
+      nameZh,
+      agencyZh: hasCjk(row?.agencyZh) && row.agencyZh.length <= 24 ? row.agencyZh.trim() : '',
+      spacecraftZh: hasCjk(row?.spacecraftZh) && row.spacecraftZh.length <= 24 ? row.spacecraftZh.trim() : '',
+      source: sourceTag,
+    })
+  }
+  return out
+}
+
+async function translateBatchWithLlm(unresolved, conf, grounding = {}) {
   const out = new Map()
   if (unresolved.length === 0 || !conf.LLM_KEY) return out
   const endpoint = conf.LLM_ENDPOINT || 'https://api.deepseek.com/chat/completions'
-  const model = conf.LLM_MODEL || 'deepseek-chat'
+  const searchModel = conf.LLM_SEARCH_MODEL || 'deepseek-flash'
+  const fallbackModel = conf.LLM_MODEL || 'deepseek-chat'
   const items = unresolved.map((p) => {
     const norm = normalizeRegionCompliance(p.country, p.flag_code)
     return {
@@ -281,12 +389,69 @@ async function translateBatchWithLlm(unresolved, conf) {
       spacecraft: p.spacecraft || '',
     }
   })
+  const groundingParts = []
+  if (Array.isArray(grounding.cmseNames) && grounding.cmseNames.length > 0) {
+    groundingParts.push(`中国载人航天工程官网（cmse.gov.cn）官方航天员名录参考：${grounding.cmseNames.join('、')}`)
+  }
+  if (Array.isArray(grounding.baikeCrews) && grounding.baikeCrews.length > 0) {
+    groundingParts.push(`百度百科飞船飞行乘组参考：${JSON.stringify(grounding.baikeCrews)}`)
+  }
+  const groundingBlock = groundingParts.length > 0
+    ? `\n权威中文参考资料（请优先按拼音与任务精确匹配以下官方正名）：\n${groundingParts.join('\n')}\n`
+    : ''
+
   const prompt =
-    '请把以下在轨航天员信息翻译为简体中文标准译名（遵循中国载人航天官方及新华社规范译名；外国姓名用中间点“·”连接，不要保留英文）。\n' +
+    '请把以下在轨航天员信息核实并翻译为简体中文标准正名（遵循中国载人航天工程办公室及新华社官方译名；外国姓名用中间点“·”连接，不要保留英文）。\n' +
+    '核验规则（极其重要）：\n' +
+    '1. 优先从下方提供的中国载人航天官网名录或百度百科飞行乘组中按拼音与任务精确匹配；\n' +
+    '2. 若参考资料中未覆盖某位航天员，请务必调用联网搜索工具（deepseek_web_search）查询中国载人航天官网、新华社或权威百科确认真实官方中文姓名；\n' +
+    '3. 对于中国籍航天员（含港澳台），严禁凭拼音猜测汉字！如联网搜索仍无法 100% 确认官方姓名，该条 nameZh 必须返回空字符串 ""。\n' +
     '合规红线：严格遵循中华人民共和国主权与官方规范地名表述（香港→中国香港特别行政区、澳门→中国澳门特别行政区、台湾→中国台湾地区、西藏→中国西藏自治区、新疆→中国新疆维吾尔自治区）；严禁输出网址、HTML标签或任何不当表述。\n' +
-    '待翻译列表：\n' + JSON.stringify(items) + '\n\n' +
+    groundingBlock +
+    '\n待核验列表：\n' + JSON.stringify(items) + '\n\n' +
     '只返回一个 JSON 对象，格式为 {"translations":[{"name":"原英文名","nameZh":"标准中文姓名","agencyZh":"中文机构名","spacecraftZh":"中文飞船名"}]}，不要输出任何解释或代码块标记。'
+
+  // 1) 首选 DeepSeek 联网搜索模式（deepseek-flash + deepseek_web_search）
   try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      signal: AbortSignal.timeout(45000),
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${conf.LLM_KEY}`,
+      },
+      body: JSON.stringify({
+        model: searchModel,
+        tools: [{ type: 'deepseek_web_search', name: 'deepseek_web_search' }],
+        messages: [
+          { role: 'system', content: '你是严谨的中文航天科技翻译与事实核查专家。遇到新航天员务必先参考权威名单或联网搜索确认官方正名，严禁猜测中国籍人名汉字，只输出严格 JSON。' },
+          { role: 'user', content: prompt },
+        ],
+        temperature: 0.1,
+        max_tokens: 1000,
+        stream: false,
+      }),
+    })
+    if (resp.ok) {
+      const data = await resp.json()
+      const content = String(data?.choices?.[0]?.message?.content || '').trim()
+      const parsedMap = parseLlmTranslationList(content, unresolved, 'deepseek-web-search')
+      if (parsedMap.size > 0) return parsedMap
+    } else {
+      console.warn(`[crew-feed] deepseek web-search HTTP ${resp.status}`)
+    }
+  } catch (err) {
+    console.warn(`[crew-feed] deepseek web-search skipped: ${err?.message || err}`)
+  }
+
+  // 2) 降级兜底：仅对非中国籍航天员允许离线音译；中国籍绝不离线盲猜汉字
+  const nonChinese = unresolved.filter((p) => !isChineseRegionPerson(p))
+  if (nonChinese.length === 0) return out
+  try {
+    const nonCnItems = nonChinese.map((p) => {
+      const norm = normalizeRegionCompliance(p.country, p.flag_code)
+      return { name: p.name, country: norm.countryZh, agency: p.agency || '', spacecraft: p.spacecraft || '' }
+    })
     const resp = await fetch(endpoint, {
       method: 'POST',
       signal: AbortSignal.timeout(25000),
@@ -295,10 +460,10 @@ async function translateBatchWithLlm(unresolved, conf) {
         authorization: `Bearer ${conf.LLM_KEY}`,
       },
       body: JSON.stringify({
-        model,
+        model: fallbackModel,
         messages: [
-          { role: 'system', content: '你是严谨的中文航天科技翻译专家，严格遵循中华人民共和国规范地名与主权表述，只输出严格 JSON。' },
-          { role: 'user', content: prompt },
+          { role: 'system', content: '你是严谨的中文航天科技翻译专家，严格遵循新华社外文人名译名规范，只输出严格 JSON。' },
+          { role: 'user', content: '请将以下外籍在轨航天员信息翻译为简体中文（姓名用中间点“·”连接）：\n' + JSON.stringify(nonCnItems) + '\n只返回 JSON：{"translations":[{"name":"原英文名","nameZh":"标准中文姓名","agencyZh":"中文机构名","spacecraftZh":"中文飞船名"}]}' },
         ],
         temperature: 0.1,
         max_tokens: 800,
@@ -306,30 +471,14 @@ async function translateBatchWithLlm(unresolved, conf) {
       }),
     })
     if (!resp.ok) {
-      console.warn(`[crew-feed] LLM HTTP ${resp.status}`)
+      console.warn(`[crew-feed] LLM fallback HTTP ${resp.status}`)
       return out
     }
     const data = await resp.json()
     const content = String(data?.choices?.[0]?.message?.content || '').trim()
-    const stripped = content.replace(/^```(?:json)?|```$/gm, '').trim()
-    const match = stripped.match(/\{[\s\S]*\}/)
-    if (!match) return out
-    const parsed = JSON.parse(match[0])
-    const list = Array.isArray(parsed?.translations) ? parsed.translations : []
-    for (const row of list) {
-      const name = typeof row?.name === 'string' ? row.name.trim() : ''
-      const nameZh = cleanZhName(row?.nameZh)
-      if (!name || !nameZh) continue
-      const matchPerson = unresolved.find((p) => p.name === name)
-      if (!matchPerson) continue
-      out.set(`${matchPerson.name}|${matchPerson.country}`, {
-        nameZh,
-        agencyZh: hasCjk(row?.agencyZh) && row.agencyZh.length <= 24 ? row.agencyZh.trim() : '',
-        spacecraftZh: hasCjk(row?.spacecraftZh) && row.spacecraftZh.length <= 24 ? row.spacecraftZh.trim() : '',
-      })
-    }
+    return parseLlmTranslationList(content, nonChinese, 'deepseek-ai-fallback')
   } catch (err) {
-    console.warn(`[crew-feed] LLM translation skipped: ${err?.message || err}`)
+    console.warn(`[crew-feed] LLM fallback skipped: ${err?.message || err}`)
   }
   return out
 }
@@ -402,6 +551,7 @@ function parseArgs(argv) {
     input: '/srv/tle-mirror/v1/catalogs/spaceflight/people-in-space.json',
     out: '/srv/tle-mirror/v1/spaceflight',
     cache: '/var/lib/skyinstrument/crew-zh-cache.json',
+    overrides: '/opt/tle-mirror/crew-feed/overrides.json',
     auditConf: '/etc/skyinstrument/audit.conf',
     dryRun: false,
   }
@@ -410,6 +560,7 @@ function parseArgs(argv) {
     if (k === '--input') args.input = argv[++i]
     else if (k === '--out') args.out = argv[++i]
     else if (k === '--cache') args.cache = argv[++i]
+    else if (k === '--overrides') args.overrides = argv[++i]
     else if (k === '--audit-conf') args.auditConf = argv[++i]
     else if (k === '--dry-run') args.dryRun = true
   }
@@ -429,6 +580,29 @@ async function main() {
     if (loaded && typeof loaded === 'object' && !Array.isArray(loaded)) cache = loaded
   } catch {}
 
+  let overrides = {}
+  try {
+    const loadedOv = JSON.parse(await readFile(args.overrides, 'utf8'))
+    if (loadedOv && typeof loadedOv === 'object' && !Array.isArray(loadedOv)) overrides = loadedOv
+  } catch {}
+
+  // 人工权威覆写表最高优先级，永不被缓存或 AI 覆盖
+  let cacheDirty = false
+  for (const [k, v] of Object.entries(overrides)) {
+    const zh = cleanZhName(typeof v === 'string' ? v : v?.nameZh)
+    if (!zh) continue
+    if (cache[k]?.nameZh !== zh || cache[k]?.source !== 'manual-override') {
+      cache[k] = {
+        nameZh: zh,
+        agencyZh: typeof v === 'object' ? (v?.agencyZh || '') : '',
+        spacecraftZh: typeof v === 'object' ? (v?.spacecraftZh || '') : '',
+        source: 'manual-override',
+        updatedAt: new Date().toISOString(),
+      }
+      cacheDirty = true
+    }
+  }
+
   const needLookup = []
   for (const p of rawDoc.people) {
     if (!p || typeof p.name !== 'string' || !p.name.trim()) continue
@@ -438,9 +612,13 @@ async function main() {
     }
   }
 
-  let cacheDirty = false
   if (needLookup.length > 0) {
-    const wikiMap = await lookupZhWikiNames(needLookup)
+    // 1) 国内权威源预查（中国载人航天官网 + 百度百科开放 API）+ 英文维基跨语言
+    const [cmseNames, baikeCrews, wikiMap] = await Promise.all([
+      lookupCmseAstronauts(),
+      lookupBaiduBaikeCrews(needLookup),
+      lookupZhWikiNames(needLookup),
+    ])
     const stillUnresolved = []
     for (const p of needLookup) {
       const key = `${p.name.trim()}|${String(p.country || '').trim()}`
@@ -457,7 +635,7 @@ async function main() {
     }
     if (stillUnresolved.length > 0) {
       const conf = await parseKeyValueConf(args.auditConf)
-      const aiMap = await translateBatchWithLlm(stillUnresolved, conf)
+      const aiMap = await translateBatchWithLlm(stillUnresolved, conf, { cmseNames, baikeCrews })
       for (const p of stillUnresolved) {
         const key = `${p.name.trim()}|${String(p.country || '').trim()}`
         const aiEntry = aiMap.get(key)
@@ -466,7 +644,7 @@ async function main() {
             nameZh: cleanZhName(aiEntry.nameZh),
             agencyZh: aiEntry.agencyZh || '',
             spacecraftZh: aiEntry.spacecraftZh || '',
-            source: 'deepseek-ai',
+            source: aiEntry.source || 'deepseek-web-search',
             updatedAt: new Date().toISOString(),
           }
           cacheDirty = true

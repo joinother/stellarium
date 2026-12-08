@@ -20,6 +20,20 @@ EXTRA_TAR_ARGS=()
 if [ -d /var/lib/skyinstrument-push ]; then
     EXTRA_TAR_ARGS+=(-C /var/lib skyinstrument-push)
 fi
+# 今夜星服务端运行代码、systemd 单元与运行数据（故意排除 /etc/nightwindow-api.env 密钥与 wx-cache.json 缓存）
+if [ -f /etc/systemd/system/nightwindow-api.service ]; then
+    EXTRA_TAR_ARGS+=(-C /etc/systemd/system nightwindow-api.service)
+fi
+if [ -d /opt/nightwindow-api ]; then
+    for f in /opt/nightwindow-api/*.js; do
+        [ -f "$f" ] && EXTRA_TAR_ARGS+=(-C /opt "nightwindow-api/$(basename "$f")")
+    done
+fi
+for f in feedback.jsonl qw-usage.json; do
+    if [ -f "/var/lib/nightwindow/$f" ]; then
+        EXTRA_TAR_ARGS+=(-C /var/lib "nightwindow/$f")
+    fi
+done
 tar czf "$PKG.tmp" -h \
     -C /srv/skyinstrument/website current \
     -C /etc skyinstrument-website/nginx.conf \

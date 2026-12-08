@@ -1,29 +1,37 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""星象仪每日安全汇总（固定 08:00 发送，无论有无异常）。
+"""星象仪 & 今夜星每日安全与运行汇总（固定 08:00 发送，无论有无异常）。
 
-内容：服务器自检、内容巡检、哈希比对、定时器状态、最近处置记录。
-无异常时也发一封"全部正常"，作为持续性证明与留档。
+内容：今夜星服务与配额/反馈、镜像数据、访问流量、AI 用量、Gitee 异地同步、
+      服务器自检、内容巡检（区分高/中危与低危提示）、静态哈希比对、定时任务汇总、近 7 天处置记录。
 """
 import glob
+import html as _html
+import json
 import os
 import re
 import subprocess
 import sys
-from datetime import datetime
+import tempfile
+import time
+import urllib.request
+from datetime import datetime, timedelta
 
 os.environ['PATH'] = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 
 RECORDS = '/srv/skyinstrument/security-records'
+AUDIT_CONF = '/etc/skyinstrument/audit.conf'
 AI_STATE = '/var/lib/skyinstrument/ai-status.json'
 AI_USAGE = '/var/lib/skyinstrument/ai-usage.json'
 PERF_STATE = '/var/lib/skyinstrument/audit-perf.json'
 MIRROR_MANIFEST = '/srv/tle-mirror/v1/manifest.json'
 IMAGE_HASHES = '/var/lib/skyinstrument/image-hashes.json'
 TRAFFIC = '/var/lib/skyinstrument/traffic-stats.json'
-MIRROR_STALE_HOURS = 24      # 星历每 3 小时更新，超过 24 小时视为停更
-MIRROR_CRITICAL_HOURS = 72   # 超过 72 小时视为重大异常
-MAIL_CONF = '/etc/skyinstrument/mail.conf'
+NW_FEEDBACK = '/var/lib/nightwindow/feedback.jsonl'
+NW_HEALTHZ = 'http://127.0.0.1:8090/healthz'
+GIT_SYNC_LOG = '/var/log/skyinstrument-git-sync.log'
+MIRROR_STALE_HOURS = 24
+MIRROR_CRITICAL_HOURS = 72
 NOTIFY = '/usr/local/sbin/skyinstrument-notify'
 INCIDENT_LOG = os.path.join(RECORDS, 'incident-log.tsv')
 INCIDENT_CONF = '/etc/skyinstrument-website/conf.d/incident.conf'
@@ -48,8 +56,11 @@ def summarize_health(text):
 
 def summarize_audit(text):
     m = re.search(r'文件总数：(\d+)，问题数：(\d+)', text)
-    items = re.findall(r'\| (高|中) \| ([^|]+?) \| ([^|]+?) \|', text)
-    return (m.group(1), m.group(2), items) if m else ('?', '?', [])
+    hi_med = re.findall(r'\| (高|中) \| ([^|]+?) \| ([^|]+?) \|', text)
+    low_cnt = len(re.findall(r'\| 低 \|', text))
+    if not m:
+        return '?', 0, 0, []
+    return m.group(1), len(hi_med), low_cnt, hi_med
 
 
 def summarize_hash(text):
@@ -58,9 +69,8 @@ def summarize_hash(text):
 
 
 def _usage_data():
-    import json as _j
     try:
-        return _j.load(open(AI_USAGE, encoding='utf-8'))
+        return json.load(open(AI_USAGE, encoding='utf-8'))
     except Exception:  # noqa: BLE001
         return {}
 
@@ -70,11 +80,10 @@ def _cost(pt, ct):
 
 
 def ai_usage_line():
-    import time as _t
     data = _usage_data()
-    day = data.get(_t.strftime('%Y-%m-%d')) or {}
+    day = data.get(time.strftime('%Y-%m-%d')) or {}
     if not day.get('calls'):
-        return '今日未调用'
+        return '未调用'
     return '调用 %d 次，token %d/%d，估算 %.3f 元' % (
         day.get('calls', 0), day.get('prompt_tokens', 0),
         day.get('completion_tokens', 0),
@@ -82,10 +91,8 @@ def ai_usage_line():
 
 
 def ai_month_line():
-    """本月累计调用与费用。"""
-    import time as _t
     data = _usage_data()
-    prefix = _t.strftime('%Y-%m')
+    prefix = time.strftime('%Y-%m')
     calls = pt = ct = 0
     for k, v in data.items():
         if k == 'lifetime' or not isinstance(v, dict) or not k.startswith(prefix):
@@ -99,11 +106,9 @@ def ai_month_line():
 
 
 def ai_anomaly():
-    """今日调用量是否超过本月日均 3 倍；返回提示文字或 None。"""
-    import time as _t
     data = _usage_data()
-    today = _t.strftime('%Y-%m-%d')
-    prefix = _t.strftime('%Y-%m')
+    today = time.strftime('%Y-%m-%d')
+    prefix = time.strftime('%Y-%m')
     cur = (data.get(today) or {}).get('calls', 0)
     prev = [v.get('calls', 0) for k, v in data.items()
             if k != 'lifetime' and isinstance(v, dict) and k.startswith(prefix) and k != today]
@@ -118,16 +123,101 @@ def ai_anomaly():
     return None
 
 
+def nightwindow_status():
+    """汇总今夜星 API 存活、双向鉴权、和风配额使用率与实况校准反馈数。"""
+    notes = []
+    ok = True
+    try:
+        p = subprocess.run(['curl', '-s', '--max-time', '8', NW_HEALTHZ],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           universal_newlines=True, timeout=10)
+        hd = json.loads(p.stdout or '')
+    except Exception:  # noqa: BLE001
+        return '异常（/healthz 无响应）', ['请检查 nightwindow-api.service 与日志'], False
+
+    auth = hd.get('auth') or {}
+    qw = hd.get('qw') or {}
+    if not hd.get('ok'):
+        ok = False
+        notes.append('/healthz 返回 ok=false')
+    if not auth.get('reqAuth') or not auth.get('resSign'):
+        ok = False
+        notes.append('鉴权或响应签名未开启（mode=%s, resSign=%s）' % (
+            auth.get('mode', '?'), auth.get('resSign', False)))
+
+    day_calls = int(qw.get('dayCalls', 0) or 0)
+    day_limit = int(qw.get('dailyLimit', 1500) or 1500)
+    mon_calls = int(qw.get('monthCalls', 0) or 0)
+    mon_limit = int(qw.get('monthlyLimit', 48000) or 48000)
+    pct = (mon_calls * 100.0 / mon_limit) if mon_limit else 0.0
+    tier = qw.get('tier', 'normal')
+    if qw.get('gridPaused'):
+        ok = False
+        notes.append('和风配额已触发热力图降级（gridPaused=true，tier=%s）' % tier)
+    elif pct >= 80.0:
+        ok = False
+        notes.append('和风本月用量已达 %.1f%%（%d/%d），接近降级红线' % (pct, mon_calls, mon_limit))
+    if int(qw.get('blockedUntil', 0) or 0) > int(time.time() * 1000):
+        ok = False
+        notes.append('和风上游处于 402/429 冷却中（reason=%s）' % (qw.get('reason') or '?'))
+
+    # 统计实况校准反馈（总数 + 昨日新增）
+    fb_total = 0
+    fb_yest = 0
+    yest = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
+    today_s = datetime.now().strftime('%Y-%m-%d')
+    fb_today = 0
+    if os.path.exists(NW_FEEDBACK):
+        try:
+            for line in open(NW_FEEDBACK, encoding='utf-8', errors='replace'):
+                line = line.strip()
+                if not line:
+                    continue
+                fb_total += 1
+                if ('"received":"%s"' % yest) in line:
+                    fb_yest += 1
+                elif ('"received":"%s"' % today_s) in line:
+                    fb_today += 1
+        except Exception:  # noqa: BLE001
+            pass
+
+    state_txt = '正常' if ok else '异常'
+    summary = '%s｜和风 今日 %d/%d、本月 %d/%d (%.1f%%)｜实况反馈 %d 条（昨+%d 今+%d）' % (
+        state_txt, day_calls, day_limit, mon_calls, mon_limit, pct, fb_total, fb_yest, fb_today
+    )
+    return summary, notes, ok
+
+
+def git_sync_status():
+    """检查 Gitee 异地同步状态（防 90 天令牌过期静默失败）。"""
+    p = subprocess.run(['systemctl', 'is-failed', 'skyinstrument-git-sync.service'],
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       universal_newlines=True, timeout=10)
+    if (p.stdout or '').strip() == 'failed':
+        return '失败', ['skyinstrument-git-sync.service 最近执行失败，请检查 Gitee 令牌是否过期'], False
+    if not os.path.exists(GIT_SYNC_LOG):
+        return '无日志', ['未找到 %s' % GIT_SYNC_LOG], False
+    age_h = (time.time() - os.path.getmtime(GIT_SYNC_LOG)) / 3600.0
+    lines = [l.strip() for l in open(GIT_SYNC_LOG, encoding='utf-8', errors='replace').read().splitlines() if l.strip()]
+    stamped = [l for l in lines if l.startswith('[')]
+    last_line = stamped[-1] if stamped else (lines[-1] if lines else '')
+    if ('失败' in last_line) or ('中止' in last_line):
+        return '异常', [last_line], False
+    if age_h > 36:
+        return '超时未同步（%.1f 小时前）' % age_h, ['超过 36 小时无同步记录，请检查定时器与令牌'], False
+    short = re.sub(r'^\[[^\]]+\]\s*', '', last_line)
+    return '正常（%.1f 小时前｜%s）' % (age_h, short[:48]), [], True
+
+
 def traffic_line():
     try:
-        import json as _j
-        d = _j.load(open(TRAFFIC, encoding='utf-8'))
+        d = json.load(open(TRAFFIC, encoding='utf-8'))
     except Exception:  # noqa: BLE001
-        return '无数据', []
+        return '无数据', [], False
     t = d.get('today') or {}
-    up = d.get('upstream') or {}
     notes = []
-    if t.get('error_5xx'):
+    has_5xx = bool(t.get('error_5xx'))
+    if has_5xx:
         notes.append('今日出现 %d 次 5xx，需检查服务' % t['error_5xx'])
     txt = 'PV %d，独立 IP %d，扫描 %d 次' % (t.get('total', 0), t.get('ips', 0), t.get('scan_hits', 0))
     refs = t.get('refs') or {}
@@ -136,34 +226,28 @@ def traffic_line():
     uas = t.get('uas') or {}
     if uas:
         txt += '；设备 ' + '、'.join('%s %d' % (k, v) for k, v in list(uas.items())[:3])
-    if up:
-        txt += '；和风 今日 %d 次 / 本月 %d 次' % (up.get('day', 0), up.get('month', 0))
-    return txt, notes
+    return txt, notes, has_5xx
 
 
 def image_line():
     try:
-        import json as _j
-        n = len(_j.load(open(IMAGE_HASHES, encoding='utf-8')))
+        n = len(json.load(open(IMAGE_HASHES, encoding='utf-8')))
         return '已建指纹 %d 张' % n
     except Exception:  # noqa: BLE001
         return '无基线'
 
 
 def mirror_status():
-    """镜像数据新鲜度：manifest 的生成时间 + 各源 ok 状态。"""
-    import json as _j
-    from datetime import datetime as _dt
     try:
-        d = _j.load(open(MIRROR_MANIFEST, encoding='utf-8'))
+        d = json.load(open(MIRROR_MANIFEST, encoding='utf-8'))
     except Exception:  # noqa: BLE001
-        return '清单不可读', ['镜像 manifest.json 无法解析，需检查 tle-mirror 任务'], False
+        return '清单不可读', ['镜像 manifest.json 无法解析，需检查 tle-mirror 任务'], True
     gen = d.get('generatedAt', '')
     try:
-        ts = _dt.strptime(gen.replace('Z', ''), '%Y-%m-%dT%H:%M:%S.%f')
+        ts = datetime.strptime(gen.replace('Z', ''), '%Y-%m-%dT%H:%M:%S.%f')
     except Exception:  # noqa: BLE001
         return '时间格式异常', ['镜像 manifest 的 generatedAt 无法解析'], True
-    hours = (_dt.utcnow() - ts).total_seconds() / 3600.0
+    hours = (datetime.utcnow() - ts).total_seconds() / 3600.0
     srcs = d.get('sources', [])
     bad = [x.get('id') for x in srcs if not x.get('ok', True)]
     notes = []
@@ -175,6 +259,7 @@ def mirror_status():
         critical = True
     elif hours >= MIRROR_STALE_HOURS:
         notes.append('镜像已 %.0f 小时未更新（正常应每 3 小时一次）' % hours)
+        critical = True
     label = '%.1f 小时前更新' % hours
     if hours >= MIRROR_STALE_HOURS:
         label += '（停更）'
@@ -183,8 +268,7 @@ def mirror_status():
 
 def audit_perf_line():
     try:
-        import json as _j
-        d = _j.load(open(PERF_STATE, encoding='utf-8'))
+        d = json.load(open(PERF_STATE, encoding='utf-8'))
     except Exception:  # noqa: BLE001
         return '无数据', []
     sec = d.get('seconds', 0)
@@ -194,7 +278,6 @@ def audit_perf_line():
 
 
 def active_blocks():
-    """当前生效的拦截规则（nginx conf.d 里的 503）。"""
     if not os.path.exists(INCIDENT_CONF):
         return []
     out = []
@@ -211,13 +294,13 @@ def active_blocks():
 
 def ai_status():
     try:
-        import json as _json
-        st = _json.load(open(AI_STATE, encoding='utf-8'))
+        st = json.load(open(AI_STATE, encoding='utf-8'))
     except Exception:  # noqa: BLE001
         return '未知', []
     fails = int(st.get('consecutive_fail', 0) or 0)
     notes = []
-    if st.get('last_reason'):
+    # 仅当前处于失败状态时展示失败原因，避免恢复正常后天天复读历史残留
+    if fails > 0 and st.get('last_reason'):
         notes.append('最近失败原因：%s' % st['last_reason'][:80])
     if st.get('refused_today'):
         notes.append('今日模型拒绝输出 %s 次（内容过滤）' % st['refused_today'])
@@ -228,99 +311,289 @@ def ai_status():
     return '正常', notes
 
 
-def timers():
+def timer_summary():
+    """汇总所有业务定时器状态：全部正常时只显示一行，避免手机邮件里宽表格严重折行。"""
     try:
-        out = subprocess.run(['systemctl', 'list-timers', 'skyinstrument-*', '--no-pager'],
-                             stdout=subprocess.PIPE, universal_newlines=True, timeout=15).stdout
-        return [l for l in out.splitlines() if 'skyinstrument' in l]
+        p = subprocess.run(
+            ['systemctl', 'list-units', '--type=timer', '--all', '--no-legend', '--no-pager',
+             'skyinstrument-*', 'tle-mirror*'],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            universal_newlines=True, timeout=15)
+        lines = [l.strip() for l in (p.stdout or '').splitlines() if l.strip()]
     except Exception:  # noqa: BLE001
+        return '读取失败', ['无法获取 systemd 定时器列表'], False
+
+    total = len(lines)
+    bad = []
+    for l in lines:
+        parts = l.split(None, 4)
+        if len(parts) < 4:
+            continue
+        unit, _load, active, sub = parts[0], parts[1], parts[2], parts[3]
+        if active != 'active':
+            bad.append('%s（%s/%s）' % (unit, active, sub))
+
+    # 额外检查是否有业务 service 处于 failed 状态
+    try:
+        pf = subprocess.run(
+            ['systemctl', 'list-units', '--state=failed', '--no-legend', '--no-pager',
+             'skyinstrument-*', 'tle-mirror*', 'nightwindow-*'],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            universal_newlines=True, timeout=15)
+        for l in (pf.stdout or '').splitlines():
+            l = l.strip()
+            if l:
+                bad.append('服务失败：%s' % l.split()[0])
+    except Exception:  # noqa: BLE001
+        pass
+
+    if not bad:
+        return '共 %d 个定时任务，全部正常' % total, [], True
+    return '共 %d 个，异常 %d 项' % (total, len(bad)), bad, False
+
+
+def recent_incidents(days=7):
+    """只显示最近 N 天内的处置记录，避免长期复读历史演练记录。"""
+    if not os.path.exists(INCIDENT_LOG):
         return []
+    cutoff = (datetime.now() - timedelta(days=days)).strftime('%Y-%m-%d')
+    out = []
+    for line in open(INCIDENT_LOG, encoding='utf-8', errors='replace').read().splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        m = re.match(r'^(\d{4}-\d{2}-\d{2})', line)
+        if m and m.group(1) >= cutoff:
+            out.append(line.replace('\t', ' | '))
+    return out[-5:]
+
+
+def load_audit_conf():
+    conf = {}
+    if not os.path.exists(AUDIT_CONF):
+        return conf
+    try:
+        for raw in open(AUDIT_CONF, encoding='utf-8'):
+            t = raw.strip()
+            if not t or t.startswith('#') or '=' not in t:
+                continue
+            k, v = t.split('=', 1)
+            conf[k.strip()] = v.strip().strip('"\'')
+    except Exception:  # noqa: BLE001
+        pass
+    return conf
+
+
+def build_weekly_ai_summary(today_rows, problems):
+    """每周日汇总近 7 天指标，调用 deepseek-flash 生成顶部「3 句话人话总结」。"""
+    conf = load_audit_conf()
+    key = conf.get('LLM_KEY')
+    if not key:
+        return None
+    files = sorted(glob.glob(os.path.join(RECORDS, 'daily-report-*.txt')))[-7:]
+    hist = []
+    for fp in files:
+        day = os.path.basename(fp).replace('daily-report-', '').replace('.txt', '')
+        txt = open(fp, encoding='utf-8', errors='replace').read()
+        pv = re.search(r'PV (\d+)，独立 IP (\d+)，扫描 (\d+)', txt)
+        qw = re.search(r'和风[^。\n]*本月 (\d+)', txt)
+        st = re.search(r'状态：(.+)', txt)
+        hist.append({
+            'day': day,
+            'pv': int(pv.group(1)) if pv else None,
+            'ips': int(pv.group(2)) if pv else None,
+            'scans': int(pv.group(3)) if pv else None,
+            'qw_month': int(qw.group(1)) if qw else None,
+            'status': st.group(1).strip() if st else '',
+        })
+    now = datetime.now()
+    dom = max(1, now.day)
+    snapshot = {
+        'today': now.strftime('%Y-%m-%d'),
+        'day_of_month': dom,
+        'days_in_month': 31,
+        'qw_monthly_limit': 48000,
+        'today_problems': problems,
+        'today_summary': {k: v for k, v, _ in today_rows[:9]},
+        'last_7_days': hist,
+    }
+    prompt = (
+        '你是「星象仪 & 今夜星」服务器运维助手。请根据下方最近 7 天与今日的运行指标，'
+        '用简体中文写「3 句话人话周报总结」（每句不超过 40 字，不要寒暄，不要 Markdown 标题或编号，'
+        '用换行分隔 3 句）：\n'
+        '第 1 句：总体健康度与备份/同步/巡检结论；\n'
+        '第 2 句：访问流量与扫描态势（如有明显起伏请点出）；\n'
+        '第 3 句：今夜星和风月配额按当前日均增速推算的月底预计消耗占比，以及实况反馈/AI费用是否充裕。\n\n'
+        '指标 JSON：\n' + json.dumps(snapshot, ensure_ascii=False)
+    )
+    payload = {
+        'model': conf.get('LLM_SEARCH_MODEL', 'deepseek-flash'),
+        'thinking': {'type': 'disabled'},
+        'messages': [
+            {'role': 'system', 'content': '你是简洁务实的 SRE 运维助手，只输出 3 句自然中文短句，每句一行。'},
+            {'role': 'user', 'content': prompt},
+        ],
+        'temperature': 0.2,
+        'max_tokens': 260,
+        'stream': False,
+    }
+    req = urllib.request.Request(
+        conf.get('LLM_ENDPOINT', 'https://api.deepseek.com/chat/completions'),
+        data=json.dumps(payload).encode('utf-8'),
+        method='POST',
+    )
+    req.add_header('Content-Type', 'application/json')
+    req.add_header('Authorization', 'Bearer ' + key)
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+        raw = (data['choices'][0]['message'].get('content') or '').strip()
+        lines = [re.sub(r'^[\-\*\d\.、\s]+', '', l).strip() for l in raw.splitlines() if l.strip()]
+        return lines[:3] if lines else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def main():
-    hf, htext = read_latest('healthcheck-*.txt')
-    af, atext = read_latest('content-audit-*.txt')
-    df, dtext = read_latest('hash-diff-*.txt')
+    _, htext = read_latest('healthcheck-*.txt')
+    _, atext = read_latest('content-audit-*.txt')
+    _, dtext = read_latest('hash-diff-*.txt')
 
     h_total, h_fail, h_fails = summarize_health(htext)
-    a_total, a_issues, a_items = summarize_audit(atext)
+    a_total, a_hi_med, a_low, a_items = summarize_audit(atext)
     h_diff = summarize_hash(dtext)
 
-    all_ok = (h_fail in ('0', '?')) and (a_issues in ('0', '?')) and (h_diff in ('0', '?')) \
-             and ai_state in ('正常', '未知')
-
+    # 先算出所有状态，再统一计算 all_ok（修复原先 ai_state 引用前未定义的 Bug）
     ai_state, ai_notes = ai_status()
     blocks = active_blocks()
-    mirror, mirror_notes, _mirror_critical = mirror_status()
+    mirror, mirror_notes, mirror_critical = mirror_status()
     perf, perf_notes = audit_perf_line()
-    _anom = ai_anomaly()
+    anom = ai_anomaly()
+    traffic_txt, traffic_notes, has_5xx = traffic_line()
+    nw_txt, nw_notes, nw_ok = nightwindow_status()
+    sync_txt, sync_notes, sync_ok = git_sync_status()
+    timer_txt, timer_notes, timer_ok = timer_summary()
+
+    problems = []
+    if h_fail not in ('0', '?'):
+        problems.append('自检异常(%s)' % h_fail)
+    if a_hi_med > 0:
+        problems.append('内容高/中危(%d)' % a_hi_med)
+    if h_diff not in ('0', '?'):
+        problems.append('哈希差异(%s)' % h_diff)
+    if ai_state not in ('正常', '未知'):
+        problems.append('AI判定层')
+    if mirror_critical:
+        problems.append('TLE镜像停更')
+    if blocks:
+        problems.append('拦截生效(%d)' % len(blocks))
+    if has_5xx:
+        problems.append('站点5xx')
+    if not nw_ok:
+        problems.append('今夜星异常')
+    if not sync_ok:
+        problems.append('Gitee同步异常')
+    if not timer_ok:
+        problems.append('定时任务异常')
+
+    all_ok = (len(problems) == 0)
+
+    audit_summary = '%s 个文件，高/中危 %d' % (a_total, a_hi_med)
+    if a_low:
+        audit_summary += '（低危提示 %d 条）' % a_low
+
     rows = [
+        ('今夜星服务', nw_txt, nw_notes),
         ('镜像数据', mirror, mirror_notes),
-        ('图片审查', image_line(), []),
-        ('访问与接口',) + traffic_line(),
-        ('巡检耗时', perf, perf_notes),
-        ('AI 用量', ai_usage_line(), [_anom] if _anom else []),
-        ('AI 本月累计', ai_month_line(), []),
+        ('访问流量', traffic_txt, traffic_notes),
+        ('服务器自检', '%s 项，异常 %s' % (h_total, h_fail), h_fails),
+        ('文件哈希比对', '静态差异 %s 行' % h_diff, []),
+        ('Gitee 异地同步', sync_txt, sync_notes),
+        ('内容巡检', audit_summary,
+         ['%s：%s（%s）' % (i[0], i[1].strip(), i[2].strip()) for i in a_items[:6]]),
+        ('AI 判定层', ai_state, ai_notes),
+        ('AI 用量', '今日：%s｜本月：%s' % (ai_usage_line(), ai_month_line()),
+         [anom] if anom else []),
+        ('图片审查 / 耗时', '%s｜巡检 %s' % (image_line(), perf), perf_notes),
         ('当前生效拦截', '%d 条' % len(blocks),
          ['%s（自 %s）' % (p, t) for p, t in blocks[:5]]),
-        ('AI 判定层', ai_state, ai_notes),
-        ('服务器自检', '%s 项，异常 %s' % (h_total, h_fail), h_fails),
-        ('内容巡检', '%s 个文件，问题 %s' % (a_total, a_issues),
-         ['%s：%s（%s）' % (i[0], i[1].strip(), i[2].strip()) for i in a_items[:6]]),
-        ('文件哈希比对', '差异 %s 行' % h_diff, []),
+        ('定时任务', timer_txt, timer_notes),
     ]
 
-    body_txt = ['星象仪每日安全汇总', '时间：' + datetime.now().strftime('%Y-%m-%d %H:%M:%S'), '']
-    body_html = ['<div style="font-family:-apple-system,PingFang SC,Microsoft YaHei,sans-serif;'
-                 'max-width:720px;margin:0 auto;font-size:14px;color:#1f2328">',
-                 '<h2 style="margin:0 0 4px">星象仪 · 每日安全汇总</h2>',
-                 '<p style="margin:0 0 14px;color:#57606a;font-size:13px">%s</p>'
-                 % datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-                 '<p style="margin:0 0 16px;padding:10px 14px;border-radius:6px;'
-                 'background:%s;color:#fff;font-weight:600;display:inline-block">%s</p>'
-                 % (('#0a7d32', '全部正常') if all_ok else ('#b3261e', '存在需关注的问题')),
-                 '<table style="border-collapse:collapse;width:100%;font-size:13px">',
-                 '<thead><tr style="background:#f6f8fa">'
-                 '<th style="padding:8px 10px;border:1px solid #d0d7de;text-align:left">项目</th>'
-                 '<th style="padding:8px 10px;border:1px solid #d0d7de;text-align:left">结果</th>'
-                 '</tr></thead><tbody>']
+    now_str = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    is_weekly = (datetime.now().weekday() == 6) or ('--weekly-summary' in sys.argv)
+    weekly_lines = build_weekly_ai_summary(rows, problems) if is_weekly else None
+
+    badge_bg = '#0a7d32' if all_ok else '#b3261e'
+    badge_txt = '全部正常' if all_ok else ('需关注：' + '、'.join(problems[:4]))
+
+    title_zh = '星象仪 & 今夜星 · 每周运维总结与日报' if weekly_lines else '星象仪 & 今夜星 · 每日安全与运行汇总'
+    body_txt = [title_zh, '时间：' + now_str, '状态：' + badge_txt, '']
+    body_html = [
+        '<div style="font-family:-apple-system,PingFang SC,Microsoft YaHei,sans-serif;'
+        'max-width:720px;margin:0 auto;font-size:14px;color:#1f2328;line-height:1.5">',
+        '<h2 style="margin:0 0 4px;font-size:18px">%s</h2>' % _html.escape(title_zh),
+        '<p style="margin:0 0 12px;color:#57606a;font-size:13px">%s</p>' % now_str,
+        '<p style="margin:0 0 16px;padding:8px 14px;border-radius:6px;'
+        'background:%s;color:#fff;font-weight:600;display:inline-block">%s</p>'
+        % (badge_bg, _html.escape(badge_txt)),
+    ]
+    if weekly_lines:
+        body_txt.append('本周 3 句话总结：')
+        body_txt.extend('  • ' + l for l in weekly_lines)
+        body_txt.append('')
+        body_html.append(
+            '<div style="margin:0 0 16px;padding:12px 14px;border-radius:6px;'
+            'background:#f0f6ff;border-left:4px solid #1f6feb;font-size:13px;color:#1f2328">'
+            '<div style="font-weight:600;margin-bottom:6px;color:#0550ae">本周 3 句话总结</div>'
+            + '<br>'.join('• ' + _html.escape(l) for l in weekly_lines)
+            + '</div>'
+        )
+    body_html.extend([
+        '<table style="border-collapse:collapse;width:100%%;font-size:13px">',
+        '<thead><tr style="background:#f6f8fa">'
+        '<th style="padding:8px 10px;border:1px solid #d0d7de;text-align:left;width:130px">项目</th>'
+        '<th style="padding:8px 10px;border:1px solid #d0d7de;text-align:left">状态</th>'
+        '</tr></thead><tbody>',
+    ])
     for name, result, details in rows:
         body_txt.append('%s：%s' % (name, result))
         extra = ''
         if details:
-            extra = '<div style="color:#b3261e;font-size:12px;margin-top:4px">' + '<br>'.join(details) + '</div>'
+            extra = ('<div style="color:#b3261e;font-size:12px;margin-top:4px">'
+                     + '<br>'.join(_html.escape(d) for d in details) + '</div>')
             body_txt.extend('  - ' + d for d in details)
-        body_html.append('<tr><td style="padding:8px 10px;border:1px solid #d0d7de">%s</td>'
-                         '<td style="padding:8px 10px;border:1px solid #d0d7de">%s%s</td></tr>'
-                         % (name, result, extra))
+        row_bg = '#fff5f5' if details else '#ffffff'
+        body_html.append(
+            '<tr style="background:%s">'
+            '<td style="padding:8px 10px;border:1px solid #d0d7de;font-weight:500">%s</td>'
+            '<td style="padding:8px 10px;border:1px solid #d0d7de">%s%s</td></tr>'
+            % (row_bg, _html.escape(name), _html.escape(result), extra)
+        )
     body_html.append('</tbody></table>')
 
     if blocks:
         body_txt.append('')
-        body_txt.append('当前生效拦截（这些路径返回 503）：')
+        body_txt.append('当前生效拦截（返回 503）：')
         body_txt.extend('  %s（自 %s）' % (p, t) for p, t in blocks)
         body_txt.append('  解除：skyinstrument-incident --rollback <时间戳>')
 
-    trows = timers()
-    body_txt.append('')
-    body_txt.append('定时任务：')
-    body_txt.extend('  ' + t.strip() for t in trows)
-    body_html.append('<h3 style="margin:18px 0 6px;font-size:14px">定时任务</h3>'
-                     '<pre style="background:#f6f8fa;padding:10px;border-radius:6px;'
-                     'font-size:12px;overflow:auto">%s</pre>' % '\n'.join(trows))
-
-    if os.path.exists(INCIDENT_LOG):
-        lines = open(INCIDENT_LOG, encoding='utf-8').read().splitlines()[-5:]
+    inc_recent = recent_incidents(days=7)
+    if inc_recent:
         body_txt.append('')
-        body_txt.append('最近处置记录：')
-        body_txt.extend('  ' + l.replace('\t', ' | ') for l in lines)
-        body_html.append('<h3 style="margin:18px 0 6px;font-size:14px">最近处置记录</h3>'
-                         '<pre style="background:#f6f8fa;padding:10px;border-radius:6px;'
-                         'font-size:12px;overflow:auto">%s</pre>'
-                         % '\n'.join(l.replace('\t', ' | ') for l in lines))
+        body_txt.append('近 7 天处置记录：')
+        body_txt.extend('  ' + l for l in inc_recent)
+        body_html.append(
+            '<h3 style="margin:16px 0 6px;font-size:14px">近 7 天处置记录</h3>'
+            '<pre style="background:#f6f8fa;padding:10px;border-radius:6px;'
+            'font-size:12px;overflow:auto">%s</pre>'
+            % _html.escape('\n'.join(inc_recent))
+        )
 
-    body_html.append('<p style="margin:16px 0 0;color:#57606a;font-size:12px">'
-                     '本邮件每天 08:00 定时发送；紧急问题会单独即时告警。</p></div>')
+    body_html.append(
+        '<p style="margin:16px 0 0;color:#57606a;font-size:12px">'
+        '本邮件每天 08:00 定时发送；关键故障会单独即时告警。</p></div>'
+    )
     text = '\n'.join(body_txt)
     html = ''.join(body_html)
 
@@ -329,8 +602,16 @@ def main():
         fh.write(text + '\n')
     print(text)
 
-    import tempfile
-    import subprocess as _sp
+    day_tag = datetime.now().strftime('%m-%d')
+    prefix = '[星象仪&今夜星周报]' if weekly_lines else '[星象仪&今夜星]'
+    if all_ok:
+        subject = '%s %s 全部正常' % (prefix, day_tag)
+    else:
+        subject = '%s %s 异常：%s' % (prefix, day_tag, '、'.join(problems[:3]))
+
+    if '--no-send' in sys.argv:
+        return 0
+
     tf = tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False, encoding='utf-8')
     tf.write(text)
     tf.close()
@@ -338,16 +619,15 @@ def main():
     hf.write(html)
     hf.close()
     try:
-        r = _sp.run([NOTIFY, '--level', 'daily',
-                     '--subject', '[星象仪日报] %s %s' % (
-                         datetime.now().strftime('%m-%d'), '全部正常' if all_ok else '有需关注问题'),
-                     '--text-file', tf.name, '--html-file', hf.name],
-                    stdout=_sp.PIPE, stderr=_sp.STDOUT, universal_newlines=True, timeout=60)
+        r = subprocess.run([NOTIFY, '--level', 'daily', '--subject', subject,
+                            '--text-file', tf.name, '--html-file', hf.name],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           universal_newlines=True, timeout=60)
         print((r.stdout or '').strip())
     finally:
-        for _p in (tf.name, hf.name):
-            if os.path.exists(_p):
-                os.unlink(_p)
+        for p in (tf.name, hf.name):
+            if os.path.exists(p):
+                os.unlink(p)
     return 0
 
 

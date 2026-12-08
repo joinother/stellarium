@@ -26,11 +26,12 @@
 | 拦截规则 | 同上备份包（`conf.d/incident.conf`） | 通常可为空 |
 | systemd 单元 | 同上备份包（`etc/systemd/system/`） | 也在 git `deploy/server/` |
 | 运维脚本 | git `deploy/server/` | 14 个脚本 |
-| 夜窗 API | git `deploy/server/nightwindow-api/server.js` | 原最大单点，已入库 |
-| 源码（我们的改动） | Gitee `yang-jiexuan000/stellarium-ohos-source` | 36 MB 快照，GitHub Actions 自动推送 |
+| 今夜星（夜窗）API | git `nightwindow/server/`（GitHub `joinother/nightwindow` + Gitee 私有仓 `yang-jiexuan000/nightwindow`） | 4 个 JS + `nightwindow-api.service`，每日亦打进 `site-*.tar.gz` |
+| 今夜星运行数据 | Gitee `yang-jiexuan000/skyinstrument-ops-records`（`metrics/nw-*.json*`） | 含 `feedback.jsonl` 与 `qw-usage.json`，每日 08:30 自动同步（亦在 `site-*.tar.gz` 中；`wx-cache.json` 自动重建） |
+| 源码（星象仪改动） | Gitee `yang-jiexuan000/stellarium-ohos-source` | 36 MB 快照，Mac `launchd` 自动推送 |
 | 安全记录 | Gitee `yang-jiexuan000/skyinstrument-ops-records`（私有） | 每日 08:30 自动推送 |
 | TLS 证书 | 重新签发（acme.sh） | 需 DNS 正常 |
-| **密钥（必须手工重填）** | 见第 6 节 | 刻意不入备份、不入 git |
+| **密钥（必须手工重填）** | 见第 6 节（含 `/etc/nightwindow-api.env`） | 刻意不入备份、不入 git |
 
 ---
 
@@ -109,11 +110,21 @@ nginx -t -c /etc/skyinstrument-website/nginx.conf
 cd /tmp && git clone https://github.com/joinother/stellarium.git repo
 install -m 755 repo/deploy/server/skyinstrument-* /usr/local/sbin/
 
-# 5.2 夜窗 API
-mkdir -p /opt/nightwindow-api
-cp repo/deploy/server/nightwindow-api/server.js /opt/nightwindow-api/
-nohup /usr/bin/node /opt/nightwindow-api/server.js >/var/log/nightwindow-api.log 2>&1 &
-curl -s http://127.0.0.1:8090/healthz    # 期望 {"ok":true,...}
+# 5.2 今夜星（夜窗）API（非 root systemd 服务，4 个 JS + 运行数据）
+id -u nightwindow >/dev/null 2>&1 || useradd --system --no-create-home --shell /sbin/nologin nightwindow
+mkdir -p /opt/nightwindow-api /var/lib/nightwindow
+# 代码与 unit：优先从备份包恢复，或从 GitHub/Gitee nightwindow 仓库 server/ 目录拷贝
+cp -a /tmp/restore/nightwindow-api/{server.js,auth.js,limits.js,quota.js} /opt/nightwindow-api/
+cp -a /tmp/restore/nightwindow-api.service /etc/systemd/system/nightwindow-api.service
+# 运行数据：优先从备份包或第 8.1 节拉回的 skyinstrument-ops-records/metrics/ 恢复
+cp -a /tmp/restore/nightwindow/feedback.jsonl /var/lib/nightwindow/feedback.jsonl 2>/dev/null || true
+cp -a /tmp/restore/nightwindow/qw-usage.json  /var/lib/nightwindow/qw-usage.json  2>/dev/null || true
+chown -R nightwindow:nightwindow /var/lib/nightwindow
+chmod 700 /var/lib/nightwindow && chmod 600 /var/lib/nightwindow/* 2>/dev/null || true
+# 先按第 6 节恢复 /etc/nightwindow-api.env（root:root 0600），再启动服务：
+systemctl daemon-reload
+systemctl enable --now nightwindow-api.service
+curl -s http://127.0.0.1:8090/healthz    # 期望 {"ok":true,...} 且鉴权与响应签名已启用
 
 # 5.3 单元与定时器
 systemctl daemon-reload
@@ -138,6 +149,7 @@ systemctl list-timers 'skyinstrument-*' --no-pager
 | `/etc/skyinstrument/audit.conf` | DeepSeek API Key | DeepSeek 控制台 |
 | `/etc/skyinstrument/git-credentials` | Gitee 令牌 | Gitee 设置（90 天到期） |
 | `/etc/skyinstrument/remediate.conf` | `APPLY=0/1` | 直接写，建议先 `0` |
+| `/etc/nightwindow-api.env` | `QW_KEY`、`NW_REQ_SECRET`、`NW_SIGN_PRIVATE_KEY_B64` 及限额参数（`root:root 0600`） | **离线加密备份**（`NW_SIGN_PRIVATE_KEY_B64` 与 `NW_REQ_SECRET` 必须与已发布 App 配套，不可随意重生成；`QW_KEY` 可在和风控制台重建） |
 
 ```bash
 umask 077
@@ -190,9 +202,13 @@ echo | openssl s_client -connect 127.0.0.1:443 -servername skyinstrument.cn 2>/d
 ## 8. 记录与镜像数据
 
 ```bash
-# 8.1 拉回安全记录（含历史清单与台账）
+# 8.1 拉回安全记录（含历史清单、台账与今夜星运行数据）
 git clone https://gitee.com/yang-jiexuan000/skyinstrument-ops-records.git /srv/skyinstrument/records-repo
 cp /srv/skyinstrument/records-repo/records/*.md /srv/skyinstrument/security-records/ 2>/dev/null
+# 若无本地备份包，可从此处恢复今夜星历史反馈与和风用量：
+# cp /srv/skyinstrument/records-repo/metrics/nw-feedback.jsonl /var/lib/nightwindow/feedback.jsonl
+# cp /srv/skyinstrument/records-repo/metrics/nw-qw-usage.json  /var/lib/nightwindow/qw-usage.json
+# chown -R nightwindow:nightwindow /var/lib/nightwindow && chmod 600 /var/lib/nightwindow/*
 
 # 8.2 TLE 镜像：等定时任务自愈（每 3 小时）
 systemctl list-timers 'tle-mirror*' --no-pager
@@ -216,8 +232,10 @@ curl -s -o /dev/null -w '%{http_code}\n' https://skyinstrument.cn/privacy
 curl -sI https://skyinstrument.cn/ | grep -E 'x-frame-options|content-security-policy|cache-control'
 # 4 证书有效期
 echo | openssl s_client -connect 127.0.0.1:443 -servername skyinstrument.cn 2>/dev/null | openssl x509 -noout -dates
-# 5 站点服务
-systemctl is-active skyinstrument-website
+# 5 站点与今夜星服务
+systemctl is-active skyinstrument-website nightwindow-api
+curl -s https://skyinstrument.cn/nw/healthz
+curl -s -o /dev/null -w '%{http_code}\n' https://skyinstrument.cn/nw-privacy.html
 # 6 定时器
 systemctl list-timers 'skyinstrument-*' --no-pager | wc -l
 # 7 巡检可跑
@@ -242,7 +260,8 @@ systemctl list-timers 'skyinstrument-*' --no-pager | wc -l
 | 忘了 `conf.d` include | 拦截规则不生效 | 检查 nginx.conf 里有 `include /etc/skyinstrument-website/conf.d/*.conf;` |
 | 解包带回 `.bak-*` | 旧页面被公开访问 | `rm -f current/*.bak-*` |
 | 没重填 notify.conf | 所有告警静默 | 第 6 节 + 发一封测试 |
-| 没装 nightwindow-api | App 接口 404 | 第 5.2 节 + `/healthz` 验证 |
+| 没装 nightwindow-api | App 接口 404/502 | 第 5.2 节 + `/healthz` 验证 |
+| 重生成了 `NW_SIGN_PRIVATE_KEY_B64` / `NW_REQ_SECRET` | 已安装的老版今夜星 App 全部 401 或响应验签失败 | 必须从离线加密备份原样恢复 `/etc/nightwindow-api.env` |
 | 词库为空 | 巡检只靠内置 36 词 | 跑一次 `skyinstrument-lexicon-update` |
 | Python 版本 | 语法不兼容 | 脚本已按 3.6 兼容写法（服务器为 3.6） |
 | 安全组 22 开放 | 暴露风险 | 只允许 `100.104.0.0/16` |
