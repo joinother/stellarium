@@ -1287,6 +1287,9 @@ def judge_uncached(kind, page, payload):
         prompt = (
             '你是网站内容合规审核员。某文件内容相对上次发生了变化，请判断是否引入违规内容'
             '（涉政、涉黄、涉赌、涉诈、夸大宣传、个人信息泄露、异常外链等）。\n'
+            '背景：本站（skyinstrument.cn）是个人开源鸿蒙天文应用「星象仪」「今夜星」官网；'
+            '页脚中开发者投诉举报邮箱、工信部/公安备案号与查验链接（beian.miit.gov.cn / beian.mps.gov.cn）'
+            '及本应用在华为应用市场的下载链接（appgallery.huawei.com）均属正常合规要素，不属推广导流或隐私泄露。\n'
             '文件：%s\n变更摘要：%s\n\n'
             '请只输出一行 JSON，不要解释：'
             '{"verdict":"ok|risk|needs_review","reason":"不超过40字的中文理由"}'
