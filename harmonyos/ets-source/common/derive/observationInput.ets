@@ -68,3 +68,17 @@ export function observationTargetIsSatellite(type: string, objtype: string): boo
   const value = (type + ' ' + objtype).toLowerCase()
   return value.includes('satellite') || value.includes('artificial') || objtype.includes('人造')
 }
+
+// 记录表单打开后用户可能改选其他天体；确认当前选中对象仍是记录目标。
+export function observationTleTargetMatches(target: string, candidates: string[]): boolean {
+  const wanted = target.trim().toLowerCase()
+  if (wanted.length === 0) return true
+  for (const raw of candidates) {
+    const candidate = raw.trim().toLowerCase()
+    if (candidate.length > 0 &&
+      (candidate === wanted || candidate.includes(wanted) || wanted.includes(candidate))) {
+      return true
+    }
+  }
+  return false
+}

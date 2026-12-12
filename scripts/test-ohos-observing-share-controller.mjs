@@ -397,3 +397,21 @@ test('controller still exports when QR generation fails', async () => {
   assert.equal(hooks.states[0].ok, true)
   assert.equal(model.qrFailed, true)
 })
+
+test('list share delegates to the source port and reports empty lists', () => {
+  const hooks = makeHooks()
+  const model = makeModel()
+  const controller = makeController(makePort(), makeCommands(), hooks, model)
+  const calls = []
+  controller.attachSource({
+    listName: () => '我的观测记录',
+    entriesFor: (listId, onDone) => { calls.push('entries:' + listId); onDone([]) },
+    exportSol: (listId, onDone) => { calls.push('export:' + listId); onDone('') }
+  })
+  controller.shareList('l1', false, false, '')
+  assert.deepEqual(calls, ['entries:l1'])
+  assert.ok(hooks.hints.includes('obs_share_need_observed'))
+  controller.shareListToFixedPath('l1', 'req-empty')
+  assert.equal(hooks.states.at(-1).ok, false)
+  assert.equal(hooks.states.at(-1).error, 'no observation entries')
+})

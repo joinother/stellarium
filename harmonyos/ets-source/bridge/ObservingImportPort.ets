@@ -27,4 +27,6 @@ export interface ObservingImportPort {
   writeCacheText(fileName: string, text: string): string
   // 系统 ScanKit 扫码；权限、取消与失败在此归一化。
   scanQr(): Promise<ObservingScanResult>
+  // 旧版 Preferences observingList 负载（一次性迁移）；无数据返回空串。
+  readLegacyObservingJson(): Promise<string>
 }

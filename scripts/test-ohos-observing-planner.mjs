@@ -13,11 +13,13 @@ const plain = (source) => stripTypeScriptTypes(source
 
 const combined = [
   'common/derive/observingPlan.ets',
+  'common/derive/observationInput.ets',
   'state/ObservationPlanStore.ets',
   'state/ObservationLogStore.ets',
   'capability/ObservingPlannerController.ets'
 ].map((file) => plain(read(file))).join('\n')
-const m = await import('data:text/javascript,' + encodeURIComponent(combined))
+const m = await import('data:text/javascript,' + encodeURIComponent(
+  "const I18n = { t: (key) => key === 'm_current_location' ? '当前位置' : key };\n" + combined))
 
 function entry(overrides = {}) {
   return {
@@ -61,7 +63,7 @@ function stateResponse(overrides = {}) {
   }
 }
 
-function makePort() {
+function makePort(overrides = {}) {
   const calls = []
   const port = {
     calls,
@@ -75,7 +77,8 @@ function makePort() {
         return { ok: true, defaultListId: 'l1', lists: stateResponse().lists }
       }
       if (name === 'getObservationEntries') {
-        return { ok: true, list: stateResponse().activeList }
+        return { ok: true, list: overrides.entries !== undefined
+          ? { ...stateResponse().activeList, entries: overrides.entries } : stateResponse().activeList }
       }
       if (name === 'createObservationPlan') {
         return { ok: true, plan: stateResponse().plans[0], activePlanId: 'p1', plans: stateResponse().plans }
@@ -160,6 +163,67 @@ test('plan helpers normalize identity, location line and JD text', () => {
   assert.match(m.observationPlanJdText(2461383.155495706), /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
 })
 
+test('plan helpers parse StelLocation coordinate fields', () => {
+  const line = '当前位置\t\t\tX\t0\t22.578781N\t113.205780E\t43\t0.0066\tAsia/Shanghai\tEarth\t'
+  assert.equal(m.observationEntryCoordinate(line, 5, 'N', 'S'), 22.578781)
+  assert.equal(m.observationEntryCoordinate(line, 6, 'E', 'W'), 113.205780)
+  const west = 'A\t\t\tX\t0\t22.9S\t113.2W\t0\t0\tUTC\tEarth\t'
+  assert.equal(m.observationEntryCoordinate(west, 5, 'N', 'S'), -22.9)
+  assert.equal(m.observationEntryCoordinate(west, 6, 'E', 'W'), -113.2)
+  assert.ok(Number.isNaN(m.observationEntryCoordinate('A', 5, 'N', 'S')))
+})
+
+test('controller backfills generic locations once and preserves the other fields', async () => {
+  const plans = new m.ObservationPlanStore()
+  const logs = new m.ObservationLogStore()
+  const generic = entry({
+    location: '当前位置\t\t\tX\t18960\t22.578781N\t114.096230E\t43\t0.0066\tAsia/Shanghai\tEarth\t',
+    locationName: '当前位置'
+  })
+  const port = makePort({ entries: [generic] })
+  const controller = new m.ObservingPlannerController()
+  controller.attach(port, plans, logs, {
+    ensureObservingPanel: () => {},
+    flashHint: () => {},
+    resolveObservationLocation: () => '清水河街道'
+  })
+  assert.equal(controller.loadEntries('l1'), true)
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  const updates = port.calls.filter((call) => call.name === 'updateObservationEntry')
+  assert.equal(updates.length, 1)
+  const payload = JSON.parse(updates[0].payload)
+  assert.equal(payload.entryId, generic.entryId)
+  const fields = payload.locationLine.split('\t')
+  assert.equal(fields[0], '清水河街道')
+  assert.equal(fields[5], '22.578781N')
+  assert.equal(fields[6], '114.096230E')
+})
+
+test('maps selected objects and WUT targets to plan inputs', () => {
+  const label = (type) => 'zh:' + type
+  const selected = m.observationPlanTargetFromSelection({
+    objectClass: 'Nebula', selectedType: '星系', selectedObjectType: 'galaxy',
+    catalogId: 'M 100', englishName: 'Blowdryer Galaxy', name: '吹风机星系',
+    magnitude: '9.40', constellation: '后发座'
+  }, label)
+  assert.equal(selected.designation, 'M 100')
+  assert.equal(selected.type, 'Nebula')
+  assert.equal(selected.objtype, '星系')
+  assert.equal(selected.magnitude, 9.4)
+  assert.equal(m.observationPlanTargetFromSelection({
+    objectClass: 'Planet', selectedType: '行星', selectedObjectType: 'planet',
+    catalogId: 'Jupiter', englishName: 'Jupiter', name: '木星',
+    magnitude: '', constellation: ''
+  }, label).designation, 'Jupiter')
+  const wut = m.observationPlanTargetFromWut({
+    name: '木星', englishName: 'Jupiter', type: '行星', objectType: 'Planet',
+    magnitude: -2.2, constellation: '金牛座'
+  }, label)
+  assert.equal(wut.designation, 'Jupiter')
+  assert.equal(wut.objtype, '行星')
+  assert.equal(wut.magnitude, -2.2)
+})
+
 test('legacy entries without locationName fall back to the location line', () => {
   const legacy = entry()
   delete legacy.locationName
@@ -196,6 +260,36 @@ test('controller forwards export content and migration payload', () => {
   assert.equal(migrated.migrated, true)
   const migrationCall = port.calls.find((call) => call.name === 'migrateLegacyObservingRecords')
   assert.equal(JSON.parse(migrationCall.payload).legacy, '{"version":1,"records":[]}')
+})
+
+test('controller reads raw TLE and rejects a changed selection', () => {
+  const plans = new m.ObservationPlanStore()
+  const logs = new m.ObservationLogStore()
+  const tle1 = '1 00000U 98067A   26344.93732676  .00007820  00000+0  14567-3 0  9994'
+  const tle2 = '2 00000  51.6301 145.3329 0007226 116.4141 243.7590 15.49827007599152'
+  const replies = [
+    { ok: true, name: 'ISS (ZARYA)', englishName: 'ISS (ZARYA)', rawTleLine1: tle1, rawTleLine2: tle2 },
+    { ok: true, name: 'Jupiter', englishName: 'Jupiter', rawTleLine1: tle1, rawTleLine2: tle2 }
+  ]
+  const hints = []
+  const port = {
+    requestInteractive(name, payload, onOk) { onOk(replies.shift()) },
+    request() { return { ok: true } },
+    requestWhenReady(name, payload, onOk) { onOk({ ok: true }) },
+    fire() {}
+  }
+  const controller = new m.ObservingPlannerController()
+  controller.attach(port, plans, logs, {
+    ensureObservingPanel: () => {},
+    flashHint: (text) => hints.push(text)
+  })
+  let got = null
+  controller.fetchTle('ISS (ZARYA)', (a, b) => { got = [a, b] }, true)
+  assert.deepEqual(got, [tle1, tle2])
+  got = null
+  controller.fetchTle('ISS (ZARYA)', (a, b) => { got = [a, b] }, true)
+  assert.deepEqual(got, ['', ''])
+  assert.deepEqual(hints, ['obs_record_tle_missing'])
 })
 
 test('replaces only the location name field of a StelLocation line', () => {

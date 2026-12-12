@@ -5,7 +5,8 @@
 // LocationHostHooks 具名回注；观测点草稿与请求中标志由控制器自持。
 import hilog from '@ohos.hilog'
 import { I18n } from '../pages/I18n'
-import { StellariumBridgeResponse, HierCity } from '../pages/StellariumTypes'
+import { StellariumBridgeResponse, HierCity, ObservationLogEntry } from '../pages/StellariumTypes'
+import { observationEntryCoordinate, observationPlanEntryLocationName } from '../common/derive/observingPlan'
 import { ObserverLocationRecord } from '../pages/MainWindowModels'
 import { approximateTimeZoneDisplay, quickLocationLabel } from '../common/derive/labels'
 import { CommandPort } from '../bridge/CommandPort'
@@ -744,6 +745,49 @@ export class LocationController {
   // 经 LocationPort 读持久化 JSON（失败返回 ''）。
   async readObserverLocationStorage(): Promise<string> {
     return await this.locationPort.readObserverLocation()
+  }
+
+  // 历史观测记录地点回填：坐标匹配当前 GPS 精修点时用行政区名，否则用
+  // 离线最近城市；不发起网络请求。返回空串表示没有可用地名。
+  resolveObservationLocationName(latitude: number, longitude: number): string {
+    if (this.pickerStore.locationSource === 'gps' &&
+      this.pickerStore.gpsPlaceDetail.length > 0 &&
+      Math.abs(this.pickerStore.locationPickerLatitude - latitude) < 0.001 &&
+      Math.abs(this.pickerStore.locationPickerLongitude - longitude) < 0.001) {
+      return this.pickerStore.gpsPlaceDetail
+    }
+    const place = this.locationStore.altitudeForPoint(latitude, longitude, 'Earth')
+    return place.found && place.name.length > 0
+      ? this.pickerStore.locationDisplayName(place.name) : ''
+  }
+
+  // 分享图地点：按主记录坐标逆地理编码；隐私未授权/离线/超时回退记录地点名。
+  resolveObservationShareLocation(entry: ObservationLogEntry,
+    onDone: (name: string) => void): void {
+    const fallback = observationPlanEntryLocationName(entry)
+    if (!this.hooks.hasPrivacyConsent()) {
+      onDone(fallback)
+      return
+    }
+    const latitude = observationEntryCoordinate(entry.location, 5, 'N', 'S')
+    const longitude = observationEntryCoordinate(entry.location, 6, 'E', 'W')
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      onDone(fallback)
+      return
+    }
+    let settled = false
+    let timer: number = -1
+    const finish = (name: string): void => {
+      if (settled) return
+      settled = true
+      if (timer >= 0) clearTimeout(timer)
+      onDone(name.length > 0 ? name : fallback)
+    }
+    // 底图纠偏或 Map Kit 查询卡住时也要在分享看门狗前收口。
+    timer = setTimeout(() => { finish(fallback) }, 5000) as number
+    this.locationPort.reverseGeocodePlace(latitude, longitude).then((place) => {
+      finish(place.displayName.trim())
+    }).catch(() => { finish(fallback) })
   }
 
   // 启动恢复持久化观测点并静默重建。

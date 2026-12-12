@@ -58,3 +58,10 @@ test('satellite predicate follows the TLE-button classification', () => {
   assert.equal(m.observationTargetIsSatellite('Satellite', 'Artificial satellite'), true)
   assert.equal(m.observationTargetIsSatellite('Planet', '月球'), false)
 })
+
+test('TLE target matching rejects a user-changed selection', () => {
+  assert.equal(m.observationTleTargetMatches('ISS (ZARYA)', ['国际空间站']), false)
+  assert.equal(m.observationTleTargetMatches('ISS (ZARYA)', ['ISS (ZARYA)']), true)
+  assert.equal(m.observationTleTargetMatches('iss', ['ISS (ZARYA)']), true)
+  assert.equal(m.observationTleTargetMatches('', ['任意']), true)
+})

@@ -53,11 +53,19 @@ export interface ObservationShareSource {
   heroKey?: string
 }
 
+// 记录页分享入口的列表来源；宿主用 planner/log store 的实现注入。
+export interface ObservingShareSourcePort {
+  listName(listId: string): string
+  entriesFor(listId: string, onDone: (entries: ObservationLogEntry[]) => void): void
+  exportSol(listId: string, onDone: (content: string | null) => void): void
+}
+
 export class ObservingShareController {
   private port: ObservingSharePort | null = null
   private commands: CommandPort | null = null
   private model: ObservingShareCardModel | null = null
   private hooks: ObservingShareHostHooks | null = null
+  private source: ObservingShareSourcePort | null = null
 
   // 本次渲染的观测记录与内嵌文档；分享卡按目标聚合重复条目。
   private shareEntries: ObservationLogEntry[] = []
@@ -77,6 +85,75 @@ export class ObservingShareController {
     this.commands = commands
     this.model = model
     this.hooks = hooks
+  }
+
+  // 记录页分享来源单独注入，避免把 planner controller / log store 塞进分享域。
+  attachSource(source: ObservingShareSourcePort): void {
+    this.source = source
+  }
+
+  // 记录页入口：按列表取条目；需要嵌入 `.ol` 时再导出 SOL 文本。
+  shareList(listId: string, embedFull: boolean, saveOnly: boolean, heroKey: string): void {
+    const source = this.source
+    if (source === null || listId.length === 0) return
+    const listName = source.listName(listId)
+    source.entriesFor(listId, (entries: ObservationLogEntry[]): void => {
+      if (entries.length === 0) {
+        this.requireHooks().flashHint(I18n.t('obs_share_need_observed'))
+        return
+      }
+      const start = (solContent: string): void => {
+        this.renderObservationShare({
+          entries: entries,
+          listName: listName,
+          solContent: solContent,
+          heroKey: heroKey
+        }, saveOnly, false, 'obs-records-' + Date.now().toString(36))
+      }
+      if (!embedFull) {
+        start('')
+        return
+      }
+      source.exportSol(listId, (content: string | null): void => {
+        if (content === null) {
+          this.requireHooks().flashHint(I18n.t('obs_record_save_failed'))
+          return
+        }
+        start(content)
+      })
+    })
+  }
+
+  // CLI/自动化：固定缓存路径渲染，回包状态经 publishState hook。
+  shareListToFixedPath(listId: string, requestId: string): void {
+    const source = this.source
+    const fail = (error: string): void => {
+      this.requireHooks().publishState(JSON.stringify({
+        ok: false, requestId: requestId, error: error
+      }))
+    }
+    if (source === null || listId.length === 0) {
+      fail('no observation list')
+      return
+    }
+    const listName = source.listName(listId)
+    source.entriesFor(listId, (entries: ObservationLogEntry[]): void => {
+      if (entries.length === 0) {
+        fail('no observation entries')
+        return
+      }
+      source.exportSol(listId, (content: string | null): void => {
+        if (content === null) {
+          fail('could not export observation list')
+          return
+        }
+        this.renderObservationShare({
+          entries: entries,
+          listName: listName,
+          solContent: content
+        }, false, true, requestId)
+      })
+    })
   }
 
   isRendering(): boolean {

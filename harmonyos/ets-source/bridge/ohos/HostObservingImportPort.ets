@@ -1,4 +1,5 @@
 import { abilityAccessCtrl, common, Permissions } from '@kit.AbilityKit'
+import { preferences } from '@kit.ArkData'
 import { fileIo } from '@kit.CoreFileKit'
 import { photoAccessHelper } from '@kit.MediaLibraryKit'
 import { BusinessError } from '@kit.BasicServicesKit'
@@ -115,5 +116,12 @@ export class HostObservingImportPort implements ObservingImportPort {
       hilog.warn(0x0000, 'StellariumArkUI', '[observing-import] scan failed: %{public}s', String(error))
       return { status: 'failed', text: '' }
     }
+  }
+
+  // 旧版 Preferences observingList（stellarium_observing_list）只供一次性迁移。
+  async readLegacyObservingJson(): Promise<string> {
+    const store = await preferences.getPreferences(this.context(), 'stellarium_observing_list')
+    const value = await store.get('observingList', '')
+    return typeof value === 'string' ? value : ''
   }
 }

@@ -18,7 +18,14 @@ import {
   ObservationRecordInput,
   StellariumBridgeResponse
 } from '../common/types/StellariumTypes'
-import { observationPlanTargetKey } from '../common/derive/observingPlan'
+import {
+  observationEntryCoordinate,
+  observationPlanEntryLocationName,
+  observationPlanTargetKey,
+  replaceObservationLocationName
+} from '../common/derive/observingPlan'
+import { observationTargetIsSatellite, observationTleTargetMatches } from '../common/derive/observationInput'
+import { I18n } from './I18n'
 
 // 记录草稿的追加载荷：打开记录页时由 C++ 采集 jd/地点/J2000 坐标；
 // 手绘坐标目标额外带上计划里的星等，避免继承当前选中天体。
@@ -62,8 +69,8 @@ export interface ObservingPlannerHostHooks {
   flashHint(text: string): void
   // 目标无法在星图中选中且没有手绘坐标时不创建记录。
   recordUnavailable?: () => void
-  // 记录列表加载完成后的宿主维护钩子（例如把历史“当前位置”回填为具体地点）。
-  entriesLoaded?: (listId: string, entries: ObservationLogEntry[]) => void
+  // 历史记录“当前位置”回填：坐标匹配当前 GPS 精修点或离线最近城市。
+  resolveObservationLocation?: (latitude: number, longitude: number) => string
 }
 
 export class ObservingPlannerController {
@@ -73,6 +80,8 @@ export class ObservingPlannerController {
   private hooks: ObservingPlannerHostHooks | null = null
   private loadSequence: number = 0
   private pendingRecord: ObservationRecordDraft | null = null
+  private repairedEntryLocationIds: Set<string> = new Set()
+  private repairingEntryLocations: boolean = false
 
   attach(port: CommandPort, planStore: ObservationPlanStore, logStore: ObservationLogStore,
     hooks: ObservingPlannerHostHooks): void {
@@ -217,12 +226,49 @@ export class ObservingPlannerController {
       listId.length > 0 ? JSON.stringify({ listId: listId }) : '', (raw) => {
         const response = raw as ObservationEntriesResponse
         if (this.logStore !== null) this.logStore.applyEntries(response)
-        if (this.hooks !== null && this.hooks.entriesLoaded !== undefined) {
-          const entries = response.list !== undefined && response.list.entries !== undefined
-            ? response.list.entries : []
-          this.hooks.entriesLoaded(listId, entries)
-        }
+        const entries = response.list !== undefined && response.list.entries !== undefined
+          ? response.list.entries : []
+        this.repairEntryLocations(listId, entries)
       })
+  }
+
+  // 历史“当前位置”回填：每条只尝试一次；逐条 update 后统一重载列表。
+  // 回填期间 updateEntryLocation() 触发的中间 loadEntries 不再递归进入这里。
+  private repairEntryLocations(listId: string, entries: ObservationLogEntry[]): void {
+    if (this.repairingEntryLocations) return
+    const resolve = this.hooks !== null ? this.hooks.resolveObservationLocation : undefined
+    if (resolve === undefined) return
+    const generic = I18n.t('m_current_location')
+    const entryIds: string[] = []
+    const lines: string[] = []
+    for (const entry of entries) {
+      if (this.repairedEntryLocationIds.has(entry.entryId)) continue
+      this.repairedEntryLocationIds.add(entry.entryId)
+      const current = observationPlanEntryLocationName(entry)
+      if (current.length > 0 && current !== generic) continue
+      if (entry.planet !== undefined && entry.planet.length > 0 && entry.planet !== 'Earth') continue
+      const latitude = observationEntryCoordinate(entry.location, 5, 'N', 'S')
+      const longitude = observationEntryCoordinate(entry.location, 6, 'E', 'W')
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) continue
+      const name = resolve(latitude, longitude)
+      if (name.length === 0) continue
+      const line = replaceObservationLocationName(entry.location, name)
+      if (line === entry.location) continue
+      entryIds.push(entry.entryId)
+      lines.push(line)
+    }
+    if (entryIds.length === 0) return
+    this.repairingEntryLocations = true
+    const step = (index: number): void => {
+      if (index >= entryIds.length) {
+        this.repairingEntryLocations = false
+        this.loadEntries(listId)
+        return
+      }
+      this.updateEntryLocation(listId, entryIds[index], lines[index],
+        (): void => { setTimeout(() => { step(index + 1) }, 0) })
+    }
+    setTimeout(() => { step(0) }, 0)
   }
 
   // 只替换条目的地点行（历史“当前位置”回填）；其余字段由 C++ 保留。
@@ -253,6 +299,54 @@ export class ObservingPlannerController {
       },
       (): void => { if (onDone !== undefined) onDone() }, 0, 200, 60)
     return true
+  }
+
+  // 读取当前选中卫星的原始 TLE（详情回包的 rawTleLine1/2，不是展示文本）。
+  // missingHint=true 用于表单“添加两行轨道参数”按钮；草稿自动采集静默失败。
+  fetchTle(target: string, onDone: (line1: string, line2: string) => void,
+    missingHint: boolean): void {
+    const port = this.requirePort()
+    const fail = (): void => {
+      if (missingHint && this.hooks !== null) {
+        this.hooks.flashHint(I18n.t('obs_record_tle_missing'))
+      }
+      onDone('', '')
+    }
+    if (port === null) {
+      fail()
+      return
+    }
+    port.requestInteractive('getSelectedObjectInfo', 'details',
+      (result: StellariumBridgeResponse): void => {
+        const line1 = result.rawTleLine1 !== undefined ? String(result.rawTleLine1).trim() : ''
+        const line2 = result.rawTleLine2 !== undefined ? String(result.rawTleLine2).trim() : ''
+        if (line1.length === 0 || line2.length === 0) {
+          fail()
+          return
+        }
+        const candidates: string[] = []
+        if (result.name !== undefined) candidates.push(String(result.name))
+        if (result.englishName !== undefined) candidates.push(String(result.englishName))
+        if (result.query !== undefined) candidates.push(String(result.query))
+        if (!observationTleTargetMatches(target, candidates)) {
+          fail()
+          return
+        }
+        onDone(line1, line2)
+      },
+      (): void => { fail() })
+  }
+
+  // 记录草稿创建后补写结构化 TLE；失败不打扰用户，仍可手动写入备注。
+  captureTleForDraft(target: ObservationPlanTargetInput, draft: ObservationRecordDraft): void {
+    if (!observationTargetIsSatellite(target.type ?? '', target.objtype ?? '')) return
+    const targetName = (target.designation ?? '').length > 0
+      ? (target.designation ?? '') : (target.name ?? '')
+    if (targetName.trim().length === 0) return
+    this.fetchTle(targetName, (line1: string, line2: string): void => {
+      if (line1.length === 0 || line2.length === 0) return
+      this.updateEntryTle(draft.listId, draft.entry.entryId, line1, line2)
+    }, false)
   }
 
   // 分享等一次性读取，不替换面板当前 entries，避免改变记录页正在查看的列表。
