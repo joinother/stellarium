@@ -121,6 +121,18 @@ bool parseObjectEntry(const QJsonObject& object, ObservationEntry& entry, QStrin
 		const QJsonObject ohos = ohosValue.toObject();
 		entry.notes = jsonToString(ohos.value(QStringLiteral("notes")));
 		entry.timeMode = normalizedTimeMode(jsonToString(ohos.value(QStringLiteral("timeMode"))));
+		const QJsonValue tleValue = ohos.value(QStringLiteral("tle"));
+		if (tleValue.isObject())
+		{
+			const QJsonObject tle = tleValue.toObject();
+			entry.tleLine1 = jsonToString(tle.value(QStringLiteral("line1"))).trimmed();
+			entry.tleLine2 = jsonToString(tle.value(QStringLiteral("line2"))).trimmed();
+			if (entry.tleLine1.isEmpty() || entry.tleLine2.isEmpty())
+			{
+				entry.tleLine1.clear();
+				entry.tleLine2.clear();
+			}
+		}
 	}
 	else
 	{
@@ -149,6 +161,13 @@ QJsonObject ohosExtension(const ObservationEntry& entry)
 		ohos.insert(QStringLiteral("notes"), entry.notes);
 	if (normalizedTimeMode(entry.timeMode) == QLatin1String("simulated"))
 		ohos.insert(QStringLiteral("timeMode"), QStringLiteral("simulated"));
+	if (!entry.tleLine1.isEmpty() && !entry.tleLine2.isEmpty())
+	{
+		QJsonObject tle;
+		tle.insert(QStringLiteral("line1"), entry.tleLine1);
+		tle.insert(QStringLiteral("line2"), entry.tleLine2);
+		ohos.insert(QStringLiteral("tle"), tle);
+	}
 	return ohos;
 }
 

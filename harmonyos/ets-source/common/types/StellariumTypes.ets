@@ -467,6 +467,15 @@ export interface StellariumBridgeResponse {
   height?: number
   fovDegrees?: number
   objectFound?: boolean
+  // replayObservation：是否成功安装临时回放卫星 / 记录是否带 TLE / 是否已居中。
+  satelliteOrbit?: boolean
+  hasTle?: boolean
+  centered?: boolean
+  // getReplayObservationState：临时回放卫星是否仍有效。
+  active?: boolean
+  // getSelectedObjectInfo details：选中卫星的原始 69 字符 TLE（不是展示文本）。
+  rawTleLine1?: string
+  rawTleLine2?: string
   timeRate?: number
   scale?: number
   value?: string
@@ -1525,6 +1534,9 @@ export interface ObservationLogEntry {
   // C++ 按 location 的 IANA 时区换算；system_default/LMST/LTST 等无法解析时为空，
   // UI 再回退设备时区显示。
   localTime: string
+  // 记录时刻的人造卫星 TLE（ohos.tle 扩展）；两行必须同时存在。
+  tleLine1?: string
+  tleLine2?: string
 }
 
 // 计划目标输入：已有目标可只传 targetKey；新目标至少给 designation/name。

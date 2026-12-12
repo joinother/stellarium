@@ -2845,12 +2845,97 @@ QVariantMap Satellites::getCatalogSummary(const QString& group, const QString& q
 
 SatelliteP Satellites::getById(const QString& id) const
 {
+	for (const auto& sat : replaySatellites)
+	{
+		if (sat->initialized && sat->id == id)
+			return sat;
+	}
 	for (const auto& sat : satellites)
 	{
 		if (sat->initialized && sat->id == id)
 			return sat;
 	}
 	return SatelliteP();
+}
+
+QString Satellites::setReplaySatellite(const QString& name, const QString& tle1, const QString& tle2,
+	double jd, const StelLocation& location)
+{
+	clearReplaySatellite();
+	const QString first = tle1.trimmed();
+	const QString second = tle2.trimmed();
+	if (first.isEmpty() || second.isEmpty())
+		return QString();
+
+	// Synthetic id: never collides with a NORAD number and never enters the catalogue.
+	const QString id = QStringLiteral("REPLAY-%1").arg(QDateTime::currentMSecsSinceEpoch());
+	QVariantMap properties;
+	properties.insert(QStringLiteral("name"),
+		name.trimmed().isEmpty() ? QStringLiteral("Replay satellite") : name.trimmed());
+	properties.insert(QStringLiteral("tle1"), first);
+	properties.insert(QStringLiteral("tle2"), second);
+	properties.insert(QStringLiteral("visible"), true);
+	properties.insert(QStringLiteral("orbitVisible"), true);
+	QVariantList hintColor;
+	hintColor << defaultHintColor[0] << defaultHintColor[1] << defaultHintColor[2];
+	properties.insert(QStringLiteral("hintColor"), hintColor);
+
+	SatelliteP sat(new Satellite(id, properties));
+	if (!sat->initialized)
+		return QString();
+	// The recorded TLE may place the satellite below the historical horizon after
+	// propagation drift; keep the replay arc visible for the demonstration.
+	sat->setForceVisibleOrbit(true);
+	replaySatellites.append(sat);
+	replayJD = jd;
+	replayLocation = location;
+	return id;
+}
+
+void Satellites::clearReplaySatellite()
+{
+	if (replaySatellites.isEmpty())
+		return;
+	if (StelObjectMgr* objectMgr = GETSTELMODULE(StelObjectMgr))
+	{
+		const QList<StelObjectP> selected = objectMgr->getSelectedObject(QStringLiteral("Satellite"));
+		for (const StelObjectP& object : selected)
+		{
+			for (const SatelliteP& replay : std::as_const(replaySatellites))
+			{
+				if (object.data() == replay.data())
+				{
+					objectMgr->unSelect();
+					break;
+				}
+			}
+		}
+	}
+	replaySatellites.clear();
+	replayJD = 0.0;
+	replayLocation = StelLocation();
+}
+
+bool Satellites::replayContextChanged(const StelCore* core) const
+{
+	if (replaySatellites.isEmpty() || core == nullptr)
+		return false;
+	// A replay is only meaningful while the clock is paused at the recorded JD
+	// and the observer stays at the recorded location.
+	if (qAbs(core->getTimeRate()) > 1.0e-6)
+		return true;
+	if (qAbs(core->getJD() - replayJD) > 1.0e-6)
+		return true;
+	const StelLocation& current = core->getCurrentLocation();
+	return current.planetName != replayLocation.planetName ||
+		qAbs(current.getLatitude() - replayLocation.getLatitude()) > 1.0e-6 ||
+		qAbs(current.getLongitude() - replayLocation.getLongitude()) > 1.0e-6 ||
+		current.altitude != replayLocation.altitude;
+}
+
+SatelliteP Satellites::getReplaySatellite() const
+{
+	return replaySatellites.isEmpty() ? SatelliteP() : replaySatellites.first();
 }
 
 QStringList Satellites::listAllIds() const
@@ -5165,6 +5250,12 @@ void Satellites::refreshOnlineMetadata(bool force)
 
 void Satellites::update(double deltaTime)
 {
+	// The transient replay is bound to the recorded JD/location. Drop it as soon
+	// as the user resumes time or leaves that observer context, even when the
+	// satellite layer is currently hidden.
+	if (replayContextChanged(StelApp::getInstance().getCore()))
+		clearReplaySatellite();
+
 	// Separated because first test should be very fast.
 	if (!hintFader && hintFader.getInterstate() <= 0.f)
 	{
@@ -5520,6 +5611,19 @@ void Satellites::draw(StelCore* core)
 	const auto selectedLabels = GETSTELMODULE(StelObjectMgr)->getSelectedObject("Satellite");
 	const QString selectedId = selectedLabels.isEmpty() ? QString() : selectedLabels.first()->getID();
 	painter.beginSkyLabels("satellites", selectedId);
+
+	// Observation replay: the transient recorded-TLE satellite is not part of the
+	// ranked catalogue passes above. Update and draw it in the same label batch so
+	// its marker, label and historical orbit appear around the fixed record time.
+	for (const auto& replay : std::as_const(replaySatellites))
+	{
+		replay->orbitPreview = true;
+		// The replay object never goes through the catalog selection animation;
+		// seed the reveal progress so drawOrbit() does not skip its first frame.
+		replay->orbitExpandProgress = 1.0f;
+		replay->update(core, core->getJD(), true);
+		replay->draw(core, painter);
+	}
 
 	painter.setBlending(true);
 	Satellite::hintTexture->bind();

@@ -175,6 +175,7 @@ import { SatelliteController, SatelliteHostHooks, SatelliteUrlSafetyOutcome } fr
 import { checkExternalUrlSafety, urlThreatMessage, UrlSafetyCheckResult } from '../capability/UrlSafetyGuard'
 import { AstroCalcController, AstroCalcHostHooks } from '../capability/AstroCalcController'
 import { ObservingPlannerController } from '../capability/ObservingPlannerController'
+import { ObservationReplayController, ObservationReplayHostHooks } from '../capability/ObservationReplayController'
 import { ObservingShareController, ObservingShareHostHooks } from '../capability/ObservingShareController'
 import { ObservingProximityShare } from '../capability/ObservingProximityShare'
 import { PluginFeatureController, PluginFeatureHostHooks } from '../capability/PluginFeatureController'
@@ -251,6 +252,7 @@ import {
   observationPlanTargetKey,
   replaceObservationLocationName
 } from '../common/derive/observingPlan'
+import { observationTargetIsSatellite } from '../common/derive/observationInput'
 import { AstroPanel } from '../panels/astro/AstroPanel'
 import { InfoRow } from '../common/ui/InfoRow'
 import { ObjectMediaStore } from '../state/ObjectMediaStore'
@@ -643,6 +645,7 @@ export struct WindowNativeNode {
   // 与保留项 publishAstroPanelState/applySelectedObject 经 hooks 注入）。
   private astroCalcControllerImpl: AstroCalcController | null = null
   private observingPlannerControllerImpl: ObservingPlannerController | null = null
+  private observationReplayControllerImpl: ObservationReplayController | null = null
   // 历史记录地点回填：每条只尝试一次，避免面板反复加载时重复扫描离线城市库。
   private repairedObservationLocationIds: Set<string> = new Set()
   private observationLocationRepairRunning: boolean = false
@@ -914,6 +917,9 @@ export struct WindowNativeNode {
   @State private skyTouchX2: number = 0
   @State private skyTouchY2: number = 0
   @State private actionHint: ResourceStr = ''
+  // 临时轨道复现的常驻退出条（仅 TLE 回放卫星存在时显示）。
+  @State private replayBannerVisible: boolean = false
+  @State private replayBannerLabel: string = ''
   @State private starBrightnessValue: number = 0.5
   @State private starBrightnessHudVisible: boolean = false
   // ===== 脚本录制 / 回放（39）=====
@@ -1049,6 +1055,10 @@ export struct WindowNativeNode {
     this.keyboardShortcutCtl().setSkyFocused(false)
     void AudioEngine.getInstance().setForeground(false)
     this.gyroCtl().pauseForBackground()
+    // 临时回放卫星只服务于前台复现；切后台即释放，避免回到前台后残留旧轨道。
+    if (this.observationReplayControllerImpl !== null) {
+      this.observationReplayControllerImpl.clearTransient()
+    }
     if (this.arControllerImpl !== null) {
       this.arControllerImpl.onApplicationForegroundChanged(false)
     }
@@ -2144,6 +2154,11 @@ export struct WindowNativeNode {
     }
     this.calendarController?.dispose()
     this.calendarController = undefined
+    if (this.observationReplayControllerImpl !== null) {
+      this.observationReplayControllerImpl.dispose()
+    }
+    this.replayBannerVisible = false
+    this.replayBannerLabel = ''
     this.observingProximityShare.unregisterAll()
     this.liveViewControllerImpl?.dispose()
     this.liveViewControllerImpl = undefined
@@ -4547,6 +4562,10 @@ export struct WindowNativeNode {
 // ===== 面板路由与返回 =====
 
   private openPanelFromCli(panel: string): void {
+    // 回到观测面板即离开星图上的复现展示，丢弃临时回放卫星。
+    if (panel === 'observing' && this.observationReplayControllerImpl !== null) {
+      this.observationReplayControllerImpl.clearTransient()
+    }
     if (panel === 'settingsInformation' || panel === 'settingsExtra' || panel === 'settingsTime' || panel === 'settingsPrivacy') {
       this.openPanelFromCli('settings')
       this.layerCtl().selectConfigTab(panel === 'settingsInformation' ? 1
@@ -9164,6 +9183,31 @@ export struct WindowNativeNode {
     return this.observingPlannerControllerImpl
   }
 
+  private observationReplayCtl(): ObservationReplayController {
+    if (this.observationReplayControllerImpl === null) {
+      const hooks: ObservationReplayHostHooks = {
+        closePanel: (): void => { this.closePanel(true) },
+        refreshContext: (): void => {
+          this.locationPickerStore.loadObserverInfo(true)
+          this.timeCtl().refreshSimTimeLight()
+        },
+        flashHint: (text: string): void => this.flashHint(text),
+        flashHintFor: (text: string, durationMs: number): void => this.flashHintFor(text, durationMs),
+        showReplayBanner: (label: string): void => {
+          this.replayBannerLabel = label
+          this.replayBannerVisible = true
+        },
+        hideReplayBanner: (): void => {
+          this.replayBannerVisible = false
+          this.replayBannerLabel = ''
+        }
+      }
+      this.observationReplayControllerImpl = new ObservationReplayController()
+      this.observationReplayControllerImpl.attach(this.commandPort(), hooks)
+    }
+    return this.observationReplayControllerImpl
+  }
+
   // 历史记录里 GPS 模式写入的“当前位置”在引擎侧没有具体地名；这里用当前
   // GPS 精修名或离线最近城市回填 location 行首字段。每条只尝试一次，逐条
   // 提交避免阻塞记录面板首帧，完成后重新加载该列表。
@@ -9249,6 +9293,8 @@ export struct WindowNativeNode {
     this.observingPlannerCtl().beginRecord(target, preferredListId,
       (draft: ObservationRecordDraft | null): void => {
         if (draft === null) return
+        // 人造卫星记录自动采集 TLE，写入 ohos.tle；失败时仍可回退备注/坐标。
+        this.captureObservationTle(target, draft)
         AppStorage.setOrCreate('stellariumObservingTab', tab)
         if (this.activePanel !== 'observing' || !this.panelVisible) this.openPanelFromCli('observing')
         this.observationRecordRequest = JSON.stringify({
@@ -9338,19 +9384,35 @@ export struct WindowNativeNode {
   // 记录卫星时把当前 TLE 追加到备注：从选中对象的 details 中取 tleLine1/2。
   private requestObservationTle(target: string,
     onDone: (line1: string, line2: string) => void): void {
+    this.fetchObservationTle(target, onDone, true)
+  }
+
+  // 记录草稿创建后自动补写结构化 TLE；不弹“TLE 缺失”提示，避免打开表单即打扰。
+  private captureObservationTle(target: ObservationPlanTargetInput, draft: ObservationRecordDraft): void {
+    if (!observationTargetIsSatellite(target.type ?? '', target.objtype ?? '')) return
+    const targetName = (target.designation ?? '').length > 0
+      ? (target.designation ?? '') : (target.name ?? '')
+    if (targetName.trim().length === 0) return
+    this.fetchObservationTle(targetName, (line1: string, line2: string): void => {
+      if (line1.length === 0 || line2.length === 0) return
+      this.observingPlannerCtl().updateEntryTle(draft.listId, draft.entry.entryId, line1, line2)
+    }, false)
+  }
+
+  private fetchObservationTle(target: string, onDone: (line1: string, line2: string) => void,
+    missingHint: boolean): void {
+    const fail = (): void => {
+      if (missingHint) this.flashHint(I18n.t('obs_record_tle_missing'))
+      onDone('', '')
+    }
     this.callInteractive('getSelectedObjectInfo', 'details',
       (result: StellariumBridgeResponse): void => {
-        let line1 = ''
-        let line2 = ''
-        if (result.detailFields !== undefined) {
-          for (const field of result.detailFields) {
-            if (field.key === 'tleLine1') line1 = field.value.trim()
-            else if (field.key === 'tleLine2') line2 = field.value.trim()
-          }
-        }
+        // detailFields 里的 tleLine1/2 是展示文本，多空格已被折叠；SGP4 必须
+        // 使用详情回包里的原始 69 字符 TLE 行。
+        const line1 = result.rawTleLine1 !== undefined ? String(result.rawTleLine1).trim() : ''
+        const line2 = result.rawTleLine2 !== undefined ? String(result.rawTleLine2).trim() : ''
         if (line1.length === 0 || line2.length === 0) {
-          this.flashHint(I18n.t('obs_record_tle_missing'))
-          onDone('', '')
+          fail()
           return
         }
         // 表单打开后用户可能改选了别的卫星；先确认当前选中对象就是记录目标。
@@ -9371,17 +9433,13 @@ export struct WindowNativeNode {
             }
           }
           if (!matched) {
-            this.flashHint(I18n.t('obs_record_tle_missing'))
-            onDone('', '')
+            fail()
             return
           }
         }
         onDone(line1, line2)
       },
-      (_result: StellariumBridgeResponse): void => {
-        this.flashHint(I18n.t('obs_record_tle_missing'))
-        onDone('', '')
-      })
+      (_result: StellariumBridgeResponse): void => { fail() })
   }
 
   private deleteObservationEntry(listId: string, entryId: string): void {
@@ -10977,11 +11035,16 @@ export struct WindowNativeNode {
   }
 
   private flashHint(text: ResourceStr): void {
+    this.flashHintFor(text, 1600)
+  }
+
+  // 长文案（如卫星复现警告）需要更长的可读时间；短提示仍走 flashHint()。
+  private flashHintFor(text: ResourceStr, durationMs: number): void {
     this.clearHint()
     this.actionHint = text
     this.hintTimer = setTimeout(() => {
       this.clearHint()
-    }, 1600) as number
+    }, Math.max(1600, durationMs)) as number
   }
 
   private clearHint(): void {
@@ -11856,6 +11919,9 @@ export struct WindowNativeNode {
             overlayTop: this.viewCoordinateOverlayTop(),
             hintTop: this.topHintY(),
             actionHint: this.actionHint,
+            replayBannerVisible: this.replayBannerVisible,
+            replayBannerText: I18n.format('obs_replay_active', [this.replayBannerLabel]),
+            onExitReplay: (): void => { this.observationReplayCtl().endReplay() },
             starBrightnessHudVisible: this.starBrightnessHudVisible,
             starBrightnessValue: this.starBrightnessValue,
             onHandleViewCoordinateTouch: (event: TouchEvent) => { this.viewCoordinateCtl().handleViewCoordinateTouch(event) }
@@ -13933,6 +13999,9 @@ export struct WindowNativeNode {
           this.updateObservationEntry(listId, entryId, notes, magnitude),
         onDeleteEntry: (listId: string, entryId: string): void => {
           this.deleteObservationEntry(listId, entryId)
+        },
+        onReplayEntry: (entry: ObservationLogEntry, _listId: string): void => {
+          this.observationReplayCtl().replay(entry)
         },
         onImportFile: (): void => { this.importObservationRecords() },
         onImportImage: (): void => { this.importObservationFromImage() },

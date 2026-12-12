@@ -10,7 +10,8 @@
 - `getObservingPlannerState`：返回计划、活动列表、目标摘要、列表摘要与当前列表条目。
 - `getObservationPlans` / `createObservationPlan` / `updateObservationPlan` / `deleteObservationPlan` / `setActiveObservationPlan`：多计划与 active 计划。
 - `getObservationLists` / `createObservationList` / `renameObservationList` / `deleteObservationList`：多记录列表。
-- `getObservationEntries` / `appendObservationEntry` / `updateObservationEntry` / `deleteObservationEntry`：条目快照与增删改；`appendObservationEntry` 由 C++ 采集 UTC JD、地点行、J2000 坐标、星等、FOV、地景与模拟状态。
+- `getObservationEntries` / `appendObservationEntry` / `updateObservationEntry` / `deleteObservationEntry`：条目快照与增删改；`appendObservationEntry` 由 C++ 采集 UTC JD、地点行、J2000 坐标、星等、FOV、地景与模拟状态；目标为人造卫星且当前选中对象与记录目标一致时自动采集 `tleLine1`/`tleLine2`（JSON 也可显式传入）。
+- `replayObservation`（JSON `{jd, locationLine, landscapeID?, fov?, target{...}, tle?{line1,line2}}`）：一次性恢复记录地点/UTC JD（暂停）/地景/FOV 并居中目标；带 TLE 的卫星注入临时回放卫星并绘制记录时刻前后轨道，不写卫星目录；回包 `{ok, jd, locationName, planet, selected, satelliteOrbit, hasTle, centered}`。回放会话绑定记录 JD 与观测地点：时间恢复/跳转或地点改变后原生自动清理临时卫星。`clearReplayObservation` 清除该临时卫星（返回 `{ok, cleared}`）；`getReplayObservationState` 返回 `{ok, active, name?}`，供顶部“复现中 · 退出”条轮询。
 - `addPlanTarget` / `removePlanTarget` / `updatePlanTarget`：计划目标；同一计划内按 `type|designation` 去重。
 - `getTargetObservationHistory`：跨列表观测历史。
 - `importObservations`（JSON payload `{content, mode:'logs'|'plan', strategy:'append'|'replace'|'copy'}`）/ `exportObservationList`（`{all, listId}`）：`.sol`/`.ol`/旧 `.json` 导入导出；导出内容通过回包交给宿主保存。

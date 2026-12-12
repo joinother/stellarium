@@ -4877,6 +4877,17 @@ QJsonObject selectedObjectJson(StelCore* core = nullptr, bool includeDetails = f
 	// 桌面 .sol 的 type 字段使用 Stellarium 对象类（Star/Nebula/Planet…），
 	// 与上面本地化的 type / 细分的 objectType 区分，供观测计划 targetKey 使用。
 	result["objectClass"] = selectedType;
+	// detailFields 的 tle1/tle2 是展示文本（会 simplified() 折叠多空格），
+	// 不能用于 SGP4。详情请求额外返回原始 69 字符 TLE 行，供记录采集与复现。
+	if (includeDetails && selectedType == QLatin1String("Satellite"))
+	{
+		const SatelliteP satellite = qSharedPointerDynamicCast<Satellite>(object);
+		if (!satellite.isNull())
+		{
+			result["rawTleLine1"] = satellite->getTleLine1();
+			result["rawTleLine2"] = satellite->getTleLine2();
+		}
+	}
 	if (object->getType() == QLatin1String("Nebula"))
 	{
 		const NebulaP nebula = qSharedPointerCast<Nebula>(object);
@@ -9872,6 +9883,197 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				return result;
 			}
 			return planner->handleCommand(commandName, arg);
+		}
+
+		// replayObservation — one-shot restoration of a recorded observation:
+		// location + paused UTC JD + FOV + landscape + target centering, and for a
+		// recorded satellite TLE a transient replay orbit (never persisted).
+		if (commandName == "replayObservation")
+		{
+			const QJsonDocument document = QJsonDocument::fromJson(arg.toUtf8());
+			if (!document.isObject())
+			{
+				result["ok"] = false;
+				result["error"] = "invalid replay payload";
+				return result;
+			}
+			const QJsonObject object = document.object();
+			const double jd = object.value(QStringLiteral("jd")).toDouble(0.0);
+			const QString locationLine = object.value(QStringLiteral("locationLine")).toString().trimmed();
+			if (!std::isfinite(jd) || jd <= 0.0 || locationLine.isEmpty())
+			{
+				result["ok"] = false;
+				result["error"] = "replay requires jd and locationLine";
+				return result;
+			}
+			StelLocation location = StelLocation::createFromLine(locationLine);
+			if (!location.isValid())
+			{
+				result["ok"] = false;
+				result["error"] = "invalid replay location line";
+				return result;
+			}
+			if (!core || !movementMgr)
+			{
+				result["ok"] = false;
+				result["error"] = "core not ready";
+				return result;
+			}
+
+			// 复现对象是临时叠加层：每次复现先丢弃上一条记录的卫星，普通目标与
+			// 无 TLE 卫星也不能留下旧轨道。
+			Satellites* replaySats = static_cast<Satellites*>(
+				StelApp::getInstance().getModuleMgr().getModule(QStringLiteral("Satellites"), true));
+			if (replaySats)
+				replaySats->clearReplaySatellite();
+
+			core->moveObserverTo(location, 0.0, 0.0);
+			ohosPrepareSelectedAnchorForTimeChange(core);
+			core->setJD(jd);
+			core->setTimeRate(0.0);
+
+			LandscapeMgr* landscapeMgr = GETSTELMODULE(LandscapeMgr);
+			const QString landscapeID = object.value(QStringLiteral("landscapeID")).toString().trimmed();
+			if (landscapeMgr && !landscapeID.isEmpty() &&
+				landscapeMgr->getAllLandscapeIDs().contains(landscapeID))
+			{
+				landscapeMgr->setCurrentLandscapeID(landscapeID, 0.0);
+			}
+
+			const QJsonObject target = object.value(QStringLiteral("target")).toObject();
+			const QString designation = target.value(QStringLiteral("designation")).toString().trimmed();
+			const QString targetName = target.value(QStringLiteral("name")).toString().trimmed();
+			const QString targetNameI18n = target.value(QStringLiteral("nameI18n")).toString().trimmed();
+			const QString targetType = target.value(QStringLiteral("type")).toString().trimmed();
+			const QString targetObjtype = target.value(QStringLiteral("objtype")).toString().trimmed();
+			const QString raText = target.value(QStringLiteral("ra")).toString().trimmed();
+			const QString decText = target.value(QStringLiteral("dec")).toString().trimmed();
+			const QJsonObject tle = object.value(QStringLiteral("tle")).toObject();
+			const QString tleLine1 = tle.value(QStringLiteral("line1")).toString().trimmed();
+			const QString tleLine2 = tle.value(QStringLiteral("line2")).toString().trimmed();
+			const bool hasTle = !tleLine1.isEmpty() && !tleLine2.isEmpty();
+
+			double raRadians = std::numeric_limits<double>::quiet_NaN();
+			double decRadians = std::numeric_limits<double>::quiet_NaN();
+			if (!raText.isEmpty())
+			{
+				bool hoursOk = false;
+				const double hours = raText.toDouble(&hoursOk);
+				raRadians = hoursOk ? hours * M_PI / 12.0 : StelUtils::getDecAngle(raText);
+			}
+			if (!decText.isEmpty())
+			{
+				bool degreesOk = false;
+				const double degrees = decText.toDouble(&degreesOk);
+				decRadians = degreesOk ? degrees * M_PI / 180.0 : StelUtils::getDecAngle(decText);
+			}
+			const bool hasRecordedCoords = std::isfinite(raRadians) && std::isfinite(decRadians);
+			const QString typeText = (targetType + QLatin1Char(' ') + targetObjtype).toLower();
+			const bool isSatelliteTarget = typeText.contains(QStringLiteral("satellite")) ||
+				typeText.contains(QStringLiteral("artificial")) ||
+				targetObjtype.contains(QStringLiteral("人造"));
+
+			bool selectedTarget = false;
+			bool satelliteOrbit = false;
+			if (hasTle)
+			{
+				if (replaySats)
+				{
+					const QString replayName = targetName.isEmpty() ? designation : targetName;
+					const QString replayId = replaySats->setReplaySatellite(replayName, tleLine1, tleLine2,
+						core->getJD(), core->getCurrentLocation());
+					const SatelliteP replay = replaySats->getById(replayId);
+					if (!replay.isNull())
+					{
+						const StelObjectP replayObject = qSharedPointerCast<StelObject>(replay);
+						if (objectMgr)
+							selectedTarget = objectMgr->setSelectedObject(replayObject);
+						movementMgr->moveToObject(replayObject, movementMgr->getAutoMoveDuration(),
+							StelMovementMgr::ZoomNone);
+						satelliteOrbit = true;
+					}
+				}
+			}
+			if (!satelliteOrbit)
+			{
+				// A satellite without recorded TLE must not be selected by name: the
+				// live catalogue object may sit elsewhere. Center the recorded J2000
+				// position instead.
+				if (!isSatelliteTarget && objectMgr)
+				{
+					const QStringList queries = {designation, targetName, targetNameI18n};
+					for (const QString& query : queries)
+					{
+						if (!query.isEmpty() && objectMgr->findAndSelect(query))
+						{
+							selectedTarget = true;
+							break;
+						}
+					}
+				}
+				if (hasRecordedCoords)
+				{
+					Vec3d positionJ2000;
+					StelUtils::spheToRect(raRadians, decRadians, positionJ2000);
+					movementMgr->moveToJ2000(positionJ2000, movementMgr->getViewUpVectorJ2000(),
+						0.45f, StelMovementMgr::ZoomNone);
+				}
+				else if (selectedTarget && objectMgr && !objectMgr->getSelectedObject().isEmpty())
+				{
+					movementMgr->moveToObject(objectMgr->getSelectedObject().constFirst(),
+						movementMgr->getAutoMoveDuration(), StelMovementMgr::ZoomNone);
+				}
+			}
+
+			const double fov = object.value(QStringLiteral("fov")).toDouble(0.0);
+			if (std::isfinite(fov) && fov >= 0.01 && fov <= 360.0)
+				movementMgr->setFov(fov);
+
+			const StelLocation& appliedLocation = core->getCurrentLocation();
+			result["ok"] = true;
+			result["jd"] = jd;
+			result["locationName"] = appliedLocation.name;
+			result["planet"] = appliedLocation.planetName;
+			result["selected"] = selectedTarget;
+			result["satelliteOrbit"] = satelliteOrbit;
+			result["hasTle"] = hasTle;
+			result["centered"] = hasRecordedCoords || satelliteOrbit || selectedTarget;
+			markOhosInteraction();
+			return result;
+		}
+
+		// clearReplayObservation — drop the transient replay satellite without
+		// touching the catalogue. Called when the user leaves the replay context
+		// or the app goes to the background; restarting clears it implicitly.
+		if (commandName == "clearReplayObservation")
+		{
+			Satellites* sats = static_cast<Satellites*>(
+				StelApp::getInstance().getModuleMgr().getModule(QStringLiteral("Satellites"), true));
+			bool cleared = false;
+			if (sats)
+			{
+				cleared = !sats->getReplaySatellite().isNull();
+				sats->clearReplaySatellite();
+			}
+			result["ok"] = true;
+			result["cleared"] = cleared;
+			markOhosInteraction();
+			return result;
+		}
+
+		// getReplayObservationState — lightweight poll for the ArkUI replay
+		// banner: the native update() drops the transient object when the clock
+		// or observer context leaves the recorded state, so the banner can hide.
+		if (commandName == "getReplayObservationState")
+		{
+			Satellites* sats = static_cast<Satellites*>(
+				StelApp::getInstance().getModuleMgr().getModule(QStringLiteral("Satellites"), true));
+			const SatelliteP replay = sats ? sats->getReplaySatellite() : SatelliteP();
+			result["ok"] = true;
+			result["active"] = !replay.isNull();
+			if (!replay.isNull())
+				result["name"] = replay->getEnglishName();
+			return result;
 		}
 
 		if (commandName == "getCommandCatalog")

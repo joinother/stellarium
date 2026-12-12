@@ -14,6 +14,7 @@ import {
 import {
   groupObservationEntries, ObservationShareGroup
 } from '../../common/derive/observationShare'
+import { observationEntryTle } from '../../common/derive/observationInput'
 import { UI_RADIUS_CONTROL } from '../../common/ui/UiTokens'
 import {
   MODAL_BUTTON_HEIGHT, MODAL_CARD_PADDING, MODAL_HEIGHT_FORM, MODAL_MAX_WIDTH,
@@ -51,6 +52,8 @@ export struct ObservingRecordsTab {
   onBeginRecord: (target: ObservationPlanTargetInput, listId: string) => void =
     (target: ObservationPlanTargetInput, listId: string) => {}
   onOpenEntryEdit: (entry: ObservationLogEntry, listId: string) => void =
+    (entry: ObservationLogEntry, listId: string) => {}
+  onReplayEntry: (entry: ObservationLogEntry, listId: string) => void =
     (entry: ObservationLogEntry, listId: string) => {}
   onFocusTarget: (designation: string) => void = (designation: string) => {}
   currentTargetOf: () => ObservationPlanTargetInput | null = () => null
@@ -98,6 +101,10 @@ export struct ObservingRecordsTab {
 
   private entryLocation(entry: ObservationLogEntry): string {
     return observationPlanEntryLocationName(entry)
+  }
+
+  private entryHasTle(entry: ObservationLogEntry): boolean {
+    return observationEntryTle(entry.tleLine1, entry.tleLine2) !== null
   }
 
   private selectList(id: string): void {
@@ -362,6 +369,11 @@ export struct ObservingRecordsTab {
               .fontSize(panelFontSize(14, this.readableUi)).fontColor(this.c.text)
               .fontWeight(FontWeight.Medium).maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+            if (this.entryHasTle(entry)) {
+              Text('TLE')
+                .fontSize(9).fontColor(this.c.accent).backgroundColor(this.c.softStrong)
+                .borderRadius(UI_RADIUS_CONTROL).height(16).padding({ left: 5, right: 5 })
+            }
             if (this.entryTimeShort(entry).length > 0) {
               Text(this.entryTimeShort(entry))
                 .fontSize(panelFontSize(10, this.readableUi)).fontColor(this.c.accent).maxLines(1)
@@ -389,6 +401,14 @@ export struct ObservingRecordsTab {
       }.width('100%')
       if (this.entryMenuId === entry.entryId) {
         Row({ space: 6 }) {
+          Text(I18n.t('obs_record_replay'))
+            .fontSize(11).fontColor(this.c.accent).backgroundColor(this.c.softStrong)
+            .borderRadius(UI_RADIUS_CONTROL).height(28).padding({ left: 10, right: 10 })
+            .id('obs-records-rowmenu-replay-' + index.toString())
+            .onClick(() => {
+              this.entryMenuId = ''
+              this.onReplayEntry(entry, this.currentListId())
+            })
           Text(I18n.t('obs_records_edit_title'))
             .fontSize(11).fontColor(this.c.text).backgroundColor(this.c.softStrong)
             .borderRadius(UI_RADIUS_CONTROL).height(28).padding({ left: 10, right: 10 })

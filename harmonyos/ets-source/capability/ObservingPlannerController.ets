@@ -232,7 +232,25 @@ export class ObservingPlannerController {
     if (port === null) return false
     port.requestWhenReady('updateObservationEntry',
       JSON.stringify({ listId: listId, entryId: entryId, locationLine: locationLine }),
-      (): void => { if (onDone !== undefined) onDone() },
+      (): void => {
+        this.loadEntries(listId)
+        if (onDone !== undefined) onDone()
+      },
+      (): void => { if (onDone !== undefined) onDone() }, 0, 200, 60)
+    return true
+  }
+
+  // 记录草稿创建后补写结构化 TLE（ohos.tle）；失败不阻塞表单。
+  updateEntryTle(listId: string, entryId: string, line1: string, line2: string,
+    onDone?: () => void): boolean {
+    const port = this.requirePort()
+    if (port === null) return false
+    port.requestWhenReady('updateObservationEntry',
+      JSON.stringify({ listId: listId, entryId: entryId, tleLine1: line1, tleLine2: line2 }),
+      (): void => {
+        this.loadEntries(listId)
+        if (onDone !== undefined) onDone()
+      },
       (): void => { if (onDone !== undefined) onDone() }, 0, 200, 60)
     return true
   }

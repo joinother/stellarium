@@ -460,6 +460,11 @@ QJsonObject ObservingPlanner::entryToClient(const ObservationEntry& entry) const
 	// Client-only convenience copies; .sol/.ol export still uses "ohos".
 	object.insert(QStringLiteral("notes"), entry.notes);
 	object.insert(QStringLiteral("timeMode"), entry.timeMode);
+	if (!entry.tleLine1.isEmpty() && !entry.tleLine2.isEmpty())
+	{
+		object.insert(QStringLiteral("tleLine1"), entry.tleLine1);
+		object.insert(QStringLiteral("tleLine2"), entry.tleLine2);
+	}
 	if (!entry.locationLine.isEmpty())
 	{
 		const StelLocation location = StelLocation::createFromLine(entry.locationLine);
@@ -1034,6 +1039,13 @@ QJsonObject ObservingPlanner::handleCommand(const QString& command, const QStrin
 			? valueToDouble(object.value(QStringLiteral("fov")))
 			: (movementMgr ? movementMgr->getCurrentFov() : 0.);
 		entry.notes = object.value(QStringLiteral("notes")).toString();
+		entry.tleLine1 = object.value(QStringLiteral("tleLine1")).toString().trimmed();
+		entry.tleLine2 = object.value(QStringLiteral("tleLine2")).toString().trimmed();
+		if (entry.tleLine1.isEmpty() || entry.tleLine2.isEmpty())
+		{
+			entry.tleLine1.clear();
+			entry.tleLine2.clear();
+		}
 		if (object.contains(QStringLiteral("timeMode")))
 			entry.timeMode = object.value(QStringLiteral("timeMode")).toString();
 		else
@@ -1133,6 +1145,16 @@ QJsonObject ObservingPlanner::handleCommand(const QString& command, const QStrin
 			entry.fov = valueToDouble(object.value(QStringLiteral("fov")));
 		if (object.contains(QStringLiteral("landscapeID")))
 			entry.landscapeID = object.value(QStringLiteral("landscapeID")).toString();
+		if (object.contains(QStringLiteral("tleLine1")) && object.contains(QStringLiteral("tleLine2")))
+		{
+			entry.tleLine1 = object.value(QStringLiteral("tleLine1")).toString().trimmed();
+			entry.tleLine2 = object.value(QStringLiteral("tleLine2")).toString().trimmed();
+			if (entry.tleLine1.isEmpty() || entry.tleLine2.isEmpty())
+			{
+				entry.tleLine1.clear();
+				entry.tleLine2.clear();
+			}
+		}
 
 		if (!logStore_.updateEntry(listId, entryId, entry, error))
 			return fail(error);

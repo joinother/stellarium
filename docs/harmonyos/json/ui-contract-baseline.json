@@ -50,6 +50,7 @@
     "capability/NotificationText.ets",
     "capability/ObjectInspectorMediaController.ets",
     "capability/ObjectModelRenderer.ets",
+    "capability/ObservationReplayController.ets",
     "capability/ObservingPlannerController.ets",
     "capability/ObservingProximityShare.ets",
     "capability/ObservingShareController.ets",
@@ -102,6 +103,7 @@
     "common/derive/mapHandoff.ets",
     "common/derive/media.ets",
     "common/derive/observationInput.ets",
+    "common/derive/observationReplay.ets",
     "common/derive/observationShare.ets",
     "common/derive/observing.ets",
     "common/derive/observingExport.ets",
@@ -546,6 +548,7 @@
     "obs-records-share-confirm",
     "obs-records-share-embed",
     "obs-records-share-save",
+    "obs-replay-exit",
     "obs-tab-plan",
     "obs-tab-records",
     "obs-tab-tonight",
@@ -640,6 +643,7 @@
     "obs-records-row-menu-",
     "obs-records-rowmenu-delete-",
     "obs-records-rowmenu-edit-",
+    "obs-records-rowmenu-replay-",
     "obs-records-share-hero-",
     "ocular-equipment-edit-",
     "ocular-equipment-row-",
@@ -655,11 +659,11 @@
     "satellites-",
     "search-category-"
   ],
-  "totalIdAnchors": 205,
+  "totalIdAnchors": 207,
   "count": {
     "panels": 40,
-    "staticIds": 144,
-    "dynamicIdPrefixes": 52,
-    "totalIdAnchors": 205
+    "staticIds": 145,
+    "dynamicIdPrefixes": 53,
+    "totalIdAnchors": 207
   }
 }

@@ -46,6 +46,9 @@ struct ObservationEntry
 	bool isVisibleMarker = false;
 	QString notes;                // ohos extension
 	QString timeMode = QStringLiteral("live"); // "live" or "simulated"; live omitted on export
+	// 记录时刻的人造卫星 TLE（ohos.tle 扩展）；空表示非卫星或旧记录。
+	QString tleLine1;
+	QString tleLine2;
 };
 
 struct ObservationList

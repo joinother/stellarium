@@ -36,6 +36,7 @@
 - OHOS ArkUI：观测计划页、观测记录页、记录观测弹窗、天体详情入口。
 - 旧 OHOS 观测列表数据迁移。
 - 观测记录分享图/二维码/PNG iTXt 完整数据。
+- 观测记录复现：恢复记录的时间/地点/FOV/地景并居中目标；带记录 TLE 的人造卫星绘制记录时刻前后轨道。
 - 移除原有书签功能（面板、存储、命令、资源与入口）。
 - 修复“地点切换后时间栏仍使用设备时区”的显示问题。
 
@@ -73,7 +74,7 @@ PlanTarget.status 由 ObservationEntry 推导：
 
 - 支持多个列表；默认列表“我的观测记录”。
 - 每个条目 = 一次观测事件；同一目标可重复。
-- 条目字段严格对齐 `.sol` 官方对象，扩展仅 `ohos.notes`、`ohos.timeMode`。
+- 条目字段严格对齐 `.sol` 官方对象，扩展为 `ohos.notes`、`ohos.timeMode`、`ohos.tle`。
 - 列表导入/导出为 `.sol`（单列表）/ `.ol`（全部列表）。
 
 ## 3. 数据结构
@@ -99,6 +100,8 @@ struct ObservationEntry {
   bool isVisibleMarker = false;
   QString notes;              // ohos 扩展
   QString timeMode;           // "live" | "simulated"；实时省略导出
+  QString tleLine1;           // ohos.tle 扩展：记录时刻的 TLE 第一行
+  QString tleLine2;           // ohos.tle 扩展：记录时刻的 TLE 第二行
 };
 
 struct ObservationList {
@@ -225,6 +228,9 @@ OHOS 记录页在打开时即调用 `appendObservationEntry` 生成草稿条目�
 | `importObservations` | 导入 `.sol` / `.ol` / 旧 `.json` |
 | `exportObservationList` | 导出 `.sol` 或 `.ol` |
 | `migrateLegacyObservingRecords` | 旧 OHOS 数据迁移 |
+| `replayObservation` | 按记录快照恢复地点/UTC JD/FOV/地景并居中目标；带 TLE 时注入临时回放卫星 |
+| `clearReplayObservation` | 清除临时回放卫星，不动卫星目录 |
+| `getReplayObservationState` | 查询临时回放卫星是否仍有效（退出条轮询） |
 
 响应统一为 JSON；写入命令返回 `ok/error` 与必要的刷新快照。文件选择器与保存路径由 ArkTS port 处理，C++ 只处理内容。
 
@@ -242,7 +248,7 @@ OHOS 记录页在打开时即调用 `appendObservationEntry` 生成草稿条目�
 - 条目字段：
   - `designation/name/nameI18n/type/objtype/ra/dec/magnitude/constellation/jd/location/landscapeID/fov/isVisibleMarker`；
   - `location` 为上游 `StelLocation::serializeToLine()` 原样；
-  - `ohos` 仅 `notes`、`timeMode`（模拟时）；
+  - `ohos` 仅 `notes`、`timeMode`（模拟时）、`tle`（有记录 TLE 时，含 `line1`/`line2`）；
   - 不写 `observedAt`、`observedJd`、经纬度副本、`offsetMinutes`、`coordSource`、`addedAt`。
 
 ### 6.2 导入
@@ -335,9 +341,9 @@ OHOS 记录页在打开时即调用 `appendObservationEntry` 生成草稿条目�
 - 记录卡片（紧凑行，参考旧面板已观测区）：
   - 第一行目标名 + 当地观测时间 + 溢出菜单；
   - 第二行类型/星等/星座 + 地点名；
-  - 备注最多一行；
+  - 备注最多一行；有人造卫星 TLE 时目标名后显示 `TLE` 角标；
   - 重复目标显示为独立卡片，不额外占一整行；
-  - 点击恢复观测状态；菜单编辑/删除。
+  - 点击恢复观测状态；溢出菜单提供“复现观测 / 编辑 / 移除”，复现逻辑见 §15。
 - 顶部主按钮：`记录当前目标`。
 - 导入/导出入口：
   - 导出当前 `.sol`；
@@ -525,3 +531,36 @@ OHOS 记录页在打开时即调用 `appendObservationEntry` 生成草稿条目�
 - 计划自动提醒/排程。
 - 多设备同步/云备份（不新增网络前不实施）。
 - 计划分享图（后续）。
+
+## 15. 观测复现（2026-12-12 增补）
+
+### 15.1 数据
+
+- `ObservationEntry` 新增 `tleLine1`/`tleLine2`，只在**记录目标为人造卫星且当前选中卫星与记录目标一致**时自动采集；用户可在表单里用“添加两行轨道参数”手工补录到备注。TLE 角标与复现只读取结构化 `ohos.tle`，不解析备注文本。采集必须使用 `getSelectedObjectInfo details` 的 `rawTleLine1`/`rawTleLine2` 原始 69 字符行；`detailFields` 的 `tleLine1/2` 是 `simplified()` 后的展示文本，多空格被折叠，不能用于 SGP4。
+- `.sol`/`.ol` 写入 `ohos.tle: {line1, line2}`；两行任一为空则整体省略。旧文件无该字段不报错；桌面端忽略未知 `ohos` 字段。TLE 是记录时刻的快照，不随卫星目录更新。
+
+### 15.2 命令与编排
+
+- `replayObservation` 是原子命令：校验 `jd`/`locationLine` 后，按顺序切换观测地点、暂停时间（`timeRate=0`）、恢复地景、选择/居中目标、恢复 FOV。
+- 有 TLE 的人造卫星：`Satellites::setReplaySatellite()` 用合成 ID（`REPLAY-<ms>`）创建临时卫星，`Satellite::update()` 在记录 JD 用记录 TLE 计算位置，`orbitPreview` 绘制该时刻前后的自适应轨道段；设置 `forceVisibleOrbit`，避免历史 TLE 偏差导致轨道被地平线裁掉。临时对象不进入 `satellites.json`、不参与目录刷新、不出现在卫星面板列表。
+- 无 TLE 的人造卫星：不按名称选中实时目录对象，直接以记录 J2000 坐标居中，避免把“当时位置”误认为“现在位置”。
+- 普通目标：先按 `designation/name/nameI18n` 查找并选中，再以记录 J2000 坐标居中；自定义目标只按坐标居中。
+- 返回 `{ok, jd, locationName, planet, selected, satelliteOrbit, hasTle, centered}`，ArkTS 控制器据此关闭观测面板、刷新时间/地点显示并给出顶部提示。
+
+### 15.3 界面与提示
+
+- 记录卡片溢出菜单新增“复现观测”（锚点 `obs-records-rowmenu-replay-<index>`），有人造卫星 TLE 时目标名后显示 `TLE` 角标。
+- 提示文案：
+  - 普通目标：`obs_replay_done`（已复现该次观测）；
+  - 有 TLE 卫星：`obs_replay_satellite_tle`（已按记录 TLE 复现轨道，实际轨道可能已有变动）；
+  - 无 TLE 卫星：`obs_replay_satellite_no_tle`（已跳转到指定坐标，人造卫星轨道可能有变动，历史观测轨道记录以备注的 TLE 数据为准）；
+  - 缺少时间/地点或命令失败：`obs_replay_missing_context` / `obs_replay_failed`。
+- 卫星警告文案较长，宿主 `flashHintFor()` 展示 6 秒；普通提示仍为 1.6 秒。
+- 生命周期：每次复现先清掉上一条临时卫星；**时间恢复/跳转或观测地点改变**后，原生 `Satellites::update()` 发现回放上下文失效即自动清理；返回观测面板（`openPanelFromCli('observing')`）、点退出条或应用切后台时调用 `clearReplayObservation`。重启后内存对象自然消失。复现不新增网络请求，也不写入卫星目录。
+- 退出条：TLE 轨道回放期间顶部显示常驻“复现中：<目标> · 退出”（锚点 `obs-replay-exit`），每秒轮询 `getReplayObservationState`；原生因时间/地点变化清理后，退出条随之消失。普通复现或无 TLE 卫星不显示退出条。
+
+### 15.4 验收
+
+- `scripts/test-ohos-observation-replay.mjs`：结构化 TLE 优先、备注回退、无 TLE/零 FOV、缺少时间/地点拒绝。
+- `scripts/test-ohos-observation-replay-controller.mjs`：三类提示、面板关闭/刷新、失败保留面板、退出条轮询、退出清理。
+- 真机：TLE 卫星显示记录时刻轨道与 TLE 提示，顶部出现“复现中 · 退出”；时间恢复/跳转或地点改变后轨道与退出条自动消失；点“退出”立即清理；无 TLE 卫星跳到记录坐标并显示完整警告；普通目标恢复时间/地点/FOV 并选中居中；再次复现另一条记录时旧回放卫星消失；返回记录页或切后台后 `getById('REPLAY-*')` 不再命中，卫星目录条目数不变。

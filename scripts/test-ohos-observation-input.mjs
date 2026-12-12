@@ -41,3 +41,20 @@ test('appends satellite TLE once and preserves existing notes', () => {
   assert.equal(m.appendTleToNotes('', l1, l2, 'TLE'), 'TLE:\n' + l1 + '\n' + l2)
   assert.equal(m.appendTleToNotes('备注', '', l2, 'TLE'), '备注')
 })
+
+test('uses only structured TLE; notes text is never treated as orbit data', () => {
+  const l1 = '1 25544U 98067A   26344.93732676  .00007820  00000+0  14567-3 0  9994'
+  const l2 = '2 25544  51.6301 145.3329 0007226 116.4141 243.7590 15.49827007599152'
+  const structured = m.observationEntryTle(l1, l2)
+  assert.equal(structured.line1, l1)
+  assert.equal(structured.line2, l2)
+  assert.equal(m.observationEntryTle('', undefined), null)
+  assert.equal(m.observationEntryTle(l1, ''), null)
+  assert.equal(m.observationEntryTle('', l2), null)
+})
+
+test('satellite predicate follows the TLE-button classification', () => {
+  assert.equal(m.observationTargetIsSatellite('Artificial', '人造卫星'), true)
+  assert.equal(m.observationTargetIsSatellite('Satellite', 'Artificial satellite'), true)
+  assert.equal(m.observationTargetIsSatellite('Planet', '月球'), false)
+})

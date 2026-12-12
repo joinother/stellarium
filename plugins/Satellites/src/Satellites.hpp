@@ -338,6 +338,18 @@ public:
 	//! Returns a list of all satellite IDs.
 	QStringList listAllIds() const;
 
+	//! Observation replay: install a transient satellite from a recorded TLE.
+	//! The object is drawn and selectable but never persisted in the catalogue.
+	//! `jd` and `location` define the context the replay is valid for; the
+	//! satellite is dropped automatically once the observer leaves that context.
+	//! Returns the synthetic replay object ID, or an empty string on failure.
+	QString setReplaySatellite(const QString& name, const QString& tle1, const QString& tle2,
+		double jd, const StelLocation& location);
+	//! Remove the transient replay satellite and clear it from the selection.
+	void clearReplaySatellite();
+	//! The currently installed transient replay satellite (null when inactive).
+	SatelliteP getReplaySatellite() const;
+
 	//! Returns a direct const reference to the loaded satellite catalog (O(1) access for batch scans).
 	const QList<SatelliteP>& getAllSatellites() const { return satellites; }
 	
@@ -935,6 +947,13 @@ private:
 	QDir dataDir;
 	
 	QList<SatelliteP> satellites;
+	//! Transient observation-replay object; excluded from persistence and the satellite panel.
+	QList<SatelliteP> replaySatellites;
+	//! Context the transient replay is valid for; leaving it drops the replay object.
+	double replayJD = 0.0;
+	StelLocation replayLocation;
+	//! True when the observer time/location no longer matches the replay context.
+	bool replayContextChanged(const StelCore* core) const;
 	SatellitesListModel* satelliteListModel;
 
 	QHash<int, double> qsMagList, rcsList;

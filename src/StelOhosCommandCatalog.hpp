@@ -37,7 +37,7 @@ inline QStringList names()
 		"getStarCountFull,getStarFlags,getStarScale,getState,getSurveyState,getSpectralDatasets,listSpectralDatasets,getSpectralState,getTimeFormat,getTimeInfo,getTimeNavigationTarget,getTonightEvents,"
 		"getTracking,getTrailDisplaySettings,getVMagnitude,getVideoRecordingState,getViewCenterCoordinates,getViewDirection,getViewportOffset,getNavigationSettings,getKeyboardShortcuts,getInformationSettings,getTimeSettings,getEphemerisSettings,getVividRenderingState,getCometAnalyticalTail,"
 		"getViewportSize,getUiLayout,getWutTargets,gotoNebulaTexture,gotoRADec,gyroDiagnostic,importCollaborationSession,importConfig,importNebulaTexture,importScript,readScript,saveScript,deleteScript,importStarCatalog,listMatchingObjects,listNebulaTextures,listObjects,"
-		"getObservingPlannerState,observingPlannerSelftest,getObservationPlans,createObservationPlan,updateObservationPlan,deleteObservationPlan,setActiveObservationPlan,addPlanTarget,removePlanTarget,updatePlanTarget,getObservationLists,createObservationList,renameObservationList,deleteObservationList,getObservationEntries,appendObservationEntry,updateObservationEntry,deleteObservationEntry,getTargetObservationHistory,importObservations,exportObservationList,migrateLegacyObservingRecords,"
+		"getObservingPlannerState,observingPlannerSelftest,getObservationPlans,createObservationPlan,updateObservationPlan,deleteObservationPlan,setActiveObservationPlan,addPlanTarget,removePlanTarget,updatePlanTarget,getObservationLists,createObservationList,renameObservationList,deleteObservationList,getObservationEntries,appendObservationEntry,updateObservationEntry,deleteObservationEntry,getTargetObservationHistory,importObservations,exportObservationList,migrateLegacyObservingRecords,replayObservation,clearReplayObservation,getReplayObservationState,"
 		"listRecordings,loadPlugin,loadRecording,moveToAltAz,moveToSelected,moveToSelectedAt,panBy,pauseScript,playScript,"
 		"pointAtSky,pointAtSkyStop,refreshNebulaTextures,reloadSkyCulture,removeNebulaTexture,resetAngleMeasure,retryDeepSkyImages,resumeScript,saveRecording,saveScreenShot,captureObservingHero,searchObject,"
 		"selectAt,probeSelectAt,getObjectScreenPosition,getTouchPickRadius,setTouchPickRadius,setPointerPosition,selftestActions,setAbsoluteStarScale,setActionChecked,setActionStates,setApplicationForeground,setRemoteControl,getRemoteControlState,"
@@ -162,6 +162,19 @@ inline QJsonObject item(const QString& name)
 	{
 		value["description"] = QStringLiteral("记录一次观测：C++ 采集当前 UTC JD、StelLocation 行、J2000 坐标、星等、FOV 与地景；JSON 可覆盖 listId/target/magnitude/notes/jd/timeMode，addToPlan 默认 true。重复目标保留为独立条目。");
 		value["examplePayload"] = R"({"listId":"","target":{"designation":"M 42","name":"Great Orion Nebula","type":"Nebula"},"notes":"","addToPlan":true})";
+	}
+	else if (name == "replayObservation")
+	{
+		value["description"] = QStringLiteral("复现一次观测：恢复记录的地点行/UTC JD/FOV/地景并居中目标；带 TLE 的人造卫星安装临时回放卫星，按记录 TLE 绘制该时刻与前后轨道且不写入卫星目录。JSON: jd/locationLine/landscapeID/fov/target{designation,name,nameI18n,type,objtype,ra,dec}/tle{line1,line2}。");
+		value["examplePayload"] = R"replay({"jd":2461386.2,"locationLine":"Beijing\tBeijing\tEastern Asia\tX\t18960\t39.904202N\t116.407402E\t43\t0.0066\tAsia/Shanghai\tEarth\t","fov":1.2,"target":{"designation":"ISS (ZARYA)","name":"ISS (ZARYA)","type":"Artificial","ra":"12h28m29s","dec":"+07d34m00s"},"tle":{"line1":"1 25544U ...","line2":"2 25544 ..."}})replay";
+	}
+	else if (name == "clearReplayObservation")
+	{
+		value["description"] = QStringLiteral("清除 replayObservation 注入的临时回放卫星；不写入卫星目录、不影响实时卫星列表。");
+	}
+	else if (name == "getReplayObservationState")
+	{
+		value["description"] = QStringLiteral("查询临时回放卫星是否仍有效；回包 {ok, active, name?}。时间恢复/跳转或观测地点改变后原生自动清理，ArkUI 用它隐藏“复现中”退出条。");
 	}
 	else if (name == "importObservations" || name == "exportObservationList")
 	{

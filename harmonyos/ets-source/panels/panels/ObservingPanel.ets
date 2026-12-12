@@ -85,6 +85,8 @@ export struct ObservingPanel {
   onExportAll: () => void = () => {}
   onShare: (listId: string, embedFull: boolean, saveOnly: boolean, heroKey: string) => void =
     (listId: string, embedFull: boolean, saveOnly: boolean, heroKey: string) => {}
+  onReplayEntry: (entry: ObservationLogEntry, listId: string) => void =
+    (entry: ObservationLogEntry, listId: string) => {}
   onRequestTle: (target: string, onDone: (line1: string, line2: string) => void) => void =
     (target: string, onDone: (line1: string, line2: string) => void) => {}
 
@@ -292,7 +294,9 @@ export struct ObservingPanel {
       onExportCurrent: (listId: string): void => { this.onExportCurrent(listId) },
       onExportAll: (): void => { this.onExportAll() },
       onShare: (listId: string, embedFull: boolean, saveOnly: boolean, heroKey: string): void =>
-        { this.onShare(listId, embedFull, saveOnly, heroKey) }
+        { this.onShare(listId, embedFull, saveOnly, heroKey) },
+      onReplayEntry: (entry: ObservationLogEntry, listId: string): void =>
+        { this.onReplayEntry(entry, listId) }
     })
   }
 

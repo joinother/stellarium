@@ -48,3 +48,23 @@ export function appendTleToNotes(notes: string, line1: string, line2: string, la
   const separator = existing.length > 0 ? '\n\n' : ''
   return existing + separator + label + ':\n' + first + '\n' + second
 }
+
+export interface ObservationTle {
+  line1: string
+  line2: string
+}
+
+// 记录条目的结构化 TLE（ohos.tle）；两行必须同时存在。备注里的 TLE 文本
+// 只作为用户备注展示，不参与角标或复现，避免把任意两行文本误判为轨道。
+export function observationEntryTle(line1: string | undefined,
+  line2: string | undefined): ObservationTle | null {
+  const first = (line1 ?? '').trim()
+  const second = (line2 ?? '').trim()
+  return first.length > 0 && second.length > 0 ? { line1: first, line2: second } : null
+}
+
+// 与记录表单“添加两行轨道参数”同一判据：自然卫星/月球不采集 TLE。
+export function observationTargetIsSatellite(type: string, objtype: string): boolean {
+  const value = (type + ' ' + objtype).toLowerCase()
+  return value.includes('satellite') || value.includes('artificial') || objtype.includes('人造')
+}
