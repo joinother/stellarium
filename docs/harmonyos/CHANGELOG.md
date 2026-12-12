@@ -1,5 +1,16 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-13] 图层预设深空背景默认、星号刷新与投影设置归位
+
+- **修改文件：** `harmonyos/ets-source/state/LayerPresetStore.ets`、`harmonyos/ets-source/panels/layers/LayerPresetTab.ets`、`harmonyos/ets-source/panels/layers/LayerPresetBar.ets`、`harmonyos/ets-source/panels/panels/SettingsPanel.ets`、`scripts/test-ohos-layer-presets.mjs`、`scripts/test-ohos-place-atmosphere.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. **所有内置预设默认打开深空背景图：** `actionShow_DSO_Textures` 加入纯净星空、星图研习、绚丽星空的动作集合（观测辅助/摄影构图原本已开启）。新增一次性 `dsoBackgroundMigration` 持久化迁移：旧版本已保存的内置预设快照与工厂快照在加载时补开深空背景，自定义预设不受影响；新安装直接使用新出厂快照。
+  2. **保存预设后星号立即保留：** `LayerPresetStore` 新增 `revision` 版本号，在保存当前设置、手动修改、应用/选择/还原预设、改名、排序、启停与删除等变更后递增；`LayerPresetTab` 行 key 与 `LayerPresetBar` chip key 纳入 revision，保存后无需再点开“差异项”即可重建行并显示/清除 `*`。
+  3. **投影方式归位：** 将 `set_projection` 标题、当前投影、投影 preset 横向选择器从设置「附加」页签移到「视角与导航」，保留原有 `setProjection` 回调与配色；「附加」页签仅保留天空显示入口、色彩抖动等附加项。
+- **修改原因：** 用户要求预设图层所有模式默认打开深空背景图；保存预设设置后星号没有保留、需要重新点开差异项才显示；投影方式设置应从「设置 → 附加」移到「设置 → 视角与导航」。
+- **验证结果：** `test-ohos-layer-presets.mjs` 13/13（新增内置预设深空背景迁移、自定义不被覆盖、保存后 revision 与行/chip key 断言）、`test-ohos-place-atmosphere.mjs` 14/14（新增投影块位于 configTab 7 与 configTab 8 之间）；HAP `-SkipEngine -SkipDeploy -SkipResources` 构建 `BUILD SUCCESSFUL`（820.7 MB）并覆盖安装。真机 `192.168.3.95:36717`：依次应用纯净星空、观测辅助、摄影构图、星图研习、绚丽星空后 `getActionState actionShow_DSO_Textures` 均为 `checked:true`；设置页切到“视角与导航”后标题正确。设置面板被系统浮窗遮挡，投影选项与星号刷新尚需在无浮窗遮挡时补一次逐项点选。
+- **备注：** 深空背景迁移只作用于内置预设且只执行一次；用户对内置预设的自定义保存仍以 `*` 表示相对出厂快照的修改，不强制回写为出厂值。
+
 ## [2026-12-12] 观测域宿主下沉（P0–P2）
 
 - **修改文件：** `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`harmonyos/ets-source/capability/ObservingPlannerController.ets`、`harmonyos/ets-source/capability/ObservingShareController.ets`、`harmonyos/ets-source/capability/ObservingImportController.ets`（新）、`harmonyos/ets-source/capability/ObservingShareSourceAdapter.ets`（新）、`harmonyos/ets-source/capability/LocationController.ets`、`harmonyos/ets-source/common/derive/observingPlan.ets`、`harmonyos/ets-source/common/derive/observationInput.ets`、`harmonyos/ets-source/bridge/ObservingImportPort.ets`、`harmonyos/ets-source/bridge/ohos/HostObservingImportPort.ets`、`harmonyos/ets-source/bridge/ohos/SoftKeyboardPort.ets`（新）、`scripts/test-ohos-observing-planner.mjs`、`scripts/test-ohos-observing-share-controller.mjs`、`scripts/test-ohos-observing-import-controller.mjs`（新）、`scripts/test-ohos-observation-input.mjs`、`docs/harmonyos/CHANGELOG.md`。

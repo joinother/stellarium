@@ -86,6 +86,7 @@ test('five built-in presets keep vivid last and carry the requested scene settin
   assert.equal(clean.actions.actionShow_Ground, true)
   assert.equal(clean.actions.actionShow_MilkyWay, true)
   assert.equal(clean.milkyWayBright, 6)
+  assert.equal(clean.actions.actionShow_DSO_Textures, true, 'clean preset shows deep-sky textures')
   assert.equal(clean.vividAtmosphere, false)
   assert.equal(clean.starMagLimit, 21, 'all built-in presets default to the 21 mag limit')
 
@@ -115,6 +116,7 @@ test('five built-in presets keep vivid last and carry the requested scene settin
   assert.equal(study.actions.actionShow_Ground, false)
   assert.equal(study.actions.actionShow_MistHorizon, false)
   assert.equal(study.starMagLimit, 21)
+  assert.equal(study.actions.actionShow_DSO_Textures, true, 'study preset shows deep-sky textures')
 
   const vivid = byId('vivid').snapshot
   assert.equal(vivid.actions.actionShow_Atmosphere, true)
@@ -129,6 +131,7 @@ test('five built-in presets keep vivid last and carry the requested scene settin
   assert.equal(vivid.constellationLineCenterAnim, true, 'vivid preset enables auto constellation lines by default')
   assert.equal(vivid.starMagLimit, 21)
   assert.equal(vivid.milkyWayBright, 6)
+  assert.equal(vivid.actions.actionShow_DSO_Textures, true, 'vivid preset shows deep-sky textures')
   assert.equal(clean.constellationLineCenterAnim, false)
   assert.equal(observe.constellationLineCenterAnim, false)
 })
@@ -281,6 +284,41 @@ test('saving current settings to a custom preset keeps its modified marker', () 
   assert.equal(savedCustom.snapshot.nightMode, false)
 })
 
+test('all built-in presets migrate to deep-sky background on once', () => {
+  const snapshot = makeSnapshot()
+  snapshot.actions.actionShow_DSO_Textures = false
+  const custom = makeSnapshot()
+  custom.actions.actionShow_DSO_Textures = false
+  const persisted = JSON.stringify({
+    version: 1, selectedId: 'clean', selectedDirty: false,
+    presets: [
+      { id: 'clean', kind: 'builtin', nameKey: 'preset_clean', customName: '', enabled: true, snapshot },
+      { id: 'custom-1', kind: 'custom', nameKey: 'preset_custom', customName: 'Mine',
+        enabled: true, snapshot: custom, factory: custom }
+    ]
+  })
+  const { store } = fixture(persisted)
+  for (const id of ['clean', 'observe', 'photo', 'study', 'vivid']) {
+    assert.equal(store.presets.find(preset => preset.id === id).snapshot.actions.actionShow_DSO_Textures,
+      true, id + ' shows deep-sky textures after migration')
+  }
+  assert.equal(store.presets.find(preset => preset.id === 'custom-1').snapshot.actions.actionShow_DSO_Textures,
+    false, 'custom presets are not overwritten')
+})
+
+test('saved built-in preset keeps its modified marker across reload', () => {
+  const context = fixture()
+  const { store } = context
+  store.selectOnly('observe')
+  context.current(makeSnapshot({ nightMode: false }))
+  store.saveCurrentToSelected()
+  const saved = store.presets.find(preset => preset.id === 'observe')
+  assert.ok(store.isMarked(saved))
+  const next = fixture(context.persisted())
+  const reloaded = next.store.presets.find(preset => preset.id === 'observe')
+  assert.ok(next.store.isMarked(reloaded), 'star should survive persistence reload')
+})
+
 test('custom presets are capped at three and can be reordered and disabled', () => {
   const context = fixture()
   const { store } = context
@@ -348,4 +386,16 @@ test('preset tab and host bridge expose the management and full-scene snapshot',
     'preset_save_current', 'preset_save_custom', 'preset_restore', 'preset_details', 'preset_rename', 'preset_custom_limit']) {
     assert.match(i18n, new RegExp(`'${key}'\\s*:\\s*\\{`))
   }
+})
+
+test('saving settings bumps the preset revision used by row and chip keys', () => {
+  const context = fixture()
+  const { store } = context
+  store.selectOnly('observe')
+  const before = store.revision
+  context.current(makeSnapshot({ nightMode: false }))
+  store.saveCurrentToSelected()
+  assert.ok(store.revision > before)
+  assert.match(tab, /presetStore\.revision/)
+  assert.match(bar, /presetStore\.revision/)
 })

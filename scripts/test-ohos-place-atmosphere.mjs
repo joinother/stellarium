@@ -220,6 +220,10 @@ test('view settings drop the save button and move max FOV before navigation cont
   const maxFov = settingsPanel.indexOf("I18n.t('settings_view_max_fov')")
   const navigation = settingsPanel.lastIndexOf("I18n.t('settings_view_navigation_controls')")
   assert.ok(maxFov >= 0 && navigation > maxFov, 'max FOV must precede the navigation controls')
+  const viewTab = settingsPanel.indexOf('} else if (this.configTab === 7) {')
+  const aboutTab = settingsPanel.indexOf('} else if (this.configTab === 8) {')
+  const projection = settingsPanel.indexOf("I18n.t('set_projection')")
+  assert.ok(projection > viewTab && projection < aboutTab, 'projection setting belongs to View & Navigation')
   assert.match(settingsPanel, /Button\(I18n\.t\('settings_restore_defaults'\)\)/)
 })
 
