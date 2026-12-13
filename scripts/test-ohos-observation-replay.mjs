@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 
-// 复现载荷纯函数：结构化 TLE 优先，旧记录回退备注；时间/地点缺失时拒绝。
+// 复现载荷纯函数：只读取结构化 TLE，不从备注文本回退；时间/地点缺失时拒绝。
 const root = new URL('../', import.meta.url)
 const read = (file) => readFileSync(new URL('harmonyos/ets-source/' + file, root), 'utf8')
 const stripImports = (source) => source

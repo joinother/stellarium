@@ -1,5 +1,15 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-13] 观测复现文档并入观测计划/记录规范
+
+- **修改文件：** `docs/harmonyos/specs/OBSERVING-LIST-RECORD-SHARE.md`、`docs/harmonyos/research/OBSERVATION-REPLAY-PLAN.md`（删除）、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 将独立的 `OBSERVATION-REPLAY-PLAN.md` 全文并入 `OBSERVING-LIST-RECORD-SHARE.md` §15，按用户故事、TLE 数据、桌面参考实现、原生命令、ArkTS 编排、临时回放卫星、i18n、生命周期、实施状态、测试与风险重新组织；删除独立研究稿，后续以规范 §15 为准。
+  2. 补充桌面版 `ObsListDialog::selectAndGoToObject()` 与 OHOS `replayObservation` 的对照分析：桌面双击槽依赖 `QTreeView` model/UUID 和四个对话框勾选项，是 GUI 内部逻辑而非命令；OHOS 没有该对话框实例，因此当前命令独立实现同类步骤，并增加暂停时间、TLE 临时轨道和上下文清理。文档同时记录“若要统一，抽共享 helper 而不是让 ArkUI 调用 Qt 槽”的取舍。
+  3. 修正旧稿中与当前实现不一致的细节：不再保留备注 TLE 回退、没有 `replayObservationEntry` CLI 包装、回放卫星使用 `REPLAY-<ms>`、补充实际 i18n key 与退出条锚点。
+- **修改原因：** 复现设计与观测计划/记录/分享规范长期分散在两个文档，且旧稿包含实施前假设；用户要求整合并补充桌面端原通道分析，避免后续实现与文档漂移。
+- **验证结果：** 文档变更，无代码/构建影响；核对 `ObservingPlanner`、`Satellites`、`StelMainView`、`ObservationReplayController` 与测试后写入实际行为。
+
 ## [2026-12-13] 插件中心把观测计划识别为已启用功能
 
 - **修改文件：** `harmonyos/ets-source/common/derive/labels.ets`、`harmonyos/ets-source/common/derive/skycult.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`plugins/ObservingPlanner/src/ObservingPlanner.cpp`、`scripts/test-ohos-plugin-center-routes.mjs`（新）、`scripts/test-ohos-privacy-startup.mjs`、`docs/harmonyos/CLI.md`、`docs/harmonyos/CHANGELOG.md`。
@@ -52,7 +62,7 @@
   7. 新增原生命令 `getReplayObservationState`；退出条与提示不改变卫星目录或观测记录。
 - **修改原因：** 用户要求为每条观测记录提供“一键切换到对应时间、地点、天体并居中”的复现能力；人造卫星需要提示轨道可能变动，并希望把 TLE 单列为鸿蒙扩展数据、自动采集，以便在星图上绘制记录时刻的位置和前后轨道；录制回放必须是临时对象，不能污染卫星目录。
 - **验证结果：** 定向测试：`test-ohos-observation-input.mjs` 5/5、`test-ohos-observation-replay.mjs` 4/4、`test-ohos-observation-replay-controller.mjs` 8/8、`test-ohos-observing-planner.mjs` 7/7、`test-ohos-observing-plan-ui.mjs` 6/6、`test-ohos-observing-share-controller.mjs` 11/11、`test-ohos-observation-share.mjs` 8/8；UI contract 40 面板 / 145 静态 id / 53 动态前缀 / 207 anchors / 413 文件；i18n 检查无 ERROR；`check-ohos-command-catalog.mjs` 492 条一致。完整引擎 + HAP `BUILD SUCCESSFUL`（820.7 MB），覆盖安装到 `192.168.3.95:36717`。真机：`getReplayObservationState` 初始 `active:false`；TLE 复现后 `{active:true,name:"ISS (ZARYA)"}`；`setTimeRate 1` 后 1 秒内变为 `active:false`，`clearReplayObservation` 返回 `{cleared:false}`；改变观测地点（北京→佛山）同样自动清理；显式清理返回 `{cleared:true}`；TLE 复现后再复现木星记录，旧轨道被清掉（`active:false`，再次 clear 返回 `cleared:false`）。记录页 TLE 条目菜单出现“复现观测”；从 UI 复现后顶部显示“复现中：国际空间站”与 `obs-replay-exit` 退出按钮，点“退出”后 `active:false` 且提示条消失；从 UI 复现后把时间速率改为 1×，轮询在 1 秒内收起退出条并清理临时轨道。无 TLE 卫星回包 `{hasTle:false, satelliteOrbit:false, centered:true}`，顶部提示用户指定长警告；木星记录复现后 `jd=2461386.1724969326`、`timeRate=0`、观测点“清水河街道”、`getFOV=60`、选中“木星”，顶部提示“已复现该次观测”；卫星目录计数保持 18112。修复后的 TLE 回放 `getSatellites.selectedOrbit` 返回 `pointCount:181, drawCount:540, expandProgress:1, orbitValid:true`，截图可见穿过卫星的实线/虚线轨道；`getSelectedObjectInfo details` 的 `rawTleLine1/2` 为 69 字符，展示字段仅 63 字符。此前用户尝试创建的两条 ISS 记录因展示文本折叠空格导致 TLE 无效，已按当前原始 TLE 修复；自动化测试条目与重复的 ISS 计划目标已删除；用户尝试创建的两条 ISS 记录保留并修复 TLE，当前列表 11 条、计划 10 个目标。测试后时间恢复实时（`timeRate≈1/86400`）、观测点恢复清水河街道。
-- **备注：** 复现使用记录时刻的 TLE 快照，不联网更新；TLE 历史精度有限，提示文案已说明。复现不改变记录的观测时刻/地点快照，也不复刻相机朝向或手势，只恢复到记录坐标并居中。本轮改动提交于 `ohos-dev`，未推送。
+- **备注：** 复现使用记录时刻的 TLE 快照，不联网更新；TLE 历史精度有限，提示文案已说明。复现不改变记录的观测时刻/地点快照，也不复刻相机朝向或手势，只恢复到记录坐标并居中。本轮改动提交于 `ohos-dev`，未推送。独立的 `OBSERVATION-REPLAY-PLAN.md` 已于 2026-12-13 并入 `specs/OBSERVING-LIST-RECORD-SHARE.md` §15，文件已删除。
 
 ## [2026-12-12] 观测记录保存具体地点名并回填历史“当前位置”
 
