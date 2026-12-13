@@ -501,7 +501,7 @@ export struct AstroPanel {
           visible: (this.store.astroTab === 2 || this.store.astroTab === 4 || (this.store.astroTab === 1 && this.store.ephemerisMode < 2)) && this.objectDetailStore.selectedName.length === 0,
           onOpenPicker: () => { this.host.openAstroTargetPicker() }
         })
-        Scroll(this.scroller) {
+        Column() {
           Column({ space: 0 }) {
             if (this.store.astroTab === 0) {
               Text(I18n.t('i0125')).fontSize(this.fs(13)).fontColor(this.c.text).width('100%').margin({ top: 4, bottom: 8 })
@@ -2249,7 +2249,9 @@ export struct AstroPanel {
               if (this.store.eclipseLoading) {
                 Row({ space: 8 }) {
                   LoadingProgress().width(22).height(22).color(this.c.accent)
-                  Text('正在推算' + this.store.observerPlanetZh + '星食…').fontSize(this.fs(11.5)).fontColor(this.c.sub)
+                  Text(this.store.eclipseTotal > 0
+                    ? '正在推算' + this.store.observerPlanetZh + '星食… ' + this.store.eclipseProgress.toString() + '/' + this.store.eclipseTotal.toString()
+                    : '正在推算' + this.store.observerPlanetZh + '星食…').fontSize(this.fs(11.5)).fontColor(this.c.sub)
                 }.width('100%').padding({ left: 8 }).margin({ top: 6, bottom: 6 })
               } else if (this.store.eclipseError.length > 0) {
                 Text(this.store.eclipseError).fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
@@ -2257,10 +2259,10 @@ export struct AstroPanel {
                 Text(this.store.eclipseNote).fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding(10).backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).margin({ top: 6 })
               } else if (this.store.eclipseData.length === 0) {
                 Text('点击上方按钮生成星食预测（点任意结果可平滑前往食甚时刻）。').fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
-              } else if (this.host.filteredEclipses().length === 0) {
+              } else if (this.store.filteredEclipses().length === 0) {
                 Text('当前筛选条件下没有星食事件。').fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
               }
-              ForEach(this.host.filteredEclipses(), (e: EclipseItem) => {
+              ForEach(this.store.filteredEclipses(), (e: EclipseItem) => {
                 Column({ space: 3 }) {
                   Row({ space: 6 }) {
                     Text(this.eclipseRowTitle(e))
@@ -2540,12 +2542,8 @@ export struct AstroPanel {
               }, (item: MoonPhaseItem, index: number) => (item.jd ?? index).toString())
             }
           }.width('100%').alignItems(HorizontalAlign.Start)
-        }.width('100%').align(Alignment.TopStart).scrollable(ScrollDirection.None).scrollBar(BarState.Off)
+        }.width('100%').alignItems(HorizontalAlign.Start)
           .id('astro-content').opacity(this.store.astroContentOpacity).translate({ x: this.store.astroContentOffsetX })
-          .onScroll(() => {
-            this.host.publishAstroPanelState()
-            this.host.onScrollY(this.scroller.currentOffset().yOffset)
-          })
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
 }

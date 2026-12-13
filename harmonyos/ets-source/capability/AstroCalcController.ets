@@ -1075,7 +1075,9 @@ export class AstroCalcController {
     this.astroStore.planetTimeSeriesRightMax = rightMax <= rightMin ? rightMin + 1 : rightMax
   }
 
-  // 日月食：桥查询未来日食 / 月食（重试档 0/100/200）。
+  // 日月食：桥查询未来日食 / 月食。地球观测点按月分片原生计算，原生每次只算
+  // 一个朔望月并返回 pending/progress；requestLongRunning 轮询到完成为止，避免
+  // 单条命令长时间占住 QtMainThread 触发 AMS BUSSINESS_THREAD_BLOCK_6S。
   loadEclipses(): void {
     this.astroStore.updateAstroCalcSnapshot()
     if (this.astroStore.eclipseData.length > 0 || this.astroStore.eclipseLoading) return
@@ -1086,10 +1088,13 @@ export class AstroCalcController {
     const requestId = ++this.eclipseLoadSequence
     this.astroStore.eclipseLoading = true
     this.astroStore.eclipseError = ''
+    this.astroStore.eclipseProgress = 0
+    this.astroStore.eclipseTotal = 0
+    this.hooks.publishAstroPanelState()
     this.resolveEclipseStartJD(requestId, (startJD: number) => {
       const options: EclipseOptions = { months: this.astroStore.eclipseMonths }
       if (startJD > 0) options.jd = startJD
-      port.requestWhenReady('getEclipses', JSON.stringify(options), (r: StellariumBridgeResponse) => {
+      port.requestLongRunning('getEclipses', JSON.stringify(options), (r: StellariumBridgeResponse) => {
         if (requestId !== this.eclipseLoadSequence) return
         this.astroStore.eclipseLoading = false
         if (typeof r.observerPlanet === 'string' && r.observerPlanet.length > 0) {
@@ -1100,24 +1105,40 @@ export class AstroCalcController {
         this.astroStore.eclipseNote = typeof r.note === 'string' ? r.note : ''
         if (r.ok === true && r.eclipses !== undefined) {
           this.astroStore.eclipseData = r.eclipses as Array<EclipseItem>
+          this.astroStore.eclipseProgress = this.astroStore.eclipseTotal
+          this.hooks.publishAstroPanelState()
           return
         }
         this.astroStore.eclipseError = r.error ?? '星食计算未能完成，请重试。'
+        this.hooks.publishAstroPanelState()
       }, () => {
         if (requestId !== this.eclipseLoadSequence) return
         this.astroStore.eclipseLoading = false
+        this.astroStore.eclipseProgress = 0
         this.astroStore.eclipseError = '星食计算时间较长，请缩短预测范围后重试。'
-      }, 0, 100, 200)
+        this.hooks.publishAstroPanelState()
+      }, (progress: StellariumBridgeResponse) => {
+        if (requestId !== this.eclipseLoadSequence) return
+        const completed = Number(progress.progress)
+        const total = Number(progress.totalLunations)
+        if (Number.isFinite(completed) && completed > 0) this.astroStore.eclipseProgress = completed
+        if (Number.isFinite(total) && total > 0) this.astroStore.eclipseTotal = total
+        this.hooks.publishAstroPanelState()
+      }, 600, () => requestId !== this.eclipseLoadSequence)
     }, () => {
       if (requestId !== this.eclipseLoadSequence) return
       this.astroStore.eclipseLoading = false
+      this.astroStore.eclipseProgress = 0
       this.astroStore.eclipseError = '无法读取当前模拟时间，请重试。'
+      this.hooks.publishAstroPanelState()
     })
   }
 
   reloadEclipses(): void {
     ++this.eclipseLoadSequence
     this.astroStore.eclipseLoading = false
+    this.astroStore.eclipseProgress = 0
+    this.astroStore.eclipseTotal = 0
     this.astroStore.eclipseData = []
     this.astroStore.eclipseError = ''
     this.loadEclipses()

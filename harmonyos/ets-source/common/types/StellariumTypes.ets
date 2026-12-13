@@ -438,6 +438,7 @@ export interface StellariumBridgeResponse {
   pending?: boolean
   progress?: number
   totalDays?: number
+  totalLunations?: number
   totalCandidates?: number
   found?: boolean
   error?: string

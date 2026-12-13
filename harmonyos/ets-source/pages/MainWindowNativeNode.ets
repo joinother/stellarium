@@ -1852,7 +1852,8 @@ export struct WindowNativeNode {
         return
       }
       if (commandName === 'setAstroScroll') {
-        this.astroPanelScroller.scrollTo({ xOffset: 0, yOffset: Number(event['payload']), animation: false })
+        const scroller = this.isExpandedLayout ? this.widePanelScroller : this.compactPanelScroller
+        scroller.scrollTo({ xOffset: 0, yOffset: Number(event['payload']), animation: false })
         this.publishAstroPanelState()
         return
       }
@@ -4547,14 +4548,24 @@ export struct WindowNativeNode {
   //（requestedAstroTab / astroTransitionSerial 即原 astroRequestedTab / astroTransitionId）。
   private publishAstroPanelState(): void {
     const requestedTab = this.astroCalcCtl().requestedAstroTab()
+    const filteredEclipses = this.astroStore.filteredEclipses()
     AppStorage.setOrCreate('stellariumAstroPanelState', JSON.stringify({
       ok: true, group: this.astroStore.astroGroup, tab: this.astroStore.astroTab,
       requestedTab: requestedTab, transitionId: this.astroCalcCtl().astroTransitionSerial(),
       transitioning: requestedTab >= 0,
       loading: this.wutStore.wutLoading,
+      eclipseLoading: this.astroStore.eclipseLoading,
+      eclipseProgress: this.astroStore.eclipseProgress,
+      eclipseTotal: this.astroStore.eclipseTotal,
+      eclipseDataCount: this.astroStore.eclipseData.length,
+      eclipseKindFilter: this.astroStore.eclipseKindFilter,
+      eclipseTypeFilter: this.astroStore.eclipseTypeFilter,
+      eclipseFilteredCount: filteredEclipses.length,
+      eclipseFirstDate: filteredEclipses.length > 0 ? (filteredEclipses[0].date ?? '') : '',
       period: this.wutStore.wutPeriod, altitude: this.wutStore.wutMinAltitude,
       magnitude: this.wutStore.wutMaxMagnitude, direction: this.wutStore.wutDirection,
-      scrollY: this.activePanel === 'astro' && this.panelVisible ? this.astroPanelScroller.currentOffset().yOffset : 0
+      scrollY: this.activePanel === 'astro' && this.panelVisible
+        ? (this.isExpandedLayout ? this.widePanelScroller : this.compactPanelScroller).currentOffset().yOffset : 0
     }))
   }
 

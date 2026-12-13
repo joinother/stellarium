@@ -146,6 +146,8 @@ export class AstroStore {
   eclipseStartMonth: number = new Date().getMonth() + 1
   eclipseStartDay: number = new Date().getDate()
   eclipseLoading: boolean = false
+  eclipseProgress: number = 0
+  eclipseTotal: number = 0
   eclipseError: string = ''
   eclipseKindFilter: number = 0
   eclipseTypeFilter: number = 0
@@ -578,6 +580,8 @@ export class AstroStore {
     this.eclipseData = []
     this.eclipseError = ''
     this.eclipseNote = ''
+    this.eclipseProgress = 0
+    this.eclipseTotal = 0
     this.planetaryTransitData = []
     this.planetaryTransitError = ''
     this.planetaryTransitNote = ''

@@ -68,8 +68,10 @@ test('every astronomy click site has light press feedback; all 64 selected backg
   assert.doesNotMatch(panel, /springMotion|geometryTransition/);
 });
 
-test('the scroll itself only translates/fades; no animated sizing or conditional scroll recreation', () => {
-  assert.match(panel, /Scroll\(this\.scroller\)/);
+test('the content wrapper only translates/fades; outer panel scroll owns scrolling', () => {
+  // The astro content must not create an inner Scroll: the host's outer panel
+  // scroll owns scrolling, otherwise long result lists are clipped and hidden.
+  assert.doesNotMatch(panel, /Scroll\(this\.scroller\)/);
   assert.match(panel, /id\('astro-content'\)\.opacity\(this\.store\.astroContentOpacity\)\.translate\(\{ x: this\.store\.astroContentOffsetX \}\)/);
   assert.doesNotMatch(panel, /\.height\(this.astroContent|if \(this.astroContentOpacity/);
 });

@@ -2912,6 +2912,28 @@ struct OhosObservabilityCalendarJob
 static OhosObservabilityCalendarJob* s_ohosObservabilityCalendarJob = nullptr;
 static constexpr qint64 OHOS_OBSERVABILITY_CALENDAR_SLICE_MS = 18;
 
+// Earth-observer eclipse passes (12/36/60 months) run thousands of core updates.
+// Executing the whole pass in one bridge command blocked the OHOS render pump's
+// business thread (QtMainThread) past AMS's 6s watchdog and killed the process
+// with BUSSINESS_THREAD_BLOCK_6S. Keep the pass resumable and process one
+// lunation per command call; ArkTS drives it with requestLongRunning.
+struct OhosEclipseJob
+{
+	QString key;
+	int months = 36;
+	double startJD = 0.0;
+	double limitJD = 0.0;
+	double originalJD = 0.0;
+	bool originalTopocentric = true;
+	int firstLunation = 0;
+	int totalLunations = 0;
+	int nextLunation = 0;
+	QList<QJsonObject> events;
+};
+
+static OhosEclipseJob* s_ohosEclipseJob = nullptr;
+static constexpr qint64 OHOS_ECLIPSE_SLICE_MS = 18;
+
 struct OhosWutCandidate
 {
 	StelObjectP object;
@@ -26341,7 +26363,16 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			double startJD = jo.value("jd").toDouble(0.0);
 			const int months = qBound(1, jo.value("months").toInt(36), 60);
 			SolarSystem* ssys = GETSTELMODULE(SolarSystem);
-			if (startJD <= 0) startJD = core->getJD();
+			if (startJD <= 0)
+			{
+				// A sliced pass is polled with the SAME payload while the live
+				// simulation clock keeps advancing; re-reading core->getJD() would
+				// change the request key on every poll and restart the pass forever.
+				if (s_ohosEclipseJob && s_ohosEclipseJob->months == months)
+					startJD = s_ohosEclipseJob->startJD;
+				else
+					startJD = core->getJD();
+			}
 			const double origJD = core->getJD();
 			QJsonArray items;
 			QList<QJsonObject> eclipseList;
@@ -26853,18 +26884,59 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			const double limitJD = startJD + months * 30.436875;
 			constexpr double synodicMonth = 29.530588853;
 			constexpr double referenceNewMoon = 2451550.09765;
-			const int firstLunation = static_cast<int>(std::floor((startJD - referenceNewMoon) / synodicMonth)) - 1;
-			const int lunations = static_cast<int>(std::ceil((limitJD - startJD) / synodicMonth)) + 3;
-			const bool originalTopocentric = core->getUseTopocentricCoordinates();
-			SolarEclipseComputer eclipseComputer(core, &StelApp::getInstance().getLocaleMgr());
-			for (int i = 0; i < lunations; ++i)
+			const StelLocation& earthLocation = core->getCurrentLocation();
+			const QString eclipseKey = QStringLiteral("eclipse|%1|%2|%3|%4|%5")
+				.arg(months)
+				.arg(startJD, 0, 'f', 6)
+				.arg(earthLocation.getLatitude(), 0, 'f', 5)
+				.arg(earthLocation.getLongitude(), 0, 'f', 5)
+				.arg(earthLocation.altitude);
+			if (jo.value(QStringLiteral("cancel")).toBool(false))
 			{
-				const double estimate = referenceNewMoon + (firstLunation + i) * synodicMonth;
+				delete s_ohosEclipseJob;
+				s_ohosEclipseJob = nullptr;
+				result["ok"] = true;
+				result["cancelled"] = true;
+				return result;
+			}
+			if (s_ohosEclipseJob && s_ohosEclipseJob->key != eclipseKey)
+			{
+				delete s_ohosEclipseJob;
+				s_ohosEclipseJob = nullptr;
+			}
+			if (!s_ohosEclipseJob)
+			{
+				s_ohosEclipseJob = new OhosEclipseJob;
+				s_ohosEclipseJob->key = eclipseKey;
+				s_ohosEclipseJob->months = months;
+				s_ohosEclipseJob->startJD = startJD;
+				s_ohosEclipseJob->limitJD = limitJD;
+				s_ohosEclipseJob->originalJD = origJD;
+				s_ohosEclipseJob->originalTopocentric = core->getUseTopocentricCoordinates();
+				s_ohosEclipseJob->firstLunation = static_cast<int>(std::floor((startJD - referenceNewMoon) / synodicMonth)) - 1;
+				s_ohosEclipseJob->totalLunations = static_cast<int>(std::ceil((limitJD - startJD) / synodicMonth)) + 3;
+			}
+			OhosEclipseJob& job = *s_ohosEclipseJob;
+			// Eclipse geometry is geocentric for every lunation. Do not inherit a
+			// leaked topocentric flag from local solar refinement (old continuous
+			// run) nor the user's display setting restored by the previous slice:
+			// that changes the full-moon phase search and drops grazing penumbral
+			// eclipses. Restore the original state at the end of each slice.
+			core->setUseTopocentricCoordinates(false);
+			core->update(0);
+			SolarEclipseComputer eclipseComputer(core, &StelApp::getInstance().getLocaleMgr());
+			QElapsedTimer eclipseSliceTimer;
+			eclipseSliceTimer.start();
+			int processedLunations = 0;
+			while (job.nextLunation < job.totalLunations &&
+				(processedLunations == 0 || eclipseSliceTimer.elapsed() < OHOS_ECLIPSE_SLICE_MS))
+			{
+				const double estimate = referenceNewMoon + (job.firstLunation + job.nextLunation) * synodicMonth;
 				// The instant of geocentric conjunction is close to, but not necessarily
 				// identical with, greatest eclipse. Use the native Besselian iteration so
 				// central duration and path data are evaluated at the correct instant.
 				const double newMoonJD = eclipseComputer.getJDofMinimumDistance(refinePhase(estimate, 0.0));
-				if (newMoonJD >= startJD && newMoonJD <= limitJD)
+				if (newMoonJD >= job.startJD && newMoonJD <= job.limitJD)
 				{
 					double dRatio, latDeg, lngDeg, altitude, pathWidth, duration, magnitude;
 					core->setJD(newMoonJD);
@@ -26947,12 +27019,12 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 						{
 							ev["localVisible"] = false;
 						}
-						eclipseList.append(ev);
+						job.events.append(ev);
 					}
 				}
 
 				const double fullMoonJD = refinePhase(estimate + synodicMonth * 0.5, 180.0);
-				if (fullMoonJD >= startJD && fullMoonJD <= limitJD)
+				if (fullMoonJD >= job.startJD && fullMoonJD <= job.limitJD)
 				{
 					core->setJD(fullMoonJD);
 					core->update(0);
@@ -27015,21 +27087,33 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 						ev["umbralMagnitude"] = umbralMagnitude;
 						ev["localMoonAltitude"] = altitudeDeg;
 						ev["visibility"] = visibility;
-						eclipseList.append(ev);
+						job.events.append(ev);
 					}
 				}
+				++job.nextLunation;
+				++processedLunations;
 			}
-			core->setJD(origJD);
-			core->setUseTopocentricCoordinates(originalTopocentric);
+			core->setJD(job.originalJD);
+			core->setUseTopocentricCoordinates(job.originalTopocentric);
 			core->update(0);
+			if (job.nextLunation < job.totalLunations)
+			{
+				result["ok"] = false;
+				result["pending"] = true;
+				result["progress"] = job.nextLunation;
+				result["totalLunations"] = job.totalLunations;
+				return result;
+			}
 			// QJsonArray 的迭代器不支持 std::sort，先在 QList 上按时间排好再装回去
-			std::sort(eclipseList.begin(), eclipseList.end(), [](const QJsonObject& x, const QJsonObject& y) {
+			std::sort(job.events.begin(), job.events.end(), [](const QJsonObject& x, const QJsonObject& y) {
 				return x.value("jd").toDouble() < y.value("jd").toDouble();
 			});
-			for (const QJsonObject& ev : eclipseList)
+			for (const QJsonObject& ev : job.events)
 				items.append(ev);
 			result["ok"] = true;
 			result["eclipses"] = items;
+			delete s_ohosEclipseJob;
+			s_ohosEclipseJob = nullptr;
 			return result;
 		}
 
