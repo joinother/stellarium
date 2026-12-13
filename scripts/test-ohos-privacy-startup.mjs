@@ -694,7 +694,7 @@ test('startup compatibility marker is visible to the HAP packager and emitted af
 test('privacy settings are reachable through the existing CLI navigation route', () => {
   const page = read('pages/MainWindowNativeNode.ets');
   const cliPanels = read('common/derive/skycult.ets');
-  assert.match(cliPanels, /'settingsInformation', 'settingsExtra', 'settingsTime', 'settingsPrivacy'/);
+  assert.match(cliPanels, /'settingsInformation', 'settingsExtra', 'settingsTime', 'settingsPrivacy', 'settingsPlugins'/);
   assert.match(page, /panel === 'settingsTime' \? 3 : -1/);
 });
 

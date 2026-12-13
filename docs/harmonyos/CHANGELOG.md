@@ -1,5 +1,18 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-13] 插件中心把观测计划识别为已启用功能
+
+- **修改文件：** `harmonyos/ets-source/common/derive/labels.ets`、`harmonyos/ets-source/common/derive/skycult.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`plugins/ObservingPlanner/src/ObservingPlanner.cpp`、`scripts/test-ohos-plugin-center-routes.mjs`（新）、`scripts/test-ohos-privacy-startup.mjs`、`docs/harmonyos/CLI.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. `pluginFeatureRoute('ObservingPlanner')` 从默认的 `unavailable` 改为 `{ panel: 'observing', kind: 'control' }`，插件中心不再把它归入“未启用与桌面专用模块”，主列表显示“打开插件功能”，点击直达观测面板。
+  2. `pluginCategoryFor` 归入“观测工具”；`pluginConciseSummary` 增加中文一句话用途；`pluginZh('Observing Planner')` 与 `pluginZh('ObservingPlanner')` 都映射到现有 `obs_tab_plan`（观测计划），`pluginHostName('observing')` 同样显示“观测计划”。插件卡片只描述计划能力，观测记录与分享属于 ArkUI 观测面板，不在插件层宣称。
+  3. 新增 ArkUI 语义入口 `openUiPanel settingsPlugins`（`configTab 6`），复用 `selectConfigTab` 正常转场，便于插件中心路由与卡片状态回归；同步更新 `isCliPanelName` 白名单与 CLI 文档。
+  4. 新增 `scripts/test-ohos-plugin-center-routes.mjs`，锁定 `ObservingPlanner` 的路由、分类、中文名与摘要；新增内置插件路由守卫：读取 `CMakeLists.txt` 的全部 `ADD_PLUGIN(...)`，要求每个插件 id 都在 `pluginFeatureRoute` 中被显式分类，防止新增插件再次漏登记。
+  5. `ObservingPlanner::getPluginInfo()` 补上 `OBSERVINGPLANNER_PLUGIN_VERSION` 与 `OBSERVINGPLANNER_PLUGIN_LICENSE`，与其他内置插件一致显示版本号和 `GNU GPLv2 or later`；CMake 中已有的 license 宏开始实际生效。
+- **修改原因：** 用户在“设置 → 插件管理”看到观测计划插件显示“未启用 / 桌面专用 / 规划中”，与实际已加载并拥有完整观测面板的状态不符。根因是 `ObservingPlanner` 晚于插件路由表加入，`pluginFeatureRoute` 仍走未知插件兜底。用户进一步明确：插件层实际只提供观测计划，观测记录与分享是 ArkUI 面板能力；因此插件名称、摘要与目标页统一为“观测计划”，不再写成“观测计划与记录”。
+- **验证结果：** `test-ohos-plugin-center-routes.mjs` 4/4（路由、计划-only 文案、全插件显式分类守卫、GPLv2/版本元数据）、`test-ohos-settings-choice-motion.mjs` 4/4、`test-ohos-privacy-startup.mjs` 43/43、`test-ohos-panel-builders.mjs` 通过；UI contract 40 面板 / 145 静态 id / 53 动态前缀 / 207 anchors / 416 文件。完整引擎 + HAP 构建与覆盖安装；真机 `getPluginList` 复核 `ObservingPlanner` 为 `loaded:true`、`license:"GNU GPLv2 or later"`、`version:"1.0.0"`；`openUiPanel settingsPlugins` 后控件树显示“已就绪 26 项功能插件”，按当前插件清单与路由计算恰为 26 项可操作、4 项未启用（`LensDistortionEstimator`/`OnlineQueries`/`Planes`/`RemoteSync`），`ObservingPlanner` 已不在未启用集合；`openPluginFeature ObservingPlanner` 返回 `accepted:true`，`getUiPanelState` 为 `panel:"observing", visible:true`，证明卡片点击链路与 `ensurePluginLoaded` 可用。插件列表首屏未滚动到该卡片，卡片本体以数量与路由结果确认，未用坐标点击。
+- **备注：** C++ 只补插件元数据（version/license），不改观测数据逻辑；插件中心仍只展示“打开功能”入口，不提供插件启停开关（所有内置插件随引擎启动加载）。
+
 ## [2026-12-13] 图层预设深空背景默认、星号刷新与投影设置归位
 
 - **修改文件：** `harmonyos/ets-source/state/LayerPresetStore.ets`、`harmonyos/ets-source/panels/layers/LayerPresetTab.ets`、`harmonyos/ets-source/panels/layers/LayerPresetBar.ets`、`harmonyos/ets-source/panels/panels/SettingsPanel.ets`、`scripts/test-ohos-layer-presets.mjs`、`scripts/test-ohos-place-atmosphere.mjs`、`docs/harmonyos/CHANGELOG.md`。

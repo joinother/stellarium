@@ -437,6 +437,7 @@ node scripts/stellarium-cli.mjs --command openUiPanel --payload dataHub
 node scripts/stellarium-cli.mjs --command openUiPanel --payload settingsInformation
 node scripts/stellarium-cli.mjs --command openUiPanel --payload settingsTime
 node scripts/stellarium-cli.mjs --command openUiPanel --payload settingsPrivacy
+node scripts/stellarium-cli.mjs --command openUiPanel --payload settingsPlugins
 node scripts/stellarium-cli.mjs --command backUiPanel
 node scripts/stellarium-cli.mjs --command closeUiPanel
 ```
@@ -452,7 +453,7 @@ node scripts/stellarium-cli.mjs --device <设备ID> --command setGyroscopeEnable
 
 `settingsInformation`、`settingsTime` 是设置子页语义入口，复用 `selectConfigTab` 的正常转场；不需要寻找标签坐标。打开后可用 `setInformationSetting`、`setDateFormat`、`setTimeFormat`、`setTimeSetting` 修改选项，以对应查询命令确认结果。`accepted` 仍只代表路由请求已接收，截图/布局树用于确认子页实际呈现，不能把该回执当成动画已完成。
 
-`settingsPrivacy` 打开设备与隐私子页，复用 `selectConfigTab(-1)`；不会撤回或授予同意，隐私决定仍由用户操作。隐私尚未同意时，普通 CLI 不得绕过启动门禁进入 Qt。
+`settingsPrivacy` 打开设备与隐私子页，复用 `selectConfigTab(-1)`；不会撤回或授予同意，隐私决定仍由用户操作。隐私尚未同意时，普通 CLI 不得绕过启动门禁进入 Qt。`settingsPlugins` 打开设置「插件管理」子页（`configTab 6`），供插件中心路由与卡片状态回归，不触达任何网络能力。
 
 插件入口也可以通过同一条本机 UI 命令回归：
 

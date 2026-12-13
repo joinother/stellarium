@@ -4547,10 +4547,11 @@ export struct WindowNativeNode {
     if (panel === 'observing' && this.observationReplayControllerImpl !== null) {
       this.observationReplayControllerImpl.clearTransient()
     }
-    if (panel === 'settingsInformation' || panel === 'settingsExtra' || panel === 'settingsTime' || panel === 'settingsPrivacy') {
+    if (panel === 'settingsInformation' || panel === 'settingsExtra' || panel === 'settingsTime' ||
+      panel === 'settingsPrivacy' || panel === 'settingsPlugins') {
       this.openPanelFromCli('settings')
       this.layerCtl().selectConfigTab(panel === 'settingsInformation' ? 1
-        : (panel === 'settingsExtra' ? 2 : (panel === 'settingsTime' ? 3 : -1)))
+        : (panel === 'settingsExtra' ? 2 : (panel === 'settingsPlugins' ? 6 : (panel === 'settingsTime' ? 3 : -1))))
       return
     }
     const parent = panelRouteParent(panel)

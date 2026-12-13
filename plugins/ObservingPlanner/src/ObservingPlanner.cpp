@@ -332,6 +332,8 @@ StelPluginInfo ObservingPlannerStelPluginInterface::getPluginInfo() const
 	info.authors = QStringLiteral("Stellarium team");
 	info.contact = QStringLiteral("www.stellarium.org");
 	info.description = QStringLiteral("Headless observation plans and desktop-compatible observation logs.");
+	info.version = OBSERVINGPLANNER_PLUGIN_VERSION;
+	info.license = OBSERVINGPLANNER_PLUGIN_LICENSE;
 	return info;
 }
 

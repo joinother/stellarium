@@ -166,6 +166,10 @@ export function pluginZh(en: string): string {
     case 'Sky Cultures': return I18n.t('plugin_skycultures')
     case 'SkyCultureMaker': return I18n.pluginName('Sky Culture Maker')
     case 'ObjectVisibility': return I18n.pluginName('Object Visibility')
+    // displayedName 为 "Observing Planner"，路由等入口使用 id "ObservingPlanner"；
+    // 插件层只负责观测计划，记录与分享属于 ArkUI 观测面板，不在插件卡片上宣称。
+    case 'ObservingPlanner':
+    case 'Observing Planner': return I18n.t('obs_tab_plan')
   }
   // 回退到 PLUGIN_NAMES 字典（覆盖所有 40+ 插件）
   const dictName = I18n.pluginName(en)
@@ -303,6 +307,7 @@ export function scriptDesc(filename: string): string {
 // 插件功能所属宿主面板 → 中文面板名。
 export function pluginHostName(panel: string): string {
   if (panel === 'search') return I18n.t('dock_search')
+  if (panel === 'observing') return I18n.t('obs_tab_plan')
   if (panel === 'time') return I18n.t('dock_time')
   if (panel === 'astro') return I18n.t('i0274')
   if (panel === 'layers') return I18n.t('i0100')
@@ -337,7 +342,7 @@ export function pluginCategoryFor(id: string): string {
   }
   if (id === 'Oculars' || id === 'MosaicCamera' || id === 'AngleMeasure' ||
     id === 'NavStars' || id === 'PointerCoordinates' || id === 'ArchaeoLines' ||
-    id === 'TelescopeControl') {
+    id === 'TelescopeControl' || id === 'ObservingPlanner') {
     return 'observe'
   }
   if (id === 'Satellites' || id === 'MeteorShowers' || id === 'Scenery3d' ||
@@ -381,6 +386,7 @@ export function pluginConciseSummary(id: string, fallbackDesc: string): string {
     case 'TextUserInterface':
     case 'Text User Interface': return '通过快捷命令列表一键触发高级星图开关与专业指令。'
     case 'SolarSystemEditor': return '离线浏览已加载彗星、小行星与矮行星，一键导入内置千颗彗星库或 MPC 单行轨道根数。'
+    case 'ObservingPlanner': return '创建多套观测计划，整理目标、优先级与计划日期，并从星图直接加入目标。'
     case 'RemoteSync': return '局域网多设备星图视角同步模块（当前离线模式未启用）。'
     case 'OnlineQueries': return '在线天文数据库检索模块（离线版为保护隐私已停用）。'
     case 'Planes': return '实时民航航班叠加模块（需在线航班源，离线版已停用）。'
@@ -391,6 +397,7 @@ export function pluginConciseSummary(id: string, fallbackDesc: string): string {
 
 // 插件 id → 面板路由（panel / kind / 附带 tab）。
 export function pluginFeatureRoute(id: string): PluginFeatureRoute {
+  if (id === 'ObservingPlanner') return { panel: 'observing', kind: 'control' }
   if (id === 'Oculars') return { panel: 'oculars', kind: 'control' }
   if (id === 'Satellites') return { panel: 'satellites', kind: 'control' }
   if (id === 'MeteorShowers') return { panel: 'meteorshowers', kind: 'control' }

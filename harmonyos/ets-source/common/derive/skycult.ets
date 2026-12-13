@@ -19,7 +19,7 @@ export function isCliPanelName(panel: string): boolean {
     'astro', 'calendar', 'widgets', 'satellites', 'meteorshowers', 'scenery3d', 'catalogs', 'settings', 'tools',
     'scripts', 'commands', 'audio', 'skyCultureMaker', 'mosaicCamera', 'nebulaTextures', 'help',
     'minorBodies', 'nomenclature',
-    'settingsInformation', 'settingsExtra', 'settingsTime', 'settingsPrivacy', 'ar'
+    'settingsInformation', 'settingsExtra', 'settingsTime', 'settingsPrivacy', 'settingsPlugins', 'ar'
   ].includes(panel)
 }
 
