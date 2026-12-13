@@ -466,9 +466,10 @@
               <span class="qr-app-icon"></span>
               <span class="qr-app-name" data-bind="i18n:about_app_name">Stellarium·星象仪</span>
             </div>
-            <p class="f-l1" data-bind="i18n:obs_share_qr_hint">扫码导入观测列表</p>
-            <p class="f-l2" data-bind="i18n:obs_share_qr_sub">Stellarium 桌面版 · 观测列表兼容</p>
-            <!-- f-l3 仅在 QR 截断时出现（obs_qr_partial），主演示为全量，不显示 -->
+            <p class="f-l1" data-bind="i18n:obs_share_qr_hint">扫码导入观测记录</p>
+            <p class="f-l2" data-bind="i18n:obs_share_qr_sub">已安装直达 · 未安装下载</p>
+            <p class="f-l2" data-bind="i18n:obs_share_qr_desktop_embed">桌面兼容 · 图片含完整列表</p>
+            <!-- 关闭“嵌入完整记录”时第三行改用 obs_share_qr_desktop；f-l3 仅在 QR 截断时出现（obs_qr_partial），主演示为全量，不显示 -->
             <div class="qr-download-row" data-bind="model.downloadQrPixelMap">
               <div class="qr-mini-shell">
                 <div class="qr-mini-tile"><div class="qr-mini-img"></div></div>

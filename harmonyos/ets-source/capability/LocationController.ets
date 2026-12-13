@@ -5,7 +5,8 @@
 // LocationHostHooks 具名回注；观测点草稿与请求中标志由控制器自持。
 import hilog from '@ohos.hilog'
 import { I18n } from '../pages/I18n'
-import { StellariumBridgeResponse, HierCity } from '../pages/StellariumTypes'
+import { StellariumBridgeResponse, HierCity, ObservationLogEntry } from '../pages/StellariumTypes'
+import { observationEntryCoordinate, observationPlanEntryLocationName } from '../common/derive/observingPlan'
 import { ObserverLocationRecord } from '../pages/MainWindowModels'
 import { approximateTimeZoneDisplay, quickLocationLabel } from '../common/derive/labels'
 import { CommandPort } from '../bridge/CommandPort'
@@ -400,7 +401,12 @@ export class LocationController {
       // restoring old records resolves after the observer commit.
       if (!this.pickerAtLocation(latitude, longitude)) return
       this.pickerStore.gpsPlaceDetail = detail
-      // Persist the name with the observer record so restart keeps `GPS · <admin division>`.
+      // The engine's StelLocation.name is what appendObservationEntry snapshots.
+      // Without this silent same-coordinate rename, every GPS record would be
+      // saved as the generic "当前位置" even though the panel shows `GPS · <place>`.
+      this.pickerStore.locationPickerName = detail
+      this.syncGpsPlaceNameToEngine(detail, latitude, longitude)
+      // Persist the specific name so restart restores it instead of "当前位置".
       void this.saveObserverLocationToStorage()
       if (this.hasLastEarthLocation) {
         this.lastEarthGpsDetail = detail
@@ -416,6 +422,17 @@ export class LocationController {
     } catch (_error) {
       // Keep the GPS-only label if the reverse geocoder is unavailable.
     }
+  }
+
+  // GPS 逆地理精修完成后，把具体行政区名同步到引擎 StelLocation.name。
+  // appendObservationEntry 直接序列化 core 当前地点；若不同步，所有 GPS 记录
+  // 都只会写入“当前位置”。坐标不变，静默提交，且 gpsPlaceDetail 已非空，
+  // commitLocation 不会再次触发逆地理。
+  private syncGpsPlaceNameToEngine(name: string, latitude: number, longitude: number): void {
+    if (name.length === 0 || this.pickerStore.locationSource !== 'gps') return
+    if (this.sessionToolStore.observerPlanetPending) return
+    this.setLocation(name, latitude, longitude, this.pickerStore.locationPickerAltitude,
+      'Earth', true, 'gps')
   }
 
   private pickerAtLocation(latitude: number, longitude: number): boolean {
@@ -730,6 +747,49 @@ export class LocationController {
     return await this.locationPort.readObserverLocation()
   }
 
+  // 历史观测记录地点回填：坐标匹配当前 GPS 精修点时用行政区名，否则用
+  // 离线最近城市；不发起网络请求。返回空串表示没有可用地名。
+  resolveObservationLocationName(latitude: number, longitude: number): string {
+    if (this.pickerStore.locationSource === 'gps' &&
+      this.pickerStore.gpsPlaceDetail.length > 0 &&
+      Math.abs(this.pickerStore.locationPickerLatitude - latitude) < 0.001 &&
+      Math.abs(this.pickerStore.locationPickerLongitude - longitude) < 0.001) {
+      return this.pickerStore.gpsPlaceDetail
+    }
+    const place = this.locationStore.altitudeForPoint(latitude, longitude, 'Earth')
+    return place.found && place.name.length > 0
+      ? this.pickerStore.locationDisplayName(place.name) : ''
+  }
+
+  // 分享图地点：按主记录坐标逆地理编码；隐私未授权/离线/超时回退记录地点名。
+  resolveObservationShareLocation(entry: ObservationLogEntry,
+    onDone: (name: string) => void): void {
+    const fallback = observationPlanEntryLocationName(entry)
+    if (!this.hooks.hasPrivacyConsent()) {
+      onDone(fallback)
+      return
+    }
+    const latitude = observationEntryCoordinate(entry.location, 5, 'N', 'S')
+    const longitude = observationEntryCoordinate(entry.location, 6, 'E', 'W')
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      onDone(fallback)
+      return
+    }
+    let settled = false
+    let timer: number = -1
+    const finish = (name: string): void => {
+      if (settled) return
+      settled = true
+      if (timer >= 0) clearTimeout(timer)
+      onDone(name.length > 0 ? name : fallback)
+    }
+    // 底图纠偏或 Map Kit 查询卡住时也要在分享看门狗前收口。
+    timer = setTimeout(() => { finish(fallback) }, 5000) as number
+    this.locationPort.reverseGeocodePlace(latitude, longitude).then((place) => {
+      finish(place.displayName.trim())
+    }).catch(() => { finish(fallback) })
+  }
+
   // 启动恢复持久化观测点并静默重建。
   async restoreObserverLocation(): Promise<void> {
     const json = await this.readObserverLocationStorage()
@@ -761,8 +821,11 @@ export class LocationController {
     const detail = typeof rec.detail === 'string' ? rec.detail : ''
     this.pickerStore.gpsPlaceDetail = source === 'gps' ? detail : ''
     this.restoreAutoRefreshPending = source === 'gps' && planet === 'Earth'
+    // 持久化里 GPS 的 name 可能仍是“当前位置”，detail 才是具体行政区；
+    // 启动恢复必须把 detail 写进引擎，否则重启后新建记录又回到“当前位置”。
+    const engineName = source === 'gps' && planet === 'Earth' && detail.length > 0 ? detail : name
     hilog.info(0x0000, 'StellariumArkUI', '[location] restoring persisted observer location')
-    this.setLocation(name, rec.latitude, rec.longitude, restoredAltitude, planet, true, source)
+    this.setLocation(engineName, rec.latitude, rec.longitude, restoredAltitude, planet, true, source)
     // 非地球记录会在随后的 setObserverPlanet 中由自动匹配覆盖，这里无需判断 planet。
     this.requestSavedEarthLandscapeRestore()
   }

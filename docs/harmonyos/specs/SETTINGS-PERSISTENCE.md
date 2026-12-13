@@ -8,7 +8,7 @@
 Stellarium 在桌面端把设置写在 `config.ini`，由用户显式点击「保存设置」或退出程序时落盘。HarmonyOS 端引入了两层新环境：
 
 - 应用可能被系统随时冻结/回收，没有可靠的“退出时保存”时机；
-- ArkUI 侧另有一批界面状态与用户数据（观测点、收藏、观测列表、搜索历史等）。其中**夜间模式、赤道仪/地平仪本质是引擎行为**，当前却被 ArkUI 当作 UI 状态保存，这是本文要纠正的核心偏差之一。
+- ArkUI 侧另有一批界面状态与用户数据（观测点、观测列表、搜索历史等）。其中**夜间模式、赤道仪/地平仪本质是引擎行为**，当前却被 ArkUI 当作 UI 状态保存，这是本文要纠正的核心偏差之一。
 
 现状是**三套独立存储通道并存**，各自为政：部分设置退后台才写盘，部分设置从不写盘，部分设置存在两份且启动时互相覆盖。本文的目标是给出一个可 review 的统一设计：
 
@@ -28,7 +28,7 @@ Stellarium 在桌面端把设置写在 `config.ini`，由用户显式点击「�
 | 介质 | 位置 | 生命周期 | 当前使用者 |
 |---|---|---|---|
 | A. 引擎配置 `config.ini` | `StelFileMgr::getUserDir()`，OHOS 下为 `filesDir/stellarium_userdir`（`STEL_USERDIR`） | 永久，随应用卸载清除 | 绝大多数引擎设置（`viewing/*`、`astro/*`、`navigation/*`、`projection/*`、`video/*`、`gui/*`、`localization/*`、`color/*` 等），**含夜间模式、赤道仪/地平仪、语言** |
-| B. ArkTS Preferences | 应用沙箱 Preferences，按 store 名分库 | 永久，随应用卸载清除 | 观测点、收藏、观测列表、搜索历史、快捷面板、详情呈现轴、桌面卡片；夜间模式**首帧缓存**（非权威） |
+| B. ArkTS Preferences | 应用沙箱 Preferences，按 store 名分库 | 永久，随应用卸载清除 | 观测点、观测列表、搜索历史、快捷面板、详情呈现轴、桌面卡片；夜间模式**首帧缓存**（非权威） |
 | C. AppStorage（内存） | 进程内 `AppStorage` | **进程存活期**，进程结束即丢 | `stellariumSettings` JSON（音乐、单位、星历页签等）、`stellariumNightMode`、赤道仪开关等镜像 |
 
 术语：
@@ -80,7 +80,6 @@ Stellarium 在桌面端把设置写在 `config.ini`，由用户显式点击「�
 | 赤道仪/地平仪（**引擎行为**） | **应为** `config.ini` `navigation/viewing_mode`（`equator` / `horizon`）；当前只存 `AppStorage` | 切换时只改引擎内存 + 写 UI 内存 | ❌ 不落盘 | 见 P4b |
 | 音乐开关 / 单位 / 详情呈现轴 / 星历页签等 | `AppStorage['stellariumSettings']` | 切换时写内存 | ❌ 不落盘 | 见 P2 |
 | 观测点 | Preferences `stellarium_observer_location` | 选择/保存时 `put+flush` | ✅ | |
-| 收藏 | Preferences `stellarium_bookmarks` | 增删时 `put+flush` | ✅ | |
 | 观测列表 | Preferences `stellarium_observing_list` | 变更时 `put+flush` | ✅ | |
 | 搜索历史 | Preferences `stellarium_search_history` | 变更时 `put+flush` | ✅ | |
 | 快捷面板配置 | Preferences `stellarium_quick_panel` | 变更时 `put+flush` | ✅ | |
@@ -128,11 +127,11 @@ Preferences 写失败多数只 `hilog.warn`；`QSettings::sync()` 的返回值/�
 锚点：`MainWindowNativeNode.ets:4837-4846`、`StelMainView.cpp:10401-10406`。
 
 **P9（低）导出/导入不完整。**
-`exportConfig`/`importConfig` 只覆盖 `config.ini`，不包含 Preferences 中的用户数据（收藏、观测列表、搜索历史、观测点、快捷面板）。夜间模式与赤道仪在修正后属于 `config.ini`，会被覆盖；当前若仍以 Preferences 为准，则导出会漏掉它们。
+`exportConfig`/`importConfig` 只覆盖 `config.ini`，不包含 Preferences 中的用户数据（观测列表、搜索历史、观测点、快捷面板）。夜间模式与赤道仪在修正后属于 `config.ini`，会被覆盖；当前若仍以 Preferences 为准，则导出会漏掉它们。
 锚点：`StelMainView.cpp:14294+`。
 
 **P10（低）恢复默认不清理 ArkTS 数据。**
-`restoreDefaultSettings` 只重置 `config.ini`，Preferences 中的观测点/收藏/观测列表等保留，语义上“恢复默认”不完整。
+`restoreDefaultSettings` 只重置 `config.ini`，Preferences 中的观测点/观测列表等保留，语义上“恢复默认”不完整。
 锚点：`StelMainView.cpp:10408-10415`。
 
 ## 4. 目标设计（to-be）
@@ -151,7 +150,7 @@ Preferences 写失败多数只 `hilog.warn`；`QSettings::sync()` 的返回值/�
 | 类别 | 权威存储 | 判定标准 |
 |---|---|---|
 | 引擎行为设置 | `config.ini` | 影响渲染、计算、星表、插件、坐标、时间、投影、**观测模式（赤道仪/地平仪）**、**夜间模式（暗适应视觉模式）**、语言等引擎状态 |
-| 用户数据 | Preferences | 收藏、观测列表、搜索历史、观测点、快捷面板布局、桌面卡片 |
+| 用户数据 | Preferences | 观测列表、搜索历史、观测点、快捷面板布局、桌面卡片 |
 | 纯 UI 偏好 | Preferences（统一 `stellarium_ui`） | 单位、详情呈现轴、面板页签、面板展开状态等“只影响界面组织、不改变引擎行为”的偏好 |
 | 运行期镜像/缓存 | AppStorage / Preferences `night_mode_store` | 只做 UI 订阅与首帧显示，**不作为权威源**；不得反向覆盖引擎 |
 
@@ -163,7 +162,7 @@ Preferences 写失败多数只 `hilog.warn`；`QSettings::sync()` 的返回值/�
 
 | 策略 | 语义 | 适用 | 实现 |
 |---|---|---|---|
-| **S0 立即** | 每次变更即落盘 | 低频但关键、且丢失代价高的项：语言、夜间模式、赤道仪/地平仪、观测点、收藏/观测列表增删 | C++：`immediateSaveNow()`（绕过 `flagImmediateSave`）；ArkTS：`put + flush` |
+| **S0 立即** | 每次变更即落盘 | 低频但关键、且丢失代价高的项：语言、夜间模式、赤道仪/地平仪、观测点、观测列表增删 | C++：`immediateSaveNow()`（绕过 `flagImmediateSave`）；ArkTS：`put + flush` |
 | **S1 防抖合批** | 变更后 300–500 ms 合并落盘 | 高频连续变更：滑杆（星等上限、字体大小、透明度）、面板页签 | 统一 `SettingsFlusher` 定时器 |
 | **S2 生命周期** | 退后台 / 页面隐藏时落盘 | 大部分引擎开关与样式 | `onBackground` → `flushAll('background')`，完成后回执 |
 | **S3 显式** | 仅用户点击「保存设置」/ 导出时落盘 | 实验性/批量配置、导入导出 | `saveAllSettings` → `flushAll('manual', { force: true })` |
@@ -196,7 +195,7 @@ Preferences 写失败多数只 `hilog.warn`；`QSettings::sync()` 的返回值/�
 - `flush(reason)`：显式落盘，返回结果；
 - 各 `*Store` 不再直接写 `AppStorage['stellariumSettings']`，改为注入 `SettingsRepository`。
 
-保留现有按域拆分的 Preferences（观测点/收藏/观测列表/搜索历史/快捷面板/卡片），因为它们的数据量大且更新频率不同；但统一通过 `SettingsRepository` 的命名规范与版本号管理。
+保留现有按域拆分的 Preferences（观测点/观测列表/搜索历史/快捷面板/卡片），因为它们的数据量大且更新频率不同；但统一通过 `SettingsRepository` 的命名规范与版本号管理。
 
 ### 4.6 启动恢复顺序
 
@@ -207,7 +206,7 @@ Preferences 写失败多数只 `hilog.warn`；`QSettings::sync()` 的返回值/�
    ├─ SettingsRepository.load()       // Preferences: stellarium_ui（纯 UI 偏好）
    ├─ 应用 UI 偏好（单位/页签/音乐…）
    └─ 引擎镜像只读对齐（夜间模式/赤道仪以引擎值刷新 UI，不反向下发）
-4. 各域 store 加载（观测点/收藏/观测列表/搜索历史/快捷面板）
+4. 各域 store 加载（观测点/观测列表/搜索历史/快捷面板）
 5. 首帧渲染
 ```
 
@@ -229,13 +228,13 @@ Preferences 写失败多数只 `hilog.warn`；`QSettings::sync()` 的返回值/�
 
 | 动作 | 目标语义 |
 |---|---|
-| 导出 | 单个 JSON 包：`{ schemaVersion, configIni, uiSettings, userData: { bookmarks, observingList, searchHistory, locations, quickPanel } }`；保留纯 `config.ini` 导出作为兼容选项 |
+| 导出 | 单个 JSON 包：`{ schemaVersion, configIni, uiSettings, userData: { observingList, searchHistory, locations, quickPanel } }`；保留纯 `config.ini` 导出作为兼容选项 |
 | 导入 | 按 `schemaVersion` 迁移后分通道写入；失败项汇总返回，不中断其他项 |
 | 恢复默认 | 引擎配置重置 + UI 偏好重置 + 用户数据**默认保留**（提供“同时清除用户数据”二次确认） |
 
 实现状态（2026-10-21）：
 
-- **恢复默认**：已接入「设置 → 主设置」第一条目「恢复默认设置」（胶囊「重置」按钮 + 二次确认）；成功后重置 `stellarium_ui` 并**自动退出应用**，下次启动时引擎按 `main/restore_defaults` 覆盖配置；用户数据（收藏/观测列表/观测点/搜索历史/快捷面板）保留。
+- **恢复默认**：已接入「设置 → 主设置」第一条目「恢复默认设置」（胶囊「重置」按钮 + 二次确认）；成功后重置 `stellarium_ui` 并**自动退出应用**，下次启动时引擎按 `main/restore_defaults` 覆盖配置；用户数据（观测列表/观测点/搜索历史/快捷面板）保留。
 - **导出/导入**：仍为纯 `config.ini` 文本（P9），JSON 全量包尚未实现。
 
 ## 5. 设置归属明细（评审用）
@@ -263,7 +262,6 @@ Preferences 写失败多数只 `hilog.warn`；`QSettings::sync()` 的返回值/�
 | `night_mode_store` | `nightMode` | 缓存 | **仅首帧缓存**；权威为 `config.ini: viewing/flag_night`，缓存不得反写引擎 |
 | `stellarium_ui`（新增） | `musicEnabled`、`useMetricUnits`、`viewCoordinates*`、`astroTab/Group/...`、`ephemeris*`、`schemaVersion` | S0/S1 | 承接现 `stellariumSettings` 中**纯 UI 偏好**内容；不含夜间模式与赤道仪（`objectDetailConnectorVisible` 已随连接线移除） |
 | `stellarium_observer_location` | 观测点记录 | S0 | |
-| `stellarium_bookmarks` | 收藏列表 | S0 | |
 | `stellarium_observing_list` | 观测记录 | S0 | |
 | `stellarium_search_history` | 搜索历史 | S1 | 高频写入，防抖 |
 | `stellarium_quick_panel` | 面板布局 | S0 | |
@@ -348,7 +346,7 @@ UI 事件 → 桥命令 → C++ setter → setValue + markDirty
 2. S0/S1/S2/S3 的分级是否符合使用习惯？是否有需要提升为 S0 的高频项？
 3. `immediateSaveNow` 采用“每次 sync”还是“setValue + 立即 flush”？（前者简单，后者可合批）
 4. 是否接受新增 `stellarium_ui` store，还是复用现有 `night_mode_store` 扩展为通用 UI store？
-5. 导出包是否包含用户数据（收藏/观测列表）？隐私与体积如何权衡？
+5. 导出包是否包含用户数据（观测列表）？隐私与体积如何权衡？
 6. 恢复默认是否需要提供“同时清除用户数据”选项？
 7. 语言权威位置：按本文设计为 `config.ini: localization/app_locale`（与桌面端一致）；是否认可？
 8. 迁移失败时的兜底：保留 `_legacy` 键是否足够，还是需要导出诊断包？

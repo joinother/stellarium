@@ -28,6 +28,7 @@ export class ObjectDetailStore {
   selectedConstellationCultureDescriptionSource: string = ''
   selectedConstellationCultureDescriptionExpanded: boolean = false
   selectedObjectType: string = ''
+  selectedObjectClass: string = ''
   selectedTemperatureK: number = 0
   selectedType: string = ''
   selectedStatus: string = ''

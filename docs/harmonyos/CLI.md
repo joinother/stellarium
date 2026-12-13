@@ -1,24 +1,25 @@
 # Stellarium 鸿蒙 CLI
 
-## 观测列表记录与分享（2026-12-05）
+## 观测计划与观测记录（2026-12-10）
 
-观测列表面板升级为双页签与记录模型。以下为 UI 语义命令（`QAbility.isUiCliCommand` 白名单 + 宿主张开/更新面板状态）；状态由宿主发布到 AppStorage `stellariumObservingListState`。
+观测面板为「观测计划 / 观测记录 / 今晚推荐」三页签；计划与记录由无头 `ObservingPlanner` 插件持久化。旧观测列表 store、旧 v1 分享链接和旧 UI 命令已删除。
 
-- `setObservingTab list|tonight`：切换「观测列表 / 今晚推荐」页签；面板未打开时先打开。
-- `setObservingTargetObserved key|0|1|<epochMs>`：撤销 / 标记为已观测 / 以指定时间戳标记。标记后宿主 best-effort 补写模拟时间 `observedJd`、模式 `observedTimeMode`（由 `getSimulationTime.isTimeNow` 判定 `live`/`simulated`）、地点时区 `observedTimeZone` 以及观测地点 `hasObservedLocation/observedLatitude/observedLongitude/observedAltitude/observedLocationName/observedPlanet`；桥不可达时保持 `-1`/`live`/`''`/`false`，不阻塞标记。key 含 `|` 时按最后一个 `|` 分割。
-- `clearObservingTimestamps`：清空全部记录时间（列表、备注、配图保留；`heroKey` 保留，分享时回退自动主目标）。
-- `addObservingCustomTarget name|ra|dec[|mode]`：新增自定义目标；`mode` ∈ `j2000`（默认）/`date`/`hourangle`，`ra`/`dec` 支持十进制、冒号、`5h35m17s`/`-5d23m28s`、空格分隔。名称中的 `|` 不受支持（按分隔符拒绝）。`date`/`hourangle` 由桥命令 `convertCoords` 换算为 J2000；桥不可达时新增失败并提示。
-- `setObservingHero key`：指定分享图主目标；空字符串 = 自动（最早有效观测时间）。
-- `setObservingNotes key|notes`：为任意记录（已知/自定义、已观测/未观测）设置观测备注；按**第一个** `|` 分割，备注可含 `|`。复杂文本可用 JSON：`--payload-json '{"key":"M 31","notes":"..."}'`。空备注表示清除。
-- `getObservingListState` 的 records 摘要新增 `notes` 与观测地点字段，可直接断言备注/地点是否落地。
-- `jumpToObservedState key`：回到该已观测记录的观测地点与记录时刻，并选中居中目标；旧记录缺地点时仅恢复时刻/居中。
-- `removeObservingTarget key`：按 key 删除记录（含配图清理），供自动化清理测试数据。
-- `importObservingLog`（JSON payload）：`{text, strategy:'merge'|'replace', content:'targets'|'full'}`，走与 UI 相同的解析、方式选择、合并/替换与完整记录导入后跳转逻辑。
+- `setObservingTab plan|records|tonight`：切换页签；面板未打开时先打开。
+- `openObservationRecordForm [targetKey]`：打开记录表单；缺省使用当前选中天体，指定 `targetKey` 时记录该计划目标。打开时会先在星图选中目标并立即创建草稿条目（采集时刻/地点/J2000 坐标），保存只更新星等/备注；取消（或关闭 sheet）会删除草稿并回滚自动加入的计划目标。自动化测试若直接结束，需用 `deleteObservationEntry` 清理残留草稿，或通过 `obs-record-cancel` / `obs-records-record-cancel` 点击取消。
+- `openObservationEditForm [listId|]entryId`：打开观测记录页并弹出该条目的编辑表单；listId 缺省为默认列表。
+- `getObservingPlannerState`：返回计划、活动列表、目标摘要、列表摘要与当前列表条目。
+- `getObservationPlans` / `createObservationPlan` / `updateObservationPlan` / `deleteObservationPlan` / `setActiveObservationPlan`：多计划与 active 计划。
+- `getObservationLists` / `createObservationList` / `renameObservationList` / `deleteObservationList`：多记录列表。
+- `getObservationEntries` / `appendObservationEntry` / `updateObservationEntry` / `deleteObservationEntry`：条目快照与增删改；`appendObservationEntry` 由 C++ 采集 UTC JD、地点行、J2000 坐标、星等、FOV、地景与模拟状态；目标为人造卫星且当前选中对象与记录目标一致时自动采集 `tleLine1`/`tleLine2`（JSON 也可显式传入）。
+- `replayObservation`（JSON `{jd, locationLine, landscapeID?, fov?, target{...}, tle?{line1,line2}}`）：一次性恢复记录地点/UTC JD（暂停）/地景/FOV 并居中目标；带 TLE 的卫星注入临时回放卫星并绘制记录时刻前后轨道，不写卫星目录；回包 `{ok, jd, locationName, planet, selected, satelliteOrbit, hasTle, centered}`。回放会话绑定记录 JD 与观测地点：时间恢复/跳转或地点改变后原生自动清理临时卫星。`clearReplayObservation` 清除该临时卫星（返回 `{ok, cleared}`）；`getReplayObservationState` 返回 `{ok, active, name?}`，供顶部“复现中 · 退出”条轮询。
+- `addPlanTarget` / `removePlanTarget` / `updatePlanTarget`：计划目标；同一计划内按 `type|designation` 去重。
+- `getTargetObservationHistory`：跨列表观测历史。
+- `importObservations`（JSON payload `{content, mode:'logs'|'plan', strategy:'append'|'replace'|'copy'}`）/ `exportObservationList`（`{all, listId}`）：`.sol`/`.ol`/旧 `.json` 导入导出；导出内容通过回包交给宿主保存。
+- `migrateLegacyObservingRecords`：读取旧 Preferences 负载，迁移计划目标与历史记录；幂等。
 - `applyObserverLocation name|lat|lon|alt`：经 `LocationController` 应用观测地点（同步位置面板状态并持久化），供自动化恢复测试前的观测点。
-- `exportObservingShareCard`：渲染 1080×2160 PNG 到 `cacheDir/observing-share/observing-share.png`（不弹分享面板），回包 `{ok, requestId, path, bytes}`；无已观测记录或渲染失败返回 `ok:false/error`。冷启动后立即导出可能等待引擎/天图，建议 `--timeout 60000`；宿主 35s 看门狗，QAbility 轮询 40s。
-- `getObservingListState`：只读回读 `{ok, activeTab, total, observedCount, heroKey, records:[{key,displayName,notes,observedAt,observedAtOffsetMinutes,observedJd,observedTimeMode,hasObservedLocation,observedLatitude,observedLongitude,observedAltitude,observedLocationName,observedPlanet,coordSource,magnitude,constellation}]}`。
-- 导入入口：`···` 菜单「导入观测列表」与列表页可见的「导入」按钮均先弹出来源单（文件 / 扫码 / 取消），选择来源后再询问导入方式（`仅导入观测目标列表` / `完整观测记录`），最后选择合并策略。扫码使用 `@kit.ScanKit` 的 `scanBarcode.startScanForResult` 读取 QR，再与文件导入共用解析/合并逻辑；首次使用时申请 `ohos.permission.CAMERA`，拒绝或取消不会修改现有列表。完整记录导入完成后会把星图移到最新观测记录的观测地点并居中其目标。
-- 观测列表持久化负载由 `string[]` 升级为 `{version:1, records:[...], heroKey:''}`，Preferences 键仍为 `observingList`；旧数组首次读取时自动迁移并写回。记录字段与迁移规则见 `specs/OBSERVING-LIST-RECORD-SHARE.md` §3。
+- `exportObservingShareCard [listId]`：按观测记录列表（缺省为默认列表）渲染 1080×2160 PNG 到 `cacheDir/observing-share/observing-share.png`（不弹分享面板），PNG 内嵌 keyword `stellarium-observing` 的完整 `.sol`；回包 `{ok, requestId, path, bytes, embeddedBytes}`，无观测条目或渲染失败返回 `ok:false/error`。冷启动后立即导出可能等待引擎/天图，建议 `--timeout 60000`；宿主 35s 看门狗，QAbility 轮询 40s。
+- 导入入口（观测记录页「导入」菜单）：`从文件导入` 选择 `.sol/.ol/旧 .json`，或 `从分享图导入` 从相册选择 PNG 并按 keyword `stellarium-observing` 读取完整 `.sol`；随后选择合并策略（追加 / 替换 / 副本）。聊天软件压缩或截图会丢失 PNG 数据块，此时提示改用原图或二维码。v2 观测记录分享链接（App Linking `?d=`）导入前会弹出“导入方式”选择：导入为观测记录时写入独立 `shared-*` 列表并保留观测时间/模拟标记；导入为观测计划时把目标加入当前 active 计划并自动去重。
+- 旧 Preferences `observingList` 只在启动迁移时读取；迁移规则见 `specs/OBSERVING-LIST-RECORD-SHARE.md` §11。
 
 桥命令：
 
@@ -436,6 +437,7 @@ node scripts/stellarium-cli.mjs --command openUiPanel --payload dataHub
 node scripts/stellarium-cli.mjs --command openUiPanel --payload settingsInformation
 node scripts/stellarium-cli.mjs --command openUiPanel --payload settingsTime
 node scripts/stellarium-cli.mjs --command openUiPanel --payload settingsPrivacy
+node scripts/stellarium-cli.mjs --command openUiPanel --payload settingsPlugins
 node scripts/stellarium-cli.mjs --command backUiPanel
 node scripts/stellarium-cli.mjs --command closeUiPanel
 ```
@@ -451,7 +453,7 @@ node scripts/stellarium-cli.mjs --device <设备ID> --command setGyroscopeEnable
 
 `settingsInformation`、`settingsTime` 是设置子页语义入口，复用 `selectConfigTab` 的正常转场；不需要寻找标签坐标。打开后可用 `setInformationSetting`、`setDateFormat`、`setTimeFormat`、`setTimeSetting` 修改选项，以对应查询命令确认结果。`accepted` 仍只代表路由请求已接收，截图/布局树用于确认子页实际呈现，不能把该回执当成动画已完成。
 
-`settingsPrivacy` 打开设备与隐私子页，复用 `selectConfigTab(-1)`；不会撤回或授予同意，隐私决定仍由用户操作。隐私尚未同意时，普通 CLI 不得绕过启动门禁进入 Qt。
+`settingsPrivacy` 打开设备与隐私子页，复用 `selectConfigTab(-1)`；不会撤回或授予同意，隐私决定仍由用户操作。隐私尚未同意时，普通 CLI 不得绕过启动门禁进入 Qt。`settingsPlugins` 打开设置「插件管理」子页（`configTab 6`），供插件中心路由与卡片状态回归，不触达任何网络能力。
 
 插件入口也可以通过同一条本机 UI 命令回归：
 

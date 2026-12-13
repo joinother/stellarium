@@ -9,7 +9,7 @@
 // 隐私/前后台判定、UI 提示、布局快照、显示旋转、native 投影查询，以及保留字段 watchLastSend 的读写。
 //
 // 不 import NAPI/UI：传感器调用走 SensorPort，桥调用走 CommandPort，布局/UI/投影动作经 hooks 回注。
-// hilog 与状态查询日志沿用既有 store 先例（如 BookmarkStore）。
+// hilog 与状态查询日志沿用既有 store 先例（如 GyroStore）。
 import hilog from '@ohos.hilog'
 import { I18n } from '../pages/I18n'
 import { GyroStore } from '../state/GyroStore'

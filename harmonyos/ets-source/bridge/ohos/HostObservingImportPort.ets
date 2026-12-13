@@ -1,10 +1,13 @@
 import { abilityAccessCtrl, common, Permissions } from '@kit.AbilityKit'
+import { preferences } from '@kit.ArkData'
 import { fileIo } from '@kit.CoreFileKit'
+import { photoAccessHelper } from '@kit.MediaLibraryKit'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { scanBarcode, scanCore } from '@kit.ScanKit'
 import hilog from '@ohos.hilog'
 import { MediaImportResult, MediaPort } from '../MediaPort'
-import { ObservingImportPort, ObservingScanResult } from '../ObservingImportPort'
+import { ObservingImageTextResult, ObservingImportPort, ObservingScanResult } from '../ObservingImportPort'
+import { extractPngText } from '../../common/derive/pngText'
 
 // 宿主 → ObservingImportPort 的具名适配器：文件 picker、扫码、相机权限与固定缓存写出。
 export class HostObservingImportPort implements ObservingImportPort {
@@ -28,6 +31,33 @@ export class HostObservingImportPort implements ObservingImportPort {
   pickJsonFile(): Promise<MediaImportResult> {
     return this.mediaPort.pickDocumentToDir('observing-imports',
       ['JSON|.json', 'Stellarium 观测列表|.sol', 'Stellarium 观测列表|.ol'], 'observing-log.json')
+  }
+
+  async pickPngText(keyword: string): Promise<ObservingImageTextResult> {
+    try {
+      const picker = new photoAccessHelper.PhotoViewPicker()
+      const options = new photoAccessHelper.PhotoSelectOptions()
+      options.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE
+      options.maxSelectNumber = 1
+      const result = await picker.select(options)
+      if (result.photoUris.length === 0) return { status: 'cancelled', text: '' }
+      const path = result.photoUris[0]
+      const stat = fileIo.statSync(path)
+      if (stat.size <= 0 || stat.size > 32 * 1024 * 1024) return { status: 'failed', text: '' }
+      const file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY)
+      const buffer = new ArrayBuffer(stat.size)
+      try {
+        const read = fileIo.readSync(file.fd, buffer)
+        if (read !== stat.size) return { status: 'failed', text: '' }
+      } finally {
+        fileIo.closeSync(file)
+      }
+      const text = extractPngText(new Uint8Array(buffer), keyword)
+      return text.length > 0 ? { status: 'ok', text: text } : { status: 'missing', text: '' }
+    } catch (error) {
+      hilog.warn(0x0000, 'StellariumArkUI', '[observing-import] png text failed: %{public}s', String(error))
+      return { status: 'failed', text: '' }
+    }
   }
 
   readTextFile(path: string, maxBytes: number, label: string): string {
@@ -86,5 +116,12 @@ export class HostObservingImportPort implements ObservingImportPort {
       hilog.warn(0x0000, 'StellariumArkUI', '[observing-import] scan failed: %{public}s', String(error))
       return { status: 'failed', text: '' }
     }
+  }
+
+  // 旧版 Preferences observingList（stellarium_observing_list）只供一次性迁移。
+  async readLegacyObservingJson(): Promise<string> {
+    const store = await preferences.getPreferences(this.context(), 'stellarium_observing_list')
+    const value = await store.get('observingList', '')
+    return typeof value === 'string' ? value : ''
   }
 }

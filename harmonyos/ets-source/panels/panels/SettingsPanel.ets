@@ -650,33 +650,6 @@ export struct SettingsPanel {
             Row().width('100%').height(0.5).backgroundColor(this.c.border).margin({ top: 10, bottom: 8 })
             Row({ space: 6 }) {
               Row({ space: 2 }) {
-                Text(I18n.t('set_projection')).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.c.text)
-                InfoTipButton({
-                  title: I18n.projectionName(this.currentProjection),
-                  tip: I18n.projectionDesc(this.currentProjection)
-                })
-              }.layoutWeight(1).alignItems(VerticalAlign.Center)
-              Text(I18n.projectionName(this.currentProjection)).fontSize(12).fontColor(this.c.accent).maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-            }.width('100%').padding({ left: 4, right: 4 }).margin({ bottom: 6 })
-            Scroll() {
-              Row({ space: 6 }) {
-                ForEach(PROJECTION_KEYS, (name: string) => {
-                  Text(I18n.projectionName(name)).fontSize(12)
-                    .fontColor(this.currentProjection === name ? this.c.onAccent : this.c.sub)
-                    .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-                    .backgroundColor(this.currentProjection === name ? this.c.accent : this.c.bg)
-                    .border({ width: 1, color: this.currentProjection === name ? this.c.accent : this.c.dividerSoft })
-                    .borderRadius(UI_RADIUS_CONTROL)
-                    .clickEffect({ level: ClickEffectLevel.LIGHT })
-                    .animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                    .onClick(() => { this.setProjection(name) })
-                }, (name: string) => name)
-              }.padding({ left: 2, right: 8 })
-            }.width('100%').height(38).scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).margin({ bottom: 6 })
-            Row().width('100%').height(0.5).backgroundColor(this.c.border).margin({ top: 6, bottom: 8 })
-            Row({ space: 6 }) {
-              Row({ space: 2 }) {
                 Text('色彩抖动').fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.c.text)
                 InfoTipButton({
                   title: '色彩抖动',
@@ -814,6 +787,33 @@ export struct SettingsPanel {
             }.width('100%').padding({ left: 12, right: 10, top: 6, bottom: 6 }).backgroundColor(this.c.bg)
               .border({ width: 1, color: this.c.dividerSoft }).borderRadius(UI_RADIUS_CARD).margin({ bottom: 8 })
 
+            Row({ space: 6 }) {
+              Row({ space: 2 }) {
+                Text(I18n.t('set_projection')).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.c.text)
+                InfoTipButton({
+                  title: I18n.projectionName(this.currentProjection),
+                  tip: I18n.projectionDesc(this.currentProjection)
+                })
+              }.layoutWeight(1).alignItems(VerticalAlign.Center)
+              Text(I18n.projectionName(this.currentProjection)).fontSize(12).fontColor(this.c.accent).maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }.width('100%').padding({ left: 4, right: 4 }).margin({ bottom: 6 })
+            Scroll() {
+              Row({ space: 6 }) {
+                ForEach(PROJECTION_KEYS, (name: string) => {
+                  Text(I18n.projectionName(name)).fontSize(12)
+                    .fontColor(this.currentProjection === name ? this.c.onAccent : this.c.sub)
+                    .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                    .backgroundColor(this.currentProjection === name ? this.c.accent : this.c.bg)
+                    .border({ width: 1, color: this.currentProjection === name ? this.c.accent : this.c.dividerSoft })
+                    .borderRadius(UI_RADIUS_CONTROL)
+                    .clickEffect({ level: ClickEffectLevel.LIGHT })
+                    .animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
+                    .onClick(() => { this.setProjection(name) })
+                }, (name: string) => name)
+              }.padding({ left: 2, right: 8 })
+            }.width('100%').height(38).scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).margin({ bottom: 6 })
+            Row().width('100%').height(0.5).backgroundColor(this.c.border).margin({ top: 2, bottom: 8 })
             Text(I18n.t('settings_view_navigation_controls')).fontSize(12).fontColor(this.c.sub).width('100%').margin({ bottom: 5 })
             NavigationSwitchRow({ label: I18n.t('settings_view_mouse_navigation'), isOn: this.navigationStore.navigationMouseEnabled, onToggle: (v: boolean) => { this.setNavigationBoolean('mouseNavigation', v) } })
             NavigationSwitchRow({ label: I18n.t('settings_view_mouse_zoom'), isOn: this.navigationStore.navigationMouseZoomEnabled, onToggle: (v: boolean) => { this.setNavigationBoolean('mouseZooming', v) } })

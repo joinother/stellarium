@@ -13,13 +13,13 @@ inline QStringList names()
 		"convertCoords,copyTextToClipboard,getAppFilingInfo,getNotificationStatus,requestNotificationAuthorization,publishAstronomyNotification,cancelAstronomyNotification,getAstronomyReminderStatus,getAstronomyReminders,scheduleAstronomyReminder,scheduleNextSolarTermReminder,cancelAstronomyReminder,clearAstronomyReminders,getGuideState,startGuide,guideAction,beginGuidedSession,endGuidedSession,setGuideOverlayLines,"
 		"getHapticState,setHapticEnabled,playHapticFeedback,getAstronomyCalendarEvents,getEclipseAtLocation,getMeteorShowerForecast,getCalendarState,setCalendarMonth,selectCalendarDay,selectCalendarEvent,remindCalendarEvent,viewCalendarEvent,loadMoreCalendarEvents,closeCalendarEvent,getNotificationSubscriptionState,setNotificationSubscription,setNotificationQuietHours,"
 		"setAstroTab,setAstroGroup,setAstroFilter,setAstroScroll,getAstroPanelState,getUiPanelState,getFormSnapshot,refreshFormSnapshot,"
-		"addBookmark,addDay,addHour,addMinute,addMonth,addYear,advanceTime,angleMeasurePoint,applyCollaborationSession,applySessionState,"
+		"addDay,addHour,addMinute,addMonth,addYear,advanceTime,angleMeasurePoint,applyCollaborationSession,applySessionState,"
 		"beginGyroViewTransition,beginSkyGesture,cancelGyroViewTransition,clearSelection,cycleCCD,cycleLens,cycleOcular,cycleTelescope,getViewAnchorState,setViewAnchorProbe,"
-		"deleteBookmark,deleteRecording,downloadStarCatalog,cancelStarCatalogDownload,removeStarCatalog,dragView,endPinch,exportConfig,getAboutInfo,"
+		"deleteRecording,downloadStarCatalog,cancelStarCatalogDownload,removeStarCatalog,dragView,endPinch,exportConfig,getAboutInfo,"
 		"getAbsoluteStarScale,getActionState,getAlmanac,getAltAzCurve,getAngleMeasure,getAnnualElevation,getAppState,"
 		"getARCapabilities,getARState,"
 		"getAppVersion,getAstroCalcContext,getAtmosphereBrightness,getAtmosphereFlags,getAtmosphereIntensity,getAtmosphereParams,"
-		"getAutoMoveDuration,getAutoZoom,getAutoZoomResets,getBasicInfo,getBookmarks,getCatalogHealth,getCelestialPositions,getConfigString,"
+		"getAutoMoveDuration,getAutoZoom,getAutoZoomResets,getBasicInfo,getCatalogHealth,getCelestialPositions,getConfigString,"
 		"getConstellationArtStatus,getConstellationFlags,getConstellationForPosition,getConstellationInfo,getConstellationList,getCurrentViewInfo,"
 		"getDSOCounts,getDateFormat,getDateTimeLocal,getDeepSkyImageStatus,getDeltaT,getDeltaTAlgorithmDescription,getNebulaTextureStatus,"
 		"getDistanceInfo,getDitheringMode,getDsoLabels,getEclipses,getEphemeris,getFOV,getFPS,getFieldOfView,"
@@ -36,7 +36,8 @@ inline QStringList names()
 		"getSkyCultures,getSolarElongation,getSolarSystemFlags,getStarCatalogStatus,getStarCatalogs,getStarCount,"
 		"getStarCountFull,getStarFlags,getStarScale,getState,getSurveyState,getSpectralDatasets,listSpectralDatasets,getSpectralState,getTimeFormat,getTimeInfo,getTimeNavigationTarget,getTonightEvents,"
 		"getTracking,getTrailDisplaySettings,getVMagnitude,getVideoRecordingState,getViewCenterCoordinates,getViewDirection,getViewportOffset,getNavigationSettings,getKeyboardShortcuts,getInformationSettings,getTimeSettings,getEphemerisSettings,getVividRenderingState,getCometAnalyticalTail,"
-		"getViewportSize,getUiLayout,getWutTargets,gotoBookmark,gotoNebulaTexture,gotoRADec,gyroDiagnostic,importCollaborationSession,importConfig,importNebulaTexture,importScript,readScript,saveScript,deleteScript,importStarCatalog,listMatchingObjects,listNebulaTextures,listObjects,"
+		"getViewportSize,getUiLayout,getWutTargets,gotoNebulaTexture,gotoRADec,gyroDiagnostic,importCollaborationSession,importConfig,importNebulaTexture,importScript,readScript,saveScript,deleteScript,importStarCatalog,listMatchingObjects,listNebulaTextures,listObjects,"
+		"getObservingPlannerState,observingPlannerSelftest,getObservationPlans,createObservationPlan,updateObservationPlan,deleteObservationPlan,setActiveObservationPlan,addPlanTarget,removePlanTarget,updatePlanTarget,getObservationLists,createObservationList,renameObservationList,deleteObservationList,getObservationEntries,appendObservationEntry,updateObservationEntry,deleteObservationEntry,getTargetObservationHistory,importObservations,exportObservationList,migrateLegacyObservingRecords,replayObservation,clearReplayObservation,getReplayObservationState,"
 		"listRecordings,loadPlugin,loadRecording,moveToAltAz,moveToSelected,moveToSelectedAt,panBy,pauseScript,playScript,"
 		"pointAtSky,pointAtSkyStop,refreshNebulaTextures,reloadSkyCulture,removeNebulaTexture,resetAngleMeasure,retryDeepSkyImages,resumeScript,saveRecording,saveScreenShot,captureObservingHero,searchObject,"
 		"selectAt,probeSelectAt,getObjectScreenPosition,getTouchPickRadius,setTouchPickRadius,setPointerPosition,selftestActions,setAbsoluteStarScale,setActionChecked,setActionStates,setApplicationForeground,setRemoteControl,getRemoteControlState,"
@@ -79,6 +80,7 @@ inline bool isRestricted(const QString& name)
 {
 	if (name == "remindCalendarEvent" || name == "setHapticEnabled" || name == "playHapticFeedback" ||
 		name == "setNotificationSubscription" || name == "setNotificationQuietHours") return true;
+	if (name == "importObservations" || name == "migrateLegacyObservingRecords") return true;
 	return name == "setConfigString" || name == "importConfig" || name == "importScript" || name == "importStarCatalog" || name == "exportConfig" || name == "applyCollaborationSession" || name == "importCollaborationSession" ||
 		name == "downloadStarCatalog" || name == "removeStarCatalog" || name == "loadPlugin" || name == "unloadPlugin" || name == "setPluginLoadAtStartup" ||
 		name.startsWith("telescope") || name == "setTelescopeLivePosition" || name == "startVideoRecording" || name == "stopVideoRecording" ||
@@ -151,6 +153,36 @@ inline QJsonObject item(const QString& name)
 	{
 		value["description"] = QStringLiteral("按记录时刻离屏渲染目标天区为 PNG（观测列表分享主图）。JSON: name/raHours/decDegrees/jd/marginPercent/width/height/satellite；行星按含环角径加留白取景，卫星使用宽视野并保留轨道线；渲染后恢复时间、视角、FOV 与显示开关。");
 		value["examplePayload"] = R"({"name":"Pleiades","jd":2461045.123,"marginPercent":80,"width":1080,"height":1920,"satellite":false})";
+	}
+	else if (name == "getObservingPlannerState")
+	{
+		value["description"] = QStringLiteral("读取观测计划、活动计划目标（含跨全部观测列表推导的已观测次数/最近时间/地点/星等摘要）、观测记录列表与活动列表条目快照。");
+	}
+	else if (name == "appendObservationEntry")
+	{
+		value["description"] = QStringLiteral("记录一次观测：C++ 采集当前 UTC JD、StelLocation 行、J2000 坐标、星等、FOV 与地景；JSON 可覆盖 listId/target/magnitude/notes/jd/timeMode，addToPlan 默认 true。重复目标保留为独立条目。");
+		value["examplePayload"] = R"({"listId":"","target":{"designation":"M 42","name":"Great Orion Nebula","type":"Nebula"},"notes":"","addToPlan":true})";
+	}
+	else if (name == "replayObservation")
+	{
+		value["description"] = QStringLiteral("复现一次观测：恢复记录的地点行/UTC JD/FOV/地景并居中目标；带 TLE 的人造卫星安装临时回放卫星，按记录 TLE 绘制该时刻与前后轨道且不写入卫星目录。JSON: jd/locationLine/landscapeID/fov/target{designation,name,nameI18n,type,objtype,ra,dec}/tle{line1,line2}。");
+		value["examplePayload"] = R"replay({"jd":2461386.2,"locationLine":"Beijing\tBeijing\tEastern Asia\tX\t18960\t39.904202N\t116.407402E\t43\t0.0066\tAsia/Shanghai\tEarth\t","fov":1.2,"target":{"designation":"ISS (ZARYA)","name":"ISS (ZARYA)","type":"Artificial","ra":"12h28m29s","dec":"+07d34m00s"},"tle":{"line1":"1 25544U ...","line2":"2 25544 ..."}})replay";
+	}
+	else if (name == "clearReplayObservation")
+	{
+		value["description"] = QStringLiteral("清除 replayObservation 注入的临时回放卫星；不写入卫星目录、不影响实时卫星列表。");
+	}
+	else if (name == "getReplayObservationState")
+	{
+		value["description"] = QStringLiteral("查询临时回放卫星是否仍有效；回包 {ok, active, name?}。时间恢复/跳转或观测地点改变后原生自动清理，ArkUI 用它隐藏“复现中”退出条。");
+	}
+	else if (name == "importObservations" || name == "exportObservationList")
+	{
+		value["description"] = QStringLiteral("导入 .sol/.ol/旧 JSON（strategy=append|replace|copy，mode=logs|plan）或导出当前 .sol/全部 .ol；只处理 JSON 内容，文件选择与保存路径由 ArkTS 端口负责。");
+	}
+	else if (name == "migrateLegacyObservingRecords")
+	{
+		value["description"] = QStringLiteral("把旧 OHOS Preferences observingList 负载迁移为默认观测计划目标与「历史观测记录」条目；迁移前写备份，成功后记录版本。");
 	}
 	else if (name == "searchObject") value["examplePayload"] = "M31";
 	else if (name == "setFOV" || name == "setFieldOfView") value["examplePayload"] = "45";

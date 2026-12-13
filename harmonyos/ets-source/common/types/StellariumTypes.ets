@@ -433,6 +433,8 @@ export interface StellariumBridgeResponse {
   englishName?: string
   catalogId?: string
   type?: string
+  // getObjectInfo：Stellarium 对象类（Star/Nebula/Planet…），与本地化 type 区分。
+  objectClass?: string
   // convertCoords：当年/时角 → J2000 的换算结果。
   raJ2000Hours?: number
   decJ2000Degrees?: number
@@ -465,6 +467,15 @@ export interface StellariumBridgeResponse {
   height?: number
   fovDegrees?: number
   objectFound?: boolean
+  // replayObservation：是否成功安装临时回放卫星 / 记录是否带 TLE / 是否已居中。
+  satelliteOrbit?: boolean
+  hasTle?: boolean
+  centered?: boolean
+  // getReplayObservationState：临时回放卫星是否仍有效。
+  active?: boolean
+  // getSelectedObjectInfo details：选中卫星的原始 69 字符 TLE（不是展示文本）。
+  rawTleLine1?: string
+  rawTleLine2?: string
   timeRate?: number
   scale?: number
   value?: string
@@ -1174,7 +1185,10 @@ export interface TonightEvents {
 export interface WutTarget {
   name?: string
   englishName?: string
+  // type 为本地化类型描述；objectType 为 Stellarium 引擎对象类（Planet/Star/Nebula…），
+  // 观测计划 targetKey 与 .sol 记录统一使用后者。
   type?: string
+  objectType?: string
   jd?: number
   altitude?: number
   azimuth?: number
@@ -1451,42 +1465,211 @@ export interface ObservingTargetRecord {
   heroImagePath: string
 }
 
-// 加入已知目标时可一并写入的元数据快照；拿不到的字段保留安全哨兵。
-export interface ObservingTargetMeta {
+// ---- 观测计划 / 观测记录（ObservingPlanner 插件）----
+// 与 C++ 命令面 JSON 对齐；计划目标是唯一目标，观测条目可重复。
+export interface ObservationPlanTargetSummary {
+  observed: boolean
+  observationCount: number
+  latestJd: number
+  latestLocationLine: string
+  latestMagnitude: string
+  latestNotes: string
+  latestEntryId: string
+  latestListId: string
+  latestListName: string
+}
+
+export interface ObservationPlanTarget {
+  targetKey: string
+  designation: string
+  name: string
+  nameI18n: string
+  type: string
+  objtype: string
+  catalogId: string
+  magnitude: number
+  constellation: string
+  raHours: number
+  decDegrees: number
+  hasManualCoords: boolean
+  priority: string
+  plannedDate: string
+  notes: string
+  addedAt: number
+  summary?: ObservationPlanTargetSummary
+}
+
+export interface ObservationPlan {
+  id: string
+  name: string
+  description: string
+  creationDate: string
+  lastEdit: string
+  targets: ObservationPlanTarget[]
+}
+
+export interface ObservationLogEntry {
+  entryId: string
+  designation: string
+  name: string
+  nameI18n: string
+  type: string
+  objtype: string
+  ra: string
+  dec: string
+  magnitude: string
+  constellation: string
+  jd: number
+  location: string
+  landscapeID: string
+  fov: number
+  isVisibleMarker: boolean
+  notes: string
+  timeMode: string
+  observedJd: number
+  observedAt: number
+  locationName: string
+  planet: string
+  timeZone: string
+  // C++ 按 location 的 IANA 时区换算；system_default/LMST/LTST 等无法解析时为空，
+  // UI 再回退设备时区显示。
+  localTime: string
+  // 记录时刻的人造卫星 TLE（ohos.tle 扩展）；两行必须同时存在。
+  tleLine1?: string
+  tleLine2?: string
+}
+
+// 计划目标输入：已有目标可只传 targetKey；新目标至少给 designation/name。
+export interface ObservationPlanTargetInput {
+  targetKey?: string
+  designation?: string
+  name?: string
+  nameI18n?: string
+  type?: string
+  objtype?: string
   catalogId?: string
-  objectType?: string
-  objectTypeI18n?: string
   magnitude?: number
   constellation?: string
+  raHours?: number
+  decDegrees?: number
+  hasManualCoords?: boolean
+  priority?: string
+  plannedDate?: string
+  notes?: string
 }
 
-// Preferences / AppStorage 的观测列表负载（version 1）。
-export interface ObservingListPayload {
-  version: number
-  records: ObservingTargetRecord[]
-  heroKey: string
+// 记录一次观测的输入；引擎采集字段（jd/location/坐标/FOV/地景）缺省由 C++ 采集。
+export interface ObservationRecordInput {
+  listId?: string
+  target?: ObservationPlanTargetInput
+  magnitude?: string
+  notes?: string
+  jd?: number
+  timeMode?: string
+  addToPlan?: boolean
+  isVisibleMarker?: boolean
 }
 
-// 自定义目标表单 / CLI 的提交载荷。mode ∈ j2000|date|hourangle；
-// overrideKey 非空时把换算后的 J2000 坐标写回该已知目标（记录实际坐标）。
-export interface ObservingCustomTargetInput {
+export interface ObservationLogList {
+  id: string
   name: string
-  raText: string
-  decText: string
-  mode: string
-  notes: string
-  centerAfter: boolean
-  overrideKey: string
+  description: string
+  creationDate: string
+  lastEdit: string
+  sorting: string
+  entryCount: number
+  entries?: ObservationLogEntry[]
 }
 
-// 观测记录导出/分享时的一次性地点快照（§7）：source ∈ gps|map|named；
-// name 为引擎/城市名，countyName 仅 GPS 来源的县一级行政区名。
-export interface ObservingLocationSnapshot {
-  source: string
-  name: string
-  countyName: string
-  latitude: number
-  longitude: number
-  altitude: number
-  planet: string
+export interface ObservationPlansResponse extends StellariumBridgeResponse {
+  activePlanId?: string
+  plans?: ObservationPlan[]
+  plan?: ObservationPlan
+}
+
+export interface ObservationPlannerStateResponse extends StellariumBridgeResponse {
+  activePlanId?: string
+  plans?: ObservationPlan[]
+  defaultListId?: string
+  lists?: ObservationLogList[]
+  activeList?: ObservationLogList
+  entryCount?: number
+}
+
+export interface ObservationListsResponse extends StellariumBridgeResponse {
+  defaultListId?: string
+  lists?: ObservationLogList[]
+  list?: ObservationLogList
+}
+
+export interface ObservationEntriesResponse extends StellariumBridgeResponse {
+  list?: ObservationLogList
+}
+
+export interface ObservationEntryResponse extends StellariumBridgeResponse {
+  listId?: string
+  entry?: ObservationLogEntry
+  summary?: ObservationPlanTargetSummary
+  planTargetAdded?: boolean
+  warning?: string
+}
+
+// 打开记录页即创建的草稿条目；取消时由控制器删除并回滚自动加入的计划目标。
+export interface ObservationRecordDraft {
+  listId: string
+  entry: ObservationLogEntry
+  targetKey: string
+  planTargetAdded: boolean
+}
+
+// 宿主 → 观测页的记录请求：表单直接消费 C++ 在打开时采集的条目快照。
+export interface ObservationRecordRequestPayload {
+  nonce?: string
+  tab?: string
+  listId?: string
+  entry?: ObservationLogEntry
+}
+
+// 宿主 → 观测页的编辑请求：带所属列表，供编辑表单显示固定列表名。
+export interface ObservationEditRequestPayload {
+  entry?: ObservationLogEntry
+  listId?: string
+}
+
+export interface ObservationHistoryEntry extends ObservationLogEntry {
+  listId: string
+  listName: string
+}
+
+export interface ObservationHistoryResponse extends StellariumBridgeResponse {
+  targetKey?: string
+  count?: number
+  history?: ObservationHistoryEntry[]
+  summary?: ObservationPlanTargetSummary
+}
+
+export interface ObservationExportResponse extends StellariumBridgeResponse {
+  format?: string
+  fileName?: string
+  content?: string
+}
+
+export interface ObservationImportResponse extends StellariumBridgeResponse {
+  mode?: string
+  strategy?: string
+  importedLists?: number
+  importedEntries?: number
+  importedDefault?: string
+  planTargetsAdded?: number
+  planTargetsSkipped?: number
+  conflicts?: Record<string, string>[]
+}
+
+export interface ObservationMigrationResponse extends StellariumBridgeResponse {
+  migrated?: boolean
+  planTargetsAdded?: number
+  entriesAdded?: number
+  historyListId?: string
+  backupPath?: string
+  reason?: string
 }

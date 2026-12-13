@@ -36,6 +36,7 @@ interface PersistedLayerPreset {
 interface PersistedLayerPresetDocument {
   version: number
   defaultVividMigration?: number
+  dsoBackgroundMigration?: number
   selectedId: string
   selectedDirty: boolean
   presets: Array<PersistedLayerPreset>
@@ -44,12 +45,14 @@ interface PersistedLayerPresetDocument {
 // 升级一次性默认切换版本号：所有新安装与从旧版本升级的用户首次进入均自动切换到「绚丽星空」（含星座自动连线），
 // 之后用户的任何手动切预设/微调均永久保留、不再覆盖。
 const CURRENT_VIVID_DEFAULT_MIGRATION: number = 1
+// 一次性默认修正：所有内置预设统一打开深空背景图（DSO textures）。
+const CURRENT_DSO_BACKGROUND_MIGRATION: number = 1
 
 const ALL_ACTION_IDS: string[] = MARKING_LAYER_ACTION_IDS.concat(CONTENT_LAYER_ACTION_IDS)
 
 const CLEAN_ACTIONS: string[] = [
-  'actionShow_Stars', 'actionShow_Planets', 'actionShow_Nebulas', 'actionShow_MilkyWay',
-  'actionShow_Atmosphere', 'actionShow_Ground'
+  'actionShow_Stars', 'actionShow_Planets', 'actionShow_Nebulas', 'actionShow_DSO_Textures',
+  'actionShow_MilkyWay', 'actionShow_Atmosphere', 'actionShow_Ground'
 ]
 
 // 观测辅助：保留定位/构图辅助线，但不启用视场中心标记（用户要求；避免中心准星干扰读星）。
@@ -71,14 +74,14 @@ const PHOTO_ACTIONS: string[] = [
 ]
 
 const STUDY_ACTIONS: string[] = [
-  'actionShow_Stars', 'actionShow_Planets', 'actionShow_Nebulas', 'actionShow_MilkyWay',
-  'actionShow_Constellation_Lines', 'actionShow_Constellation_Labels'
+  'actionShow_Stars', 'actionShow_Planets', 'actionShow_Nebulas', 'actionShow_DSO_Textures',
+  'actionShow_MilkyWay', 'actionShow_Constellation_Lines', 'actionShow_Constellation_Labels'
 ]
 
 const VIVID_ACTIONS: string[] = [
-  'actionShow_Stars', 'actionShow_Planets', 'actionShow_Nebulas', 'actionShow_MilkyWay',
-  'actionShow_Atmosphere', 'actionShow_MistHorizon', 'actionShow_Constellation_Art',
-  'actionShow_Constellation_Lines', 'actionShow_Constellation_Labels'
+  'actionShow_Stars', 'actionShow_Planets', 'actionShow_Nebulas', 'actionShow_DSO_Textures',
+  'actionShow_MilkyWay', 'actionShow_Atmosphere', 'actionShow_MistHorizon',
+  'actionShow_Constellation_Art', 'actionShow_Constellation_Lines', 'actionShow_Constellation_Labels'
 ]
 
 function emptyActions(): Record<string, boolean> {
@@ -496,6 +499,8 @@ export class LayerPresetStore {
   detailsId: string = ''
   detailsItems: Array<LayerPresetDiffItem> = []
   detailsVersion: number = 0
+  // 预设定义/选中态变更版本：UI 的 ForEach key 纳入它，保存后无需再展开详情即可刷新星号。
+  revision: number = 0
   detailsLoading: boolean = false
   busy: boolean = false
   loaded: boolean = false
@@ -504,6 +509,7 @@ export class LayerPresetStore {
   private hooks: LayerPresetHostHooks | null = null
   private detailsRequestSerial: number = 0
   private defaultVividMigration: number = 0
+  private dsoBackgroundMigration: number = 0
   private pendingDefaultApplyId: string = ''
   private storageReady: boolean = false
 
@@ -570,6 +576,7 @@ export class LayerPresetStore {
     this.defaultVividMigration = CURRENT_VIVID_DEFAULT_MIGRATION
     this.detailsId = ''
     this.setDetails([])
+    this.bumpRevision()
     this.persist()
   }
 
@@ -581,12 +588,14 @@ export class LayerPresetStore {
     this.selectedDirty = false
     this.pendingDefaultApplyId = ''
     this.defaultVividMigration = CURRENT_VIVID_DEFAULT_MIGRATION
+    this.bumpRevision()
     this.busy = true
     this.applying = true
     hooks.applySnapshot(cloneSnapshot(preset.snapshot), (): void => {
       this.applying = false
       this.busy = false
       this.selectedDirty = false
+      this.bumpRevision()
       this.persist()
       if (this.detailsId === id) this.refreshDetails()
       hooks.refreshState()
@@ -600,6 +609,7 @@ export class LayerPresetStore {
     if (this.applying || this.busy || this.selectedId.length === 0) return
     if (!this.selectedDirty) {
       this.selectedDirty = true
+      this.bumpRevision()
       this.persist()
       // 详情已打开时立即刷新为“当前场景与预设的差异”，避免星号出现但列表仍为空。
       if (this.detailsId === this.selectedId) this.refreshDetails()
@@ -620,6 +630,7 @@ export class LayerPresetStore {
         enabled: item.enabled, snapshot: item.snapshot, factory: item.factory
       }
     })
+    this.bumpRevision()
     this.persist()
   }
 
@@ -637,6 +648,7 @@ export class LayerPresetStore {
         item.id === preset.id ? this.withSnapshot(item, next) : item)
       this.busy = false
       this.selectedDirty = false
+      this.bumpRevision()
       this.persist()
       this.refreshDetails()
       hooks.flashHint(I18n.t('preset_saved_current'))
@@ -668,6 +680,7 @@ export class LayerPresetStore {
     this.presets = this.presets.concat([custom])
     this.selectedId = id
     this.selectedDirty = false
+    this.bumpRevision()
     this.persist()
     hooks.flashHint(I18n.t('preset_saved_custom'))
   }
@@ -684,6 +697,7 @@ export class LayerPresetStore {
     const moved = next.splice(from, 1)[0]
     next.splice(to, 0, moved)
     this.presets = next
+    this.bumpRevision()
     this.persist()
   }
 
@@ -701,6 +715,7 @@ export class LayerPresetStore {
       this.detailsId = ''
       this.setDetails([])
     }
+    this.bumpRevision()
     this.persist()
   }
 
@@ -717,6 +732,7 @@ export class LayerPresetStore {
       this.detailsId = ''
       this.setDetails([])
     }
+    this.bumpRevision()
     this.persist()
   }
 
@@ -739,6 +755,7 @@ export class LayerPresetStore {
       item.id === preset.id ? this.withSnapshot(item, restored) : item)
     if (this.selectedId !== preset.id) {
       // 还原未被选中的预设只更新其定义，不改变当前星空画面。
+      this.bumpRevision()
       this.persist()
       this.refreshDetails()
       hooks.flashHint(I18n.t('preset_restored'))
@@ -750,6 +767,7 @@ export class LayerPresetStore {
     hooks.applySnapshot(cloneSnapshot(restored), (): void => {
       this.applying = false
       this.busy = false
+      this.bumpRevision()
       this.persist()
       this.refreshDetails()
       hooks.refreshState()
@@ -807,6 +825,10 @@ export class LayerPresetStore {
     this.detailsVersion++
   }
 
+  private bumpRevision(): void {
+    this.revision++
+  }
+
   private withSnapshot(preset: LayerPresetDefinition, snapshot: LayerPresetSnapshot): LayerPresetDefinition {
     return {
       id: preset.id, kind: preset.kind, nameKey: preset.nameKey, customName: preset.customName,
@@ -839,11 +861,32 @@ export class LayerPresetStore {
     const document: PersistedLayerPresetDocument = {
       version: 1,
       defaultVividMigration: this.defaultVividMigration,
+      dsoBackgroundMigration: this.dsoBackgroundMigration,
       selectedId: this.selectedId,
       selectedDirty: this.selectedDirty,
       presets: savedPresets
     }
     hooks.persistPresetJson(JSON.stringify(document))
+  }
+
+  // 一次性把内置预设的深空背景图打开；只改内置定义，尊重自定义预设。
+  private applyDsoBackgroundDefault(): void {
+    if (this.dsoBackgroundMigration >= CURRENT_DSO_BACKGROUND_MIGRATION) return
+    this.presets = this.presets.map((preset: LayerPresetDefinition): LayerPresetDefinition => {
+      if (preset.kind !== 'builtin') return preset
+      const snapshot = cloneSnapshot(preset.snapshot)
+      snapshot.actions['actionShow_DSO_Textures'] = true
+      let factory = preset.factory
+      if (factory !== undefined) {
+        factory = cloneSnapshot(factory)
+        factory.actions['actionShow_DSO_Textures'] = true
+      }
+      return {
+        id: preset.id, kind: preset.kind, nameKey: preset.nameKey, customName: preset.customName,
+        enabled: preset.enabled, snapshot: snapshot, factory: factory
+      }
+    })
+    this.dsoBackgroundMigration = CURRENT_DSO_BACKGROUND_MIGRATION
   }
 
   private activateDefaultVividUpgrade(): void {
@@ -859,6 +902,7 @@ export class LayerPresetStore {
     if (json.length === 0) {
       this.presets = factoryDefinitions()
       this.defaultVividMigration = 0
+      this.dsoBackgroundMigration = CURRENT_DSO_BACKGROUND_MIGRATION
       this.activateDefaultVividUpgrade()
       return
     }
@@ -868,6 +912,7 @@ export class LayerPresetStore {
       if (rawPresets === undefined) {
         this.presets = factoryDefinitions()
         this.defaultVividMigration = 0
+        this.dsoBackgroundMigration = CURRENT_DSO_BACKGROUND_MIGRATION
         this.activateDefaultVividUpgrade()
         return
       }
@@ -934,6 +979,8 @@ export class LayerPresetStore {
         }
       }
       this.presets = merged
+      this.dsoBackgroundMigration = readNumber(parsed, 'dsoBackgroundMigration', 0)
+      this.applyDsoBackgroundDefault()
       this.defaultVividMigration = readNumber(parsed, 'defaultVividMigration', 0)
       if (this.defaultVividMigration < CURRENT_VIVID_DEFAULT_MIGRATION) {
         this.activateDefaultVividUpgrade()
@@ -946,9 +993,11 @@ export class LayerPresetStore {
       }
       this.detailsId = ''
       this.setDetails([])
+      this.bumpRevision()
     } catch (error) {
       this.presets = factoryDefinitions()
       this.defaultVividMigration = 0
+      this.dsoBackgroundMigration = CURRENT_DSO_BACKGROUND_MIGRATION
       this.activateDefaultVividUpgrade()
     }
   }

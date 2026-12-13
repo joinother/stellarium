@@ -444,24 +444,6 @@ export interface SkyUiObstacle {
   bottom: number
 }
 
-// 书签（C++ 桥 addBookmark / getBookmarks / deleteBookmark / gotoBookmark）
-export interface BookmarkItem {
-  id: string
-  name: string
-  fov: number
-  object: string
-}
-export interface BookmarkRaw {
-  id?: string
-  name?: string
-  fov?: number
-  object?: string
-}
-export interface BookmarksResponse extends StellariumBridgeResponse {
-  items?: BookmarkRaw[]
-  count?: number
-}
-
 // 观测点持久化记录（LOCATION_STORE）：让 GPS / 选点后的位置跨重启保留，不再回退默认北京。
 export interface ObserverLocationRecord {
   name: string
@@ -476,7 +458,6 @@ export interface ObserverLocationRecord {
   detail?: string
 }
 
-export const BOOKMARK_STORE: string = 'stellarium_bookmarks'
 export const SEARCH_HISTORY_STORE: string = 'stellarium_search_history'
 export const OBSERVING_STORE: string = 'stellarium_observing_list'
 export const LOCATION_STORE: string = 'stellarium_observer_location'

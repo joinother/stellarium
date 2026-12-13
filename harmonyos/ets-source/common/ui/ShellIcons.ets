@@ -7,7 +7,6 @@ export function getIcon(icon: string, isActive: boolean): Resource {
     'info': $r('app.media.ic_info'),
     'settings': $r('app.media.ic_settings'),
     'catalogs': $r('app.media.ic_download'),
-    'bookmarks': $r('app.media.ic_bookmark'),
     'telescope': $r('app.media.ic_telescope'),
     'oculars': $r('app.media.ic_oculars'),
     'angle': $r('app.media.ic_tune'),

@@ -49,7 +49,6 @@ export function moreActions(): ShellAction[] {
 export function observingHubActions(): ShellAction[] {
   return [
     { label: I18n.t('more_observe_list'), icon: 'observe', panel: 'observing' },
-    { label: I18n.t('panel_bookmarks'), icon: 'bookmarks', panel: 'bookmarks' },
     { label: I18n.t('panel_oculars'), icon: 'oculars', panel: 'oculars' },
     { label: I18n.t('p_mosaic_camera'), icon: 'projection', panel: 'mosaicCamera' },
     { label: I18n.t('panel_angle_measure'), icon: 'angle', panel: 'angleMeasure' },

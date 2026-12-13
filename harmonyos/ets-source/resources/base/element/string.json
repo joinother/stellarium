@@ -1533,10 +1533,6 @@
       "value": "星表下载"
     },
     {
-      "name": "p_bookmarks",
-      "value": "书签"
-    },
-    {
       "name": "p_oculars",
       "value": "望远镜"
     },
@@ -1989,24 +1985,8 @@
       "value": "加载中…"
     },
     {
-      "name": "c_loading_bookmarks",
-      "value": "正在加载书签…"
-    },
-    {
       "name": "c_loading_catalogs",
       "value": "正在获取星表列表…"
-    },
-    {
-      "name": "c_bookmark_name_hint",
-      "value": "书签名称（可空）"
-    },
-    {
-      "name": "c_no_bookmarks",
-      "value": "还没有书签"
-    },
-    {
-      "name": "c_save_view_hint",
-      "value": "调整好视角后点「保存当前视图」"
     },
     {
       "name": "c_installed",
@@ -2151,14 +2131,6 @@
     {
       "name": "m_video_frames_desc",
       "value": "基础版系统不含视频编码器，这里用「定时截图」代替：按设定的帧率连续抓取星图画面，存成 frame_00001.jpg 等一连串图片，放在本机 videos/ 目录下。你可以用第三方工具（如 ffmpeg）把这些图片合成真正的视频。"
-    },
-    {
-      "name": "m_no_bookmarks",
-      "value": "还没有书签"
-    },
-    {
-      "name": "m_save_view_hint",
-      "value": "调整好视角后点「保存当前视图」"
     },
     {
       "name": "m_no_catalogs",

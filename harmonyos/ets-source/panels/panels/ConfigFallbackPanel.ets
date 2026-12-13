@@ -6,8 +6,6 @@ import { GyroStore } from '../../state/GyroStore'
 import { LayerStore } from '../../state/LayerStore'
 import { NightModeStore } from '../../state/NightModeStore'
 import { TelescopeStore } from '../../state/TelescopeStore'
-import { ObservingListStore } from '../../state/ObservingListStore'
-import { ObservingTargetRecord } from '../../pages/StellariumTypes'
 import { SkyCultureViewStore } from '../../state/SkyCultureViewStore'
 import { ViewSettingsStore } from '../../state/ViewSettingsStore'
 import { UI_RADIUS_CONTROL, UI_RADIUS_PILL } from '../../common/ui/UiTokens'
@@ -20,25 +18,20 @@ import { sensZh } from '../../common/derive/labels'
 // setPanel() 把 config / pluginManager 归一为 settings 后，正常导航不会走到这里，
 // 仅当 CLI 用未知面板名打开时才可能渲染。
 //
-// 消费 gyro / layer / nightMode / telescope / observingList / skyCultureView / viewSettings
-// 七个 store（@ObjectLink）与标量、主题色 @Prop；宿主私有动作经回调注入。
+// 消费 gyro / layer / nightMode / telescope / skyCultureView / viewSettings
+// 六个 store（@ObjectLink）与标量、主题色 @Prop；宿主私有动作经回调注入。
 @Component
 export struct ConfigFallbackPanel {
   @ObjectLink gyroStore: GyroStore
   @ObjectLink layerStore: LayerStore
   @ObjectLink nightModeStore: NightModeStore
   @ObjectLink telescopeStore: TelescopeStore
-  @ObjectLink observingListStore: ObservingListStore
   @ObjectLink skyCultureViewStore: SkyCultureViewStore
   @ObjectLink viewSettingsStore: ViewSettingsStore
   @Prop isExpandedLayout: boolean
   @Prop fovText: string
   @Prop selectedLanguage: string
   @State private c: ThemeSlots = DEFAULT_SLOTS
-  observingDisplayName: (name: string) => string = (name: string) => name
-  selectObservingTarget: (name: string) => void = () => {}
-  removeObservingTarget: (name: string) => void = () => {}
-  clearObservingList: () => void = () => {}
   setLegacyDistanceUnit: (useMetric: boolean) => void = () => {}
   handleChip: (id: string) => void = () => {}
   toggleGyroscope: (enabled: boolean) => void = () => {}
@@ -89,41 +82,6 @@ export struct ConfigFallbackPanel {
       }
         .height(40)
         .width('100%')
-      if (this.observingListStore.records.length > 0) {
-        Row() {
-          Text(I18n.t('i0022') + ' (' + this.observingListStore.records.length + ')')
-            .fontSize(12).fontColor(this.c.sub)
-          Text('').layoutWeight(1)
-          Button(I18n.t('i0301'))
-            .fontSize(11).fontColor(this.c.errorText).backgroundColor(this.c.errorBg)
-            .borderRadius(UI_RADIUS_PILL).height(26).padding({ left: 10, right: 10 })
-            .onClick(() => {
-              this.clearObservingList()
-            })
-        }
-        .height(34).width("100%").padding({ left: 10, right: 10 }).backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).margin({ bottom: 4 })
-        Scroll() {
-          Row({ space: 6 }) {
-            ForEach(this.observingListStore.records, (record: ObservingTargetRecord) => {
-              Row({ space: 4 }) {
-                Text(record.displayName.length > 0 ? record.displayName : this.observingDisplayName(record.englishName.length > 0 ? record.englishName : record.key))
-                  .fontSize(11).fontColor(this.c.text)
-                Text('x')
-                  .fontSize(10).fontColor(this.c.sub)
-                  .onClick(() => {
-                    this.removeObservingTarget(record.key)
-                  })
-              }
-              .padding({ left: 10, right: 6, top: 3, bottom: 3 })
-              .backgroundColor(this.c.softStrong)
-              .borderRadius(UI_RADIUS_CONTROL)
-              .onClick(() => {
-                this.selectObservingTarget(record.englishName.length > 0 ? record.englishName : record.key)
-              })
-            }, (record: ObservingTargetRecord) => record.key)
-          }.padding({ left: 4, right: 4 })
-        }.width("100%").height(32).scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
-      }
       InfoRow({ label: I18n.t('i0062'), value: I18n.t('s0706') })
       Row()
         .width('100%').height(0.5)

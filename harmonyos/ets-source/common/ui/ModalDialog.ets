@@ -71,6 +71,40 @@ export class ModalCardModifier implements AttributeModifier<ColumnAttribute> {
   }
 }
 
+// 半模态（bindSheet）内使用的卡片修饰：sheet 自身提供背景与圆角，
+// 内容只需铺满可用区域并保留内边距，避免出现“卡片里再套卡片”。
+// 手机上卡片不必铺满整屏：限制高度让按钮上移，剩余区域由 sheet 背景承接。
+export class ModalSheetModifier implements AttributeModifier<ColumnAttribute> {
+  padding: number = MODAL_CARD_PADDING
+  contentHeight: string = ''
+  bottomPadding: number = -1
+
+  constructor(padding: number, contentHeight: string = '', bottomPadding: number = -1) {
+    this.padding = padding
+    this.contentHeight = contentHeight
+    this.bottomPadding = bottomPadding
+  }
+
+  applyNormalAttribute(instance: ColumnAttribute): void {
+    instance.width('100%')
+    instance.height(this.contentHeight.length > 0 ? this.contentHeight : '100%')
+    if (this.bottomPadding >= 0) {
+      instance.padding({ top: this.padding, left: this.padding, right: this.padding, bottom: this.bottomPadding })
+    } else {
+      instance.padding(this.padding)
+    }
+  }
+}
+
+// 记录/编辑表单：普通弹窗与半模态共用同一组件，由派生函数选择卡片修饰。
+export function modalFormModifier(sheetMode: boolean, isNight: boolean,
+  borderColor: ResourceColor, sheetContentHeight: string = '',
+  sheetBottomPadding: number = -1): AttributeModifier<ColumnAttribute> {
+  if (sheetMode) return new ModalSheetModifier(MODAL_CARD_PADDING, sheetContentHeight, sheetBottomPadding)
+  return new ModalCardModifier(isNight, MODAL_WIDTH_FORM, MODAL_CARD_PADDING, MODAL_MAX_WIDTH,
+    MODAL_HEIGHT_FORM, borderColor)
+}
+
 @Component
 export struct ModalScrim {
   onDismiss: () => void = () => {}
@@ -91,6 +125,8 @@ export struct ModalDialogHeader {
   @Prop subtitle: string = ''
   @Prop showClose: boolean = true
   @Prop busy: boolean = false
+  // 观测记录/编辑等“面板级”表单：标题字号与面板标题一致（18/13）。
+  @Prop panelStyle: boolean = false
   @State private c: ThemeSlots = DEFAULT_SLOTS
   onClose: () => void = () => {}
 
@@ -100,16 +136,16 @@ export struct ModalDialogHeader {
 
   build() {
     Row({ space: 8 }) {
-      Column({ space: 2 }) {
+      Column({ space: this.panelStyle ? 4 : 2 }) {
         Text(this.title)
-          .fontSize(panelFontSize(15, this.readableUi))
+          .fontSize(panelFontSize(this.panelStyle ? 18 : 15, this.readableUi))
           .fontColor(this.c.text)
           .fontWeight(FontWeight.Medium)
           .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         if (this.subtitle.length > 0) {
           Text(this.subtitle)
-            .fontSize(panelFontSize(11, this.readableUi))
+            .fontSize(panelFontSize(this.panelStyle ? 13 : 11, this.readableUi))
             .fontColor(this.c.sub)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })

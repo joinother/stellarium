@@ -5,7 +5,6 @@ import { OFFLINE_APPGALLERY_BUILD } from '../../pages/MainWindowModels'
 import { ObjectDetailStore } from '../../state/ObjectDetailStore'
 import { ObjectMediaStore } from '../../state/ObjectMediaStore'
 import { TelescopeStore } from '../../state/TelescopeStore'
-import { ObservingListStore } from '../../state/ObservingListStore'
 import { ObjectDataRow, DetailSectionTitle } from '../object/DetailRows'
 import { StructuredDetailRows } from '../object/StructuredDetailRows'
 import { SelectedCoordinateRows } from '../object/DetailLiveRows'
@@ -18,7 +17,8 @@ import { UI_RADIUS_CONTROL, UI_RADIUS_PILL } from '../../common/ui/UiTokens'
 
 // 天体详情面板，对应 `activePanel === 'object'`。
 //
-// 详情/媒体/望远镜/观测列表四个 store 走 @ObjectLink；`viewLock`/`speechStatus` 与渲染管线
+// 详情/媒体/望远镜三个 store 走 @ObjectLink；观测计划状态由宿主派生后以 @Prop 传入；
+// `viewLock`/`speechStatus` 与渲染管线
 // 逐帧写入的 modelRendering/modelTexturePixels 仍由宿主持有并以 @Prop 传入
 // （逐帧字段不入被观察 store）。原生桥动作与文案助手读宿主状态，均以回调返回。
 // 分支根为并列多根，故包一层 Column()（无 space，保持原间距）。
@@ -27,7 +27,7 @@ export struct ObjectPanel {
   @ObjectLink objectDetailStore: ObjectDetailStore
   @ObjectLink objectMediaStore: ObjectMediaStore
   @ObjectLink telescopeStore: TelescopeStore
-  @ObjectLink observingListStore: ObservingListStore
+  @Prop inObservingList: boolean
   @Prop fullInspectorRequested: boolean
   @Prop viewLock: boolean
   @Prop speechStatus: string
@@ -50,6 +50,7 @@ export struct ObjectPanel {
   displayValue: (key: string) => string = () => ''
   onChip: (id: string) => void = () => {}
   onToggleObserving: () => void = () => {}
+  onRecordObserving: () => void = () => {}
   onGotoReselect: () => void = () => {}
   onSpeak: () => void = () => {}
   onOpenMedia: () => void = () => {}
@@ -204,12 +205,15 @@ export struct ObjectPanel {
           ObjectDataRow({ label: I18n.t('i0255'), value: this.displayValue('selectedElongation') })
           StructuredDetailRows({ store: this.objectDetailStore, tablet: false })
         }
-        Row() {
-          Button(this.observingListStore.hasTarget(this.objectDetailStore.selectedName) ||
-            this.observingListStore.hasTarget(this.objectDetailStore.selectedEnglishName) ? I18n.t('s0739') : I18n.t('s0738'))
+        Row({ space: 8 }) {
+          Button(this.inObservingList ? I18n.t('obs_plan_remove_target') : I18n.t('obs_detail_add_plan'))
             .fontSize(13).fontColor(this.c.text).backgroundColor(this.c.softStrong)
             .borderRadius(UI_RADIUS_CONTROL).height(36).layoutWeight(1)
             .onClick(() => { this.onToggleObserving() })
+          Button(I18n.t('obs_detail_record'))
+            .fontSize(13).fontColor(this.c.onAccent).backgroundColor(this.c.accent)
+            .borderRadius(UI_RADIUS_CONTROL).height(36).layoutWeight(1)
+            .onClick(() => { this.onRecordObserving() })
         }
         .width("100%").margin({ top: 4, bottom: 4 })
         QuickChipRow({ items: [

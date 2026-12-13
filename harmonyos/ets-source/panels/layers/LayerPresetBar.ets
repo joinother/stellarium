@@ -86,6 +86,7 @@ export struct LayerPresetBar {
                 this.maybeRevealInitial()
               })
           }, (preset: LayerPresetDefinition) => preset.id + '|'
+            + this.presetStore.revision.toString() + '|'
             + (this.presetStore.selectedId === preset.id ? 'sel' : '') + '|'
             + (this.presetStore.isMarked(preset) ? 'mark' : '') + '|' + preset.customName)
         }.padding({ left: 2, right: 12 })

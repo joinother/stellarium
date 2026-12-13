@@ -31,11 +31,14 @@ export struct HarmonyShell {
   @Prop overlayTop: number
   @Prop hintTop: number
   @Prop actionHint: ResourceStr
+  @Prop replayBannerVisible: boolean = false
+  @Prop replayBannerText: string = ''
   @Prop starBrightnessHudVisible: boolean = false
   @Prop starBrightnessValue: number = 0.5
   @State c: ThemeSlots = DEFAULT_SLOTS
 
   onHandleViewCoordinateTouch: (event: TouchEvent) => void = () => {}
+  onExitReplay: () => void = () => {}
 
   onWillApplyTheme(theme: Theme): void {
     this.c = slotsFromTheme(theme)
@@ -80,6 +83,42 @@ export struct HarmonyShell {
           .transition(TransitionEffect.OPACITY.animation({ duration: 180, curve: Curve.EaseOut }))
       }
 
+      // 临时轨道回放：常驻退出条。只有这一条可点击，其他触摸继续下传。
+      if (this.replayBannerVisible) {
+        Row() {
+          Row({ space: 10 }) {
+            Text(this.replayBannerText)
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.c.text)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(I18n.t('obs_replay_exit'))
+              .id('obs-replay-exit')
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.c.onAccent)
+              .padding({ left: 10, right: 10, top: 3, bottom: 3 })
+              .backgroundColor(this.c.accent)
+              .borderRadius(UI_RADIUS_PILL)
+              .onClick(() => { this.onExitReplay() })
+          }
+            .padding({ left: 16, right: 8, top: 6, bottom: 6 })
+            .backgroundColor(this.c.hintPillBg)
+            .borderRadius(UI_RADIUS_PILL)
+            .border({ width: 0.8, color: this.c.border })
+            .shadow({ radius: 20, color: this.c.shadowSoft, offsetX: 0, offsetY: 8 })
+            .constraintSize({ maxWidth: Math.min(360, Math.max(220, this.overlayWidth - 32)) })
+            .hitTestBehavior(HitTestMode.Default)
+        }
+          .hitTestBehavior(HitTestMode.Transparent)
+          .position({ x: 0, y: this.hintTop })
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+          .zIndex(22)
+          .transition(TransitionEffect.OPACITY.animation({ duration: 180, curve: Curve.EaseOut }))
+      }
+
       // 点击反馈提示：置顶显示、不拦截触摸。
       if (this.actionHint !== '') {
         Row() {
@@ -93,7 +132,7 @@ export struct HarmonyShell {
             .shadow({ radius: 20, color: this.c.shadowSoft, offsetX: 0, offsetY: 8 })
         }
           .hitTestBehavior(HitTestMode.None)
-          .position({ x: 0, y: this.hintTop })
+          .position({ x: 0, y: this.hintTop + (this.replayBannerVisible ? 48 : 0) })
           .width('100%')
           .justifyContent(FlexAlign.Center)
           .zIndex(20)
@@ -148,7 +187,7 @@ export struct HarmonyShell {
             .shadow({ radius: 20, color: this.c.shadowSoft, offsetX: 0, offsetY: 8 })
         }
           .hitTestBehavior(HitTestMode.None)
-          .position({ x: 0, y: this.hintTop + (this.actionHint !== '' ? 44 : 0) })
+          .position({ x: 0, y: this.hintTop + (this.replayBannerVisible ? 44 : 0) + (this.actionHint !== '' ? 44 : 0) })
           .width('100%')
           .justifyContent(FlexAlign.Center)
           .zIndex(21)

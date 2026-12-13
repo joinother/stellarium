@@ -10,10 +10,10 @@ import { ObservingShareLinkPayload } from '../common/derive/observingExport'
 const TAG = 'StellariumObsShare'
 const MAX_INLINE_THUMBNAIL_BYTES = 30 * 1024
 
-// 观测列表 & 选中天体链接分享与近场协同分享（畅连 / 华为分享 / 碰一碰 / 隔空传送）：
+// 选中天体链接分享与近场协同分享（畅连 / 华为分享 / 碰一碰 / 隔空传送）：
 // - 全部基于 @kit.ShareKit + App Linking（https://skyinstrument.cn/obs?d=...），免权限、免 ACL。
-// - 仅在观测列表面板可见且非空、或选中天体详情卡可见，且应用前台、已同意隐私时注册
-//   knockShare / gesturesShare 监听；切离页面或退后台立即注销，避免影响系统默认隔空截屏。
+// - 仅在选中天体详情卡可见、应用前台且已同意隐私时注册 knockShare / gesturesShare 监听；
+//   切离页面或退后台立即注销，避免影响系统默认隔空截屏。
 // - 平板与电脑多窗口模式通过 window.getLastWindow 获取 windowId，使用带 SendCapabilityRegistry
 //   的重载注册监听，确保窗口焦点匹配可靠触发。
 export class ObservingProximityShare {

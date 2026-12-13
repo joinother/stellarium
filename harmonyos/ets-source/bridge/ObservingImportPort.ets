@@ -9,13 +9,24 @@ export interface ObservingScanResult {
   text: string
 }
 
+export type ObservingImageTextStatus = 'ok' | 'cancelled' | 'missing' | 'failed'
+
+export interface ObservingImageTextResult {
+  status: ObservingImageTextStatus
+  text: string
+}
+
 export interface ObservingImportPort {
   // 选择 JSON / .sol / .ol 文件并复制到应用目录；用户取消时返回 cancelled。
   pickJsonFile(): Promise<MediaImportResult>
+  // 相册选择分享图并读取指定 PNG iTXt keyword；文件被压缩/截图后返回 missing。
+  pickPngText(keyword: string): Promise<ObservingImageTextResult>
   readTextFile(path: string, maxBytes: number, label: string): string
   deleteFile(path: string): void
   // CLI 导出固定缓存路径；返回写入后的绝对路径。
   writeCacheText(fileName: string, text: string): string
   // 系统 ScanKit 扫码；权限、取消与失败在此归一化。
   scanQr(): Promise<ObservingScanResult>
+  // 旧版 Preferences observingList 负载（一次性迁移）；无数据返回空串。
+  readLegacyObservingJson(): Promise<string>
 }

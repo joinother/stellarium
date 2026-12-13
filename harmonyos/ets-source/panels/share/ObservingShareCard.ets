@@ -1,7 +1,7 @@
 import { Theme } from '@kit.ArkUI'
 import { I18n } from '../../pages/I18n'
 import { ObservingShareCardModel } from '../../state/ObservingShareStore'
-import { ObservingShareRow } from '../../common/derive/observingShare'
+import { ObservingShareRow } from '../../common/derive/observationShare'
 
 // 观测记录分享卡（纯展示 @Component，不 import 桥/store 写操作）。
 //
@@ -128,7 +128,12 @@ export struct ObservingShareCard {
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(I18n.t('obs_share_qr_sub'))
           .fontSize('28px').fontColor('#FF8FC1E9').lineHeight('40px')
-          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        // 第三行与第二行同字号：桌面兼容；嵌入完整记录时追加图片内列表提示。
+        Text(I18n.t(this.model.embedsRecords
+          ? 'obs_share_qr_desktop_embed' : 'obs_share_qr_desktop'))
+          .fontSize('28px').fontColor('#FF8FC1E9').lineHeight('40px')
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         if (!this.model.qrFailed && this.model.qrPartialText.length > 0) {
           Text(this.model.qrPartialText)
             .fontSize('26px').fontColor('#FFE8B84B').lineHeight('36px')

@@ -34,7 +34,7 @@ test('all panel routes are still present after the split', () => {
   const expected = [
     'more', 'devTools', 'observeHub', 'dataHub', 'automationHub', 'object', 'time', 'place',
     'layers', 'quick', 'pointerCoordinates', 'commands', 'settings_quick_legacy', 'search',
-    'settings', 'calendar', 'widgets', 'astro', 'help', 'catalogs', 'bookmarks', 'oculars',
+    'settings', 'calendar', 'widgets', 'astro', 'help', 'catalogs', 'oculars',
     'mosaicCamera', 'archaeoLines', 'angleMeasure', 'navStars', 'satellites', 'meteorshowers',
     'scenery3d', 'ar', 'skyCultureMaker', 'nebulaTextures', 'calendars', 'minorBodies',
     'nomenclature', 'scripts', 'observing', 'telescope', 'tools', 'audio'
@@ -60,7 +60,7 @@ test('legacy config fallback renders only for panels no group handles', () => {
     'WIDGETS_FEATURE_ENABLED', code + ';return isPanelContentHandled')(true, true, true);
   const expected = ['more', 'devTools', 'observeHub', 'dataHub', 'automationHub', 'object', 'time',
     'place', 'layers', 'quick', 'pointerCoordinates', 'commands', 'settings_quick_legacy', 'search',
-    'settings', 'calendar', 'widgets', 'astro', 'help', 'catalogs', 'bookmarks', 'oculars',
+    'settings', 'calendar', 'widgets', 'astro', 'help', 'catalogs', 'oculars',
     'mosaicCamera', 'archaeoLines', 'angleMeasure', 'navStars', 'satellites', 'meteorshowers',
     'scenery3d', 'ar', 'skyCultureMaker', 'nebulaTextures', 'calendars', 'minorBodies',
     'nomenclature', 'scripts', 'observing', 'telescope', 'tools', 'audio'];

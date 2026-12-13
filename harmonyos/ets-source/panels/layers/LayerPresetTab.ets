@@ -57,6 +57,7 @@ export struct LayerPresetTab {
     const expanded = this.expandedId === preset.id ? 'exp' : ''
     const rename = this.renameId === preset.id ? 'ren' : ''
     return preset.id + '|' + index.toString() + '|' + (preset.enabled ? '1' : '0') + '|'
+      + this.presetStore.revision.toString() + '|'
       + (this.presetStore.isMarked(preset) ? 'mark' : '') + '|' + selected + '|' + details + '|'
       + expanded + '|' + rename + '|' + preset.customName
   }

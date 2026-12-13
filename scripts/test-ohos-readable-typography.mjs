@@ -63,12 +63,15 @@ for (const relative of ['telescope/OcularGeneralTab.ets', 'telescope/OcularEquip
     restoredLabels++;
   }
 }
-assert.ok(restoredLabels >= 55);
+// 旧观测列表页移除后，观测面板由计划/记录子组件承担；保留的基线标签统计相应减少。
+assert.ok(restoredLabels >= 53);
 
 const observing = panel('panels/ObservingPanel.ets');
 assert.match(observing, /targetTitleOf\(target\)\)\.fontSize\(panelFontSize\(14, this.readableUi\)\)/);
-assert.match(observing, /resolveObservingDisplayName\(record, this\.displayNameOf\)/);
-assert.match(observing, /I18n\.t\('observing_list_saved'\)\)\.fontSize\(10\)/);
+assert.doesNotMatch(observing, /obs-tab-list|resolveObservingDisplayName/);
+assert.match(observing, /obs-tab-records/);
+assert.match(panel('observing/ObservingPlanTab.ets'), /panelFontSize\(14, this\.readableUi\)/);
+assert.match(panel('observing/ObservingRecordsTab.ets'), /panelFontSize\(14, this\.readableUi\)/);
 assert.match(observing, /I18n\.t\('observing_refresh'\)\)\.fontSize\(10\)/);
 assert.match(panel('telescope/OcularGeneralTab.ets'), /sliderCard\(I18n\.t\('ocular_mask_opacity'\)/);
 assert.match(panel('telescope/OcularGeneralTab.ets'), /Text\(label\)\.fontSize\(panelFontSize\(12, this\.readableUi\)\)/);

@@ -17,6 +17,10 @@ export interface ObservingSharePort {
   captureCard(id: string): Promise<image.PixelMap>
   // 把 PixelMap 编码为 PNG 写入 path（调用方负责目录存在）。
   packPng(pixelMap: image.PixelMap, path: string): Promise<void>
+  // 在已写入的 PNG 的 IEND 前插入 UTF-8 iTXt 数据块（keyword + text）。
+  embedPngText(path: string, keyword: string, text: string): Promise<void>
+  // 读取 PNG iTXt 文本；无该块返回 ''（CLI 回读与「从分享图导入」共用）。
+  readPngText(path: string, keyword: string): string
   releasePixelMap(pixelMap: image.PixelMap | undefined): void
   // 应用 cacheDir（分享图/JSON 固定缓存路径的根）。
   cacheDir(): string

@@ -1,8 +1,16 @@
 # HarmonyOS 联网功能台账
 
+## 2026-12-10 观测记录分享图：按主记录坐标逆地理编码
+
+- **触发方式：** 用户在观测记录页主动分享/保存分享图，或执行 `exportObservingShareCard` 时触发一次。仅使用主图所属观测记录（该列表内最新一条）的 `location` 字段经纬度，不复用当前观测点；分享记录本身、聚合、二维码和 PNG 编码仍全部在端侧完成。
+- **外发字段：** 仅该记录的地点经纬度（WGS84，先由 `HostLocationPort.reverseGeocodePlace()` 做地图坐标纠偏）与界面语言；不发送观测列表、目标、时间、备注、SN、UDID、账号或设备标识。不新增权限或服务器端点。
+- **门禁与回退：** 必须已有隐私同意（`hasCurrentPrivacyConsent()`），且 `METERED_MAP_APIS_ENABLED` 打开；离线、开关关闭、坐标缺失、4 秒超时或查询失败时静默回退到记录内的 `locationName`/`location` 首字段。逆地理只影响分享卡地点文本，不修改记录、不上传图片。
+- **国内镜像评估：** 使用华为 Map Kit 的 `site.reverseGeocode` 国内服务；不新增自建镜像或第三方地图密钥。分享图本身仍可离线生成，仅地点名称在联网时精修。
+- **依据：** `specs/OBSERVING-LIST-RECORD-SHARE.md` §9.3、§10.1；实现入口 `ObservingShareController.renderObservationShare` → `MainWindowNativeNode` 的 `resolveLocationName` hook。
+
 ## 2026-12-07 观测列表分享图单码合一：HarmonyOS App Linking + 静态落地页
 
-- **二维码格式与离线边界：** 观测列表分享图合并为单一二维码，内容为 `https://skyinstrument.cn/obs?d=<base64url(紧凑 JSON)>`。分享图生成、二维码绘制与应用内扫码解析均完全在端侧离线完成，不发起任何网络请求，不上传观测记录、地点或设备标识；同时完整兼容旧版纯 JSON 二维码与桌面版 `.sol/.ol/.json`。
+- **二维码格式与离线边界：** 观测列表分享图合并为单一二维码，内容为 `https://skyinstrument.cn/obs?d=<base64url(紧凑 JSON)>`。分享图生成、二维码绘制与应用内扫码解析均在端侧完成，不上传观测记录、地点或设备标识；2026-12-10 起分享图地点名称可在隐私同意后按主记录坐标调用 Map Kit 逆地理编码，失败时离线回退（见上一条）；同时完整兼容旧版纯 JSON 二维码与桌面版 `.sol/.ol/.json`。
 - **服务端静态资产：** `https://skyinstrument.cn/.well-known/applinking.json` 仅托管华为 App Linking 域名校验文件（`appIdentifier: 6917612145896121937`）；`https://skyinstrument.cn/obs` 为纯静态网页，仅在访客浏览器本地解码 `?d=` 参数并展示观测目标、拉起 `skyinstrument://obs?d=...`、跳转华为应用市场或导出 Stellarium 桌面版 2.1 JSON，服务端不持久化或解析 `?d=` 数据。
 - **延迟链接门禁：** `QAbility` 仅在 `this.privacyAccepted && hasCurrentPrivacyConsent()` 成立后，且通过 `canIUse('SystemCapability.BundleManager.AppLinking.DeferredLink')` 校验时，才调用一次 `deferredLink.popDeferredLink()` 消费首次安装前的观测列表链接；不新增权限，不向自建服务器发包。
 - **链接分享与近场协同（Share Kit）：** 观测列表新增「分享链接（畅连 / 华为分享）」入口（`systemShare.ShareController` + `UTD.HYPERLINK`，携带 App Linking URL 与本地压缩应用图标缩略图），并在观测列表面板打开、应用前台、已同意隐私且列表非空时注册 `harmonyShare.on('knockShare')`（碰一碰分享）与 `harmonyShare.on('gesturesShare')`（隔空传送），切离面板或退后台立即注销；均属 `@kit.ShareKit` 免权限能力，不新增任何权限或 ACL，不向自建服务器发包。

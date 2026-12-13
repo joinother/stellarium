@@ -129,6 +129,7 @@ export struct CompactShell {
   onCollapseObserve: () => void = () => {}
   onToggleLock: () => void = () => {}
   onToggleObserving: () => void = () => {}
+  onRecordObserving: () => void = () => {}
   onRefresh: () => void = () => {}
   onReselect: () => void = () => {}
   onSpeak: () => void = () => {}
@@ -275,6 +276,7 @@ export struct CompactShell {
             onCenter: () => { this.onCenter() },
             onToggleLock: () => { this.onToggleLock() },
             onToggleObserving: () => { this.onToggleObserving() },
+                  onRecordObserving: () => { this.onRecordObserving() },
             onRefresh: () => { this.onRefresh() },
             onReselect: () => { this.onReselect() },
             onSpeak: () => { this.onSpeak() },

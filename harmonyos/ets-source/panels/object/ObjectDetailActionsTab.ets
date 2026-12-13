@@ -21,6 +21,7 @@ export struct ObjectDetailActionsTab {
   onCenter: () => void = () => {}
   onToggleLock: () => void = () => {}
   onToggleObserving: () => void = () => {}
+  onRecordObserving: () => void = () => {}
   onRefresh: () => void = () => {}
   onReselect: () => void = () => {}
   onSpeak: () => void = () => {}
@@ -51,10 +52,20 @@ export struct ObjectDetailActionsTab {
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
           .onClick(() => { this.onJumpToCometTail() })
       }
-      Button(this.inObservingList ? I18n.t('s0739') : I18n.t('s0738'))
-        .fontSize(12).fontColor(this.c.textStrong).backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL).height(34).width('100%')
-        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-        .onClick(() => { this.onToggleObserving() })
+      Row({ space: 8 }) {
+        Button(this.inObservingList ? I18n.t('obs_plan_remove_target') : I18n.t('obs_detail_add_plan'))
+          .fontSize(12).fontColor(this.c.textStrong).backgroundColor(this.c.softStrong)
+          .borderRadius(UI_RADIUS_CONTROL).height(34).layoutWeight(1)
+          .id('obj-add-plan')
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+          .onClick(() => { this.onToggleObserving() })
+        Button(I18n.t('obs_detail_record'))
+          .fontSize(12).fontColor(this.c.onAccent).backgroundColor(this.c.accent)
+          .borderRadius(UI_RADIUS_CONTROL).height(34).layoutWeight(1)
+          .id('obj-record-observation')
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+          .onClick(() => { this.onRecordObserving() })
+      }.width('100%')
       Button(I18n.t('obj_share_link'))
         .fontSize(12).fontColor(this.c.accent).backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL).height(34).width('100%')
         .id('obj-share-link')
