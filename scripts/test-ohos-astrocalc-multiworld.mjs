@@ -8,6 +8,8 @@ const read = rel => readFileSync(root + rel, 'utf8');
 const cpp = read('src/StelMainView.cpp');
 const astroPanel = read('harmonyos/ets-source/panels/astro/AstroPanel.ets');
 const eclipseFeature = read('harmonyos/ets-source/panels/astro/features/AstroEclipseTransit.ets');
+const phenomenaFeature = read('harmonyos/ets-source/panels/astro/features/AstroPhenomena.ets');
+const almanacFeature = read('harmonyos/ets-source/panels/astro/features/AstroAlmanac.ets');
 const astroStore = read('harmonyos/ets-source/state/AstroStore.ets');
 const astroCtl = read('harmonyos/ets-source/capability/AstroCalcController.ets');
 
@@ -47,9 +49,13 @@ assert.match(eclipseBlock, /rUmbra = std::max\(0\.0, rObs - L \* \(rSunPhys - rO
 assert.match(astroPanel, /\.id\('astro-planet-switcher'\)/);
 assert.match(astroPanel, /\.id\('astro-planet-' \+ pEn\)/);
 assert.match(astroPanel, /switchObserverPlanet\(pEn\)/);
-assert.match(astroPanel, /this\.phenomenaBodyChoices\(\)/);
+assert.match(phenomenaFeature, /this\.phenomenaBodyChoices\(\)/);
 assert.match(eclipseFeature, /this\.eclipseRowTitle\(e\)/);
-assert.match(astroPanel, /\.id\('astro-open-calendars-btn'\)/);
+assert.match(almanacFeature, /\.id\('astro-open-calendars-btn'\)/);
+for (const feature of ['AstroPlanetPositions', 'AstroEphemeris', 'AstroRts', 'AstroPhenomena', 'AstroGraph',
+  'AstroTonight', 'AstroPlanetCalc', 'AstroEclipseTransit', 'AstroAlmanac', 'AstroMoonPhases']) {
+  assert.match(astroPanel, new RegExp(feature + '\\(\\{'), feature + ' must be dispatched from AstroPanel');
+}
 assert.match(astroStore, /invalidateForPlanetChange\(/);
 assert.match(astroCtl, /switchObserverPlanet\(planetEn: string\): void/);
 assert.match(astroCtl, /const planetKey = this\.astroStore\.observerPlanet \|\| 'Earth'/);

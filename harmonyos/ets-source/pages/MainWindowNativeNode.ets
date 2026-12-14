@@ -1864,6 +1864,14 @@ export struct WindowNativeNode {
         this.astroCalcCtl().selectAstroFilter(parts[0], parts[1])
         return
       }
+      if (commandName === 'setAstroEclipseMode') {
+        const mode = Number(event['payload'])
+        if (!Number.isInteger(mode) || mode < 0 || mode > 2) return
+        this.openAstroTool(7)
+        this.astroCalcCtl().selectEclipseMode(mode)
+        this.publishAstroPanelState()
+        return
+      }
       if (commandName === 'setAstroScroll') {
         const scroller = this.isExpandedLayout ? this.widePanelScroller : this.compactPanelScroller
         scroller.scrollTo({ xOffset: 0, yOffset: Number(event['payload']), animation: false })

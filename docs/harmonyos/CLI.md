@@ -611,7 +611,7 @@ UI 空闲时按 180ms 周期尝试更新；桥接未返回或用户拖动星图�
 
 # 天文计算动效操作补充（2026-09-06）
 
-`openUiPanel astro` 后使用 `setAstroGroup 0..2`、`setAstroTab 0..9`；今晚筛选使用 `setAstroFilter`（如 `period|morning`）。打开面板默认进 Hub（`getAstroPanelState` 的 `page` 为 `hub`），只刷新轻量上下文；`setAstroGroup` 只定位 Hub 分区、不加载任何工具数据；`setAstroTab` 直接进入对应工具页（`page` 为工具 id）并触发该工具加载。`getAstroPanelState` 返回最近面板状态（含 `page`、`tab`、`group`、`eclipseMode` 及日月食进度字段），等待 `transitioning=false` 和目标 tab 一致才表示页面切换完成，不代表计算完成或动画帧率。食凌现象三模式（日食/月食/行星凌日）由工具页内模式切换驱动，`setAstroTab 7` 进入当前 `eclipseMode` 对应的模式。完整参数与边界见 `ASTRO-CALC-MOTION.md`。
+`openUiPanel astro` 后使用 `setAstroGroup 0..2`、`setAstroTab 0..9`；今晚筛选使用 `setAstroFilter`（如 `period|morning`）。打开面板默认进 Hub（`getAstroPanelState` 的 `page` 为 `hub`），只刷新轻量上下文；`setAstroGroup` 只定位 Hub 分区、不加载任何工具数据；`setAstroTab` 直接进入对应工具页（`page` 为工具 id）并触发该工具加载。`setAstroEclipseMode 0..2` 进入「食凌现象」工具页并切换日食/月食/行星凌日（0/1/2）模式，触发该模式加载或命中缓存。`getAstroPanelState` 返回最近面板状态（含 `page`、`tab`、`group`、`eclipseMode` 及日月食进度字段），等待 `transitioning=false` 和目标 tab 一致才表示页面切换完成，不代表计算完成或动画帧率。`setAstroTab 7` 进入当前 `eclipseMode` 对应的模式。完整参数与边界见 `ASTRO-CALC-MOTION.md`。
 
 ## 交互式天文导览（2026-09-08）
 

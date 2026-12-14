@@ -387,7 +387,7 @@ export default class QAbility extends UIAbility {
   private isUiCliCommand(commandName: string): boolean {
     if (commandName === 'startGuide' || commandName === 'guideAction') return true;
     if (commandName === 'setSearchBrowserPage' || commandName === 'selectSearchCategory' || commandName === 'setSearchBrowserFilter') return true;
-    if (commandName === 'setAstroTab' || commandName === 'setAstroGroup' || commandName === 'setAstroFilter' || commandName === 'setAstroScroll') return true;
+    if (commandName === 'setAstroTab' || commandName === 'setAstroGroup' || commandName === 'setAstroFilter' || commandName === 'setAstroScroll' || commandName === 'setAstroEclipseMode') return true;
     if (commandName === 'setSatellitePanelGroup' || commandName === 'setSatellitePanelScroll' || commandName === 'setSatellitePanelSection') return true;
     if (commandName === 'setObjectDetailTab') return true;
     if (commandName === 'setObjectModelView') return true;
@@ -794,6 +794,10 @@ export default class QAbility extends UIAbility {
       if ((request.commandName === 'setAstroTab' && !/^[0-9]$/.test(value)) ||
         (request.commandName === 'setAstroGroup' && !/^[0-2]$/.test(value))) {
         this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected tab 0..9 or group 0..2' }));
+        return;
+      }
+      if (request.commandName === 'setAstroEclipseMode' && !/^[0-2]$/.test(value)) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected eclipse mode 0..2' }));
         return;
       }
       if (request.commandName === 'setOcularsTab' && !/^[0-5]$/.test(value)) {

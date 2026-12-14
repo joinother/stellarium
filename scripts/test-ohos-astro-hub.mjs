@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 
@@ -8,6 +8,9 @@ const hubPanel = readFileSync(new URL('../harmonyos/ets-source/panels/astro/hub/
 const astroPanel = readFileSync(new URL('../harmonyos/ets-source/panels/astro/AstroPanel.ets', import.meta.url), 'utf8');
 const eclipseFeature = readFileSync(new URL('../harmonyos/ets-source/panels/astro/features/AstroEclipseTransit.ets', import.meta.url), 'utf8');
 const graphFeature = readFileSync(new URL('../harmonyos/ets-source/panels/astro/features/AstroGraph.ets', import.meta.url), 'utf8');
+const featuresDirUrl = new URL('../harmonyos/ets-source/panels/astro/features/', import.meta.url);
+const featureFiles = readdirSync(featuresDirUrl).filter((name) => name.endsWith('.ets'));
+const featureSources = new Map(featureFiles.map((name) => [name, readFileSync(new URL(name, featuresDirUrl), 'utf8')]));
 const controller = readFileSync(new URL('../harmonyos/ets-source/capability/AstroCalcController.ets', import.meta.url), 'utf8');
 const host = readFileSync(new URL('../harmonyos/ets-source/pages/MainWindowNativeNode.ets', import.meta.url), 'utf8');
 const store = readFileSync(new URL('../harmonyos/ets-source/state/AstroStore.ets', import.meta.url), 'utf8');
@@ -76,15 +79,30 @@ test('host opens the hub for normal entry and preserves deep-linked tool pages',
   assert.match(host, /if \(this\.activePanel === 'astro' && this\.astroStore\.astroPage !== 'hub'\) \{[\s\S]*openAstroHub\(\)/);
 });
 
-test('priority feature pages are extracted into narrow-host components', () => {
-  assert.match(astroPanel, /AstroEclipseTransit\(\{/);
-  assert.match(astroPanel, /AstroGraph\(\{/);
-  assert.match(eclipseFeature, /export interface AstroEclipseTransitHost \{/);
+test('all ten tool pages are extracted into narrow-host components', () => {
+  const expected = {
+    AstroPlanetPositions: 'AstroPlanetPositionsHost',
+    AstroEphemeris: 'AstroEphemerisHost',
+    AstroRts: 'AstroRtsHost',
+    AstroPhenomena: 'AstroPhenomenaHost',
+    AstroGraph: 'AstroGraphHost',
+    AstroTonight: 'AstroTonightHost',
+    AstroPlanetCalc: 'AstroPlanetCalcHost',
+    AstroEclipseTransit: 'AstroEclipseTransitHost',
+    AstroAlmanac: 'AstroAlmanacHost',
+    AstroMoonPhases: 'AstroMoonPhasesHost'
+  };
+  assert.deepEqual([...featureSources.keys()].sort(), Object.keys(expected).map((name) => name + '.ets').sort());
+  for (const [component, hostInterface] of Object.entries(expected)) {
+    const source = featureSources.get(component + '.ets');
+    assert.match(astroPanel, new RegExp(component + '\\(\\{'));
+    assert.match(source, new RegExp('export interface ' + hostInterface + ' \\{'));
+    assert.match(source, /@ObjectLink store: AstroStore/);
+    assert.doesNotMatch(source, /AstroPanelHost/);
+    assert.doesNotMatch(source, /@ohos\./);
+  }
   assert.match(eclipseFeature, /@ObjectLink store: AstroStore/);
-  assert.match(graphFeature, /export interface AstroGraphHost \{/);
   assert.match(graphFeature, /@ObjectLink objectDetailStore: ObjectDetailStore/);
-  assert.doesNotMatch(eclipseFeature, /AstroPanelHost/);
-  assert.doesNotMatch(graphFeature, /AstroPanelHost/);
 });
 
 console.log('AstroCalc hub contract checks OK.');
