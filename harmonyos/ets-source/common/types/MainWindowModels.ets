@@ -243,6 +243,7 @@ export interface RtsCalendarOptions {
 export interface EclipseOptions {
   months: number
   jd?: number
+  kind?: 'solar' | 'lunar' | 'all'
 }
 
 export interface LayerPresetState {

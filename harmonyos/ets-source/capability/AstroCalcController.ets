@@ -77,6 +77,9 @@ export class AstroCalcController {
   private planetPairDistanceRequestSequence: number = 0
   private graphLoadSequence: number = 0
   private eclipseLoadSequence: number = 0
+  private eclipseCache: Map<number, Array<EclipseItem>> = new Map()
+  private eclipseCacheKeys: Map<number, string> = new Map()
+  private eclipseCacheNotes: Map<number, string> = new Map()
   private planetaryTransitRequestSequence: number = 0
   private phenomenaRequestSequence: number = 0
   private almanacRequestSequence: number = 0
@@ -346,6 +349,7 @@ export class AstroCalcController {
   // Hub 分区定位：只切换分区高亮并回到 Hub，不选定组内工具、也不触发任何计算。
   selectAstroGroup(group: number): void {
     if (!Number.isInteger(group) || group < 0 || group > 2) return
+    this.cancelAstroToolLoads()
     ++this.astroTransitionId
     this.astroRequestedTab = -1
     this.astroStore.astroGroup = group
@@ -358,6 +362,7 @@ export class AstroCalcController {
   // 返回 Hub 目录：保留最后工具页的 astroTab/astroGroup 仅用于「上次查看」高亮。
   openAstroHub(): void {
     if (this.astroStore.astroPage === 'hub') return
+    this.cancelAstroToolLoads()
     ++this.astroTransitionId
     this.astroRequestedTab = -1
     this.astroStore.astroPage = 'hub'
@@ -373,6 +378,7 @@ export class AstroCalcController {
     // 从 Hub 点回「上次查看」的同一工具时仍需真正进入工具页，因此只有已在
     // 对应工具页且没有进行中的转场才短路。
     if (tab === this.astroStore.astroTab && this.astroRequestedTab < 0 && this.astroStore.astroPage !== 'hub') return
+    if (this.astroStore.astroPage !== 'hub') this.cancelAstroToolLoads()
     const order: number[] = [5, 2, 4, 9, 0, 1, 6, 3, 7, 8]
     const direction: number = order.indexOf(tab) >= order.indexOf(this.astroStore.astroTab) ? 1 : -1
     const transitionId = ++this.astroTransitionId
@@ -657,7 +663,7 @@ export class AstroCalcController {
         const total = Number(progress.totalDays)
         if (Number.isFinite(completed) && completed > 0) this.astroStore.rtsCalendarProgress = completed
         if (Number.isFinite(total) && total > 0) this.astroStore.rtsCalendarTotalDays = total
-      }, 480)
+      }, 480, () => requestId !== this.rtsCalendarLoadSequence)
     }, () => {
       if (requestId !== this.rtsCalendarLoadSequence) return
       this.astroStore.rtsCalendarLoading = false
@@ -935,7 +941,7 @@ export class AstroCalcController {
         const completed = Number(progress.progress ?? 0)
         const total = Number(progress.totalDays ?? this.astroStore.observabilityDays)
         this.astroStore.observabilityProgress = '正在计算：' + Math.min(completed, total).toFixed(0) + ' / ' + total.toFixed(0) + ' 天'
-      })
+      }, 240, () => requestId !== this.graphLoadSequence)
     }, () => {
       this.astroStore.observabilityProgress = ''
       this.astroStore.observabilityError = '无法读取当前模拟时间，请点刷新后重试。'
@@ -1098,12 +1104,71 @@ export class AstroCalcController {
     this.astroStore.planetTimeSeriesRightMax = rightMax <= rightMin ? rightMin + 1 : rightMax
   }
 
+  // 日月食三模式（0 日食 / 1 月食 / 2 行星凌日）。前两个模式按 kind 拆成独立
+  // 数据集并分别缓存，切回已完成模式 0ms 命中；模式 2 复用现有凌日加载。
+  private eclipseKindForMode(mode: number): 'solar' | 'lunar' {
+    return mode === 1 ? 'lunar' : 'solar'
+  }
+
+  private eclipseCacheKey(mode: number): string {
+    const ctx = this.astroStore.astroContext
+    const planetKey = this.astroStore.observerPlanet || 'Earth'
+    const loc = ctx !== undefined ? (ctx.observerLocation ?? '') : ''
+    const jdVal = ctx !== undefined && ctx.jd !== undefined ? ctx.jd : 0
+    const jdBucket = Number.isFinite(jdVal) && jdVal > 0 ? Math.floor(jdVal * 24).toString() : '0'
+    const startKey = this.astroStore.eclipseStartOffsetDays < 0
+      ? `${this.astroStore.eclipseStartYear}-${this.astroStore.eclipseStartMonth}-${this.astroStore.eclipseStartDay}`
+      : this.astroStore.eclipseStartOffsetDays.toString()
+    return `${mode}|${planetKey}|${loc}|${jdBucket}|${this.astroStore.eclipseMonths}|${startKey}`
+  }
+
+  selectEclipseMode(mode: number): void {
+    if (!Number.isInteger(mode) || mode < 0 || mode > 2) return
+    if (this.astroStore.eclipseMode === mode) {
+      if (mode === 2) {
+        if (!this.astroStore.planetaryTransitLoaded && !this.astroStore.planetaryTransitLoading) this.loadPlanetaryTransits()
+      } else if (this.astroStore.eclipseData.length === 0 && !this.astroStore.eclipseLoading) {
+        this.loadEclipses()
+      }
+      return
+    }
+    ++this.eclipseLoadSequence
+    ++this.planetaryTransitRequestSequence
+    this.astroStore.eclipseLoading = false
+    this.astroStore.planetaryTransitLoading = false
+    this.astroStore.eclipseProgress = 0
+    this.astroStore.eclipseTotal = 0
+    this.astroStore.eclipseError = ''
+    this.astroStore.eclipseNote = ''
+    this.astroStore.eclipseData = []
+    this.astroStore.eclipseMode = mode
+    this.astroStore.eclipseKindFilter = mode === 0 ? 1 : (mode === 1 ? 2 : 0)
+    this.astroStore.updateAstroCalcSnapshot()
+    this.hooks.publishAstroPanelState()
+    if (mode === 2) this.loadPlanetaryTransits()
+    else this.loadEclipses()
+  }
+
   // 日月食：桥查询未来日食 / 月食。地球观测点按月分片原生计算，原生每次只算
   // 一个朔望月并返回 pending/progress；requestLongRunning 轮询到完成为止，避免
   // 单条命令长时间占住 QtMainThread 触发 AMS BUSSINESS_THREAD_BLOCK_6S。
   loadEclipses(): void {
     this.astroStore.updateAstroCalcSnapshot()
-    if (this.astroStore.eclipseData.length > 0 || this.astroStore.eclipseLoading) return
+    const mode = this.astroStore.eclipseMode
+    if (mode !== 0 && mode !== 1) return
+    if (this.astroStore.eclipseLoading) return
+    const kind = this.eclipseKindForMode(mode)
+    this.astroStore.eclipseKindFilter = mode === 0 ? 1 : 2
+    const cacheKey = this.eclipseCacheKey(mode)
+    const cached = this.eclipseCache.get(mode)
+    if (cached !== undefined && this.eclipseCacheKeys.get(mode) === cacheKey) {
+      this.astroStore.eclipseData = cached.slice()
+      this.astroStore.eclipseNote = this.eclipseCacheNotes.get(mode) ?? ''
+      this.astroStore.eclipseError = ''
+      this.astroStore.eclipseProgress = this.astroStore.eclipseTotal
+      this.hooks.publishAstroPanelState()
+      return
+    }
     const port = this.port
     if (port === null) {
       return
@@ -1111,11 +1176,12 @@ export class AstroCalcController {
     const requestId = ++this.eclipseLoadSequence
     this.astroStore.eclipseLoading = true
     this.astroStore.eclipseError = ''
+    this.astroStore.eclipseNote = ''
     this.astroStore.eclipseProgress = 0
     this.astroStore.eclipseTotal = 0
     this.hooks.publishAstroPanelState()
     this.resolveEclipseStartJD(requestId, (startJD: number) => {
-      const options: EclipseOptions = { months: this.astroStore.eclipseMonths }
+      const options: EclipseOptions = { months: this.astroStore.eclipseMonths, kind }
       if (startJD > 0) options.jd = startJD
       port.requestLongRunning('getEclipses', JSON.stringify(options), (r: StellariumBridgeResponse) => {
         if (requestId !== this.eclipseLoadSequence) return
@@ -1125,9 +1191,14 @@ export class AstroCalcController {
           this.astroStore.observerPlanetZh = typeof r.observerPlanetZh === 'string' && r.observerPlanetZh.length > 0
             ? r.observerPlanetZh : planetZh(r.observerPlanet)
         }
-        this.astroStore.eclipseNote = typeof r.note === 'string' ? r.note : ''
+        const note = typeof r.note === 'string' ? r.note : ''
+        this.astroStore.eclipseNote = note
         if (r.ok === true && r.eclipses !== undefined) {
-          this.astroStore.eclipseData = r.eclipses as Array<EclipseItem>
+          const data = (r.eclipses as Array<EclipseItem>).slice()
+          this.eclipseCache.set(mode, data)
+          this.eclipseCacheKeys.set(mode, cacheKey)
+          this.eclipseCacheNotes.set(mode, note)
+          this.astroStore.eclipseData = data
           this.astroStore.eclipseProgress = this.astroStore.eclipseTotal
           this.hooks.publishAstroPanelState()
           return
@@ -1159,12 +1230,49 @@ export class AstroCalcController {
 
   reloadEclipses(): void {
     ++this.eclipseLoadSequence
+    this.eclipseCache.clear()
+    this.eclipseCacheKeys.clear()
+    this.eclipseCacheNotes.clear()
     this.astroStore.eclipseLoading = false
     this.astroStore.eclipseProgress = 0
     this.astroStore.eclipseTotal = 0
     this.astroStore.eclipseData = []
     this.astroStore.eclipseError = ''
-    this.loadEclipses()
+    this.astroStore.eclipseNote = ''
+    if (this.astroStore.eclipseMode !== 2) this.loadEclipses()
+  }
+
+  // 离开工具页/关闭面板：停止在途轮询并让原生丢弃分片任务。
+  private cancelEclipsePolling(): void {
+    if (!this.astroStore.eclipseLoading) return
+    ++this.eclipseLoadSequence
+    this.astroStore.eclipseLoading = false
+    this.astroStore.eclipseProgress = 0
+    this.astroStore.eclipseTotal = 0
+    if (this.astroStore.isEarthObserver()) {
+      this.port.requestInteractive('getEclipses', JSON.stringify({ cancel: true }), () => {}, () => {})
+    }
+    this.hooks.publishAstroPanelState()
+  }
+
+  cancelAstroToolLoads(): void {
+    this.cancelEclipsePolling()
+    if (this.astroStore.rtsCalendarLoading) {
+      ++this.rtsCalendarLoadSequence
+      this.astroStore.rtsCalendarLoading = false
+      this.astroStore.rtsCalendarProgress = 0
+    }
+    if (this.astroStore.graphLoading) {
+      ++this.graphLoadSequence
+      this.astroStore.graphLoading = false
+      this.astroStore.observabilityProgress = ''
+    }
+    if (this.astroStore.moonPhaseLoading) {
+      ++this.moonPhaseRequestSequence
+      this.moonPhaseLoadingDays = 0
+      this.astroStore.moonPhaseLoading = false
+    }
+    this.wutStore.cancelWutTargets()
   }
 
   private resolveEclipseStartJD(requestId: number, onReady: (startJD: number) => void, onFailure: () => void): void {
@@ -1459,7 +1567,7 @@ export class AstroCalcController {
       finish(() => {
         this.astroStore.moonPhaseError = ''
       })
-    }, days >= 90 ? 600 : 240)
+    }, days >= 90 ? 600 : 240, () => requestId !== this.moonPhaseRequestSequence)
   }
 
   // 天文计算上下文加载器：桥查询当前模拟时刻的观测地 / 恒星时 / 太阳月亮状态。
@@ -1607,7 +1715,7 @@ export class AstroCalcController {
     }
     if (id === 5) return this.astroStore.tonightAstro !== null && this.wutStore.wutHasResult
     if (id === 6) return this.astroStore.planetCalcMode === 1 ? this.astroStore.planetPairDistanceData.length > 0 : this.astroStore.planetCalcData.length > 0
-    if (id === 7) return this.astroStore.eclipseMode === 0 ? this.astroStore.eclipseData.length > 0 : this.astroStore.planetaryTransitLoaded
+    if (id === 7) return this.astroStore.eclipseMode === 2 ? this.astroStore.planetaryTransitLoaded : this.astroStore.eclipseData.length > 0
     if (id === 8) return this.astroStore.almanacData.size > 0
     if (id === 9) return this.astroStore.moonPhaseData.length > 0
     return false
@@ -1647,8 +1755,8 @@ export class AstroCalcController {
       else this.loadPlanetCalc()
     }
     else if (id === 7) {
-      if (this.astroStore.eclipseMode === 0) this.loadEclipses()
-      else this.loadPlanetaryTransits()
+      if (this.astroStore.eclipseMode === 2) this.loadPlanetaryTransits()
+      else this.loadEclipses()
     }
     else if (id === 8) this.loadAlmanac()
     else if (id === 9) {

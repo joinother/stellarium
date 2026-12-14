@@ -6,6 +6,8 @@ import { test } from 'node:test';
 const hubData = readFileSync(new URL('../harmonyos/ets-source/common/derive/astroHub.ets', import.meta.url), 'utf8');
 const hubPanel = readFileSync(new URL('../harmonyos/ets-source/panels/astro/hub/AstroCalcHub.ets', import.meta.url), 'utf8');
 const astroPanel = readFileSync(new URL('../harmonyos/ets-source/panels/astro/AstroPanel.ets', import.meta.url), 'utf8');
+const eclipseFeature = readFileSync(new URL('../harmonyos/ets-source/panels/astro/features/AstroEclipseTransit.ets', import.meta.url), 'utf8');
+const graphFeature = readFileSync(new URL('../harmonyos/ets-source/panels/astro/features/AstroGraph.ets', import.meta.url), 'utf8');
 const controller = readFileSync(new URL('../harmonyos/ets-source/capability/AstroCalcController.ets', import.meta.url), 'utf8');
 const host = readFileSync(new URL('../harmonyos/ets-source/pages/MainWindowNativeNode.ets', import.meta.url), 'utf8');
 const store = readFileSync(new URL('../harmonyos/ets-source/state/AstroStore.ets', import.meta.url), 'utf8');
@@ -72,6 +74,17 @@ test('host opens the hub for normal entry and preserves deep-linked tool pages',
   assert.match(host, /page: this\.astroStore\.astroPage/);
   assert.match(host, /if \(this\.astroStore\.astroPage === 'hub'\) \{[\s\S]*loadAstroCalcContext\(\)[\s\S]*\} else \{[\s\S]*loadAstroTab\(this\.astroStore\.astroTab\)/);
   assert.match(host, /if \(this\.activePanel === 'astro' && this\.astroStore\.astroPage !== 'hub'\) \{[\s\S]*openAstroHub\(\)/);
+});
+
+test('priority feature pages are extracted into narrow-host components', () => {
+  assert.match(astroPanel, /AstroEclipseTransit\(\{/);
+  assert.match(astroPanel, /AstroGraph\(\{/);
+  assert.match(eclipseFeature, /export interface AstroEclipseTransitHost \{/);
+  assert.match(eclipseFeature, /@ObjectLink store: AstroStore/);
+  assert.match(graphFeature, /export interface AstroGraphHost \{/);
+  assert.match(graphFeature, /@ObjectLink objectDetailStore: ObjectDetailStore/);
+  assert.doesNotMatch(eclipseFeature, /AstroPanelHost/);
+  assert.doesNotMatch(graphFeature, /AstroPanelHost/);
 });
 
 console.log('AstroCalc hub contract checks OK.');

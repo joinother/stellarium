@@ -262,7 +262,10 @@ export class AstroStore {
       return
     }
     if (this.astroTab === 7) {
-      this.astroCalcSnapshot = (this.eclipseMode === 0 ? '日月食' : '行星凌日') + ' · ' + (this.eclipseMode === 0 ? this.eclipseMonths.toString() + ' 个月' : this.planetaryTransitYears.toString() + ' 年')
+      const modeLabel = this.eclipseMode === 2 ? '行星凌日' : (this.eclipseMode === 0 ? '日食' : '月食')
+      const rangeLabel = this.eclipseMode === 2
+        ? this.planetaryTransitYears.toString() + ' 年' : this.eclipseMonths.toString() + ' 个月'
+      this.astroCalcSnapshot = modeLabel + ' · ' + rangeLabel
       return
     }
     if (this.astroTab === 9) {
@@ -302,8 +305,6 @@ export class AstroStore {
   filteredEclipses(): Array<EclipseItem> {
     const filtered: Array<EclipseItem> = []
     for (const eclipse of this.eclipseData) {
-      if (this.eclipseKindFilter === 1 && eclipse.kind !== 'solar') continue
-      if (this.eclipseKindFilter === 2 && eclipse.kind !== 'lunar') continue
       const type = eclipse.type ?? ''
       if (this.eclipseTypeFilter === 1 && type !== '全食') continue
       if (this.eclipseTypeFilter === 2 && type !== '环食') continue
@@ -459,11 +460,11 @@ export class AstroStore {
           rows: this.planetPairDistanceData.map((item: PlanetPairDistancePoint) => [item.date, item.jd, item.t, item.linearDistance, item.angularDistance]) }
       }
     } else if (this.astroTab === 7) {
-      if (this.eclipseMode === 0 && this.filteredEclipses().length > 0) {
-        return { title: '日月食预报', headers: ['日期时间', '类别', '类型', '食分', '沙罗周期', '本地可见', '本地食甚', '太阳高度(度)', '月亮高度(度)', '备注'],
+      if (this.eclipseMode !== 2 && this.filteredEclipses().length > 0) {
+        return { title: this.eclipseMode === 0 ? '日食预报' : '月食预报', headers: ['日期时间', '类别', '类型', '食分', '沙罗周期', '本地可见', '本地食甚', '太阳高度(度)', '月亮高度(度)', '备注'],
           rows: this.filteredEclipses().map((item: EclipseItem) => [item.date, item.kind, item.type, item.magnitude, item.saros, item.localVisible, item.localMax, item.localSunAltitude, item.localMoonAltitude, item.note]) }
       }
-      if (this.eclipseMode === 1 && this.planetaryTransitData.length > 0) {
+      if (this.eclipseMode === 2 && this.planetaryTransitData.length > 0) {
         return { title: '行星凌日预报', headers: ['日期时间', '行星', '初亏', '内切始', '食甚', '内切终', '复圆', '食分', '最小距日心(度)', '持续(分钟)', '本地可见'],
           rows: this.planetaryTransitData.map((item: PlanetaryTransitItem) => [item.date, item.planet, item.firstContact, item.secondContact, item.middle, item.thirdContact, item.lastContact, item.magnitude, item.minimumSeparation, item.durationMin, item.localVisible]) }
       }

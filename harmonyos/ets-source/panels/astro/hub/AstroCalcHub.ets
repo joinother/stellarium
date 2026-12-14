@@ -17,6 +17,7 @@ import { tintMatrixFor } from '../../../common/ui/IconTint'
 export struct AstroCalcHub {
   @ObjectLink store: AstroStore
   @Prop language: string = 'zh'
+  @Prop readyPages: string = ''
   @Prop contextText: string = ''
   @StorageProp('stellariumReadableUi') readableUi: boolean = false
   @StorageProp('stellariumUiFontScale') uiFontScale: number = 1.0
@@ -74,6 +75,11 @@ export struct AstroCalcHub {
     return this.store.astroTab === tool.tab
   }
 
+  private isReady(tool: AstroHubTool): boolean {
+    if (this.readyPages.length === 0) return false
+    return this.readyPages.split(',').indexOf(tool.page) >= 0
+  }
+
   private toolCount(): number {
     let total = 0
     for (let i = 0; i < ASTRO_HUB_SECTIONS.length; i++) {
@@ -98,6 +104,14 @@ export struct AstroCalcHub {
             Text(this.t('上次查看', 'Last viewed'))
               .fontSize(this.fs(9))
               .fontColor(this.c.accent)
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .backgroundColor(this.c.softStrong)
+              .borderRadius(UI_RADIUS_PILL)
+          }
+          if (this.isReady(tool)) {
+            Text(this.t('已生成', 'Generated'))
+              .fontSize(this.fs(9))
+              .fontColor(this.c.success)
               .padding({ left: 6, right: 6, top: 2, bottom: 2 })
               .backgroundColor(this.c.softStrong)
               .borderRadius(UI_RADIUS_PILL)

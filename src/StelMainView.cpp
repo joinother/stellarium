@@ -2920,6 +2920,7 @@ static constexpr qint64 OHOS_OBSERVABILITY_CALENDAR_SLICE_MS = 18;
 struct OhosEclipseJob
 {
 	QString key;
+	QString kind;
 	int months = 36;
 	double startJD = 0.0;
 	double limitJD = 0.0;
@@ -26362,13 +26363,19 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			QJsonObject jo = doc.isObject() ? doc.object() : QJsonObject();
 			double startJD = jo.value("jd").toDouble(0.0);
 			const int months = qBound(1, jo.value("months").toInt(36), 60);
+			QString kind = jo.value("kind").toString().trimmed().toLower();
+			if (kind != QStringLiteral("solar") && kind != QStringLiteral("lunar") && kind != QStringLiteral("all"))
+				kind = QStringLiteral("all");
+			const bool wantSolar = (kind == QStringLiteral("all") || kind == QStringLiteral("solar"));
+			const bool wantLunar = (kind == QStringLiteral("all") || kind == QStringLiteral("lunar"));
+			result["kind"] = kind;
 			SolarSystem* ssys = GETSTELMODULE(SolarSystem);
 			if (startJD <= 0)
 			{
 				// A sliced pass is polled with the SAME payload while the live
 				// simulation clock keeps advancing; re-reading core->getJD() would
 				// change the request key on every poll and restart the pass forever.
-				if (s_ohosEclipseJob && s_ohosEclipseJob->months == months)
+				if (s_ohosEclipseJob && s_ohosEclipseJob->months == months && s_ohosEclipseJob->kind == kind)
 					startJD = s_ohosEclipseJob->startJD;
 				else
 					startJD = core->getJD();
@@ -26740,7 +26747,12 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				std::sort(eclipseList.begin(), eclipseList.end(), [](const QJsonObject& x, const QJsonObject& y) {
 					return x.value("jd").toDouble() < y.value("jd").toDouble();
 				});
-				for (const QJsonObject& ev : eclipseList) items.append(ev);
+				for (const QJsonObject& ev : eclipseList)
+				{
+					if (kind != QStringLiteral("all") && ev.value("kind").toString() != kind)
+						continue;
+					items.append(ev);
+				}
 				result["ok"] = true;
 				result["eclipses"] = items;
 				return result;
@@ -26885,7 +26897,8 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			constexpr double synodicMonth = 29.530588853;
 			constexpr double referenceNewMoon = 2451550.09765;
 			const StelLocation& earthLocation = core->getCurrentLocation();
-			const QString eclipseKey = QStringLiteral("eclipse|%1|%2|%3|%4|%5")
+			const QString eclipseKey = QStringLiteral("eclipse|%1|%2|%3|%4|%5|%6")
+				.arg(kind)
 				.arg(months)
 				.arg(startJD, 0, 'f', 6)
 				.arg(earthLocation.getLatitude(), 0, 'f', 5)
@@ -26908,6 +26921,7 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			{
 				s_ohosEclipseJob = new OhosEclipseJob;
 				s_ohosEclipseJob->key = eclipseKey;
+				s_ohosEclipseJob->kind = kind;
 				s_ohosEclipseJob->months = months;
 				s_ohosEclipseJob->startJD = startJD;
 				s_ohosEclipseJob->limitJD = limitJD;
@@ -26932,6 +26946,7 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				(processedLunations == 0 || eclipseSliceTimer.elapsed() < OHOS_ECLIPSE_SLICE_MS))
 			{
 				const double estimate = referenceNewMoon + (job.firstLunation + job.nextLunation) * synodicMonth;
+				if (wantSolar) {
 				// The instant of geocentric conjunction is close to, but not necessarily
 				// identical with, greatest eclipse. Use the native Besselian iteration so
 				// central duration and path data are evaluated at the correct instant.
@@ -27022,7 +27037,9 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 						job.events.append(ev);
 					}
 				}
+				}
 
+				if (wantLunar) {
 				const double fullMoonJD = refinePhase(estimate + synodicMonth * 0.5, 180.0);
 				if (fullMoonJD >= job.startJD && fullMoonJD <= job.limitJD)
 				{
@@ -27089,6 +27106,7 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 						ev["visibility"] = visibility;
 						job.events.append(ev);
 					}
+				}
 				}
 				++job.nextLunation;
 				++processedLunations;

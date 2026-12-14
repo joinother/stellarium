@@ -45,6 +45,7 @@ function harness() {
   controller.wutStore = { wutPeriod: 'evening', wutMinAltitude: 0, wutMaxMagnitude: 6, wutDirection: 'all', loadWutTargets: () => loads.push('wut') };
   // §9 P0 S4：loadAstroTab 已自 AstroStore 迁入 AstroCalcController（桥加载/请求序号随之）。
   controller.loadAstroTab = tab => loads.push(tab);
+  controller.cancelAstroToolLoads = () => {};
   controller.astroRequestedTab = -1;
   controller.astroTransitionId = 0;
   controller.panelVisible = true;
@@ -68,10 +69,10 @@ function harness() {
   return { controller, animations, loads, flush: () => { while (callbacks.length) callbacks.shift()(); } };
 }
 
-test('every astronomy click site has light press feedback; all 62 selected backgrounds animate', () => {
-  assert.equal((panel.match(/\.onClick\(/g) ?? []).length, 106);
-  assert.equal((panel.match(/\.clickEffect\(/g) ?? []).length, 106);
-  assert.equal((panel.match(/duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut/g) ?? []).length, 62);
+test('every astronomy click site has light press feedback; all 35 selected backgrounds animate', () => {
+  assert.equal((panel.match(/\.onClick\(/g) ?? []).length, 70);
+  assert.equal((panel.match(/\.clickEffect\(/g) ?? []).length, 70);
+  assert.equal((panel.match(/duration: UI_OPTION_ANIMATION_MS, curve: Curve\.EaseOut/g) ?? []).length, 35);
   assert.doesNotMatch(panel, /springMotion|geometryTransition/);
 });
 

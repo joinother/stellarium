@@ -4573,6 +4573,7 @@ export struct WindowNativeNode {
       eclipseLoading: this.astroStore.eclipseLoading,
       eclipseProgress: this.astroStore.eclipseProgress,
       eclipseTotal: this.astroStore.eclipseTotal,
+      eclipseMode: this.astroStore.eclipseMode,
       eclipseDataCount: this.astroStore.eclipseData.length,
       eclipseKindFilter: this.astroStore.eclipseKindFilter,
       eclipseTypeFilter: this.astroStore.eclipseTypeFilter,
@@ -5603,6 +5604,9 @@ export struct WindowNativeNode {
     if (panel === 'astro' && nextVisible) {
       if (!this.astroOpenToTool) this.astroStore.astroPage = 'hub'
       this.astroOpenToTool = false
+    }
+    if (this.activePanel === 'astro' && (!nextVisible || panel !== 'astro')) {
+      this.astroCalcCtl().cancelAstroToolLoads()
     }
     // 面板可能在上次会话结束时保持挂载，aboutToAppear 不会再触发；每次打开
     // 位置/图层页都重新回读引擎中的大气参数，确保手动行与“当前大气模型”一致。
@@ -13530,6 +13534,7 @@ export struct WindowNativeNode {
           selectAstroFilter: (key: string, value: string) => { this.astroCalcCtl().selectAstroFilter(key, value) },
           selectAstroGroup: (group: number) => { this.astroCalcCtl().selectAstroGroup(group) },
           selectAstroTab: (tab: number) => { this.astroCalcCtl().selectAstroTab(tab) },
+          selectEclipseMode: (mode: number) => { this.astroCalcCtl().selectEclipseMode(mode) },
           openAstroHub: () => { this.astroCalcCtl().openAstroHub() },
           switchObserverPlanet: (planetEn: string) => { this.astroCalcCtl().switchObserverPlanet(planetEn) },
           openCalendarsPanel: () => { this.openSubPanel('calendars') },

@@ -122,4 +122,15 @@ export class WutStore {
         : I18n.t('observing_filtering')
     }, 900, () => requestId !== this.wutRequestSequence)
   }
+
+  cancelWutTargets(): void {
+    if (!this.wutLoading) return
+    ++this.wutRequestSequence
+    this.wutLoading = false
+    this.wutProgress = ''
+    this.wutHint = ''
+    this.notifyChanged()
+    const port = this.ensurePort()
+    if (port !== null) port.fire('getWutTargets', '{"cancel":true}')
+  }
 }

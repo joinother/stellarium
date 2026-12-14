@@ -6,7 +6,7 @@
 // 标签/几何助手）全部通过注入的 AstroPanelHost 回调驱动，避免把桥接依赖搬进组件。
 // 本文件不含 @BuilderParam，不含参数化 @Builder。
 
-import { TonightPlanet, TonightShower, WutTarget, EphemerisRow, RtsCalendarDay, AltAzPoint, AnnualElevationPoint, ObservabilityDay, LunarElongationPoint, PlanetTimeSeriesPoint, PlanetPairDistancePoint, PlanetCalcItem, PhenomenonItem, EclipseItem, PlanetaryTransitItem, MoonPhaseItem, SeasonEvent, TabItem, PlanetPosition, HeliocentricPosition, CelestialPosition } from '../../pages/StellariumTypes'
+import { TonightPlanet, TonightShower, WutTarget, EphemerisRow, RtsCalendarDay, ObservabilityDay, PlanetPairDistancePoint, PlanetCalcItem, PhenomenonItem, EclipseItem, MoonPhaseItem, SeasonEvent, TabItem, PlanetPosition, HeliocentricPosition, CelestialPosition } from '../../pages/StellariumTypes'
 import { HELIOCENTRIC_PLANET_ORBITS, CELESTIAL_POSITION_CATEGORIES, PHENOMENA_START_OPTIONS, HeliocentricOrbit, CelestialPositionCategory, PhenomenaStartOption } from '../../pages/MainWindowModels'
 import { I18n } from '../../pages/I18n'
 import { UI_RADIUS_CARD, UI_RADIUS_CONTROL, UI_RADIUS_PILL, UI_OPTION_ANIMATION_MS } from '../../common/ui/UiTokens'
@@ -23,18 +23,18 @@ import { Theme } from '@kit.ArkUI'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme, AstroColors } from '../../state/StellariumTheme'
 import { InfoRow } from '../../common/ui/InfoRow'
 import { AstroSelectionGuide, PhenomenonRelationMark } from './AstroGuides'
-import { RtsSelectionGuide, GraphSelectionGuide } from './GraphGuides'
-import { GraphLoadingRow } from '../../common/ui/GraphLoadingRow'
+import { RtsSelectionGuide } from './GraphGuides'
+import { AstroGraph } from './features/AstroGraph'
 import { WutTargetCard } from './WutTargetCard'
 import { SolarSystemOrreryView } from './SolarSystemOrreryView'
 import { SolarPathDiagramView } from './SolarPathDiagramView'
 import { TargetTransitArcView } from './TargetTransitArcView'
 import { getIcon } from '../../common/ui/ShellIcons'
-import { rtsCalendarDurationLabel, graphStartOptionLabel, planetMetricLabel, planetMetricUnit, planetPairBodyName, planetPairLinearLabel, hecPointSize, hecDistanceLabel, lunarElongationBarHeight, planetTimeSeriesBarHeight, planetPairBarHeight, phenomenonCaption } from '../../common/derive/astro'
+import { rtsCalendarDurationLabel, planetPairBodyName, planetPairLinearLabel, hecPointSize, hecDistanceLabel, planetPairBarHeight, phenomenonCaption } from '../../common/derive/astro'
 import { AstroCalcHub } from './hub/AstroCalcHub'
+import { AstroEclipseTransit } from './features/AstroEclipseTransit'
 import { astroToolDescription, astroToolGroupTitle, astroToolTitle } from '../../common/derive/astroHub'
 import { planetZh, zhNameOf, zhType } from '../../common/derive/labels'
-import { azBarHeight } from '../../common/derive/geometry'
 import { wutCategoryOptions, wutCategoryKey, wutDirectionLabel } from '../../common/derive/catalog'
 
 export interface AstroPanelHost {
@@ -134,6 +134,7 @@ export interface AstroPanelHost {
   selectAstroFilter: (key: string, value: string) => void
   selectAstroGroup: (group: number) => void
   selectAstroTab: (tab: number) => void
+  selectEclipseMode: (mode: number) => void
   switchObserverPlanet: (planetEn: string) => void
   openCalendarsPanel: () => void
   openAstroHub: () => void
@@ -239,6 +240,7 @@ function noopAstroPanelHost(): AstroPanelHost {
     selectAstroFilter: () => {},
     selectAstroGroup: () => {},
     selectAstroTab: () => {},
+    selectEclipseMode: () => {},
     switchObserverPlanet: () => {},
     openCalendarsPanel: () => {},
     openAstroHub: () => {},
@@ -289,22 +291,6 @@ export struct AstroPanel {
     return all.filter((b: string) => b === 'all' || b.toLowerCase() !== obs)
   }
 
-  private eclipseRowTitle(e: EclipseItem): string {
-    if (e.occulter !== undefined && e.occulter.length > 0) {
-      return e.kind === 'solar'
-        ? (e.occulter + '日' + (e.type ?? '食'))
-        : (e.occulter + '卫' + (e.type ?? '食'))
-    }
-    return ((e.kind === 'solar') ? '日' : '月') + (e.type ?? '')
-  }
-
-  private eclipseRowAccentLabel(e: EclipseItem): string {
-    if (e.occulter !== undefined && e.occulter.length > 0) {
-      return e.kind === 'solar' ? '遮日' : '卫食'
-    }
-    return e.kind === 'solar' ? '日食' : '月食'
-  }
-
   private isZhUi(): boolean {
     return I18n.getLanguage().toLowerCase().startsWith('zh')
   }
@@ -319,6 +305,25 @@ export struct AstroPanel {
 
   private toolGroupTitle(): string {
     return astroToolGroupTitle(this.store.astroPage, this.isZhUi())
+  }
+
+  // Hub「已生成」徽标：只读各工具当前持有的结果，不触发任何计算。
+  private readyPages(): string {
+    const pages: string[] = []
+    if (this.store.planetPositions.length > 0 || this.store.hecPositions.length > 0 || this.store.celestialPositions.length > 0) pages.push('positions')
+    if (this.store.ephemerisData.length > 0) pages.push('ephemeris')
+    if (this.store.rtsData.size > 0) pages.push('rts')
+    if (this.store.phenomenaData.length > 0 || this.store.phenomenaHint.length > 0) pages.push('phenomena')
+    if (this.store.altAzCurve.length > 0 || this.store.annualElevationData.length > 0 ||
+      this.store.observabilityData.length > 0 || this.store.lunarElongationData.length > 0 ||
+      this.store.planetTimeSeriesData.length > 0) pages.push('graph')
+    if (this.store.tonightAstro !== null && this.wutStore.wutHasResult) pages.push('tonight')
+    if (this.store.planetCalcData.length > 0 || this.store.planetPairDistanceData.length > 0) pages.push('planetCalc')
+    if (this.store.eclipseData.length > 0 || this.store.planetaryTransitData.length > 0 ||
+      this.store.planetaryTransitLoaded) pages.push('eclipseTransit')
+    if (this.store.almanacData.size > 0) pages.push('almanac')
+    if (this.store.moonPhaseData.length > 0) pages.push('moonPhases')
+    return pages.join(',')
   }
 
   @Builder
@@ -379,6 +384,7 @@ export struct AstroPanel {
           AstroCalcHub({
             store: this.store,
             language: I18n.getLanguage(),
+            readyPages: this.readyPages(),
             contextText: this.store.astroContext !== undefined
               ? ((this.store.astroContext.observerLocation !== undefined && this.store.astroContext.observerLocation.length > 0
                   ? this.store.astroContext.observerLocation : this.store.observerPlanetZh)
@@ -1267,516 +1273,45 @@ export struct AstroPanel {
                 .onClick(() => { this.host.jumpToPhenomenon(p) })
               }, (p: PhenomenonItem, index: number) => index.toString())
             } else if (this.store.astroTab === 4) {
-              Text(I18n.t('i0129')).fontSize(this.fs(13)).fontColor(this.c.text).width('100%').margin({ top: 4, bottom: 8 })
-              Row({ space: 8 }) {
-                Column({ space: 1 }) {
-                  Text('曲线目标').fontSize(this.fs(10)).fontColor(this.c.sub)
-                  Text(this.host.graphTargetLabel()).fontSize(this.fs(12)).fontColor(this.objectDetailStore.selectedName.length > 0 ? this.c.textStrong : this.c.sub)
-                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-                Button(this.objectDetailStore.selectedName.length > 0 ? '更换天体' : '选择天体')
-                  .fontSize(this.fs(10)).fontColor(this.c.text).backgroundColor(this.c.bg)
-                  .borderRadius(UI_RADIUS_PILL).constraintSize({ minHeight: this.ch(34) }).padding({ left: 10, right: 10 })
-                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                  .onClick(() => { this.host.openGraphTargetPicker() })
-              }.width('100%').padding({ left: 4, right: 4, top: 5, bottom: 5 })
-                .backgroundColor(this.c.bg).border({ width: 1, color: this.c.border }).borderRadius(UI_RADIUS_CONTROL).margin({ bottom: 8 })
-              if (this.store.graphMode !== 2) {
-                Text('起始日期').fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 3 })
-                Row({ space: 4 }) {
-                  ForEach([0, 1, 7, 30], (offsetDays: number) => {
-                    Text(graphStartOptionLabel(offsetDays)).fontSize(this.fs(10))
-                      .fontColor(this.store.graphStartOffsetDays === offsetDays ? this.c.onAccent : this.c.sub)
-                      .padding({ left: 9, right: 9, top: 4, bottom: 4 })
-                      .backgroundColor(this.store.graphStartOffsetDays === offsetDays ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                      .borderRadius(UI_RADIUS_CONTROL)
-                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                      .onClick(() => {
-                        if (this.store.graphStartOffsetDays !== offsetDays) {
-                          this.store.graphStartOffsetDays = offsetDays
-                          this.host.reloadCurrentGraph()
-                        }
-                      })
-                  }, (offsetDays: number) => offsetDays.toString())
-                  Button(this.host.graphCustomStartLabel()).fontSize(this.fs(10))
-                    .fontColor(this.store.graphStartOffsetDays < 0 ? this.c.onAccent : this.c.sub)
-                    .constraintSize({ minHeight: this.ch(34) }).padding({ left: 9, right: 9, top: 4, bottom: 4 })
-                    .backgroundColor(this.store.graphStartOffsetDays < 0 ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                    .borderRadius(UI_RADIUS_CONTROL)
-                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                    .onClick(() => { this.host.chooseGraphStartDate() })
-                }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 8 })
-              }
-              Row({ space: 4 }) {
-                ForEach(['高度', '方位', '全年', '月度', '月距', '双曲线'], (mode: string, index: number) => {
-                  Text(mode).fontSize(this.fs(10))
-                    .fontColor(this.store.graphMode === index ? this.c.onAccent : this.c.sub)
-                    .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-                    .backgroundColor(this.store.graphMode === index ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                    .borderRadius(UI_RADIUS_CONTROL)
-                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                    .onClick(() => {
-                      if (this.store.graphMode !== index) {
-                        this.store.graphMode = index
-                        if (index === 2) this.host.loadAnnualElevation()
-                        else if (index === 3) this.host.loadObservabilityCalendar()
-                        else if (index === 4) this.host.loadLunarElongation()
-                        else if (index === 5) this.host.loadPlanetTimeSeries()
-                        else this.host.loadAltAzCurve()
-                      }
-                    })
-                }, (mode: string) => mode)
-              }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 8 })
-              if (this.store.graphMode === 0 || this.store.graphMode === 1) {
-              Text('时间范围').fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 3 })
-              Row({ space: 4 }) {
-                ForEach([12, 24, 48, 72], (hours: number) => {
-                  Text(hours.toString() + 'h')
-                    .fontSize(this.fs(10))
-                    .fontColor(this.store.altAzHours === hours ? this.c.onAccent : this.c.sub)
-                    .padding({ left: 9, right: 9, top: 4, bottom: 4 })
-                    .backgroundColor(this.store.altAzHours === hours ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                    .borderRadius(UI_RADIUS_CONTROL)
-                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                    .onClick(() => {
-                      if (this.store.altAzHours !== hours) {
-                        this.store.altAzHours = hours
-                        this.host.loadAltAzCurve()
-                      }
-                    })
-                }, (hours: number) => hours.toString())
-              }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 6 })
-              Text('采样间隔').fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 3 })
-              Row({ space: 4 }) {
-                ForEach([15, 30, 60], (stepMin: number) => {
-                  Text(stepMin.toString() + ' 分')
-                    .fontSize(this.fs(10))
-                    .fontColor(this.store.altAzStepMin === stepMin ? this.c.onAccent : this.c.sub)
-                    .padding({ left: 9, right: 9, top: 4, bottom: 4 })
-                    .backgroundColor(this.store.altAzStepMin === stepMin ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                    .borderRadius(UI_RADIUS_CONTROL)
-                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                    .onClick(() => {
-                      if (this.store.altAzStepMin !== stepMin) {
-                        this.store.altAzStepMin = stepMin
-                        this.host.loadAltAzCurve()
-                      }
-                    })
-                }, (stepMin: number) => stepMin.toString())
-              }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 6 })
-              if (this.store.graphMode === 0) {
-                Text('叠加曲线').fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 3 })
-                Row({ space: 4 }) {
-                  Text('太阳').fontSize(this.fs(10))
-                    .fontColor(this.store.altAzShowSun ? this.c.textStrong : this.c.sub)
-                    .padding({ left: 9, right: 9, top: 4, bottom: 4 })
-                    .backgroundColor(this.store.altAzShowSun ? AstroColors.solarDim : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                    .borderRadius(UI_RADIUS_CONTROL)
-                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                    .onClick(() => { this.store.altAzShowSun = !this.store.altAzShowSun; this.host.loadAltAzCurve() })
-                  Text('月亮').fontSize(this.fs(10))
-                    .fontColor(this.store.altAzShowMoon ? this.c.textStrong : this.c.sub)
-                    .padding({ left: 9, right: 9, top: 4, bottom: 4 })
-                    .backgroundColor(this.store.altAzShowMoon ? this.c.detailSub : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                    .borderRadius(UI_RADIUS_CONTROL)
-                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                    .onClick(() => { this.store.altAzShowMoon = !this.store.altAzShowMoon; this.host.loadAltAzCurve() })
-                }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 6 })
-                Text('显示高度不低于').fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 3 })
-                Row({ space: 4 }) {
-                  ForEach([-90, 0, 15, 30], (minimum: number) => {
-                    Text(minimum === -90 ? '全部' : minimum.toString() + '°').fontSize(this.fs(10))
-                      .fontColor(this.store.altAzMinimum === minimum ? this.c.onAccent : this.c.sub)
-                      .padding({ left: 9, right: 9, top: 4, bottom: 4 })
-                      .backgroundColor(this.store.altAzMinimum === minimum ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                      .borderRadius(UI_RADIUS_CONTROL)
-                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                      .onClick(() => { this.store.altAzMinimum = minimum })
-                  }, (minimum: number) => minimum.toString())
-                }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 6 })
-              }
-              Row({ space: 6 }) {
-                Button(this.store.graphMode === 0 ? '刷新高度' : '刷新方位').fontSize(this.fs(11)).fontColor(this.c.text).backgroundColor(this.c.bg)
-                  .borderRadius(UI_RADIUS_PILL).constraintSize({ minHeight: this.ch(30) }).padding({ left: 10, right: 10 })
-                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                  .onClick(() => { this.store.altAzCurve = []; this.store.altAzError = ''; this.host.loadAltAzCurve() })
-              }.width('100%').padding({ left: 4, right: 4 }).margin({ bottom: 6 })
-              if (this.store.graphLoading) {
-                GraphLoadingRow({ label: '正在计算' + this.host.altAzRangeLabel() + '的' + (this.store.graphMode === 0 ? '高度' : '方位角') + '变化…' })
-              } else if (this.store.altAzError.length > 0) {
-                Text(this.store.altAzError).fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
-                GraphSelectionGuide({ error: this.store.altAzError, onPick: () => { this.host.openGraphTargetPicker() } })
-              } else if (this.store.altAzCurve.length === 0) {
-                Text('没有可绘制的数据。').fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
-              } else {
-                Text(this.store.altAzName + ' · ' + this.host.altAzRangeLabel() + (this.store.graphMode === 0 ? '高度变化' : '方位角变化') + '（每 ' + this.store.altAzStepMin.toString() + ' 分）').fontSize(this.fs(11)).fontColor(this.c.text).width('100%').padding({ left: 2 }).margin({ bottom: 4 })
-                Stack({ alignContent: Alignment.Center }) {
-                  Row() {
-                    ForEach(this.store.altAzCurve, (r: AltAzPoint) => {
-                      if (this.store.graphMode === 0) {
-                        Row({ space: 1 }) {
-                          Column().width(this.host.altCurveSegmentWidth()).height(this.host.altBarHeight(r.altitude))
-                            .backgroundColor(this.host.altitudeCurveColor(r.altitude, this.c.accent)).borderRadius(1)
-                          if (this.store.altAzShowSun) {
-                            Column().width(this.host.altCurveSegmentWidth()).height(this.host.altBarHeight(r.sunAltitude))
-                              .backgroundColor(this.host.altitudeCurveColor(r.sunAltitude, AstroColors.solar)).borderRadius(1)
-                          }
-                          if (this.store.altAzShowMoon) {
-                            Column().width(this.host.altCurveSegmentWidth()).height(this.host.altBarHeight(r.moonAltitude))
-                              .backgroundColor(this.host.altitudeCurveColor(r.moonAltitude, this.c.fourth)).borderRadius(1)
-                          }
-                        }.width(this.host.altBarWidth()).height(96).alignItems(VerticalAlign.Bottom).justifyContent(FlexAlign.SpaceBetween)
-                      } else {
-                        Column().width(this.host.altBarWidth()).height(azBarHeight(r.azimuth))
-                          .backgroundColor(this.c.accent).borderRadius(1)
-                      }
-                    }, (r: AltAzPoint, index: number) => index.toString())
-                  }.width('100%').height(96).alignItems(VerticalAlign.Bottom).justifyContent(FlexAlign.SpaceBetween)
-                  if (this.store.graphMode === 0 && this.store.altAzMinimum <= 0) {
-                    Divider().color(this.c.sub).strokeWidth(1).width('100%').align(this.store.altAzMinimum === 0 ? Alignment.Bottom : Alignment.Center)
-                  }
-                }.width('100%').height(96).padding({ left: 6, right: 6 })
-                Row() {
-                  Text(this.store.graphMode === 0 ? '现在' : '0°').fontSize(this.fs(10)).fontColor(this.c.sub).layoutWeight(1).textAlign(TextAlign.Start)
-                  Text(this.store.graphMode === 0 ? this.host.altAzMidpointLabel() : '180°').fontSize(this.fs(10)).fontColor(this.c.sub).layoutWeight(1).textAlign(TextAlign.Center)
-                  Text(this.store.graphMode === 0 ? '+' + this.store.altAzHours.toString() + 'h' : '360°').fontSize(this.fs(10)).fontColor(this.c.sub).layoutWeight(1).textAlign(TextAlign.End)
-                }.width('100%').padding({ left: 6, right: 6 }).margin({ bottom: 6 })
-                Text(this.store.graphMode === 0 ? (this.store.altAzMinimum <= 0 ? '横线是地平线；主曲线为目标，金色为太阳，银灰色为月亮。' : '曲线仅显示不低于 ' + this.store.altAzMinimum.toString() + '° 的部分；主曲线为目标，金色为太阳，银灰色为月亮。') : '方位角从北方 0° 起顺时针增加：东 90°、南 180°、西 270°。').fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 6 })
-                if (this.store.graphMode === 0) {
-                  InfoRow({ label: '当前位置', value: this.host.altAzNowLabel() })
-                  InfoRow({ label: '最高高度', value: this.host.altAzMaxLabel() })
-                  InfoRow({ label: '地平线以上时长', value: this.host.altAzVisibleHours() })
-                  InfoRow({ label: '显示下限', value: this.store.altAzMinimum === -90 ? '不限制' : this.store.altAzMinimum.toString() + '°' })
-                } else {
-                  InfoRow({ label: '当前方位', value: this.host.azimuthNowLabel() })
+              AstroGraph({
+                store: this.store,
+                objectDetailStore: this.objectDetailStore,
+                host: {
+                  openGraphTargetPicker: () => { this.host.openGraphTargetPicker() },
+                  loadPlanetTimeSeries: () => { this.host.loadPlanetTimeSeries() },
+                  loadAltAzCurve: () => { this.host.loadAltAzCurve() },
+                  loadObservabilityCalendar: () => { this.host.loadObservabilityCalendar() },
+                  loadLunarElongation: () => { this.host.loadLunarElongation() },
+                  loadAnnualElevation: () => { this.host.loadAnnualElevation() },
+                  reloadCurrentGraph: () => { this.host.reloadCurrentGraph() },
+                  chooseGraphStartDate: () => { this.host.chooseGraphStartDate() },
+                  fmtNum: (v: number | undefined, digits: number, suffix: string) => this.host.fmtNum(v, digits, suffix),
+                  fmtClock: (s: string | undefined) => this.host.fmtClock(s),
+                  altitudeCurveColor: (altitude: number | undefined, color: ResourceColor) => this.host.altitudeCurveColor(altitude, color),
+                  altCurveSegmentWidth: () => this.host.altCurveSegmentWidth(),
+                  altBarHeight: (alt: number | undefined) => this.host.altBarHeight(alt),
+                  altBarWidth: () => this.host.altBarWidth(),
+                  altAzRangeLabel: () => this.host.altAzRangeLabel(),
+                  altAzNowLabel: () => this.host.altAzNowLabel(),
+                  altAzMaxLabel: () => this.host.altAzMaxLabel(),
+                  altAzMidpointLabel: () => this.host.altAzMidpointLabel(),
+                  altAzVisibleHours: () => this.host.altAzVisibleHours(),
+                  azimuthNowLabel: () => this.host.azimuthNowLabel(),
+                  annualBarHeight: (altitude: number | undefined) => this.host.annualBarHeight(altitude),
+                  annualBarWidth: () => this.host.annualBarWidth(),
+                  annualMaxLabel: () => this.host.annualMaxLabel(),
+                  lunarElongationNowLabel: () => this.host.lunarElongationNowLabel(),
+                  lunarElongationClosestLabel: () => this.host.lunarElongationClosestLabel(),
+                  lunarElongationLineTop: () => this.host.lunarElongationLineTop(),
+                  lunarElongationBarWidth: () => this.host.lunarElongationBarWidth(),
+                  planetTimeSeriesValueLabel: (value: number | undefined, metric: string) => this.host.planetTimeSeriesValueLabel(value, metric),
+                  planetTimeSeriesSegmentWidth: () => this.host.planetTimeSeriesSegmentWidth(),
+                  planetTimeSeriesBarWidth: () => this.host.planetTimeSeriesBarWidth(),
+                  graphTargetLabel: () => this.host.graphTargetLabel(),
+                  graphCustomStartLabel: () => this.host.graphCustomStartLabel(),
+                  jumpToObservabilityDay: (day: ObservabilityDay) => { this.host.jumpToObservabilityDay(day) }
                 }
-              }
-              } else if (this.store.graphMode === 2) {
-                Text('选定本地时刻后，按全年每 3 天采样一次；与桌面版“全年高度”计算方式一致。')
-                  .fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 6 })
-                Row({ space: 8 }) {
-                  Text('本地时刻 ' + this.store.annualElevationHour.toString().padStart(2, '0') + ':00').fontSize(this.fs(10)).fontColor(this.c.sub).width(100)
-                  Slider({ value: this.store.annualElevationHour, min: 0, max: 23, step: 1 })
-                    .sliderInteractionMode(SliderInteraction.SLIDE_ONLY).minResponsiveDistance(8)
-                    .layoutWeight(1)
-                    .onChange((value: number) => {
-                      const hour = Math.round(value)
-                      if (hour !== this.store.annualElevationHour) {
-                        this.store.annualElevationHour = hour
-                        this.host.loadAnnualElevation()
-                      }
-                    })
-                }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 6 })
-                Text('显示高度不低于').fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 3 })
-                Row({ space: 4 }) {
-                  ForEach([-90, 0, 15, 30], (minimum: number) => {
-                    Text(minimum === -90 ? '全部' : minimum.toString() + '°').fontSize(this.fs(10))
-                      .fontColor(this.store.annualElevationMinimum === minimum ? this.c.onAccent : this.c.sub)
-                      .padding({ left: 9, right: 9, top: 4, bottom: 4 })
-                      .backgroundColor(this.store.annualElevationMinimum === minimum ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                      .borderRadius(UI_RADIUS_CONTROL)
-                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                      .onClick(() => { this.store.annualElevationMinimum = minimum })
-                  }, (minimum: number) => minimum.toString())
-                  Button('刷新').fontSize(this.fs(10)).fontColor(this.c.text).backgroundColor(this.c.bg)
-                    .borderRadius(UI_RADIUS_PILL).constraintSize({ minHeight: this.ch(34) }).padding({ left: 9, right: 9 })
-                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                    .onClick(() => { this.host.loadAnnualElevation() })
-                }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 6 })
-                if (this.store.graphLoading) {
-                  GraphLoadingRow({ label: '正在生成全年高度曲线…' })
-                } else if (this.store.annualElevationError.length > 0) {
-                  Text(this.store.annualElevationError).fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
-                  GraphSelectionGuide({ error: this.store.annualElevationError, onPick: () => { this.host.openGraphTargetPicker() } })
-                } else if (this.store.annualElevationData.length === 0) {
-                  Text('没有可绘制的数据。').fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
-                } else {
-                  Text(this.store.annualElevationName + ' · ' + this.store.annualElevationHour.toString().padStart(2, '0') + ':00 全年高度').fontSize(this.fs(11)).fontColor(this.c.text).width('100%').padding({ left: 2 }).margin({ bottom: 4 })
-                  Stack({ alignContent: Alignment.Center }) {
-                    Row() {
-                      ForEach(this.store.annualElevationData, (point: AnnualElevationPoint) => {
-                        Column().width(this.host.annualBarWidth()).height(this.host.annualBarHeight(point.altitude))
-                          .backgroundColor((point.altitude ?? -90) >= this.store.annualElevationMinimum ? this.c.accent : this.c.scrollbar).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut }).borderRadius(1)
-                      }, (point: AnnualElevationPoint, index: number) => index.toString())
-                    }.width('100%').height(96).alignItems(VerticalAlign.Bottom).justifyContent(FlexAlign.SpaceBetween)
-                    if (this.store.annualElevationMinimum <= 0) {
-                      Divider().color(this.c.sub).strokeWidth(1).width('100%')
-                    }
-                  }.width('100%').height(96).padding({ left: 6, right: 6 })
-                  Row() {
-                    Text('1月').fontSize(this.fs(10)).fontColor(this.c.sub).layoutWeight(1).textAlign(TextAlign.Start)
-                    Text('4月').fontSize(this.fs(10)).fontColor(this.c.sub).layoutWeight(1).textAlign(TextAlign.Center)
-                    Text('7月').fontSize(this.fs(10)).fontColor(this.c.sub).layoutWeight(1).textAlign(TextAlign.Center)
-                    Text('10月').fontSize(this.fs(10)).fontColor(this.c.sub).layoutWeight(1).textAlign(TextAlign.End)
-                  }.width('100%').padding({ left: 6, right: 6 }).margin({ bottom: 6 })
-                  InfoRow({ label: '全年最高', value: this.host.annualMaxLabel() })
-                  InfoRow({ label: '显示下限', value: this.store.annualElevationMinimum === -90 ? '不限制' : this.store.annualElevationMinimum.toString() + '°' })
-                }
-              } else if (this.store.graphMode === 3) {
-                Text('按天文暗夜（太阳低于地平线 18°）统计；点任一晚可跳到目标最高的时刻。')
-                  .fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 6 })
-                Text('计划范围').fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 3 })
-                Row({ space: 4 }) {
-                  ForEach([30, 90], (days: number) => {
-                    Text('未来 ' + days.toString() + ' 天').fontSize(this.fs(10))
-                      .fontColor(this.store.observabilityDays === days ? this.c.onAccent : this.c.sub)
-                      .padding({ left: 9, right: 9, top: 4, bottom: 4 })
-                      .backgroundColor(this.store.observabilityDays === days ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                      .borderRadius(UI_RADIUS_CONTROL)
-                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                      .onClick(() => {
-                        if (this.store.observabilityDays !== days) {
-                          this.store.observabilityDays = days
-                          this.host.loadObservabilityCalendar()
-                        }
-                      })
-                  }, (days: number) => days.toString())
-                }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 6 })
-                Text('最低高度').fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 3 })
-                Row({ space: 4 }) {
-                  ForEach([15, 20, 30], (altitude: number) => {
-                    Text(altitude.toString() + '°').fontSize(this.fs(10))
-                      .fontColor(this.store.observabilityMinAltitude === altitude ? this.c.onAccent : this.c.sub)
-                      .padding({ left: 9, right: 9, top: 4, bottom: 4 })
-                      .backgroundColor(this.store.observabilityMinAltitude === altitude ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                      .borderRadius(UI_RADIUS_CONTROL)
-                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                      .onClick(() => {
-                        if (this.store.observabilityMinAltitude !== altitude) {
-                          this.store.observabilityMinAltitude = altitude
-                          this.host.loadObservabilityCalendar()
-                        }
-                      })
-                  }, (altitude: number) => altitude.toString())
-                  Button('刷新').fontSize(this.fs(10)).fontColor(this.c.text).backgroundColor(this.c.bg)
-                    .borderRadius(UI_RADIUS_PILL).constraintSize({ minHeight: this.ch(34) }).padding({ left: 9, right: 9 })
-                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                    .onClick(() => { this.host.loadObservabilityCalendar() })
-                }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 6 })
-                if (this.store.graphLoading) {
-                  GraphLoadingRow({ label: this.store.observabilityProgress.length > 0 ? this.store.observabilityProgress : '正在计算未来多晚的观测窗口…' })
-                } else if (this.store.observabilityError.length > 0) {
-                  Text(this.store.observabilityError).fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
-                  GraphSelectionGuide({ error: this.store.observabilityError, onPick: () => { this.host.openGraphTargetPicker() } })
-                } else if (this.store.observabilityData.length === 0) {
-                  Text('所选时段没有可用观测窗口。').fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
-                } else {
-                  Text(this.store.observabilityName + ' · 高于 ' + this.store.observabilityMinAltitude.toString() + '° 的暗夜可见时间')
-                    .fontSize(this.fs(11)).fontColor(this.c.text).width('100%').padding({ left: 2 }).margin({ bottom: 4 })
-                  ForEach(this.store.observabilityData, (day: ObservabilityDay) => {
-                    Column({ space: 2 }) {
-                      Row() {
-                        Text(day.date ?? '--').fontSize(this.fs(11)).fontColor(this.c.text).layoutWeight(1)
-                        Text((day.visibleHours ?? 0).toFixed(1) + ' 小时').fontSize(this.fs(11))
-                          .fontColor((day.visibleHours ?? 0) > 0 ? this.c.accent : this.c.sub)
-                      }.width('100%').padding({ left: 8, right: 8 })
-                      if ((day.darkHours ?? 0) > 0) {
-                        Text('最佳 ' + this.host.fmtClock(day.peakTime) + ' · 最高 ' + this.host.fmtNum(day.maxAltitude, 1, '°') + ' · 暗夜 ' + this.host.fmtNum(day.darkHours, 1, ' 小时'))
-                          .fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 12, right: 8 })
-                        Text('月亮：照亮 ' + this.host.fmtNum(day.moonIllumination, 0, ' %') + '，高度 ' + this.host.fmtNum(day.moonAltitude, 0, '°'))
-                          .fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 12, right: 8 })
-                      } else {
-                        Text('当地没有完整的天文暗夜。').fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 12, right: 8 })
-                      }
-                    }.width('100%').padding({ top: 5, bottom: 5 }).backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).margin({ bottom: 2 })
-                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                    .onClick(() => { this.host.jumpToObservabilityDay(day) })
-                  }, (day: ObservabilityDay, index: number) => index.toString())
-                }
-              } else if (this.store.graphMode === 4) {
-                Text('显示选中目标与月亮的角距；金色柱表示距离小于参考线，通常意味着月光干扰更明显。')
-                  .fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 6 })
-                Text('时间范围').fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 3 })
-                Row({ space: 4 }) {
-                  ForEach([14, 30, 60], (days: number) => {
-                    Text('未来 ' + days.toString() + ' 天').fontSize(this.fs(10))
-                      .fontColor(this.store.lunarElongationDays === days ? this.c.onAccent : this.c.sub)
-                      .padding({ left: 9, right: 9, top: 4, bottom: 4 })
-                      .backgroundColor(this.store.lunarElongationDays === days ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                      .borderRadius(UI_RADIUS_CONTROL)
-                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                      .onClick(() => {
-                        if (this.store.lunarElongationDays !== days) {
-                          this.store.lunarElongationDays = days
-                          this.host.loadLunarElongation()
-                        }
-                      })
-                  }, (days: number) => days.toString())
-                }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 6 })
-                Text('采样间隔').fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 3 })
-                Row({ space: 4 }) {
-                  ForEach([6, 12, 24], (hours: number) => {
-                    Text(hours.toString() + ' 小时').fontSize(this.fs(10))
-                      .fontColor(this.store.lunarElongationStepHours === hours ? this.c.onAccent : this.c.sub)
-                      .padding({ left: 9, right: 9, top: 4, bottom: 4 })
-                      .backgroundColor(this.store.lunarElongationStepHours === hours ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                      .borderRadius(UI_RADIUS_CONTROL)
-                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                      .onClick(() => {
-                        if (this.store.lunarElongationStepHours !== hours) {
-                          this.store.lunarElongationStepHours = hours
-                          this.host.loadLunarElongation()
-                        }
-                      })
-                  }, (hours: number) => hours.toString())
-                }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 6 })
-                Text('月距参考线').fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 3 })
-                Row({ space: 4 }) {
-                  ForEach([10, 20, 40, 60], (limit: number) => {
-                    Text(limit.toString() + '°').fontSize(this.fs(10))
-                      .fontColor(this.store.lunarElongationLimit === limit ? this.c.onAccent : this.c.sub)
-                      .padding({ left: 9, right: 9, top: 4, bottom: 4 })
-                      .backgroundColor(this.store.lunarElongationLimit === limit ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                      .borderRadius(UI_RADIUS_CONTROL)
-                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                      .onClick(() => { this.store.lunarElongationLimit = limit })
-                  }, (limit: number) => limit.toString())
-                  Button('刷新').fontSize(this.fs(10)).fontColor(this.c.text).backgroundColor(this.c.bg)
-                    .borderRadius(UI_RADIUS_PILL).constraintSize({ minHeight: this.ch(34) }).padding({ left: 9, right: 9 })
-                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                    .onClick(() => { this.host.loadLunarElongation() })
-                }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 6 })
-                if (this.store.graphLoading) {
-                  GraphLoadingRow({ label: '正在计算目标与月亮的角距…' })
-                } else if (this.store.lunarElongationError.length > 0) {
-                  Text(this.store.lunarElongationError).fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
-                  GraphSelectionGuide({ error: this.store.lunarElongationError, onPick: () => { this.host.openGraphTargetPicker() } })
-                } else if (this.store.lunarElongationData.length === 0) {
-                  Text('没有可绘制的数据。').fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
-                } else {
-                  Text(this.store.lunarElongationName + ' · 未来 ' + this.store.lunarElongationDays.toString() + ' 天月距（每 ' + this.store.lunarElongationStepHours.toString() + ' 小时）')
-                    .fontSize(this.fs(11)).fontColor(this.c.text).width('100%').padding({ left: 2 }).margin({ bottom: 4 })
-                  Stack({ alignContent: Alignment.Center }) {
-                    Row() {
-                      ForEach(this.store.lunarElongationData, (point: LunarElongationPoint) => {
-                        Column().width(this.host.lunarElongationBarWidth()).height(lunarElongationBarHeight(point.separation))
-                          .backgroundColor((point.separation ?? 180) < this.store.lunarElongationLimit ? AstroColors.solar : this.c.accent).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut }).borderRadius(1)
-                      }, (point: LunarElongationPoint, index: number) => index.toString())
-                    }.width('100%').height(96).alignItems(VerticalAlign.Bottom).justifyContent(FlexAlign.SpaceBetween)
-                    Divider().color(AstroColors.solar).strokeWidth(1).width('100%').position({ x: 0, y: this.host.lunarElongationLineTop() })
-                  }.width('100%').height(96).padding({ left: 6, right: 6 })
-                  Row() {
-                    Text('现在').fontSize(this.fs(10)).fontColor(this.c.sub).layoutWeight(1).textAlign(TextAlign.Start)
-                    Text('+' + Math.round(this.store.lunarElongationDays / 2).toString() + '天').fontSize(this.fs(10)).fontColor(this.c.sub).layoutWeight(1).textAlign(TextAlign.Center)
-                    Text('+' + this.store.lunarElongationDays.toString() + '天').fontSize(this.fs(10)).fontColor(this.c.sub).layoutWeight(1).textAlign(TextAlign.End)
-                  }.width('100%').padding({ left: 6, right: 6 }).margin({ bottom: 6 })
-                  Text('纵轴 0°-180°；金色横线是 ' + this.store.lunarElongationLimit.toString() + '° 参考线。').fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 6 })
-                  InfoRow({ label: '当前月距', value: this.host.lunarElongationNowLabel() })
-                  InfoRow({ label: '最接近月亮', value: this.host.lunarElongationClosestLabel() })
-                  InfoRow({ label: '参考线', value: this.store.lunarElongationLimit.toString() + '°' })
-                }
-              } else {
-                Text('桌面版“Graphs”双变量时间曲线：左右两条曲线各自缩放，适合比较不同量纲的变化趋势。')
-                  .fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 6 })
-                Text('时间范围').fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 3 })
-                Row({ space: 4 }) {
-                  ForEach([30, 90, 365], (days: number) => {
-                    Text(days === 365 ? '未来 1 年' : '未来 ' + days.toString() + ' 天').fontSize(this.fs(10))
-                      .fontColor(this.store.planetTimeSeriesDays === days ? this.c.onAccent : this.c.sub)
-                      .padding({ left: 9, right: 9, top: 4, bottom: 4 })
-                      .backgroundColor(this.store.planetTimeSeriesDays === days ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                      .borderRadius(UI_RADIUS_CONTROL)
-                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                      .onClick(() => {
-                        if (this.store.planetTimeSeriesDays !== days) {
-                          this.store.planetTimeSeriesDays = days
-                          if (days === 365 && this.store.planetTimeSeriesStepHours < 24) this.store.planetTimeSeriesStepHours = 24
-                          this.host.loadPlanetTimeSeries()
-                        }
-                      })
-                  }, (days: number) => days.toString())
-                }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 6 })
-                Text('采样间隔').fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 3 })
-                Row({ space: 4 }) {
-                  ForEach(this.store.planetTimeSeriesDays === 365 ? [24, 72] : [6, 24, 72], (hours: number) => {
-                    Text(hours.toString() + ' 小时').fontSize(this.fs(10))
-                      .fontColor(this.store.planetTimeSeriesStepHours === hours ? this.c.onAccent : this.c.sub)
-                      .padding({ left: 9, right: 9, top: 4, bottom: 4 })
-                      .backgroundColor(this.store.planetTimeSeriesStepHours === hours ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                      .borderRadius(UI_RADIUS_CONTROL)
-                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                      .onClick(() => {
-                        if (this.store.planetTimeSeriesStepHours !== hours) {
-                          this.store.planetTimeSeriesStepHours = hours
-                          this.host.loadPlanetTimeSeries()
-                        }
-                      })
-                  }, (hours: number) => hours.toString())
-                }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 6 })
-                Text('左轴：' + planetMetricLabel(this.store.planetTimeSeriesLeftMetric)).fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 3 })
-                Column({ space: 3 }) {
-                  ForEach([['magnitude', 'phase', 'distance', 'elongation', 'angularSize'], ['phaseAngle', 'heliocentricDistance', 'transitAltitude', 'rightAscension', 'declination']], (metrics: Array<string>, row: number) => {
-                    Row({ space: 3 }) {
-                      ForEach(metrics, (metric: string) => {
-                        Text(planetMetricLabel(metric)).fontSize(this.fs(10)).maxLines(1)
-                          .fontColor(this.store.planetTimeSeriesLeftMetric === metric ? this.c.onAccent : this.c.sub)
-                          .padding({ left: 5, right: 5, top: 4, bottom: 4 })
-                          .backgroundColor(this.store.planetTimeSeriesLeftMetric === metric ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                          .borderRadius(UI_RADIUS_CONTROL)
-                          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                          .onClick(() => { this.store.planetTimeSeriesLeftMetric = metric; this.host.loadPlanetTimeSeries() })
-                      }, (metric: string) => metric)
-                    }.width('100%')
-                  }, (metrics: Array<string>, row: number) => row.toString())
-                }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 6 })
-                Text('右轴：' + planetMetricLabel(this.store.planetTimeSeriesRightMetric)).fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 3 })
-                Column({ space: 3 }) {
-                  ForEach([['magnitude', 'phase', 'distance', 'elongation', 'angularSize'], ['phaseAngle', 'heliocentricDistance', 'transitAltitude', 'rightAscension', 'declination']], (metrics: Array<string>, row: number) => {
-                    Row({ space: 3 }) {
-                      ForEach(metrics, (metric: string) => {
-                        Text(planetMetricLabel(metric)).fontSize(this.fs(10)).maxLines(1)
-                          .fontColor(this.store.planetTimeSeriesRightMetric === metric ? this.c.textStrong : this.c.sub)
-                          .padding({ left: 5, right: 5, top: 4, bottom: 4 })
-                          .backgroundColor(this.store.planetTimeSeriesRightMetric === metric ? AstroColors.solarDim : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                          .borderRadius(UI_RADIUS_CONTROL)
-                          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                          .onClick(() => { this.store.planetTimeSeriesRightMetric = metric; this.host.loadPlanetTimeSeries() })
-                      }, (metric: string) => metric)
-                    }.width('100%')
-                  }, (metrics: Array<string>, row: number) => row.toString())
-                }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 6 })
-                Row({ space: 6 }) {
-                  Button('刷新').fontSize(this.fs(10)).fontColor(this.c.text).backgroundColor(this.c.bg)
-                    .borderRadius(UI_RADIUS_PILL).constraintSize({ minHeight: this.ch(34) }).padding({ left: 9, right: 9 })
-                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                    .onClick(() => { this.host.loadPlanetTimeSeries() })
-                }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 6 })
-                if (this.store.graphLoading) {
-                  GraphLoadingRow({ label: '正在计算双变量时间曲线…' })
-                } else if (this.store.planetTimeSeriesError.length > 0) {
-                  Text(this.store.planetTimeSeriesError).fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
-                  GraphSelectionGuide({ error: this.store.planetTimeSeriesError, onPick: () => { this.host.openGraphTargetPicker() } })
-                } else if (this.store.planetTimeSeriesData.length === 0) {
-                  Text('没有可绘制的数据。').fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
-                } else {
-                  Text(this.store.planetTimeSeriesName + ' · ' + planetMetricLabel(this.store.planetTimeSeriesLeftMetric) + ' / ' + planetMetricLabel(this.store.planetTimeSeriesRightMetric))
-                    .fontSize(this.fs(11)).fontColor(this.c.text).width('100%').padding({ left: 2 }).margin({ bottom: 4 })
-                  Stack({ alignContent: Alignment.Center }) {
-                    Row() {
-                      ForEach(this.store.planetTimeSeriesData, (point: PlanetTimeSeriesPoint) => {
-                        Row({ space: 1 }) {
-                          Column().width(this.host.planetTimeSeriesSegmentWidth())
-                            .height(planetTimeSeriesBarHeight(point.left, this.store.planetTimeSeriesLeftMin, this.store.planetTimeSeriesLeftMax))
-                            .backgroundColor(this.c.accent).borderRadius(1)
-                          Column().width(this.host.planetTimeSeriesSegmentWidth())
-                            .height(planetTimeSeriesBarHeight(point.right, this.store.planetTimeSeriesRightMin, this.store.planetTimeSeriesRightMax))
-                            .backgroundColor(AstroColors.solar).borderRadius(1)
-                        }.width(this.host.planetTimeSeriesBarWidth()).height(96).alignItems(VerticalAlign.Bottom).justifyContent(FlexAlign.SpaceBetween)
-                      }, (point: PlanetTimeSeriesPoint, index: number) => index.toString())
-                    }.width('100%').height(96).alignItems(VerticalAlign.Bottom).justifyContent(FlexAlign.SpaceBetween)
-                  }.width('100%').height(96).padding({ left: 6, right: 6 })
-                  Row() {
-                    Text('现在').fontSize(this.fs(10)).fontColor(this.c.sub).layoutWeight(1).textAlign(TextAlign.Start)
-                    Text('+' + Math.round(this.store.planetTimeSeriesDays / 2).toString() + '天').fontSize(this.fs(10)).fontColor(this.c.sub).layoutWeight(1).textAlign(TextAlign.Center)
-                    Text(this.store.planetTimeSeriesDays === 365 ? '+1年' : '+' + this.store.planetTimeSeriesDays.toString() + '天').fontSize(this.fs(10)).fontColor(this.c.sub).layoutWeight(1).textAlign(TextAlign.End)
-                  }.width('100%').padding({ left: 6, right: 6 }).margin({ bottom: 6 })
-                  Text('蓝色左轴：' + this.store.planetTimeSeriesLeftMin.toFixed(1) + ' - ' + this.store.planetTimeSeriesLeftMax.toFixed(1) + planetMetricUnit(this.store.planetTimeSeriesLeftMetric)
-                    + '；金色右轴：' + this.store.planetTimeSeriesRightMin.toFixed(1) + ' - ' + this.store.planetTimeSeriesRightMax.toFixed(1) + planetMetricUnit(this.store.planetTimeSeriesRightMetric))
-                    .fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 6 })
-                  InfoRow({ label: '当前 ' + planetMetricLabel(this.store.planetTimeSeriesLeftMetric), value: this.host.planetTimeSeriesValueLabel(this.store.planetTimeSeriesData[0].left, this.store.planetTimeSeriesLeftMetric) })
-                  InfoRow({ label: '当前 ' + planetMetricLabel(this.store.planetTimeSeriesRightMetric), value: this.host.planetTimeSeriesValueLabel(this.store.planetTimeSeriesData[0].right, this.store.planetTimeSeriesRightMetric) })
-                }
-              }
+              })
             } else if (this.store.astroTab === 5) {
               Text('今晚可观测目标').fontSize(this.fs(13)).fontColor(this.c.text).width('100%').margin({ top: 4, bottom: 2 })
               Text('按时段、最低高度和星等筛选适合观测的天体。').fontSize(this.fs(10)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 6 })
@@ -2174,251 +1709,19 @@ export struct AstroPanel {
                 }
               }
             } else if (this.store.astroTab === 7) {
-              Row({ space: 6 }) {
-                Text(this.store.isEarthObserver() ? I18n.t('i0132') : (this.store.observerPlanetZh + ' · 星食与凌日'))
-                  .fontSize(this.fs(14)).fontWeight(FontWeight.Medium).fontColor(this.c.text).layoutWeight(1)
-                InfoTipButton({
-                  title: '多星体星食与凌日',
-                  tip: '在地球计算高精度贝塞尔日食/月食与水金凌日；在月球推算地球食日；在火星、木星、土星等星体推算天然卫星遮日/卫食以及内行星（含地球）凌日。点顶栏星体胶囊可随时切换观测点。'
-                })
-              }.width('100%').alignItems(VerticalAlign.Center).margin({ top: 4, bottom: 8 })
-              Row({ space: 6 }) {
-                ForEach(this.store.isEarthObserver() ? ['日月食', '行星凌日'] : ['星食与卫食', '内行星凌日'], (label: string, index: number) => {
-                  Text(label).fontSize(this.fs(11.5))
-                    .fontWeight(this.store.eclipseMode === index ? FontWeight.Medium : FontWeight.Normal)
-                    .fontColor(this.store.eclipseMode === index ? this.c.onAccent : this.c.sub)
-                    .textAlign(TextAlign.Center)
-                    .layoutWeight(1)
-                    .constraintSize({ minHeight: this.ch(34) })
-                    .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-                    .backgroundColor(this.store.eclipseMode === index ? this.c.accent : Color.Transparent)
-                    .animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                    .borderRadius(UI_RADIUS_CONTROL - 2)
-                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                    .onClick(() => {
-                      if (this.store.eclipseMode !== index) {
-                        this.store.eclipseMode = index
-                        if (index === 0) this.host.loadEclipses()
-                        else this.host.loadPlanetaryTransits()
-                      }
-                    })
-                }, (label: string, index: number) => this.store.observerPlanet + ':mode:' + index.toString() + ':' + label)
-              }.width('100%').padding(3).backgroundColor(this.c.soft).borderRadius(UI_RADIUS_CONTROL).margin({ bottom: 8 })
-              if (this.store.eclipseMode === 0) {
-              Row({ space: 6 }) {
-                Button(this.store.isEarthObserver() ? '计算日月食' : ('计算' + this.store.observerPlanetZh + '星食'))
-                  .fontSize(this.fs(12)).fontWeight(FontWeight.Medium).fontColor(this.c.onAccent).backgroundColor(this.c.accent)
-                  .borderRadius(UI_RADIUS_PILL).constraintSize({ minHeight: this.ch(36) }).padding({ left: 14, right: 14 })
-                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                  .onClick(() => { this.host.reloadEclipses() })
-              }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 8 })
-              Text('预测范围').fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 4 })
-              Row({ space: 6 }) {
-                ForEach([12, 36, 60], (months: number) => {
-                  Text(months === 12 ? '未来 1 年' : '未来 ' + (months / 12).toString() + ' 年').fontSize(this.fs(11))
-                    .fontColor(this.store.eclipseMonths === months ? this.c.onAccent : this.c.sub)
-                    .padding({ left: 11, right: 11, top: this.pv(6), bottom: this.pv(6) })
-                    .backgroundColor(this.store.eclipseMonths === months ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                    .borderRadius(UI_RADIUS_CONTROL)
-                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                    .onClick(() => {
-                      if (this.store.eclipseMonths !== months) {
-                        this.store.eclipseMonths = months
-                        this.host.reloadEclipses()
-                      }
-                    })
-                }, (months: number) => months.toString())
-              }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 8 })
-              Text('开始日期').fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 4 })
-              Scroll() {
-                Row({ space: 6 }) {
-                  ForEach([0, 1, 7, 30], (offsetDays: number) => {
-                    Text(this.host.eclipseStartOptionLabel(offsetDays)).fontSize(this.fs(11))
-                      .fontColor(this.store.eclipseStartOffsetDays === offsetDays ? this.c.onAccent : this.c.sub)
-                      .padding({ left: 10, right: 10, top: this.pv(6), bottom: this.pv(6) })
-                      .backgroundColor(this.store.eclipseStartOffsetDays === offsetDays ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                      .borderRadius(UI_RADIUS_CONTROL)
-                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                      .onClick(() => {
-                        if (this.store.eclipseStartOffsetDays !== offsetDays) {
-                          this.store.eclipseStartOffsetDays = offsetDays
-                          this.host.reloadEclipses()
-                        }
-                      })
-                  }, (offsetDays: number) => offsetDays.toString())
-                  Button(this.store.eclipseStartOffsetDays < 0 ? this.host.eclipseStartOptionLabel(-1) : '指定日期').fontSize(this.fs(11))
-                    .fontColor(this.store.eclipseStartOffsetDays < 0 ? this.c.onAccent : this.c.sub)
-                    .constraintSize({ minHeight: this.ch(34) }).padding({ left: 10, right: 10, top: 4, bottom: 4 })
-                    .backgroundColor(this.store.eclipseStartOffsetDays < 0 ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                    .borderRadius(UI_RADIUS_CONTROL)
-                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                    .onClick(() => { this.host.chooseEclipseStartDate() })
-                }.padding({ left: 2, right: 2 })
-              }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).margin({ bottom: 8 })
-              Text('事件类别').fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 4 })
-              Row({ space: 6 }) {
-                ForEach(this.store.isEarthObserver() ? ['全部', '日食', '月食'] : ['全部', '遮日/凌日', '卫食'], (label: string, index: number) => {
-                  Text(label).fontSize(this.fs(11)).fontColor(this.store.eclipseKindFilter === index ? this.c.onAccent : this.c.sub)
-                    .padding({ left: 11, right: 11, top: this.pv(6), bottom: this.pv(6) })
-                    .backgroundColor(this.store.eclipseKindFilter === index ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                    .borderRadius(UI_RADIUS_CONTROL).clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                    .onClick(() => { this.store.eclipseKindFilter = index })
-                }, (label: string, index: number) => this.store.observerPlanet + ':kind:' + index.toString() + ':' + label)
-              }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 8 })
-              Text('食的类型').fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 4 })
-              Row({ space: 5 }) {
-                ForEach(['全部', '全食', '环食', '偏食', '半影食'], (label: string, index: number) => {
-                  Text(label).fontSize(this.fs(10.5)).fontColor(this.store.eclipseTypeFilter === index ? this.c.onAccent : this.c.sub)
-                    .padding({ left: 8, right: 8, top: this.pv(5), bottom: this.pv(5) })
-                    .backgroundColor(this.store.eclipseTypeFilter === index ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                    .borderRadius(UI_RADIUS_CONTROL).clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                    .onClick(() => { this.store.eclipseTypeFilter = index })
-                }, (label: string) => label)
-              }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 8 })
-              if (this.store.eclipseLoading) {
-                Row({ space: 8 }) {
-                  LoadingProgress().width(22).height(22).color(this.c.accent)
-                  Text(this.store.eclipseTotal > 0
-                    ? '正在推算' + this.store.observerPlanetZh + '星食… ' + this.store.eclipseProgress.toString() + '/' + this.store.eclipseTotal.toString()
-                    : '正在推算' + this.store.observerPlanetZh + '星食…').fontSize(this.fs(11.5)).fontColor(this.c.sub)
-                }.width('100%').padding({ left: 8 }).margin({ top: 6, bottom: 6 })
-              } else if (this.store.eclipseError.length > 0) {
-                Text(this.store.eclipseError).fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
-              } else if (this.store.eclipseNote.length > 0 && this.store.eclipseData.length === 0) {
-                Text(this.store.eclipseNote).fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding(10).backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).margin({ top: 6 })
-              } else if (this.store.eclipseData.length === 0) {
-                Text('点击上方按钮生成星食预测（点任意结果可平滑前往食甚时刻）。').fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
-              } else if (this.store.filteredEclipses().length === 0) {
-                Text('当前筛选条件下没有星食事件。').fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
-              }
-              ForEach(this.store.filteredEclipses(), (e: EclipseItem) => {
-                Column({ space: 3 }) {
-                  Row({ space: 6 }) {
-                    Text(this.eclipseRowTitle(e))
-                      .fontSize(this.fs(12)).fontWeight(FontWeight.Medium).fontColor(this.c.accent).constraintSize({ minWidth: 60 })
-                    Text(this.host.fmtDateTime(e.date)).fontSize(this.fs(11.5)).fontColor(this.c.text).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                    Text('食分 ' + (e.magnitude ?? 0).toFixed(2)).fontSize(this.fs(10.5)).fontColor(this.c.sub)
-                  }.width('100%')
-                  if (e.kind === 'solar' && e.saros !== undefined) {
-                    Text('沙罗周期 ' + (e.saros ?? 0).toString() + '   ' + (Math.abs(e.pathWidthKm ?? 0) > 0.1
-                      ? '中心路径宽 ' + Math.abs(e.pathWidthKm ?? 0).toFixed(0) + ' 千米' : '非中心食'))
-                      .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%').maxLines(1)
-                  }
-                  if (e.durationMin !== undefined && Math.abs(e.durationMin ?? 0) > 0.001 && e.centralLat !== undefined) {
-                    Text('中心食持续 ' + Math.abs(e.durationMin ?? 0).toFixed(1) + ' 分钟   中心点 '
-                      + (e.centralLat ?? 0).toFixed(1) + '°, ' + (e.centralLng ?? 0).toFixed(1) + '°   路径偏离 ' + (e.gamma ?? 0).toFixed(3))
-                      .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%')
-                  } else if (e.durationMin !== undefined && Math.abs(e.durationMin ?? 0) > 0.001) {
-                    Text('预计持续约 ' + Math.abs(e.durationMin ?? 0).toFixed(1) + ' 分钟')
-                      .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%')
-                  }
-                  if (e.kind === 'lunar') {
-                    if (e.saros !== undefined) {
-                      Text('沙罗周期 ' + (e.saros ?? 0).toString() + '   路径偏离 ' + (e.gamma ?? 0).toFixed(3)
-                        + '   半影 ' + (e.penumbralMagnitude ?? 0).toFixed(2)
-                        + '   本影 ' + (e.umbralMagnitude ?? 0).toFixed(2))
-                        .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%').maxLines(1)
-                    } else {
-                      Text('本影食分 ' + (e.umbralMagnitude ?? 0).toFixed(2) + '   半影食分 ' + (e.penumbralMagnitude ?? 0).toFixed(2))
-                        .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%')
-                    }
-                    Text((e.visibility ?? '本地条件未知') + '   目标高度 ' + (e.localMoonAltitude ?? 0).toFixed(1) + '°')
-                      .fontSize(this.fs(10.5)).fontColor(this.c.accent).width('100%')
-                  }
-                  if (e.kind === 'solar' && e.localVisible === true) {
-                    Text('本地食甚 ' + this.host.fmtClock(e.localMax) + '   太阳高度 ' + (e.localSunAltitude ?? 0).toFixed(1) + '°')
-                      .fontSize(this.fs(10.5)).fontColor(this.c.accent).width('100%')
-                    if (e.localFirstContact !== undefined && e.localLastContact !== undefined) {
-                      Text((e.localFirstContactLabel ?? '初亏') + ' ' + this.host.fmtClock(e.localFirstContact)
-                        + '   ' + (e.localLastContactLabel ?? '复圆') + ' ' + this.host.fmtClock(e.localLastContact))
-                        .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%')
-                    }
-                    if (e.localCentralType !== undefined) {
-                      Text('本地' + e.localCentralType + '：' + this.host.fmtClock(e.localCentralStart)
-                        + ' - ' + this.host.fmtClock(e.localCentralEnd))
-                        .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%')
-                    }
-                  } else if (e.kind === 'solar' && e.localVisible === false) {
-                    Text('当前地点地平线以下（全球其他经度可见）').fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%')
-                  }
-                  if (e.note !== undefined && e.note.length > 0) {
-                    Text(e.note ?? '').fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%')
-                  }
-                }.width('100%').padding({ left: 10, right: 10, top: 8, bottom: 8 }).backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).margin({ bottom: 4 })
-                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                .onClick(() => { if (e.jd !== undefined) this.host.jumpToJdSmooth(e.jd, this.eclipseRowTitle(e)) })
-              }, (e: EclipseItem, index: number) => (e.jd !== undefined ? e.jd.toFixed(6) : index.toString()) + ':' + (e.occulter ?? ''))
-              } else {
-                Row({ space: 6 }) {
-                  Button('计算' + this.store.observerPlanetZh + '视角凌日').fontSize(this.fs(12)).fontWeight(FontWeight.Medium).fontColor(this.c.onAccent).backgroundColor(this.c.accent)
-                    .borderRadius(UI_RADIUS_PILL).constraintSize({ minHeight: this.ch(36) }).padding({ left: 14, right: 14 })
-                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                    .onClick(() => {
-                      this.store.planetaryTransitData = []
-                      this.store.planetaryTransitError = ''
-                      this.store.planetaryTransitNote = ''
-                      this.store.planetaryTransitLoaded = false
-                      this.host.loadPlanetaryTransits()
-                    })
-                }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 8 })
-                Text('预测范围').fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 4 })
-                Row({ space: 6 }) {
-                  ForEach([5, 20, 50], (years: number) => {
-                    Text('未来 ' + years.toString() + ' 年').fontSize(this.fs(11))
-                      .fontColor(this.store.planetaryTransitYears === years ? this.c.onAccent : this.c.sub)
-                      .padding({ left: 11, right: 11, top: this.pv(6), bottom: this.pv(6) })
-                      .backgroundColor(this.store.planetaryTransitYears === years ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                      .borderRadius(UI_RADIUS_CONTROL)
-                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                      .onClick(() => {
-                        if (this.store.planetaryTransitYears !== years) {
-                          this.store.planetaryTransitYears = years
-                          this.store.planetaryTransitData = []
-                          this.store.planetaryTransitError = ''
-                          this.store.planetaryTransitNote = ''
-                          this.store.planetaryTransitLoaded = false
-                          this.host.loadPlanetaryTransits()
-                        }
-                      })
-                  }, (years: number) => years.toString())
-                }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 8 })
-                if (this.store.planetaryTransitLoading) {
-                  Row({ space: 8 }) {
-                    LoadingProgress().width(22).height(22).color(this.c.accent)
-                    Text('正在推算' + this.store.observerPlanetZh + '视角内行星凌日…').fontSize(this.fs(11.5)).fontColor(this.c.sub)
-                  }.width('100%').padding({ left: 8 }).margin({ top: 6, bottom: 6 })
-                } else if (!this.store.planetaryTransitLoaded) {
-                  Text('点击上方按钮推算内行星凌日（如在火星可推算水星、金星与地球凌日）。').fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
-                } else if (this.store.planetaryTransitError.length > 0) {
-                  Text(this.store.planetaryTransitError).fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
-                } else if (this.store.planetaryTransitNote.length > 0 && this.store.planetaryTransitData.length === 0) {
-                  Text(this.store.planetaryTransitNote).fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding(10).backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).margin({ top: 6 })
-                } else if (this.store.planetaryTransitData.length === 0) {
-                  Text('未来 ' + this.store.planetaryTransitYears.toString() + ' 年内未出现内行星凌日，可扩大至 50 年范围。').fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
+              AstroEclipseTransit({
+                store: this.store,
+                host: {
+                  selectEclipseMode: (mode: number) => { this.host.selectEclipseMode(mode) },
+                  reloadEclipses: () => { this.host.reloadEclipses() },
+                  loadPlanetaryTransits: () => { this.host.loadPlanetaryTransits() },
+                  eclipseStartOptionLabel: (offsetDays: number) => this.host.eclipseStartOptionLabel(offsetDays),
+                  chooseEclipseStartDate: () => { this.host.chooseEclipseStartDate() },
+                  fmtDateTime: (s: string | undefined) => this.host.fmtDateTime(s),
+                  fmtClock: (s: string | undefined) => this.host.fmtClock(s),
+                  jumpToJdSmooth: (jd: number, label: string) => this.host.jumpToJdSmooth(jd, label)
                 }
-                ForEach(this.store.planetaryTransitData, (transit: PlanetaryTransitItem) => {
-                  Column({ space: 3 }) {
-                    Row({ space: 6 }) {
-                      Text((transit.planet ?? '行星') + '凌日').fontSize(this.fs(12)).fontWeight(FontWeight.Medium).fontColor(this.c.accent).constraintSize({ minWidth: 64 })
-                      Text(this.host.fmtDateTime(transit.date)).fontSize(this.fs(11.5)).fontColor(this.c.text).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                      Text('食分 ' + (transit.magnitude ?? 0).toFixed(3)).fontSize(this.fs(10.5)).fontColor(this.c.sub)
-                    }.width('100%')
-                    Text('C1 ' + this.host.fmtClock(transit.firstContact) + '   食甚 ' + this.host.fmtClock(transit.middle) + '   C4 ' + this.host.fmtClock(transit.lastContact))
-                      .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%').maxLines(2)
-                    Text('最小距日中心 ' + (transit.minimumSeparation ?? 0).toFixed(3) + '°   全程 ' + (transit.durationMin ?? 0).toFixed(1) + ' 分钟')
-                      .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%')
-                    if (transit.localVisible === true) {
-                      Text('本地可见 ' + (transit.observableDurationMin ?? 0).toFixed(1) + ' 分钟   食甚太阳高度 ' + (transit.sunAltitude ?? 0).toFixed(1) + '°')
-                        .fontSize(this.fs(10.5)).fontColor(this.c.accent).width('100%')
-                    } else {
-                      Text('当前地点不可见（食甚太阳高度 ' + (transit.sunAltitude ?? 0).toFixed(1) + '°）')
-                        .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%')
-                    }
-                  }.width('100%').padding({ left: 10, right: 10, top: 8, bottom: 8 }).backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).margin({ bottom: 4 })
-                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                  .onClick(() => { if (transit.jd !== undefined) this.host.jumpToJdSmooth(transit.jd, (transit.planet ?? '行星') + '凌日') })
-                }, (transit: PlanetaryTransitItem, index: number) => transit.jd !== undefined ? transit.jd.toFixed(6) : index.toString())
-              }
+              })
             } else if (this.store.astroTab === 8) {
               Row({ space: 6 }) {
                 Text(this.store.isEarthObserver() ? I18n.t('i0133') : (this.store.observerPlanetZh + '年历与太阳日'))

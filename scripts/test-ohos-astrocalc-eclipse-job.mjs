@@ -9,6 +9,7 @@ const cpp = read('src/StelMainView.cpp');
 const controller = read('harmonyos/ets-source/capability/AstroCalcController.ets');
 const store = read('harmonyos/ets-source/state/AstroStore.ets');
 const panel = read('harmonyos/ets-source/panels/astro/AstroPanel.ets');
+const eclipseFeature = read('harmonyos/ets-source/panels/astro/features/AstroEclipseTransit.ets');
 const types = read('harmonyos/ets-source/common/types/StellariumTypes.ets');
 const host = read('harmonyos/ets-source/pages/MainWindowNativeNode.ets');
 
@@ -37,7 +38,18 @@ assert.match(block, /core->setUseTopocentricCoordinates\(false\);\s*\n\s*core->u
 
 // A no-jd poll must reuse the running job's start so the live simulation clock
 // cannot change the request key and restart the pass on every slice.
-assert.match(block, /s_ohosEclipseJob->months == months\)\s*\n\s*startJD = s_ohosEclipseJob->startJD;/);
+assert.match(block, /s_ohosEclipseJob->months == months && s_ohosEclipseJob->kind == kind\)\s*\n\s*startJD = s_ohosEclipseJob->startJD;/);
+
+// S4a: kind splits solar/lunar in the native pass and in the resumable job key.
+assert.match(block, /QString kind = jo\.value\("kind"\)\.toString\(\)\.trimmed\(\)\.toLower\(\);/);
+assert.match(block, /const bool wantSolar = \(kind == QStringLiteral\("all"\) \|\| kind == QStringLiteral\("solar"\)\);/);
+assert.match(block, /const bool wantLunar = \(kind == QStringLiteral\("all"\) \|\| kind == QStringLiteral\("lunar"\)\);/);
+assert.match(block, /if \(kind != QStringLiteral\("solar"\) && kind != QStringLiteral\("lunar"\) && kind != QStringLiteral\("all"\)\)[\s\S]*?kind = QStringLiteral\("all"\);/);
+assert.match(block, /s_ohosEclipseJob->kind = kind;/);
+assert.match(block, /if \(wantSolar\) \{[\s\S]*?const double newMoonJD/);
+assert.match(block, /if \(wantLunar\) \{[\s\S]*?const double fullMoonJD/);
+assert.match(block, /const QString eclipseKey = QStringLiteral\("eclipse\|%1\|%2\|%3\|%4\|%5\|%6"\)\s*\n\s*\.arg\(kind\)/);
+assert.match(block, /ev\.value\("kind"\)\.toString\(\) != kind/);
 
 // ArkTS: long-running polling with progress and cancellation; no 20s whenReady chain.
 assert.match(controller, /requestLongRunning\('getEclipses'/);
@@ -45,9 +57,26 @@ assert.doesNotMatch(controller, /requestWhenReady\('getEclipses'/);
 assert.match(controller, /eclipseProgress = completed/);
 assert.match(controller, /eclipseTotal = total/);
 assert.match(controller, /\}, 600, \(\) => requestId !== this\.eclipseLoadSequence\)/);
+assert.match(controller, /selectEclipseMode\(mode: number\): void/);
+assert.match(controller, /eclipseKindForMode\(mode: number\): 'solar' \| 'lunar'/);
+assert.match(controller, /const options: EclipseOptions = \{ months: this\.astroStore\.eclipseMonths, kind \}/);
+assert.match(controller, /private eclipseCache: Map<number, Array<EclipseItem>> = new Map\(\)/);
+assert.match(controller, /this\.eclipseCache\.set\(mode, data\)/);
 assert.match(store, /eclipseProgress: number = 0/);
 assert.match(store, /eclipseTotal: number = 0/);
-assert.match(panel, /this\.store\.eclipseTotal > 0/);
+assert.match(store, /eclipseMode: number = 0/);
+const filteredBlock = store.slice(store.indexOf('  filteredEclipses(): Array<EclipseItem> {'), store.indexOf('  ', store.indexOf('  filteredEclipses(): Array<EclipseItem> {') + 40));
+assert.doesNotMatch(store.slice(store.indexOf('  filteredEclipses(): Array<EclipseItem> {'), store.indexOf('\n  }', store.indexOf('  filteredEclipses(): Array<EclipseItem> {'))), /eclipseKindFilter/);
+assert.match(eclipseFeature, /this\.store\.eclipseTotal > 0/);
+assert.match(eclipseFeature, /this\.store\.isEarthObserver\(\) \? \['日食', '月食', '行星凌日'\] : \['遮日\/凌日', '卫食', '内行星凌日'\]/);
+assert.match(eclipseFeature, /this\.host\.selectEclipseMode\(index\)/);
+assert.match(eclipseFeature, /if \(this\.store\.eclipseMode !== 2\) \{/);
+assert.doesNotMatch(eclipseFeature, /事件类别.*eclipseKindFilter/s);
+assert.doesNotMatch(eclipseFeature, /this\.store\.eclipseKindFilter = index/);
+assert.match(panel, /AstroEclipseTransit\(\{/);
+assert.match(panel, /import \{ AstroEclipseTransit \} from '\.\/features\/AstroEclipseTransit'/);
+assert.match(host, /selectEclipseMode: \(mode: number\) => \{ this\.astroCalcCtl\(\)\.selectEclipseMode\(mode\) \}/);
+assert.match(host, /eclipseMode: this\.astroStore\.eclipseMode/);
 assert.match(types, /totalLunations\?: number/);
 
 // Long result lists must participate in the host's outer panel scroll; an inner
@@ -56,8 +85,8 @@ assert.doesNotMatch(panel, /Scroll\(this\.scroller\)/);
 // The ForEach must read the @ObjectLink store directly so data arriving after
 // the first render marks the list dirty; a host-closure call bypasses ArkUI's
 // dependency tracking and leaves the result list empty.
-assert.match(panel, /ForEach\(this\.store\.filteredEclipses\(\)/);
-assert.doesNotMatch(panel, /this\.host\.filteredEclipses\(\)/);
+assert.match(eclipseFeature, /ForEach\(this\.store\.filteredEclipses\(\)/);
+assert.doesNotMatch(eclipseFeature, /this\.host\.filteredEclipses\(\)/);
 assert.match(host, /const scroller = this\.isExpandedLayout \? this\.widePanelScroller : this\.compactPanelScroller/);
 assert.match(host, /eclipseLoading: this\.astroStore\.eclipseLoading/);
 assert.match(host, /eclipseProgress: this\.astroStore\.eclipseProgress/);

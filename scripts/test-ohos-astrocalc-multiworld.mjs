@@ -7,6 +7,7 @@ const read = rel => readFileSync(root + rel, 'utf8');
 
 const cpp = read('src/StelMainView.cpp');
 const astroPanel = read('harmonyos/ets-source/panels/astro/AstroPanel.ets');
+const eclipseFeature = read('harmonyos/ets-source/panels/astro/features/AstroEclipseTransit.ets');
 const astroStore = read('harmonyos/ets-source/state/AstroStore.ets');
 const astroCtl = read('harmonyos/ets-source/capability/AstroCalcController.ets');
 
@@ -47,7 +48,7 @@ assert.match(astroPanel, /\.id\('astro-planet-switcher'\)/);
 assert.match(astroPanel, /\.id\('astro-planet-' \+ pEn\)/);
 assert.match(astroPanel, /switchObserverPlanet\(pEn\)/);
 assert.match(astroPanel, /this\.phenomenaBodyChoices\(\)/);
-assert.match(astroPanel, /this\.eclipseRowTitle\(e\)/);
+assert.match(eclipseFeature, /this\.eclipseRowTitle\(e\)/);
 assert.match(astroPanel, /\.id\('astro-open-calendars-btn'\)/);
 assert.match(astroStore, /invalidateForPlanetChange\(/);
 assert.match(astroCtl, /switchObserverPlanet\(planetEn: string\): void/);
