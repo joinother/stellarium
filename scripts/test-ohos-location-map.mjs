@@ -260,7 +260,7 @@ test('tonight stays in the place panel, developer tools use a dedicated panel', 
   assert.match(actions, /panel: 'devTools'/)
   // Session continuation now lives in the astro panel's "tonight" tab.
   assert.doesNotMatch(place, /ContinuationSection/)
-  const astro = readFileSync(new URL('../harmonyos/ets-source/panels/astro/AstroPanel.ets', import.meta.url), 'utf8')
+  const astro = readFileSync(new URL('../harmonyos/ets-source/panels/astro/features/AstroTonight.ets', import.meta.url), 'utf8')
   assert.match(astro, /ContinuationSection/)
 })
 

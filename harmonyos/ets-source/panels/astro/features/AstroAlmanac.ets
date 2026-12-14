@@ -81,7 +81,7 @@ export struct AstroAlmanac {
       if (this.store.almanacLoading) {
         Row({ space: 8 }) {
           LoadingProgress().width(20).height(20).color(this.c.accent)
-          Text('正在计算年历…').fontSize(this.fs(11)).fontColor(this.c.sub)
+          Text(this.store.almanacProgress.length > 0 ? this.store.almanacProgress : '正在计算年历…').fontSize(this.fs(11)).fontColor(this.c.sub)
         }.width('100%').padding({ left: 8 }).margin({ top: 8, bottom: 6 })
       } else if (this.store.almanacError.length > 0) {
         Text(this.store.almanacError).fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 8 })

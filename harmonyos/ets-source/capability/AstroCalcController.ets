@@ -76,6 +76,7 @@ export class AstroCalcController {
   private planetCalcRequestSequence: number = 0
   private planetPairDistanceRequestSequence: number = 0
   private graphLoadSequence: number = 0
+  private activeGraphCommand: string = ''
   private eclipseLoadSequence: number = 0
   private eclipseCache: Map<number, Array<EclipseItem>> = new Map()
   private eclipseCacheKeys: Map<number, string> = new Map()
@@ -716,6 +717,7 @@ export class AstroCalcController {
     this.astroStore.ephemerisData = []
     this.astroStore.ephemerisName = ''
     this.astroStore.ephemerisError = ''
+    this.astroStore.ephemerisProgress = '正在生成星历…'
     this.astroStore.ephemerisLoading = true
     const port = this.port
     if (port === null) {
@@ -727,9 +729,10 @@ export class AstroCalcController {
       if (startJD > 0) options.jd = startJD
       if (this.astroStore.ephemerisMode === 1) options.names = [this.astroStore.ephemerisPrimary, this.astroStore.ephemerisSecondary]
       if (this.astroStore.ephemerisMode === 2) options.allNakedEye = true
-      port.requestWhenReady('getEphemeris', JSON.stringify(options), (r: StellariumBridgeResponse) => {
+      port.requestLongRunning('getEphemeris', JSON.stringify(options), (r: StellariumBridgeResponse) => {
         if (requestId !== this.ephemerisLoadSequence) return
         this.astroStore.ephemerisLoading = false
+        this.astroStore.ephemerisProgress = ''
         if (r.ok === true && r.ephemeris !== undefined) {
           this.astroStore.ephemerisData = r.ephemeris as Array<EphemerisRow>
           this.astroStore.ephemerisName = r.name !== undefined ? String(r.name) : ''
@@ -747,12 +750,19 @@ export class AstroCalcController {
       }, () => {
         if (requestId !== this.ephemerisLoadSequence) return
         this.astroStore.ephemerisLoading = false
+        this.astroStore.ephemerisProgress = ''
         this.astroStore.ephemerisMeta = ''
         this.astroStore.ephemerisError = '星历计算时间较长，请缩短时间范围或增大采样间隔后重试。'
-      }, 0, 100, 80)
+      }, (progress: StellariumBridgeResponse) => {
+        if (requestId !== this.ephemerisLoadSequence) return
+        const done = Number(progress.progress ?? 0)
+        const total = Number(progress.totalSamples ?? 0)
+        if (total > 0) this.astroStore.ephemerisProgress = '正在生成星历：' + done.toString() + ' / ' + total.toString()
+      }, 1200, () => requestId !== this.ephemerisLoadSequence)
     }, () => {
       if (requestId !== this.ephemerisLoadSequence) return
       this.astroStore.ephemerisLoading = false
+      this.astroStore.ephemerisProgress = ''
       this.astroStore.ephemerisMeta = ''
       this.astroStore.ephemerisError = '无法读取当前模拟时间，请点刷新后重试。'
     })
@@ -822,15 +832,17 @@ export class AstroCalcController {
     this.astroStore.planetPairDistanceData = []
     this.astroStore.planetPairDistanceError = ''
     this.astroStore.planetPairDistanceLoading = true
+    this.astroStore.planetPairProgress = '正在计算距离曲线…'
     const options = JSON.stringify({
       first: this.astroStore.planetPairFirst,
       second: this.astroStore.planetPairSecond,
       days: this.astroStore.planetPairDays,
       stepDays: this.astroStore.planetPairStepDays
     })
-    port.requestInteractive('getPlanetPairDistanceCurve', options, (r: StellariumBridgeResponse) => {
+    port.requestLongRunning('getPlanetPairDistanceCurve', options, (r: StellariumBridgeResponse) => {
       if (requestId !== this.planetPairDistanceRequestSequence) return
       this.astroStore.planetPairDistanceLoading = false
+      this.astroStore.planetPairProgress = ''
       if (r.ok === true && r.planetPairDistance !== undefined) {
         const data = r.planetPairDistance as Array<PlanetPairDistancePoint>
         this.astroStore.planetPairDistanceData = data
@@ -845,8 +857,14 @@ export class AstroCalcController {
     }, () => {
       if (requestId !== this.planetPairDistanceRequestSequence) return
       this.astroStore.planetPairDistanceLoading = false
+      this.astroStore.planetPairProgress = ''
       this.astroStore.planetPairDistanceError = '距离曲线计算失败，请点刷新后重试。'
-    })
+    }, (progress: StellariumBridgeResponse) => {
+      if (requestId !== this.planetPairDistanceRequestSequence) return
+      const done = Number(progress.progress ?? 0)
+      const total = Number(progress.totalSamples ?? 0)
+      if (total > 0) this.astroStore.planetPairProgress = '正在计算距离曲线：' + done.toString() + ' / ' + total.toString()
+    }, 1200, () => requestId !== this.planetPairDistanceRequestSequence)
   }
 
   private updatePlanetPairDistanceRanges(data: Array<PlanetPairDistancePoint>): void {
@@ -876,10 +894,12 @@ export class AstroCalcController {
       return
     }
     const requestId = this.beginGraphLoad()
+    this.activeGraphCommand = 'getAltAzCurve'
     this.astroStore.altAzCurve = []
     this.astroStore.altAzError = ''
+    this.astroStore.graphProgress = '正在计算高度/方位角曲线…'
     this.resolveGraphStartJD(requestId, (startJD: number) => {
-      port.requestInteractive('getAltAzCurve', JSON.stringify({
+      port.requestLongRunning('getAltAzCurve', JSON.stringify({
         jd: startJD,
         hours: this.astroStore.altAzHours,
         stepMin: this.astroStore.altAzStepMin,
@@ -888,6 +908,7 @@ export class AstroCalcController {
       }), (r: StellariumBridgeResponse) => {
         if (requestId !== this.graphLoadSequence) return
         this.finishGraphLoad(requestId)
+        this.astroStore.graphProgress = ''
         if (r.ok === true && r.curve !== undefined) {
           this.astroStore.altAzCurve = r.curve as Array<AltAzPoint>
           this.astroStore.altAzName = r.name !== undefined ? r.name : ''
@@ -899,9 +920,16 @@ export class AstroCalcController {
       }, () => {
         if (requestId !== this.graphLoadSequence) return
         this.finishGraphLoad(requestId)
+        this.astroStore.graphProgress = ''
         this.astroStore.altAzError = '计算等待超时，请点刷新后重试。'
-      })
+      }, (progress: StellariumBridgeResponse) => {
+        if (requestId !== this.graphLoadSequence) return
+        const done = Number(progress.progress ?? 0)
+        const total = Number(progress.totalSamples ?? 0)
+        if (total > 0) this.astroStore.graphProgress = '正在计算曲线：' + done.toString() + ' / ' + total.toString()
+      }, 1200, () => requestId !== this.graphLoadSequence)
     }, () => {
+      this.astroStore.graphProgress = ''
       this.astroStore.altAzError = '无法读取当前模拟时间，请点刷新后重试。'
     })
   }
@@ -955,11 +983,14 @@ export class AstroCalcController {
       return
     }
     const requestId = this.beginGraphLoad()
+    this.activeGraphCommand = 'getAnnualElevation'
     this.astroStore.annualElevationData = []
     this.astroStore.annualElevationError = ''
-    port.requestInteractive('getAnnualElevation', JSON.stringify({ hour: this.astroStore.annualElevationHour }), (r: StellariumBridgeResponse) => {
+    this.astroStore.graphProgress = '正在计算全年高度曲线…'
+    port.requestLongRunning('getAnnualElevation', JSON.stringify({ hour: this.astroStore.annualElevationHour }), (r: StellariumBridgeResponse) => {
       if (requestId !== this.graphLoadSequence) return
       this.finishGraphLoad(requestId)
+      this.astroStore.graphProgress = ''
       if (r.ok === true && r.annualElevation !== undefined) {
         this.astroStore.annualElevationData = r.annualElevation as Array<AnnualElevationPoint>
         this.astroStore.annualElevationName = r.name ?? ''
@@ -970,8 +1001,14 @@ export class AstroCalcController {
     }, () => {
       if (requestId !== this.graphLoadSequence) return
       this.finishGraphLoad(requestId)
+      this.astroStore.graphProgress = ''
       this.astroStore.annualElevationError = '计算等待超时，请点刷新后重试。'
-    })
+    }, (progress: StellariumBridgeResponse) => {
+      if (requestId !== this.graphLoadSequence) return
+      const done = Number(progress.progress ?? 0)
+      const total = Number(progress.totalSamples ?? 0)
+      if (total > 0) this.astroStore.graphProgress = '正在计算全年高度：' + done.toString() + ' / ' + total.toString()
+    }, 1200, () => requestId !== this.graphLoadSequence)
   }
 
   loadLunarElongation(): void {
@@ -981,13 +1018,16 @@ export class AstroCalcController {
       return
     }
     const requestId = this.beginGraphLoad()
+    this.activeGraphCommand = 'getLunarElongationCurve'
     this.astroStore.lunarElongationData = []
     this.astroStore.lunarElongationError = ''
+    this.astroStore.graphProgress = '正在计算月距曲线…'
     this.resolveGraphStartJD(requestId, (startJD: number) => {
       const options = JSON.stringify({ jd: startJD, days: this.astroStore.lunarElongationDays, stepHours: this.astroStore.lunarElongationStepHours })
-      port.requestInteractive('getLunarElongationCurve', options, (r: StellariumBridgeResponse) => {
+      port.requestLongRunning('getLunarElongationCurve', options, (r: StellariumBridgeResponse) => {
         if (requestId !== this.graphLoadSequence) return
         this.finishGraphLoad(requestId)
+        this.astroStore.graphProgress = ''
         if (r.ok === true && r.lunarElongation !== undefined) {
           this.astroStore.lunarElongationData = r.lunarElongation as Array<LunarElongationPoint>
           this.astroStore.lunarElongationName = r.name ?? ''
@@ -998,9 +1038,16 @@ export class AstroCalcController {
       }, () => {
         if (requestId !== this.graphLoadSequence) return
         this.finishGraphLoad(requestId)
+        this.astroStore.graphProgress = ''
         this.astroStore.lunarElongationError = '计算等待超时，请点刷新后重试。'
-      })
+      }, (progress: StellariumBridgeResponse) => {
+        if (requestId !== this.graphLoadSequence) return
+        const done = Number(progress.progress ?? 0)
+        const total = Number(progress.totalSamples ?? 0)
+        if (total > 0) this.astroStore.graphProgress = '正在计算月距曲线：' + done.toString() + ' / ' + total.toString()
+      }, 1200, () => requestId !== this.graphLoadSequence)
     }, () => {
+      this.astroStore.graphProgress = ''
       this.astroStore.lunarElongationError = '无法读取当前模拟时间，请点刷新后重试。'
     })
   }
@@ -1012,8 +1059,10 @@ export class AstroCalcController {
       return
     }
     const requestId = this.beginGraphLoad()
+    this.activeGraphCommand = 'getPlanetTimeSeries'
     this.astroStore.planetTimeSeriesData = []
     this.astroStore.planetTimeSeriesError = ''
+    this.astroStore.graphProgress = '正在计算行星时序…'
     this.resolveGraphStartJD(requestId, (startJD: number) => {
       const options = JSON.stringify({
         jd: startJD,
@@ -1022,9 +1071,10 @@ export class AstroCalcController {
         leftMetric: this.astroStore.planetTimeSeriesLeftMetric,
         rightMetric: this.astroStore.planetTimeSeriesRightMetric
       })
-      port.requestInteractive('getPlanetTimeSeries', options, (r: StellariumBridgeResponse) => {
+      port.requestLongRunning('getPlanetTimeSeries', options, (r: StellariumBridgeResponse) => {
         if (requestId !== this.graphLoadSequence) return
         this.finishGraphLoad(requestId)
+        this.astroStore.graphProgress = ''
         if (r.ok === true && r.timeSeries !== undefined) {
           const data = r.timeSeries as Array<PlanetTimeSeriesPoint>
           this.astroStore.planetTimeSeriesData = data
@@ -1037,21 +1087,37 @@ export class AstroCalcController {
       }, () => {
         if (requestId !== this.graphLoadSequence) return
         this.finishGraphLoad(requestId)
+        this.astroStore.graphProgress = ''
         this.astroStore.planetTimeSeriesError = '计算等待超时，请点刷新后重试。'
-      })
+      }, (progress: StellariumBridgeResponse) => {
+        if (requestId !== this.graphLoadSequence) return
+        const done = Number(progress.progress ?? 0)
+        const total = Number(progress.totalSamples ?? 0)
+        if (total > 0) this.astroStore.graphProgress = '正在计算行星时序：' + done.toString() + ' / ' + total.toString()
+      }, 1200, () => requestId !== this.graphLoadSequence)
     }, () => {
+      this.astroStore.graphProgress = ''
       this.astroStore.planetTimeSeriesError = '无法读取当前模拟时间，请点刷新后重试。'
     })
   }
 
   private beginGraphLoad(): number {
     this.graphLoadSequence += 1
+    this.activeGraphCommand = ''
     this.astroStore.graphLoading = true
     return this.graphLoadSequence
   }
 
   private finishGraphLoad(requestId: number): void {
-    if (requestId === this.graphLoadSequence) this.astroStore.graphLoading = false
+    if (requestId === this.graphLoadSequence) {
+      this.astroStore.graphLoading = false
+      this.activeGraphCommand = ''
+    }
+  }
+
+  private cancelNativeJob(command: string): void {
+    const port = this.port
+    if (port !== null) port.requestInteractive(command, '{"cancel":true}', () => {}, () => {})
   }
 
   private resolveGraphStartJD(requestId: number, onReady: (startJD: number) => void, onFailure: () => void): void {
@@ -1264,13 +1330,42 @@ export class AstroCalcController {
     }
     if (this.astroStore.graphLoading) {
       ++this.graphLoadSequence
+      const activeCommand = this.activeGraphCommand
+      this.activeGraphCommand = ''
+      if (activeCommand.length > 0) this.cancelNativeJob(activeCommand)
       this.astroStore.graphLoading = false
       this.astroStore.observabilityProgress = ''
+      this.astroStore.graphProgress = ''
     }
     if (this.astroStore.moonPhaseLoading) {
       ++this.moonPhaseRequestSequence
       this.moonPhaseLoadingDays = 0
+      this.cancelNativeJob('getMoonPhases')
       this.astroStore.moonPhaseLoading = false
+      this.astroStore.moonPhaseProgress = ''
+    }
+    if (this.astroStore.planetPairDistanceLoading) {
+      ++this.planetPairDistanceRequestSequence
+      this.cancelNativeJob('getPlanetPairDistanceCurve')
+      this.astroStore.planetPairDistanceLoading = false
+      this.astroStore.planetPairProgress = ''
+    }
+    if (this.astroStore.ephemerisLoading) {
+      ++this.ephemerisLoadSequence
+      this.cancelNativeJob('getEphemeris')
+      this.astroStore.ephemerisLoading = false
+      this.astroStore.ephemerisProgress = ''
+    }
+    if (this.astroStore.phenomenaLoading) {
+      ++this.phenomenaRequestSequence
+      this.cancelNativeJob('getPhenomena')
+      this.astroStore.phenomenaLoading = false
+      this.astroStore.phenomenaProgress = ''
+    }
+    if (this.astroStore.almanacLoading) {
+      ++this.almanacRequestSequence
+      this.astroStore.almanacLoading = false
+      this.astroStore.almanacProgress = ''
     }
     this.wutStore.cancelWutTargets()
   }
@@ -1349,6 +1444,7 @@ export class AstroCalcController {
     const requestId = ++this.phenomenaRequestSequence
     this.astroStore.phenomenaData = []
     this.astroStore.phenomenaHint = ''
+    this.astroStore.phenomenaProgress = '正在计算天象…'
     this.astroStore.phenomenaLoading = true
     const options: PhenomenaOptions = {
       bodyA: this.astroStore.phenomenaPrimary,
@@ -1361,9 +1457,10 @@ export class AstroCalcController {
       includeElongationsQuadratures: this.astroStore.phenomenaIncludeElongationsQuadratures,
       includeStations: this.astroStore.phenomenaIncludeStations,
     }
-    port.requestWhenReady('getPhenomena', JSON.stringify(options), (r: StellariumBridgeResponse) => {
+    port.requestLongRunning('getPhenomena', JSON.stringify(options), (r: StellariumBridgeResponse) => {
       if (requestId !== this.phenomenaRequestSequence) return
       this.astroStore.phenomenaLoading = false
+      this.astroStore.phenomenaProgress = ''
       if (r.ok === true && r.phenomena !== undefined) {
         this.astroStore.phenomenaData = r.phenomena as Array<PhenomenonItem>
         if (this.astroStore.phenomenaData.length === 0) this.astroStore.phenomenaHint = '所选时段内没有符合角距条件的天象。'
@@ -1373,8 +1470,14 @@ export class AstroCalcController {
     }, () => {
       if (requestId !== this.phenomenaRequestSequence) return
       this.astroStore.phenomenaLoading = false
+      this.astroStore.phenomenaProgress = ''
       this.astroStore.phenomenaHint = '计算时间较长，请缩短预测范围或减少比较对象后重试。'
-    }, 0, 100, 300)
+    }, (progress: StellariumBridgeResponse) => {
+      if (requestId !== this.phenomenaRequestSequence) return
+      const done = Number(progress.progress ?? 0)
+      const total = Number(progress.totalSamples ?? 0)
+      if (total > 0) this.astroStore.phenomenaProgress = '正在扫描天象：' + done.toString() + ' / ' + total.toString()
+    }, 1200, () => requestId !== this.phenomenaRequestSequence)
   }
 
   // 今晚观测：先取今晚事件（首段）并同步桌面卡片快照，再联动 Wut 目标加载。
@@ -1542,6 +1645,7 @@ export class AstroCalcController {
     this.moonPhaseLoadingDays = days
     this.astroStore.moonPhaseData = []
     this.astroStore.moonPhaseError = ''
+    this.astroStore.moonPhaseProgress = '正在计算月相…'
     this.astroStore.moonPhaseLoading = true
     const finish = (callback: () => void): void => {
       if (requestId !== this.moonPhaseRequestSequence) return
@@ -1552,6 +1656,7 @@ export class AstroCalcController {
     port.requestLongRunning('getMoonPhases', JSON.stringify({ days: days }), (r: StellariumBridgeResponse) => {
       finish(() => {
         this.astroStore.moonPhaseLoading = false
+        this.astroStore.moonPhaseProgress = ''
         if (r.ok === true && r.moonPhases !== undefined) {
           this.astroStore.moonPhaseData = r.moonPhases as Array<MoonPhaseItem>
         } else {
@@ -1561,11 +1666,15 @@ export class AstroCalcController {
     }, (r: StellariumBridgeResponse) => {
       finish(() => {
         this.astroStore.moonPhaseLoading = false
+        this.astroStore.moonPhaseProgress = ''
         this.astroStore.moonPhaseError = r.error ?? '月相计算等待超时，请稍后重试。'
       })
     }, (r: StellariumBridgeResponse) => {
       finish(() => {
         this.astroStore.moonPhaseError = ''
+        const done = Number(r.progress ?? 0)
+        const total = Number(r.totalDays ?? days)
+        if (total > 0) this.astroStore.moonPhaseProgress = '正在计算月相：' + done.toString() + ' / ' + total.toString() + ' 天'
       })
     }, days >= 90 ? 600 : 240, () => requestId !== this.moonPhaseRequestSequence)
   }

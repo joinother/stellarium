@@ -46,6 +46,7 @@ export class AstroStore {
   rtsCalendarTotalDays: number = 0
   almanacData: Map<string, string> = new Map()
   almanacLoading: boolean = false
+  almanacProgress: string = ''
   almanacError: string = ''
   almanacSeasons: Array<SeasonEvent> = []
   almanacSolarTerms: Array<SeasonEvent> = []
@@ -79,6 +80,7 @@ export class AstroStore {
   ephemerisPrimary: string = 'Moon'
   ephemerisSecondary: string = 'Sun'
   ephemerisLoading: boolean = false
+  ephemerisProgress: string = ''
   planetCalcData: Array<PlanetCalcItem> = []
   planetCalcLoading: boolean = false
   planetCalcError: string = ''
@@ -86,6 +88,7 @@ export class AstroStore {
   planetPairDistanceData: Array<PlanetPairDistancePoint> = []
   planetPairDistanceError: string = ''
   planetPairDistanceLoading: boolean = false
+  planetPairProgress: string = ''
   planetPairFirst: string = 'Sun'
   planetPairSecond: string = 'Moon'
   planetPairFirstName: string = '太阳'
@@ -121,6 +124,7 @@ export class AstroStore {
   observabilityName: string = ''
   observabilityError: string = ''
   observabilityProgress: string = ''
+  graphProgress: string = ''
   observabilityDays: number = 30
   observabilityMinAltitude: number = 20
   lunarElongationData: Array<LunarElongationPoint> = []
@@ -161,10 +165,12 @@ export class AstroStore {
   moonPhaseData: Array<MoonPhaseItem> = []
   moonPhaseDays: number = 30
   moonPhaseLoading: boolean = false
+  moonPhaseProgress: string = ''
   moonPhaseError: string = ''
   phenomenaData: Array<PhenomenonItem> = []
   phenomenaHint: string = ''
   phenomenaLoading: boolean = false
+  phenomenaProgress: string = ''
   phenomenaPrimary: string = 'all'
   phenomenaTarget: string = 'all'
   phenomenaDays: number = 90

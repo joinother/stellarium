@@ -190,7 +190,7 @@ export struct AstroEphemeris {
       if (this.store.ephemerisLoading) {
         Row({ space: 8 }) {
           LoadingProgress().width(22).height(22).color(this.c.accent)
-          Text('正在生成星历…').fontSize(this.fs(11)).fontColor(this.c.sub)
+          Text(this.store.ephemerisProgress.length > 0 ? this.store.ephemerisProgress : '正在生成星历…').fontSize(this.fs(11)).fontColor(this.c.sub)
         }.width('100%').padding({ left: 8 }).margin({ top: 8, bottom: 6 })
       } else if (this.store.ephemerisError.length > 0) {
         Text(this.store.ephemerisError).fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 8 })

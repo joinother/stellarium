@@ -72,7 +72,7 @@ export struct AstroMoonPhases {
       if (this.store.moonPhaseLoading) {
         Row({ space: 8 }) {
           LoadingProgress().width(22).height(22).color(this.c.accent)
-          Text('正在计算月相…').fontSize(this.fs(11)).fontColor(this.c.sub)
+          Text(this.store.moonPhaseProgress.length > 0 ? this.store.moonPhaseProgress : '正在计算月相…').fontSize(this.fs(11)).fontColor(this.c.sub)
         }.width('100%').padding({ left: 8 }).margin({ top: 6, bottom: 6 })
       } else if (this.store.moonPhaseError.length > 0) {
         Text(this.store.moonPhaseError).fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })

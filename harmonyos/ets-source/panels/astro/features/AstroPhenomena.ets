@@ -219,7 +219,7 @@ export struct AstroPhenomena {
       if (this.store.phenomenaLoading) {
         Row({ space: 8 }) {
           LoadingProgress().width(22).height(22).color(this.c.accent)
-          Text('正在计算天象…').fontSize(this.fs(12)).fontColor(this.c.sub)
+          Text(this.store.phenomenaProgress.length > 0 ? this.store.phenomenaProgress : '正在计算天象…').fontSize(this.fs(12)).fontColor(this.c.sub)
         }.width('100%').padding({ left: 8 }).margin({ top: 8, bottom: 6 })
       } else if (this.store.phenomenaHint.length > 0) {
         Text(this.store.phenomenaHint).fontSize(this.fs(12)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 8 })

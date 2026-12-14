@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 
 const read = (rel) => readFileSync(new URL('../' + rel, import.meta.url), 'utf8');
@@ -54,6 +54,10 @@ test('InfoTipButton renders native info_circle SymbolGlyph and theme-aware bindP
 });
 
 test('Key panels migrate verbose explanations into InfoTipButton and protect restore-defaults', () => {
+  const astroFeatureDir = 'harmonyos/ets-source/panels/astro/features/';
+  const astroFeatures = readdirSync(new URL('../' + astroFeatureDir, import.meta.url))
+    .filter((name) => name.endsWith('.ets'))
+    .map((name) => read(astroFeatureDir + name)).join('\n');
   for (const rel of [
     'harmonyos/ets-source/panels/layers/LayerSwitchRow.ets',
     'harmonyos/ets-source/common/ui/SettingsSwitchRow.ets',
@@ -68,7 +72,7 @@ test('Key panels migrate verbose explanations into InfoTipButton and protect res
     'harmonyos/ets-source/panels/astro/AstroPanel.ets',
     'harmonyos/ets-source/panels/ar/ARPreviewPanel.ets',
   ]) {
-    const src = read(rel);
+    const src = rel.endsWith('AstroPanel.ets') ? read(rel) + astroFeatures : read(rel);
     assert.match(src, /InfoTipButton/, `${rel} should use InfoTipButton`);
   }
 

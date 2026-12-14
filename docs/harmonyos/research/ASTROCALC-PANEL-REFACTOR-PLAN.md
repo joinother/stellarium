@@ -387,7 +387,9 @@ harmonyos/ets-source/panels/astro/
 
 **实施状态（2026-12-13 落地，2026-12-14 真机确认）：** S1 壳与路由已落地——新增 `astroHub.ets` / `AstroCalcHub.ets`、`astroPage` 路由、Hub ↔ 工具页返回、打开面板只进 Hub 且只刷新 `getAstroCalcContext`；旧横条移入 Hub，`astro-group-N` / `astro-tab-N` 与 CLI 继续可用。`getAstroPanelState` 已增加 `page`。真机 `192.168.1.5:36717` 已确认 Hub 三分区/十入口渲染、`openUiPanel astro` 不触发日月食计算、`setAstroGroup` 只切分区不加载、`setAstroTab 7` 进入「食凌现象」工具页且工具标题/返回键可见、系统返回键回 Hub；S2–S5 尚未开始。
 
-**实施进展（2026-12-14 续）：** S4a 已实现 `getEclipses` 的 `kind=solar/lunar/all` 拆分与分片键；S4b 已实现「日食 / 月食 / 行星凌日」三模式与分模式缓存；S3 已补长任务取消（RTS 日历 / 可观测性日历 / 月相 / 日月食 / WUT）与 Hub「已生成」徽标；S2 已先抽出 `AstroEclipseTransit`、`AstroGraph` 两个窄 host feature 组件。真机已确认 `setAstroTab 7` 落点、三模式标签与无类别筛选、Hub「已生成」徽标、图表页渲染，以及固定 JD 下 12 个月 `solar(2) ∪ lunar(3) = all(5)` 且拆分后耗时低于合并。其余 8 个工具页仍内联在 `AstroPanel.ets`，S4c 其余命令分片、`setAstroEclipseMode` 语义 CLI 与 S5 收尾尚未开始。
+**实施进展（2026-12-14 续）：** S4a 已实现 `getEclipses` 的 `kind=solar/lunar/all` 拆分与分片键；S4b 已实现「日食 / 月食 / 行星凌日」三模式与分模式缓存；S3 已补长任务取消（RTS 日历 / 可观测性日历 / 月相 / 日月食 / WUT）与 Hub「已生成」徽标；S2 已先抽出 `AstroEclipseTransit`、`AstroGraph` 两个窄 host feature 组件。真机已确认 `setAstroTab 7` 落点、三模式标签与无类别筛选、Hub「已生成」徽标、图表页渲染，以及固定 JD 下 12 个月 `solar(2) ∪ lunar(3) = all(5)` 且拆分后耗时低于合并。
+
+**实施进展（2026-12-15 续）：** S2 已完成全部 10 个工具页组件化（`features/Astro*` 各持窄 host 接口，`AstroPanel.ets` 约 716 行），真机确认 10 个工具页全部可进入并渲染；新增 `setAstroEclipseMode 0..2` 语义 CLI（命令目录 493 条），真机验证月食/行星凌日/日食切换与模式 1 缓存命中。S3 的取消范围扩展到新的长任务加载器；S4c 已为 `getEphemeris`、`getAltAzCurve`、`getLunarElongationCurve`、`getPlanetTimeSeries`、`getAnnualElevation`、`getPlanetPairDistanceCurve`、`getPhenomena`、`getMoonPhases` 增加可恢复原生分片任务（`pending/progress/totalSamples|totalDays`、`cancel`、每片恢复模拟 JD），ArkTS 改用 `requestLongRunning` 并显示进度；`getAlmanac` 经真机实测（地球 744 ms、土星 728 ms，含 CLI 往返，与 `getTimeInfo` 868 ms 同量级）保持同步单次调用。S5 收尾（`check-ohos.sh` 全量检查、真机全工具页走查记录与最终文档）待完成。
 
 ## 9. 工作区原型与真机验证（2026-12-13）
 

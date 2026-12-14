@@ -252,7 +252,7 @@ export struct AstroGraph {
                   .onClick(() => { this.store.altAzCurve = []; this.store.altAzError = ''; this.host.loadAltAzCurve() })
               }.width('100%').padding({ left: 4, right: 4 }).margin({ bottom: 6 })
               if (this.store.graphLoading) {
-                GraphLoadingRow({ label: '正在计算' + this.host.altAzRangeLabel() + '的' + (this.store.graphMode === 0 ? '高度' : '方位角') + '变化…' })
+                GraphLoadingRow({ label: this.store.graphProgress.length > 0 ? this.store.graphProgress : '正在计算' + this.host.altAzRangeLabel() + '的' + (this.store.graphMode === 0 ? '高度' : '方位角') + '变化…' })
               } else if (this.store.altAzError.length > 0) {
                 Text(this.store.altAzError).fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
                 GraphSelectionGuide({ error: this.store.altAzError, onPick: () => { this.host.openGraphTargetPicker() } })
@@ -334,7 +334,7 @@ export struct AstroGraph {
                     .onClick(() => { this.host.loadAnnualElevation() })
                 }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 6 })
                 if (this.store.graphLoading) {
-                  GraphLoadingRow({ label: '正在生成全年高度曲线…' })
+                  GraphLoadingRow({ label: this.store.graphProgress.length > 0 ? this.store.graphProgress : '正在生成全年高度曲线…' })
                 } else if (this.store.annualElevationError.length > 0) {
                   Text(this.store.annualElevationError).fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
                   GraphSelectionGuide({ error: this.store.annualElevationError, onPick: () => { this.host.openGraphTargetPicker() } })
@@ -487,7 +487,7 @@ export struct AstroGraph {
                     .onClick(() => { this.host.loadLunarElongation() })
                 }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 6 })
                 if (this.store.graphLoading) {
-                  GraphLoadingRow({ label: '正在计算目标与月亮的角距…' })
+                  GraphLoadingRow({ label: this.store.graphProgress.length > 0 ? this.store.graphProgress : '正在计算目标与月亮的角距…' })
                 } else if (this.store.lunarElongationError.length > 0) {
                   Text(this.store.lunarElongationError).fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
                   GraphSelectionGuide({ error: this.store.lunarElongationError, onPick: () => { this.host.openGraphTargetPicker() } })
@@ -592,7 +592,7 @@ export struct AstroGraph {
                     .onClick(() => { this.host.loadPlanetTimeSeries() })
                 }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 6 })
                 if (this.store.graphLoading) {
-                  GraphLoadingRow({ label: '正在计算双变量时间曲线…' })
+                  GraphLoadingRow({ label: this.store.graphProgress.length > 0 ? this.store.graphProgress : '正在计算双变量时间曲线…' })
                 } else if (this.store.planetTimeSeriesError.length > 0) {
                   Text(this.store.planetTimeSeriesError).fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
                   GraphSelectionGuide({ error: this.store.planetTimeSeriesError, onPick: () => { this.host.openGraphTargetPicker() } })

@@ -214,7 +214,7 @@ export struct AstroPlanetCalc {
         if (this.store.planetPairDistanceLoading) {
           Row({ space: 8 }) {
             LoadingProgress().width(20).height(20).color(this.c.accent)
-            Text('正在计算两天体之间的距离变化…').fontSize(this.fs(11)).fontColor(this.c.sub)
+            Text(this.store.planetPairProgress.length > 0 ? this.store.planetPairProgress : '正在计算两天体之间的距离变化…').fontSize(this.fs(11)).fontColor(this.c.sub)
           }.width('100%').padding({ left: 8 }).margin({ top: 6, bottom: 6 })
         } else if (this.store.planetPairDistanceError.length > 0) {
           Text(this.store.planetPairDistanceError).fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
