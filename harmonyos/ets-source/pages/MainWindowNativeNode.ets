@@ -75,7 +75,8 @@ import {
   chromeZoomButtonTop
 } from '../common/ui/ChromeGeometry'
 import { gyroRotateAboutAxis, gyroMultiplyQuaternions, gyroFilterDeviceVector, gyroCross, gyroRotateAboutVertical, gyroScreenAxisForDisplay, shortestGyroAzimuthDelta, wrapGyroAzimuth, gyroNormalizeVector, gyroNormalizeQuaternion, gyroConjugateQuaternion, gyroDot, gyroMagneticHeadingFromDeviceVectors } from '../common/derive/gyro'
-import { dateToJD, jdToLocalTimeText, graphModeLabel, graphStartOptionLabel, planetMetricUnit, planetPairBodyName, phenomenonCaption, hecPointColor, hecLayoutPositions, hecPointLeft, hecPointTop, messierNumberOf, minorPlanetNumberOf, fmtDegMin, clamp, distance } from '../common/derive/astro'
+import { dateToJD, jdToLocalTimeText, graphModeLabel, graphStartOptionLabel, planetMetricUnit, planetPairBodyName, phenomenonCaption, hecPointColor, hecLayoutPositions, hecPointLeft, hecPointTop, messierNumberOf, minorPlanetNumberOf, fmtDegMin, clamp, distance, astroGroupForTab } from '../common/derive/astro'
+import { astroPageForTab } from '../common/derive/astroHub'
 import { resourceText, describeDecodeError, zhNameOf, zhType, planetZh, sensZh, scriptZh, scriptDesc, pluginZh, pluginDesc, pluginHostName, pluginFeatureRoute, approximateTimeZoneDisplay, panelTitleFor, celestialTitle, quickLocationLabel } from '../common/derive/labels'
 import { isSafeSkyCultureArtPath, cleanSkyCultureDescription, cleanSkyCultureNarration, isCliPanelName, isPanelContentHandled, formatRate, configDitheringLabel, isRecordable } from '../common/derive/skycult'
 import {
@@ -964,6 +965,10 @@ export struct WindowNativeNode {
   private lastCenterKeyAt: number = 0
   private lastDockActionAt: number = 0
   private lastDockActionPanel: string = ''
+  // 深链/插件/日历落地到具体工具页时，打开 astro 面板不要把它重置回 Hub。
+  private astroOpenToTool: boolean = false
+  // 日历落地到已打开的天文计算面板时，apply 阶段需要补一次工具加载。
+  private astroRouteNeedsLoad: boolean = false
   private dockTouchActive: boolean = false
   private SELFTEST: boolean = false  // 开发自检：启动即对全部开关跑一次 findAction，验证无死开关。发布前改 false。
   private foldStatusChanged = (status: display.FoldStatus): void => {
@@ -1839,9 +1844,17 @@ export struct WindowNativeNode {
         return
       }
       if (commandName === 'setAstroTab' || commandName === 'setAstroGroup') {
-        if (this.panelVisible && this.activePanel === 'astro') {
-          if (commandName === 'setAstroTab') this.astroCalcCtl().selectAstroTab(Number(event['payload']))
-          else this.astroCalcCtl().selectAstroGroup(Number(event['payload']))
+        if (commandName === 'setAstroTab') {
+          this.openAstroTool(Number(event['payload']))
+        } else {
+          const group = Number(event['payload'])
+          if (this.panelVisible && this.activePanel === 'astro') {
+            this.astroCalcCtl().selectAstroGroup(group)
+          } else if (Number.isInteger(group) && group >= 0 && group <= 2) {
+            this.astroStore.astroGroup = group
+            this.astroOpenToTool = false
+            this.openSubPanel('astro')
+          }
         }
         this.publishAstroPanelState()
         return
@@ -3095,24 +3108,35 @@ export struct WindowNativeNode {
         },
         syncRemoteCalendarFeed: (force: boolean): void => { this.syncRemoteCalendarFeed(force) },
         prepareAstroRoute: (tab: number, posMode: number): void => {
-          const targetGroup = (tab === 0 || tab === 1 || tab === 6) ? 1 : ((tab === 3 || tab === 7 || tab === 8) ? 2 : 0)
+          const targetGroup = astroGroupForTab(tab)
           if (Number.isInteger(posMode) && posMode >= 0 && posMode <= 2) {
             this.astroStore.positionMode = posMode
           }
           if (Number.isInteger(tab) && tab >= 0 && tab <= 9) {
             this.astroStore.astroTab = tab
             this.astroStore.astroGroup = targetGroup
+            this.astroStore.astroPage = astroPageForTab(tab)
+            this.astroOpenToTool = true
+            this.astroRouteNeedsLoad = this.panelVisible && this.activePanel === 'astro'
           }
         },
         applyAstroRoute: (tab: number, posMode: number): void => {
-          const targetGroup = (tab === 0 || tab === 1 || tab === 6) ? 1 : ((tab === 3 || tab === 7 || tab === 8) ? 2 : 0)
+          const targetGroup = astroGroupForTab(tab)
           if (Number.isInteger(posMode) && posMode >= 0 && posMode <= 2) {
             this.astroStore.positionMode = posMode
           }
           if (Number.isInteger(tab) && tab >= 0 && tab <= 9) {
             this.astroStore.astroTab = tab
             this.astroStore.astroGroup = targetGroup
+            this.astroStore.astroPage = astroPageForTab(tab)
             this.astroCalcCtl().selectAstroTab(tab)
+            // 面板原本已打开时，prepare 已经写好目标 tab/page，selectAstroTab
+            // 会因“已处于同一工具页”短路；此时补一次加载（loadAstroTab 自带缓存键）。
+            // 面板由本次路由新打开时，schedulePanelDataLoad 已经负责加载，不重复请求。
+            if (this.astroRouteNeedsLoad && this.astroCalcCtl().requestedAstroTab() < 0) {
+              this.astroCalcCtl().loadAstroTab(tab)
+            }
+            this.astroRouteNeedsLoad = false
           }
           if (posMode === 1) {
             this.astroCalcCtl().loadHeliocentricPositions()
@@ -4093,15 +4117,7 @@ export struct WindowNativeNode {
         },
         setViewTab: (value: number): void => { this.viewTab = value },
         openAstroTab: (tab: number, graphMode?: number): void => {
-          const targetGroup = (tab === 0 || tab === 1 || tab === 6) ? 1 : ((tab === 3 || tab === 7 || tab === 8) ? 2 : 0)
-          if (graphMode !== undefined) this.astroStore.graphMode = graphMode
-          this.astroStore.astroGroup = targetGroup
-          this.astroStore.astroTab = tab
-          this.openSubPanel('astro')
-          setTimeout(() => {
-            this.astroStore.astroGroup = targetGroup
-            this.astroCalcCtl().selectAstroTab(tab)
-          }, 160)
+          this.openAstroTool(tab, graphMode)
         },
         openRemoteControlSettings: (): void => {
           this.configTab = 0
@@ -4550,7 +4566,7 @@ export struct WindowNativeNode {
     const requestedTab = this.astroCalcCtl().requestedAstroTab()
     const filteredEclipses = this.astroStore.filteredEclipses()
     AppStorage.setOrCreate('stellariumAstroPanelState', JSON.stringify({
-      ok: true, group: this.astroStore.astroGroup, tab: this.astroStore.astroTab,
+      ok: true, page: this.astroStore.astroPage, group: this.astroStore.astroGroup, tab: this.astroStore.astroTab,
       requestedTab: requestedTab, transitionId: this.astroCalcCtl().astroTransitionSerial(),
       transitioning: requestedTab >= 0,
       loading: this.wutStore.wutLoading,
@@ -5582,6 +5598,12 @@ export struct WindowNativeNode {
     if (panel === 'observing' && nextVisible) {
       this.observingPlannerCtl().load()
     }
+    // 普通入口（更多功能 → 天文计算）只进 Hub；插件/日历/卡片深链已在打开前
+    // 写好转到工具页的 astroPage，并通过 astroOpenToTool 标记跳过这里的重置。
+    if (panel === 'astro' && nextVisible) {
+      if (!this.astroOpenToTool) this.astroStore.astroPage = 'hub'
+      this.astroOpenToTool = false
+    }
     // 面板可能在上次会话结束时保持挂载，aboutToAppear 不会再触发；每次打开
     // 位置/图层页都重新回读引擎中的大气参数，确保手动行与“当前大气模型”一致。
     if (nextVisible && (panel === 'place' || panel === 'layers')) this.loadAtmosphereParams()
@@ -5807,7 +5829,12 @@ export struct WindowNativeNode {
       }
       if (panel === 'astro') {
         this.publishAstroPanelState()
-        this.astroCalcCtl().loadAstroTab(this.astroStore.astroTab)
+        if (this.astroStore.astroPage === 'hub') {
+          // Hub 只刷新轻量观测上下文，不调用任何 get* 计算命令。
+          this.astroCalcCtl().loadAstroCalcContext()
+        } else {
+          this.astroCalcCtl().loadAstroTab(this.astroStore.astroTab)
+        }
       } else if (panel === 'layers') {
         this.refreshState()
         if (this.viewTab === 4) this.layerViewStore.loadLandscapeList()
@@ -6160,6 +6187,22 @@ export struct WindowNativeNode {
     this.flashHint(I18n.t('back_again_to_exit'))
   }
 
+  // 打开天文计算的具体工具页：面板已在前台时走带过渡的 selectAstroTab；
+  // 否则先写好 astroPage/astroTab 再打开面板，由 schedulePanelDataLoad 只加载该工具。
+  private openAstroTool(tab: number, graphMode?: number): void {
+    if (!Number.isInteger(tab) || tab < 0 || tab > 9) return
+    if (graphMode !== undefined) this.astroStore.graphMode = graphMode
+    if (this.panelVisible && this.activePanel === 'astro') {
+      this.astroCalcCtl().selectAstroTab(tab)
+      return
+    }
+    this.astroStore.astroGroup = astroGroupForTab(tab)
+    this.astroStore.astroTab = tab
+    this.astroStore.astroPage = astroPageForTab(tab)
+    this.astroOpenToTool = true
+    this.openSubPanel('astro')
+  }
+
   private openSubPanel(panel: string): void {
     if (this.activePanel !== panel && this.panelVisible) {
       // 跨面板切换时把 panelNavigationDepth 延迟到 setPanel 换页瞬间同步，避免左箭头抢先弹出与淡出标题打架。
@@ -6170,6 +6213,9 @@ export struct WindowNativeNode {
 
   private canGoBackPanel(): boolean {
     if (this.activePanel === 'calendar' && this.calendarStore.selectedEventId.length > 0) {
+      return true
+    }
+    if (this.activePanel === 'astro' && this.astroStore.astroPage !== 'hub') {
       return true
     }
     return this.panelNavigationDepth > 0 || panelRouteParent(this.activePanel).length > 0
@@ -6198,6 +6244,11 @@ export struct WindowNativeNode {
       this.captureCurrentPanelScroll()
       this.calendarCtl().showMonthEvents()
       this.restoreScrollKeyAsync('calendar:list', 32)
+      return
+    }
+    // 天文计算工具页：第一次返回回 Hub，再按一次才离开天文计算面板。
+    if (this.activePanel === 'astro' && this.astroStore.astroPage !== 'hub') {
+      this.astroCalcCtl().openAstroHub()
       return
     }
     hilog.info(0x0000, 'StellariumArkUI', '[panel-back] panel=%{public}s stack=%{public}d parent=%{public}s',
@@ -9143,14 +9194,23 @@ export struct WindowNativeNode {
         if (returnToGraph) {
           this.astroCalcCtl().clearTargetPickerFlags()
           this.astroStore.astroTab = 4
+          this.astroStore.astroGroup = astroGroupForTab(4)
+          this.astroStore.astroPage = astroPageForTab(4)
+          this.astroOpenToTool = true
           this.setPanel('astro')
         } else if (returnToRts) {
           this.astroCalcCtl().clearTargetPickerFlags()
           this.astroStore.astroTab = 2
+          this.astroStore.astroGroup = astroGroupForTab(2)
+          this.astroStore.astroPage = astroPageForTab(2)
+          this.astroOpenToTool = true
           this.setPanel('astro')
         } else if (returnToEphemeris) {
           this.astroCalcCtl().clearTargetPickerFlags()
           this.astroStore.astroTab = 1
+          this.astroStore.astroGroup = astroGroupForTab(1)
+          this.astroStore.astroPage = astroPageForTab(1)
+          this.astroOpenToTool = true
           this.setPanel('astro')
           this.astroCalcCtl().loadEphemeris()
         }
@@ -13470,6 +13530,7 @@ export struct WindowNativeNode {
           selectAstroFilter: (key: string, value: string) => { this.astroCalcCtl().selectAstroFilter(key, value) },
           selectAstroGroup: (group: number) => { this.astroCalcCtl().selectAstroGroup(group) },
           selectAstroTab: (tab: number) => { this.astroCalcCtl().selectAstroTab(tab) },
+          openAstroHub: () => { this.astroCalcCtl().openAstroHub() },
           switchObserverPlanet: (planetEn: string) => { this.astroCalcCtl().switchObserverPlanet(planetEn) },
           openCalendarsPanel: () => { this.openSubPanel('calendars') },
           wutCategoryTitle: () => this.wutStore.wutCategoryTitle(),

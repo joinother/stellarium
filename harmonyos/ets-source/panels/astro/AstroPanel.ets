@@ -30,7 +30,9 @@ import { SolarSystemOrreryView } from './SolarSystemOrreryView'
 import { SolarPathDiagramView } from './SolarPathDiagramView'
 import { TargetTransitArcView } from './TargetTransitArcView'
 import { getIcon } from '../../common/ui/ShellIcons'
-import { astroGroupItems, astroTabItemsForGroup, rtsCalendarDurationLabel, graphStartOptionLabel, planetMetricLabel, planetMetricUnit, planetPairBodyName, planetPairLinearLabel, hecPointSize, hecDistanceLabel, lunarElongationBarHeight, planetTimeSeriesBarHeight, planetPairBarHeight, phenomenonCaption } from '../../common/derive/astro'
+import { rtsCalendarDurationLabel, graphStartOptionLabel, planetMetricLabel, planetMetricUnit, planetPairBodyName, planetPairLinearLabel, hecPointSize, hecDistanceLabel, lunarElongationBarHeight, planetTimeSeriesBarHeight, planetPairBarHeight, phenomenonCaption } from '../../common/derive/astro'
+import { AstroCalcHub } from './hub/AstroCalcHub'
+import { astroToolDescription, astroToolGroupTitle, astroToolTitle } from '../../common/derive/astroHub'
 import { planetZh, zhNameOf, zhType } from '../../common/derive/labels'
 import { azBarHeight } from '../../common/derive/geometry'
 import { wutCategoryOptions, wutCategoryKey, wutDirectionLabel } from '../../common/derive/catalog'
@@ -134,6 +136,7 @@ export interface AstroPanelHost {
   selectAstroTab: (tab: number) => void
   switchObserverPlanet: (planetEn: string) => void
   openCalendarsPanel: () => void
+  openAstroHub: () => void
   wutCategoryTitle: () => string
   wutTargetSubtitle: (target: WutTarget) => string
   wutTargetTitle: (target: WutTarget) => string
@@ -238,6 +241,7 @@ function noopAstroPanelHost(): AstroPanelHost {
     selectAstroTab: () => {},
     switchObserverPlanet: () => {},
     openCalendarsPanel: () => {},
+    openAstroHub: () => {},
     wutCategoryTitle: () => '',
     wutTargetSubtitle: () => '',
     wutTargetTitle: () => ''
@@ -301,66 +305,91 @@ export struct AstroPanel {
     return e.kind === 'solar' ? '日食' : '月食'
   }
 
+  private isZhUi(): boolean {
+    return I18n.getLanguage().toLowerCase().startsWith('zh')
+  }
+
+  private toolTitle(): string {
+    return astroToolTitle(this.store.astroPage, this.isZhUi())
+  }
+
+  private toolDescription(): string {
+    return astroToolDescription(this.store.astroPage, this.isZhUi())
+  }
+
+  private toolGroupTitle(): string {
+    return astroToolGroupTitle(this.store.astroPage, this.isZhUi())
+  }
+
+  @Builder
+  toolPageHeader() {
+    Row({ space: 8 }) {
+      Row() {
+        Image(getIcon('chevron_right', false))
+          .width(16)
+          .height(16)
+          .rotate({ angle: 180 })
+          .supportSvg2(true)
+          .colorFilter(tintMatrixFor(this.c.text))
+      }
+        .id('astro-hub-back')
+        .width(34)
+        .height(34)
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
+        .backgroundColor(this.c.softStrong)
+        .borderRadius(UI_RADIUS_PILL)
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+        .onClick(() => { this.host.openAstroHub() })
+
+      Column({ space: 2 }) {
+        Row({ space: 6 }) {
+          Text(this.toolTitle())
+            .fontSize(this.fs(15))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.c.textStrong)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+          Text(this.toolGroupTitle())
+            .fontSize(this.fs(9.5))
+            .fontColor(this.c.sub)
+            .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+            .backgroundColor(this.c.softStrong)
+            .borderRadius(UI_RADIUS_PILL)
+        }.width('100%').alignItems(VerticalAlign.Center)
+        Text(this.toolDescription())
+          .fontSize(this.fs(10.5))
+          .fontColor(this.c.sub)
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+      }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+    }
+      .width('100%')
+      .padding({ left: 2, right: 2, top: 2, bottom: 6 })
+      .alignItems(VerticalAlign.Center)
+  }
+
   build() {
     Column({ space: 0 }) {
-        // 一级分组：三等宽鸿蒙分段控件（观测 / 位置与数据 / 事件与历法）
-        Row({ space: 4 }) {
-          ForEach(astroGroupItems(), (tab: TabItem) => {
-            Row() {
-              Text(tab.label)
-                .fontSize(this.fs(12))
-                .maxFontScale(1.25)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .fontColor(this.store.astroGroup === tab.id ? this.c.onAccent : this.c.sub)
-                .fontWeight(this.store.astroGroup === tab.id ? FontWeight.Medium : FontWeight.Normal)
-            }
-              .layoutWeight(1)
-              .constraintSize({ minHeight: this.ch(32) })
-              .padding({ left: 6, right: 6, top: this.pv(5), bottom: this.pv(5) })
-              .justifyContent(FlexAlign.Center)
-              .alignItems(VerticalAlign.Center)
-              .backgroundColor(this.store.astroGroup === tab.id ? this.c.accent : Color.Transparent)
-              .animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-              .borderRadius(UI_RADIUS_CONTROL - 3)
-              .id('astro-group-' + tab.id.toString())
-              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-              .onClick(() => { this.host.selectAstroGroup(tab.id) })
-          }, (tab: TabItem) => tab.id.toString())
-        }
-          .width('100%')
-          .padding(3)
-          .backgroundColor(this.c.soft)
-          .borderRadius(UI_RADIUS_CONTROL)
-          .margin({ top: 2, bottom: 6 })
-
-        // 二级子页签：等高胶囊条，自动适配字体缩放
-        Scroll() {
-          Row({ space: 6 }) {
-            ForEach(astroTabItemsForGroup(this.store.astroGroup), (tab: TabItem) => {
-              Row() {
-                Text(tab.label)
-                  .fontSize(this.fs(11))
-                  .maxFontScale(1.25)
-                  .maxLines(1)
-                  .fontColor(this.store.astroTab === tab.id ? this.c.textStrong : this.c.sub)
-                  .fontWeight(this.store.astroTab === tab.id ? FontWeight.Medium : FontWeight.Normal)
-              }
-                .constraintSize({ minHeight: this.ch(30), minWidth: 54 })
-                .padding({ left: 12, right: 12, top: this.pv(5), bottom: this.pv(5) })
-                .justifyContent(FlexAlign.Center)
-                .alignItems(VerticalAlign.Center)
-                .backgroundColor(this.store.astroTab === tab.id ? this.c.softStrong : this.c.soft)
-                .animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                .border({ width: { bottom: 2 }, color: this.store.astroTab === tab.id ? this.c.accent : Color.Transparent })
-                .borderRadius(UI_RADIUS_CONTROL)
-                .id('astro-tab-' + tab.id.toString())
-                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                .onClick(() => { this.host.selectAstroTab(tab.id) })
-            }, (tab: TabItem) => tab.id.toString())
-          }.padding({ left: 2, right: 2 })
-        }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
-          .margin({ bottom: 8 })
+        if (this.store.astroPage === 'hub') {
+          AstroCalcHub({
+            store: this.store,
+            language: I18n.getLanguage(),
+            contextText: this.store.astroContext !== undefined
+              ? ((this.store.astroContext.observerLocation !== undefined && this.store.astroContext.observerLocation.length > 0
+                  ? this.store.astroContext.observerLocation : this.store.observerPlanetZh)
+                + ' · ' + this.host.fmtClock(this.store.astroContext.localTime)
+                + ' · ☉ ' + this.host.fmtNum(this.store.astroContext.sunAltitude, 0, '°'))
+              : '',
+            onOpenTool: (tab: number) => { this.host.selectAstroTab(tab) },
+            onSelectSection: (group: number) => { this.host.selectAstroGroup(group) }
+          })
+        } else {
+          this.toolPageHeader()
 
         // 紧凑可折叠观测上下文栏 + 顶栏一键切换星体观测点 + 内联导出 CSV
         Column({ space: 6 }) {
@@ -2544,6 +2573,7 @@ export struct AstroPanel {
           }.width('100%').alignItems(HorizontalAlign.Start)
         }.width('100%').alignItems(HorizontalAlign.Start)
           .id('astro-content').opacity(this.store.astroContentOpacity).translate({ x: this.store.astroContentOffsetX })
+        }
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
 }

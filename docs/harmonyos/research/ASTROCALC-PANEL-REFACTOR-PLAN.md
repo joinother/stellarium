@@ -385,6 +385,8 @@ harmonyos/ets-source/panels/astro/
 
 说明：S4a 的部分原生/ArkTS 原型已在工作区（见 §9），审核后在其上继续补齐 `kind` 与 UI。
 
+**实施状态（2026-12-13 落地，2026-12-14 真机确认）：** S1 壳与路由已落地——新增 `astroHub.ets` / `AstroCalcHub.ets`、`astroPage` 路由、Hub ↔ 工具页返回、打开面板只进 Hub 且只刷新 `getAstroCalcContext`；旧横条移入 Hub，`astro-group-N` / `astro-tab-N` 与 CLI 继续可用。`getAstroPanelState` 已增加 `page`。真机 `192.168.1.5:36717` 已确认 Hub 三分区/十入口渲染、`openUiPanel astro` 不触发日月食计算、`setAstroGroup` 只切分区不加载、`setAstroTab 7` 进入「食凌现象」工具页且工具标题/返回键可见、系统返回键回 Hub；S2–S5 尚未开始。
+
 ## 9. 工作区原型与真机验证（2026-12-13）
 
 ### 9.1 原型改动（未提交）

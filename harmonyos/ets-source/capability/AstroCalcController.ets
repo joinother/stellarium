@@ -7,7 +7,7 @@
 // 定时器 astroContextTimer 由控制器自持；纯格式化工具（fmtDateTime/fmtClock/fmtEphemerisDate/fmtNum）
 // 留此供本控制器与 AstroHostHooks.fmtDateTime 复用同一实现。
 import hilog from '@ohos.hilog'
-import { StellariumBridgeResponse, EphemerisRow, RtsCalendarDay, ObservabilityDay, PhenomenonItem, WutTarget, MoonPhaseItem, SeasonEvent, PlanetPosition, TabItem, TonightEvents, AstroCalcContext, AltAzPoint, AnnualElevationPoint, LunarElongationPoint, PlanetTimeSeriesPoint, PlanetPairDistancePoint, PlanetCalcItem, EclipseItem, PlanetaryTransitItem, HeliocentricPosition, CelestialPosition } from '../pages/StellariumTypes'
+import { StellariumBridgeResponse, EphemerisRow, RtsCalendarDay, ObservabilityDay, PhenomenonItem, WutTarget, MoonPhaseItem, SeasonEvent, PlanetPosition, TonightEvents, AstroCalcContext, AltAzPoint, AnnualElevationPoint, LunarElongationPoint, PlanetTimeSeriesPoint, PlanetPairDistancePoint, PlanetCalcItem, EclipseItem, PlanetaryTransitItem, HeliocentricPosition, CelestialPosition } from '../pages/StellariumTypes'
 import { CommandPort } from '../bridge/CommandPort'
 import { FileExportPort, MediaSaveResult } from '../bridge/MediaPort'
 import { EphemerisOptions, RtsCalendarOptions, EclipseOptions, PhenomenaOptions, HeliocentricPositionOptions, CelestialPositionOptions } from '../pages/MainWindowModels'
@@ -15,7 +15,8 @@ import { AstroStore } from '../state/AstroStore'
 import { EphemerisStore } from '../state/EphemerisStore'
 import { WutStore } from '../state/WutStore'
 import { SearchStore } from '../state/SearchStore'
-import { astroTabItemsForGroup, astroGroupForTab, dateToJD, planetPairBodyName } from '../common/derive/astro'
+import { astroGroupForTab, dateToJD, planetPairBodyName } from '../common/derive/astro'
+import { astroPageForTab } from '../common/derive/astroHub'
 import { planetZh } from '../common/derive/labels'
 import { BehaviorHostHooks } from './ControllerHooks'
 
@@ -342,18 +343,36 @@ export class AstroCalcController {
     this.wutStore.loadWutTargets()
   }
 
-  // 一级分组切换（转对应默认标签）。
+  // Hub 分区定位：只切换分区高亮并回到 Hub，不选定组内工具、也不触发任何计算。
   selectAstroGroup(group: number): void {
-    if (group < 0 || group > 2) return
-    const tabs = astroTabItemsForGroup(group)
-    const currentTab = tabs.find((item: TabItem) => item.id === this.astroStore.astroTab)
-    this.selectAstroTab(currentTab !== undefined ? currentTab.id : tabs[0].id)
+    if (!Number.isInteger(group) || group < 0 || group > 2) return
+    ++this.astroTransitionId
+    this.astroRequestedTab = -1
+    this.astroStore.astroGroup = group
+    this.astroStore.astroPage = 'hub'
+    this.astroStore.astroContentOpacity = 1
+    this.astroStore.astroContentOffsetX = 0
+    this.hooks.publishAstroPanelState()
   }
 
-  // 子标签切换：立即并行预加载目标页签（命中缓存 0ms 秒开），同时播放流畅淡入淡出。
+  // 返回 Hub 目录：保留最后工具页的 astroTab/astroGroup 仅用于「上次查看」高亮。
+  openAstroHub(): void {
+    if (this.astroStore.astroPage === 'hub') return
+    ++this.astroTransitionId
+    this.astroRequestedTab = -1
+    this.astroStore.astroPage = 'hub'
+    this.astroStore.astroContentOpacity = 1
+    this.astroStore.astroContentOffsetX = 0
+    this.hooks.publishAstroPanelState()
+    this.hooks.scrollAstroPanelToTop()
+  }
+
+  // 工具切换：立即并行预加载目标工具（命中缓存 0ms 秒开），同时播放流畅淡入淡出。
   selectAstroTab(tab: number): void {
     if (!Number.isInteger(tab) || tab < 0 || tab > 9 || tab === this.astroRequestedTab) return
-    if (tab === this.astroStore.astroTab && this.astroRequestedTab < 0) return
+    // 从 Hub 点回「上次查看」的同一工具时仍需真正进入工具页，因此只有已在
+    // 对应工具页且没有进行中的转场才短路。
+    if (tab === this.astroStore.astroTab && this.astroRequestedTab < 0 && this.astroStore.astroPage !== 'hub') return
     const order: number[] = [5, 2, 4, 9, 0, 1, 6, 3, 7, 8]
     const direction: number = order.indexOf(tab) >= order.indexOf(this.astroStore.astroTab) ? 1 : -1
     const transitionId = ++this.astroTransitionId
@@ -365,6 +384,9 @@ export class AstroCalcController {
       if (transitionId !== this.astroTransitionId) return
       if (!this.hooks.astroPanelOnScreen()) {
         this.astroRequestedTab = -1
+        this.astroStore.astroTab = tab
+        this.astroStore.astroGroup = astroGroupForTab(tab)
+        this.astroStore.astroPage = astroPageForTab(tab)
         this.astroStore.astroContentOpacity = 1
         this.astroStore.astroContentOffsetX = 0
         this.hooks.publishAstroPanelState()
@@ -372,6 +394,7 @@ export class AstroCalcController {
       }
       this.astroStore.astroTab = tab
       this.astroStore.astroGroup = astroGroupForTab(tab)
+      this.astroStore.astroPage = astroPageForTab(tab)
       this.hooks.scrollAstroPanelToTop()
       this.astroStore.astroContentOffsetX = direction * 10
       this.hooks.animateAstroOut(140, (): void => {

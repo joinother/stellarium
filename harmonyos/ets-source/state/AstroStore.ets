@@ -23,8 +23,9 @@ export interface AstroHostHooks {
 
 @Observed
 export class AstroStore {
-  astroTab: number = 5   // 天文计算面板子标签索引
-  astroGroup: number = 0 // 天文计算一级导航分组
+  astroTab: number = 5   // 天文计算工具索引（与旧 astroTab 语义一致，供 CLI/深链兼容）
+  astroGroup: number = 0 // 天文计算 Hub 分区（0 观测 / 1 位置与数据 / 2 事件与历法）
+  astroPage: string = 'hub' // Hub 内部路由：hub 或工具页 id；启动恢复只用于高亮，不自动打开
   astroContentOpacity: number = 1
   astroContentOffsetX: number = 0
   rtsData: Map<string, string> = new Map()

@@ -19,6 +19,7 @@
     "bridge/ohos/HostPlatformPort.ets",
     "bridge/ohos/HostSensorPort.ets",
     "bridge/ohos/HostSettingsPort.ets",
+    "bridge/ohos/SoftKeyboardPort.ets",
     "capability/ARController.ets",
     "capability/ArCameraService.ets",
     "capability/AstroCalcController.ets",
@@ -51,9 +52,11 @@
     "capability/ObjectInspectorMediaController.ets",
     "capability/ObjectModelRenderer.ets",
     "capability/ObservationReplayController.ets",
+    "capability/ObservingImportController.ets",
     "capability/ObservingPlannerController.ets",
     "capability/ObservingProximityShare.ets",
     "capability/ObservingShareController.ets",
+    "capability/ObservingShareSourceAdapter.ets",
     "capability/OcularController.ets",
     "capability/PluginFeatureController.ets",
     "capability/PolarScopeController.ets",
@@ -92,6 +95,7 @@
     "common/derive/ProceduralDetailModel.ets",
     "common/derive/actions.ets",
     "common/derive/astro.ets",
+    "common/derive/astroHub.ets",
     "common/derive/atmosphere.ets",
     "common/derive/calendarLanding.ets",
     "common/derive/catalog.ets",
@@ -182,6 +186,7 @@
     "panels/astro/SolarSystemOrreryView.ets",
     "panels/astro/TargetTransitArcView.ets",
     "panels/astro/WutTargetCard.ets",
+    "panels/astro/hub/AstroCalcHub.ets",
     "panels/calendar/CalendarEclipsePetalModal.ets",
     "panels/calendar/CalendarEventVisuals.ets",
     "panels/calendar/CalendarMeteorForecastCard.ets",
@@ -459,6 +464,7 @@
   ],
   "staticIds": [
     "astro-content",
+    "astro-hub-back",
     "astro-open-calendars-btn",
     "astro-planet-switcher",
     "calendars-overlay-toggle",
@@ -659,11 +665,11 @@
     "satellites-",
     "search-category-"
   ],
-  "totalIdAnchors": 207,
+  "totalIdAnchors": 208,
   "count": {
     "panels": 40,
-    "staticIds": 145,
+    "staticIds": 146,
     "dynamicIdPrefixes": 53,
-    "totalIdAnchors": 207
+    "totalIdAnchors": 208
   }
 }
