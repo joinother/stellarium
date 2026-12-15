@@ -75,11 +75,11 @@ function harness() {
   return { controller, animations, loads, flush: () => { while (callbacks.length) callbacks.shift()(); } };
 }
 
-test('every astronomy click site has light press feedback; all 61 selected backgrounds animate', () => {
+test('every astronomy click site has light press feedback; all 62 selected backgrounds animate', () => {
   assert.ok(tonight.length > 0);
-  assert.equal((astroUiSources.match(/\.onClick\(/g) ?? []).length, 108);
-  assert.equal((astroUiSources.match(/\.clickEffect\(/g) ?? []).length, 108);
-  assert.equal((astroUiSources.match(/duration: UI_OPTION_ANIMATION_MS, curve: Curve\.EaseOut/g) ?? []).length, 61);
+  assert.equal((astroUiSources.match(/\.onClick\(/g) ?? []).length, 109);
+  assert.equal((astroUiSources.match(/\.clickEffect\(/g) ?? []).length, 109);
+  assert.equal((astroUiSources.match(/duration: UI_OPTION_ANIMATION_MS, curve: Curve\.EaseOut/g) ?? []).length, 62);
   assert.doesNotMatch(astroUiSources, /springMotion|geometryTransition/);
 });
 

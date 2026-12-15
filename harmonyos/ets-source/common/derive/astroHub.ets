@@ -135,8 +135,8 @@ export const ASTRO_HUB_SECTIONS: AstroHubSection[] = [
         group: 2,
         titleZh: '食凌现象',
         titleEn: 'Eclipses and transits',
-        descZh: '日食、月食与行星凌日；日食带可在天象日历中查看。',
-        descEn: 'Solar and lunar eclipses plus planetary transits; eclipse paths are available in the astronomy calendar.'
+        descZh: '日食、月食与行星凌日；含食域地图与查看最佳观测点。',
+        descEn: 'Solar and lunar eclipses plus planetary transits, with visibility maps and best-site view.'
       },
       {
         tab: 8,

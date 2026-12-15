@@ -178,6 +178,8 @@ import { ViewCoordinateController, ViewCoordinateHostHooks } from '../capability
 import { SatelliteController, SatelliteHostHooks, SatelliteUrlSafetyOutcome } from '../capability/SatelliteController'
 import { checkExternalUrlSafety, urlThreatMessage, UrlSafetyCheckResult } from '../capability/UrlSafetyGuard'
 import { AstroCalcController, AstroCalcHostHooks } from '../capability/AstroCalcController'
+import { OccultationEventService } from '../capability/OccultationEventService'
+import { occultationJdFromId } from '../common/derive/occultationEvents'
 import { ObservingPlannerController } from '../capability/ObservingPlannerController'
 import { ObservationReplayController, ObservationReplayHostHooks } from '../capability/ObservationReplayController'
 import { ObservingShareController, ObservingShareHostHooks } from '../capability/ObservingShareController'
@@ -470,6 +472,8 @@ export struct WindowNativeNode {
   private eclipsePreviewSavedAlt: number = 44
   private eclipsePreviewSavedName: string = ''
   private eclipsePreviewSavedPlanet: string = 'Earth'
+  private eclipsePreviewSavedSource: string = 'named'
+  private eclipsePreviewSavedGpsDetail: string = ''
   @State private landingBannerTitle: string = ''
   @State private landingBannerSource: string = ''
   @State private landingBannerTarget: string = ''
@@ -560,6 +564,7 @@ export struct WindowNativeNode {
   @State private keyboardShortcutStore: KeyboardShortcutStore = new KeyboardShortcutStore()
   @State private wutStore: WutStore = new WutStore()
   @State private astroStore: AstroStore = new AstroStore()
+  private occultationEventService: OccultationEventService = new OccultationEventService()
   @State private objectMediaStore: ObjectMediaStore = new ObjectMediaStore()
   @State private tools: ToolsStore = new ToolsStore()
   private searchPanelScroller: Scroller = new Scroller()
@@ -1763,6 +1768,15 @@ export struct WindowNativeNode {
           if (!this.panelVisible || this.activePanel !== 'observing') this.openPanelFromCli('observing')
           AppStorage.setOrCreate('stellariumObservingTab', tab)
         }
+        return
+      }
+      if (commandName === 'setOccultationFilter') {
+        const value = String(event['payload'] ?? '').trim().toLowerCase()
+        this.astroCalcCtl().setOccultationLocalVisibleOnly(value === 'localvisible' || value === 'local-visible')
+        return
+      }
+      if (commandName === 'gotoOccultationEvent') {
+        this.handleGotoOccultationEventCli(String(event['payload'] ?? '').trim())
         return
       }
       const response = event['response'] as StellariumBridgeResponse
@@ -4625,6 +4639,22 @@ export struct WindowNativeNode {
   private publishAstroPanelState(): void {
     const requestedTab = this.astroCalcCtl().requestedAstroTab()
     const filteredEclipses = this.astroStore.filteredEclipses()
+    const eclipseEvents = this.occultationEventService.eventsFromEclipses(this.astroStore.eclipseData, 'zh')
+    const filteredEvents = this.occultationEventService.eventsFromEclipses(filteredEclipses, 'zh')
+    const detailItem = this.astroStore.eclipseDetailJd > 0
+      ? this.astroStore.eclipseData.find((item: EclipseItem) => item.jd === this.astroStore.eclipseDetailJd) : undefined
+    const detailEventId = detailItem !== undefined
+      ? this.occultationEventService.eventFromEclipse(detailItem, 'zh').id : ''
+    const mapItem = this.astroStore.eclipseMapJd > 0
+      ? this.astroStore.eclipseData.find((item: EclipseItem) => item.jd === this.astroStore.eclipseMapJd) : undefined
+    const mapEventId = mapItem !== undefined
+      ? this.occultationEventService.eventFromEclipse(mapItem, 'zh').id : ''
+    const mapLayers = this.occultationEventService.mapLayers(this.astroStore.eclipseMapData)
+    const mapPhase = this.astroStore.eclipseMapLoading ? 'loading'
+      : (this.astroStore.eclipseMapError.length > 0 ? 'error'
+        : (this.astroStore.eclipseMapData !== undefined ? 'ready' : 'idle'))
+    const mapEventKind = this.astroStore.eclipseMapData === undefined ? ''
+      : (this.astroStore.eclipseMapData.kind === 'lunar' ? 'lunar-eclipse' : 'solar-eclipse')
     AppStorage.setOrCreate('stellariumAstroPanelState', JSON.stringify({
       ok: true, page: this.astroStore.astroPage, group: this.astroStore.astroGroup, tab: this.astroStore.astroTab,
       requestedTab: requestedTab, transitionId: this.astroCalcCtl().astroTransitionSerial(),
@@ -4645,10 +4675,33 @@ export struct WindowNativeNode {
       eclipseMapGridSize: this.astroStore.eclipseMapData?.grid?.length ?? 0,
       eclipseMapError: this.astroStore.eclipseMapError,
       eclipseDetailJd: this.astroStore.eclipseDetailJd,
+      occultationEventCount: eclipseEvents.length,
+      occultationFilteredEventCount: filteredEvents.length,
+      occultationDetailEventId: detailEventId,
+      occultationMapEventId: mapEventId,
+      occultationMapLayers: mapLayers,
+      occultationLocalVisibleOnly: this.astroStore.occultationLocalVisibleOnly,
       period: this.wutStore.wutPeriod, altitude: this.wutStore.wutMinAltitude,
       magnitude: this.wutStore.wutMaxMagnitude, direction: this.wutStore.wutDirection,
       scrollY: this.activePanel === 'astro' && this.panelVisible
         ? (this.isExpandedLayout ? this.widePanelScroller : this.compactPanelScroller).currentOffset().yOffset : 0
+    }))
+    AppStorage.setOrCreate('stellariumOccultationMapState', JSON.stringify({
+      ok: true,
+      eventId: mapEventId,
+      selectedEventId: detailEventId,
+      kind: mapEventKind,
+      detailOpen: this.astroStore.eclipseDetailJd > 0,
+      mapPhase: mapPhase,
+      mapSource: 'eclipse-adapter',
+      layers: mapLayers,
+      layerCount: mapLayers.length,
+      gridSize: this.astroStore.eclipseMapData?.grid?.length ?? 0,
+      centralPathPoints: this.astroStore.eclipseMapData?.centralPath?.length ?? 0,
+      subLunarPoints: this.astroStore.eclipseMapData?.subLunarPoints?.length ?? 0,
+      mode: this.astroStore.eclipseMode,
+      eventCount: filteredEvents.length,
+      localVisibleOnly: this.astroStore.occultationLocalVisibleOnly
     }))
   }
 
@@ -5107,6 +5160,37 @@ export struct WindowNativeNode {
     this.showLandingBanner(displayLabel, 'meteor_peak', showerCode, true, '', eventAtIso)
   }
 
+  // 统一事件跳转 CLI：first / 正 JD / occl 事件 ID，可选 |local；规则与既有
+  // viewAstroEclipse 共用（控制器 gotoOccultationEvent -> 纯函数 JumpPlan）。
+  private handleGotoOccultationEventCli(payload: string): void {
+    const parts = payload.split('|')
+    const raw = (parts[0] ?? '').trim()
+    const localOnly = parts.length > 1 && parts[1] === 'local'
+    let jd = 0
+    if (raw === 'first') {
+      const wantKind = this.astroStore.eclipseMode === 1 ? 'lunar' : 'solar'
+      const found = this.astroStore.filteredEclipses().find((candidate: EclipseItem) =>
+        candidate.kind === wantKind && (candidate.occulter === undefined || candidate.occulter.length === 0) &&
+        candidate.jd !== undefined && candidate.jd > 0)
+      jd = found !== undefined && found.jd !== undefined ? found.jd : 0
+    } else if (raw.startsWith('occl:')) {
+      jd = occultationJdFromId(raw)
+    } else {
+      jd = Number(raw)
+    }
+    if (!Number.isFinite(jd) || jd <= 0) return
+    const idKind = raw.indexOf(':lunar-eclipse:') >= 0 ? 'lunar'
+      : (raw.indexOf(':solar-eclipse:') >= 0 ? 'solar' : '')
+    const item = this.astroStore.eclipseData.find((candidate: EclipseItem) => {
+      const candidateJd = candidate.jd ?? 0
+      return candidateJd > 0 && Math.abs(candidateJd - jd) < 1e-4 &&
+        (idKind.length === 0 || candidate.kind === idKind)
+    })
+    if (item !== undefined && item.jd !== undefined && item.jd > 0) {
+      this.astroCalcCtl().gotoOccultationEvent(item, localOnly, '')
+    }
+  }
+
   private simulateEclipseAtLocation(lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean): void {
     this.clearMeteorShowcase()
     // 首次进入试看时备份用户真实观测点，确保连续点选多个城市试看后仍能一键恢复原位置。
@@ -5118,13 +5202,15 @@ export struct WindowNativeNode {
         : 44
       this.eclipsePreviewSavedName = this.locationPickerStore.locationPickerName || ''
       this.eclipsePreviewSavedPlanet = this.sessionToolStore.observerPlanet || 'Earth'
+      this.eclipsePreviewSavedSource = this.locationPickerStore.locationSource || 'named'
+      this.eclipsePreviewSavedGpsDetail = this.locationPickerStore.gpsPlaceDetail || ''
     }
     this.eclipsePreviewActive = true
     this.eclipsePreviewLabel = label
     this.eclipsePreviewResetWasLocation = false
     this.closePanel(true)
     const safeLabel = label.replace(/\|/g, ' ').trim() || 'Eclipse Site'
-    this.callInteractive('setObserverPlanet', `Earth|${lat}|${lon}|0|${safeLabel}`, () => {
+    this.locationCtl().applyTransientObserverLocation(safeLabel, lat, lon, 0, 'Earth', 'named', '', () => {
       this.callInteractive('setJD', jd.toString(), () => {
         this.refreshDockClock()
         this.syncSimulatedDateLabel(jd)
@@ -5163,6 +5249,8 @@ export struct WindowNativeNode {
           : 44
         this.eclipsePreviewSavedName = this.locationPickerStore.locationPickerName || ''
         this.eclipsePreviewSavedPlanet = this.sessionToolStore.observerPlanet || 'Earth'
+        this.eclipsePreviewSavedSource = this.locationPickerStore.locationSource || 'named'
+        this.eclipsePreviewSavedGpsDetail = this.locationPickerStore.gpsPlaceDetail || ''
       }
       this.eclipsePreviewActive = true
       this.eclipsePreviewLabel = place
@@ -5190,7 +5278,7 @@ export struct WindowNativeNode {
     }
     if (moveObserver) {
       const safeLabel = place.length > 0 ? place : 'Eclipse Best Point'
-      this.callInteractive('setObserverPlanet', `Earth|${lat}|${lon}|0|${safeLabel}`, () => {
+      this.locationCtl().applyTransientObserverLocation(safeLabel, lat, lon, 0, 'Earth', 'named', '', () => {
         startTravel()
       })
     } else {
@@ -5233,10 +5321,12 @@ export struct WindowNativeNode {
       this.eclipsePreviewActive = false
       const planet = this.eclipsePreviewSavedPlanet.length > 0 ? this.eclipsePreviewSavedPlanet : 'Earth'
       const safeName = this.eclipsePreviewSavedName.replace(/\|/g, ' ').trim() || 'Observer'
-      const payload = `${planet}|${this.eclipsePreviewSavedLat}|${this.eclipsePreviewSavedLon}|${Math.round(this.eclipsePreviewSavedAlt)}|${safeName}`
-      this.callInteractive('setObserverPlanet', payload, () => {
-        finishTimeReset()
-      })
+      const restoreSource = this.eclipsePreviewSavedSource.length > 0 ? this.eclipsePreviewSavedSource : 'named'
+      this.locationCtl().applyTransientObserverLocation(safeName, this.eclipsePreviewSavedLat,
+        this.eclipsePreviewSavedLon, this.eclipsePreviewSavedAlt, planet, restoreSource,
+        this.eclipsePreviewSavedGpsDetail, () => {
+          finishTimeReset()
+        })
       return
     }
     finishTimeReset()
@@ -13665,6 +13755,7 @@ export struct WindowNativeNode {
           selectAstroGroup: (group: number) => { this.astroCalcCtl().selectAstroGroup(group) },
           selectAstroTab: (tab: number) => { this.astroCalcCtl().selectAstroTab(tab) },
           selectEclipseMode: (mode: number) => { this.astroCalcCtl().selectEclipseMode(mode) },
+          setOccultationLocalVisibleOnly: (enabled: boolean) => { this.astroCalcCtl().setOccultationLocalVisibleOnly(enabled) },
           openEclipseDetail: (jd: number) => { this.astroCalcCtl().openEclipseDetail(jd) },
           closeEclipseDetail: () => { this.astroCalcCtl().closeEclipseDetail() },
           viewEclipse: (e: EclipseItem, localOnly: boolean, label: string) => { this.astroCalcCtl().viewEclipse(e, localOnly, label) },

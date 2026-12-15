@@ -614,6 +614,17 @@ UI 空闲时按 180ms 周期尝试更新；桥接未返回或用户拖动星图�
 
 `openUiPanel astro` 后使用 `setAstroGroup 0..2`、`setAstroTab 0..9`；今晚筛选使用 `setAstroFilter`（如 `period|morning`）。打开面板默认进 Hub（`getAstroPanelState` 的 `page` 为 `hub`），只刷新轻量上下文；`setAstroGroup` 只定位 Hub 分区、不加载任何工具数据；`setAstroTab` 直接进入对应工具页（`page` 为工具 id）并触发该工具加载。`setAstroEclipseMode 0..2` 进入「食凌现象」工具页并切换日食/月食/行星凌日（0/1/2）模式，触发该模式加载或命中缓存。`setAstroEclipseMap` 与 `setAstroEclipseDetail` 使用 `first|<jd|back>`：打开当前模式筛选结果中第一条（`first`）或指定 JD 的地球日/月食详情页（天象日历同款头图/正文/成因简析/安全提示），`back` 返回列表；详情自动懒加载食域地图，日食用 `getSolarEclipseMap {jd}`（144×72 贝塞尔网格），月食用 `getLunarEclipseMap {jd}`（5 个接触时刻月下点），`getAstroPanelState` 回读 `eclipseDetailJd/eclipseMapJd/eclipseMapLoading/eclipseMapReady/eclipseMapGridSize/eclipseMapError`。`viewAstroEclipse first|<jd>[|local]` 查看当前模式首条或指定 JD 的地球日月食：日食默认移动到食甚最佳观测点（`centralLat/centralLng`，地点名「最佳观测点」），`local` 留在当前观测点；月食与非地球视角不移动观测点。时间跳转先直接落到目标前一日的星轨过场（`preRollDays=1`，约 1.1 s 的 1 天平滑推进），到达后选中并居中太阳/月亮（日食 FOV 4.5、月食 FOV 2.6）；非法 payload 返回 `expected first[|local] or positive JD[|local]`。`getAstroPanelState` 返回最近面板状态（含 `page`、`tab`、`group`、`eclipseMode` 及日月食进度字段），等待 `transitioning=false` 和目标 tab 一致才表示页面切换完成，不代表计算完成或动画帧率。`setAstroTab 7` 进入当前 `eclipseMode` 对应的模式。曲线/星历/时序/月相/天象等长任务通过桥 `requestLongRunning` 多次轮询原生分片（返回 `pending/progress/totalSamples` 或 `totalDays`，工具页加载行显示进度，离开工具页会发送 `{cancel:true}`）；CLI 对 `getEclipses`/`getAstronomyCalendarEvents` 等长任务命令未显式传 `--timeout` 时默认等待 120000 ms（显式 `--timeout` 优先），QAbility 内置待处理轮询上限相应为 1200 次（约 96 s），不再在约 10 s 时提前返回 `command timeout/pending:true`；`getAlmanac` 实测为轻量单次调用。完整参数与边界见 `ASTRO-CALC-MOTION.md`。
 
+## 掩凌事件统一 CLI（阶段 A，2026-12-16）
+
+阶段 A 把现有日/月食（以及视图中统一适配的行星凌日）映射为 `OccultationEvent`；查询命令当前由 `getEclipses` 结果适配，不新增并行计算引擎。
+
+- `getOccultationEvents`：payload 为 JSON，支持 `fromJd/toJd/kinds/observerPlanet/localVisibleOnly/limit`；`kinds` 接受 `solar-eclipse`/`solar`、`lunar-eclipse`/`lunar`（其他类型返回 `unsupportedKinds`）。回包 `{ok, kind, months, events, count}`，事件含 `id/kind/title/jdUtc/observerPlanet/localVisible/supportsLocalRecompute/legacyJd` 等。查询时间跨度对应原生分片范围上限 60 个月。
+- `getOccultationEvent`：payload `{"eventId":"occl:..."}` 或 `{"jd":...}`，返回最近的单个统一事件（匹配容差 0.05 天）。
+- `computeOccultationLocal`：payload `{"kind":"solar|lunar","jd":...,"lat":...,"lon":...}`（或给 `eventId`），转发 `getEclipseAtLocation` 并在回包加 `eventId/eventKind/localRecompute`。
+- `getOccultationMapState`：回读 `stellariumOccultationMapState`，包含 `eventId/selectedEventId/kind/detailOpen/mapPhase`（`idle|loading|ready|error`）、`layers`（如 `partial-fill/deep-partial-fill/umbra-corridor/greatest`）、`gridSize/centralPathPoints/subLunarPoints/eventCount/localVisibleOnly`。先打开天文计算日月食详情并等待地图加载再读取。
+- `setOccultationFilter all|localVisible`：切换食凌现象列表的本地可见筛选；`getAstroPanelState` 的 `occultationFilteredEventCount/occultationLocalVisibleOnly` 可回读。
+- `gotoOccultationEvent first|<jd>|occl事件ID[|local]`：统一事件跳转；语义与 `viewAstroEclipse` 一致（日食默认移动到最佳观测点并先落到食前一天星轨过场，`local` 留本地；月食保持当前点）。跳转后 `getObserverInfo` 与快捷面板标题同步显示「最佳观测点」。
+
 ## 交互式天文导览（2026-09-08）
 
 `startGuide solar-neighbours` 或 `startGuide deep-sky-discovery` 启动原生触屏导览；`guideAction` 接受 `next/previous/pause/resume/explore/return/closer/wider/center/auto-on/auto-off/retry/stop`。`getGuideState` 返回状态、导览清单和最近请求结果：必须核对 `lastRequestId`、`result.ok` 与 `state.phase`，不能把命令 accepted 当作完成。导览默认手动推进，后台暂停，退出恢复原生完整脚本快照。`beginGuidedSession/endGuidedSession` 是播放器内部快照接口，不直接替代 startGuide/guideAction。详见 `INTERACTIVE-ASTRONOMY-GUIDES.md`。

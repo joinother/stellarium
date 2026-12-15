@@ -24,14 +24,15 @@ import {
 } from '../../../state/AstronomyCalendarText'
 import {
   astroEclipseCalendarEvent,
-  astroEclipseIsEarth,
-  astroEclipseTitle
+  astroEclipseIsEarth
 } from '../../../common/derive/astroEclipse'
+import { occultationEventFromEclipse } from '../../../common/derive/occultationEvents'
 
 export interface AstroEclipseTransitHost {
   selectEclipseMode: (mode: number) => void
   reloadEclipses: () => void
   loadPlanetaryTransits: () => void
+  setOccultationLocalVisibleOnly: (enabled: boolean) => void
   eclipseStartOptionLabel: (offsetDays: number) => string
   chooseEclipseStartDate: () => void
   fmtDateTime: (s: string | undefined) => string
@@ -50,6 +51,7 @@ function noopAstroEclipseTransitHost(): AstroEclipseTransitHost {
     selectEclipseMode: () => {},
     reloadEclipses: () => {},
     loadPlanetaryTransits: () => {},
+    setOccultationLocalVisibleOnly: () => {},
     eclipseStartOptionLabel: () => '',
     chooseEclipseStartDate: () => {},
     fmtDateTime: () => '',
@@ -97,7 +99,29 @@ export struct AstroEclipseTransit {
   }
 
   private eclipseRowTitle(e: EclipseItem): string {
-    return astroEclipseTitle(e, this.language)
+    return occultationEventFromEclipse(e, this.language).title
+  }
+
+  @Builder
+  visibilityFilterRow() {
+    Row({ space: 5 }) {
+      ForEach([false, true], (visibleOnly: boolean, index: number) => {
+        Text(visibleOnly ? this.t('仅本地可见', 'Local only') : this.t('全部事件', 'All events'))
+          .id('occultation-filter-' + (visibleOnly ? 'visible' : 'all'))
+          .fontSize(this.fs(10.5))
+          .fontColor(this.store.occultationLocalVisibleOnly === visibleOnly ? this.c.onAccent : this.c.sub)
+          .padding({ left: 8, right: 8, top: this.pv(5), bottom: this.pv(5) })
+          .backgroundColor(this.store.occultationLocalVisibleOnly === visibleOnly ? this.c.accent : this.c.bg)
+          .animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
+          .borderRadius(UI_RADIUS_CONTROL)
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+          .onClick(() => {
+            if (this.store.occultationLocalVisibleOnly !== visibleOnly) {
+              this.host.setOccultationLocalVisibleOnly(visibleOnly)
+            }
+          })
+      }, (visibleOnly: boolean, index: number) => (visibleOnly ? 'local' : 'all'))
+    }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 8 })
   }
 
   private calendarEventFor(e: EclipseItem): AstronomyCalendarEvent {
@@ -393,6 +417,7 @@ export struct AstroEclipseTransit {
                     .onClick(() => { this.store.eclipseTypeFilter = index })
                 }, (label: string) => label)
               }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 8 })
+              this.visibilityFilterRow()
               if (this.store.eclipseLoading) {
                 Row({ space: 8 }) {
                   LoadingProgress().width(22).height(22).color(this.c.accent)
@@ -456,6 +481,7 @@ export struct AstroEclipseTransit {
                       })
                   }, (years: number) => years.toString())
                 }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 8 })
+                this.visibilityFilterRow()
                 if (this.store.planetaryTransitLoading) {
                   Row({ space: 8 }) {
                     LoadingProgress().width(22).height(22).color(this.c.accent)
@@ -469,8 +495,10 @@ export struct AstroEclipseTransit {
                   Text(this.store.planetaryTransitNote).fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding(10).backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).margin({ top: 6 })
                 } else if (this.store.planetaryTransitData.length === 0) {
                   Text('未来 ' + this.store.planetaryTransitYears.toString() + ' 年内未出现内行星凌日，可扩大至 50 年范围。').fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
+                } else if (this.store.filteredPlanetaryTransits().length === 0) {
+                  Text('当前筛选条件下没有行星凌日事件。').fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
                 }
-                ForEach(this.store.planetaryTransitData, (transit: PlanetaryTransitItem) => {
+                ForEach(this.store.filteredPlanetaryTransits(), (transit: PlanetaryTransitItem) => {
                   Column({ space: 3 }) {
                     Row({ space: 6 }) {
                       Text((transit.planet ?? '行星') + '凌日').fontSize(this.fs(12)).fontWeight(FontWeight.Medium).fontColor(this.c.accent).constraintSize({ minWidth: 64 })

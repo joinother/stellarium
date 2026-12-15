@@ -20,7 +20,7 @@ import { astroPageForTab } from '../common/derive/astroHub'
 import { planetZh } from '../common/derive/labels'
 import { BehaviorHostHooks } from './ControllerHooks'
 import { CalendarEclipseMapData } from '../state/AstronomyCalendarEvent'
-import { astroEclipseTitle } from '../common/derive/astroEclipse'
+import { occultationJumpPlan } from '../common/derive/occultationEvents'
 
 interface SolarEclipseMapResponse extends StellariumBridgeResponse {
   eclipseMap?: CalendarEclipseMapData
@@ -433,29 +433,24 @@ export class AstroCalcController {
 
   // 日月食详情「查看」：桌面端全局日食列表双击会移动到食甚最佳观测点（centralLat/centralLng）
   // 再前往时刻；月食/本地查看不移动观测点，留在当前地点；非地球视角同样不移动。
+  // 统一事件跳转（阶段 A）：由纯函数给出跳转计划，天体/最佳点/本地/月食规则与
+  // 既有 viewEclipse 保持一致；后续卫星/掩星事件复用同一入口。
+  gotoOccultationEvent(e: EclipseItem, localOnly: boolean, label: string): void {
+    const plan = occultationJumpPlan(e, localOnly, label)
+    if (!plan.valid) return
+    this.hooks.viewEclipseAtLocation(plan.jd, plan.label, plan.target, plan.isSolar,
+      plan.moveObserver, plan.latitude, plan.longitude, plan.placeLabel)
+  }
+
   viewEclipse(e: EclipseItem, localOnly: boolean, label: string): void {
-    const jd = e.jd ?? 0
-    if (!Number.isFinite(jd) || jd <= 0) return
-    const isSolar = e.kind === 'solar'
-    const target = isSolar ? 'Sun' : 'Moon'
-    let moveObserver = false
-    let lat = 0
-    let lon = 0
-    let placeLabel = ''
-    if (isSolar && !localOnly && this.isEarthEclipseItem(e)) {
-      const bestLat = e.centralLat
-      const bestLon = e.centralLng
-      if (bestLat !== undefined && bestLon !== undefined &&
-        Number.isFinite(bestLat) && Number.isFinite(bestLon) &&
-        bestLat >= -90 && bestLat <= 90 && bestLon >= -180 && bestLon <= 180) {
-        moveObserver = true
-        lat = bestLat
-        lon = bestLon
-        placeLabel = '最佳观测点'
-      }
-    }
-    const title = label.length > 0 ? label : astroEclipseTitle(e, 'zh')
-    this.hooks.viewEclipseAtLocation(jd, title, target, isSolar, moveObserver, lat, lon, placeLabel)
+    this.gotoOccultationEvent(e, localOnly, label)
+  }
+
+  // 事件列表筛选：仅显示当前观测地可见的事件（日月食/行星凌日列表共用）。
+  setOccultationLocalVisibleOnly(enabled: boolean): void {
+    if (this.astroStore.occultationLocalVisibleOnly === enabled) return
+    this.astroStore.occultationLocalVisibleOnly = enabled
+    this.hooks.publishAstroPanelState()
   }
 
   // 通用平滑时刻跳转（供日月食/行星凌日/今晚天体中天等事件行统一使用）。

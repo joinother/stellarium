@@ -167,16 +167,27 @@ test('eclipse View follows desktop best-point / local / lunar rules with one-day
   assert.match(feature, /本地查看/);
   assert.match(controller, /viewEclipse\(e: EclipseItem, localOnly: boolean, label: string\): void/);
   assert.match(host, /private viewEclipseAtLocation\(jd: number/);
-  assert.match(host, /setObserverPlanet', `Earth\|\$\{lat\}\|\$\{lon\}\|0\|\$\{safeLabel\}`/);
+  assert.match(host, /this\.locationCtl\(\)\.applyTransientObserverLocation\(safeLabel, lat, lon, 0, 'Earth', 'named', '', \(\) => \{/);
   assert.match(host, /this\.timeTransitionCtl\(\)\.animate\(jd, label, \(\) => \{[\s\S]*?\}, 1\.0\)/);
   assert.match(host, /setFOV', isSolar \? '4\.5' : '2\.6'/);
   assert.match(host, /commandName === 'viewAstroEclipse'/);
+  assert.match(host, /commandName === 'gotoOccultationEvent'/);
   assert.match(ability, /viewAstroEclipse/);
   assert.match(ability, /expected first\[\|local\] or positive JD\[\|local\]/);
+  assert.match(ability, /gotoOccultationEvent/);
+  assert.match(ability, /setOccultationFilter/);
 
-  const names = ['isEarthEclipseItem', 'viewEclipse'];
+  const names = ['isEarthEclipseItem', 'gotoOccultationEvent', 'viewEclipse'];
   const source = 'class Controller {\n' + names.map(ctlMethod).join('\n') + '\n}';
-  const Controller = new Function(stripTypeScriptTypes(source) + '; return Controller;')();
+  const deriveSource = read('harmonyos/ets-source/common/derive/occultationEvents.ets')
+    .replace(/^import .*\r?\n/gm, '').replaceAll('export ', '');
+  const planFns = new Function('astroEclipseIsEarth', 'astroEclipseSubtype', 'astroEclipseTitle',
+    stripTypeScriptTypes(deriveSource) + '; return { occultationJumpPlan, occultationEventFromEclipse };')(
+    (e) => (e.occulter === undefined || e.occulter.length === 0) &&
+      ((e.observerPlanet ?? '').toLowerCase() === '' || (e.observerPlanet ?? '').toLowerCase() === 'earth'),
+    (e) => e.kind === 'lunar' ? 'total' : 'total', (e, lang) => e.kind === 'lunar' ? '月全食' : '日全食');
+  const Controller = new Function('occultationJumpPlan', stripTypeScriptTypes(source) + '; return Controller;')(
+    planFns.occultationJumpPlan);
   const ctl = new Controller();
   const calls = [];
   ctl.astroStore = {};

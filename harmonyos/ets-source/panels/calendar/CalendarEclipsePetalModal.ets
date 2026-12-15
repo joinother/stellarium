@@ -12,6 +12,7 @@ import {
   buildSolarEclipseVectorLayers,
   GeoPoint
 } from './EclipseContourBuilder'
+import { occultationGeometryFromMap, occultationMapLayers } from '../../common/derive/occultationEvents'
 
 // 日食 / 月食全屏 3D 地球交互沙盘地图（花瓣地图 3D 球面矢量图层 + 离线全球平图双态无缝回退）：
 // 1. 全量采用矢量 MapPolygon / MapPolyline / MapCircle 渲染偏食区、≥50% 深偏食区、真实物理宽度全食/环食带
@@ -362,24 +363,9 @@ export struct CalendarEclipsePetalModal {
   }
 
   private greatestPointCoords(): [number, number] | undefined {
-    const data = this.mapData
-    if (data === undefined) return undefined
-    if (data.kind === 'solar') {
-      if (typeof data.greatestLat === 'number' && typeof data.greatestLon === 'number' &&
-        Number.isFinite(data.greatestLat) && Number.isFinite(data.greatestLon)) {
-        return [data.greatestLat, data.greatestLon]
-      }
-      if (Array.isArray(data.centralPath) && data.centralPath.length > 0) {
-        const mid = data.centralPath[Math.floor(data.centralPath.length / 2)]
-        return [mid[0] ?? 20, mid[1] ?? 0]
-      }
-      return undefined
-    }
-    if (Array.isArray(data.subLunarPoints) && data.subLunarPoints.length > 0) {
-      const mid = data.subLunarPoints[Math.floor(data.subLunarPoints.length / 2)]
-      return [mid[0] ?? 0, mid[1] ?? 0]
-    }
-    return undefined
+    const geometry = occultationGeometryFromMap(this.mapData)
+    const point = geometry.greatest
+    return point === undefined ? undefined : [point.latitude, point.longitude]
   }
 
   private computeInitialCamera(): mapCommon.CameraPosition {
@@ -486,85 +472,94 @@ export struct CalendarEclipsePetalModal {
     const data = this.mapData
     if (!this.alive || !controller || data === undefined) return
     this.clearPetalOverlays()
+    const layerIds = occultationMapLayers(data)
+    const hasLayer = (id: string): boolean => layerIds.indexOf(id) >= 0
 
     // 1. 纯矢量偏食区 / 月食可见区图层（八分球面无缝填充，100% 贴合 3D 地球仪且具备正确球面背面遮挡，
-    //    杜绝极区反转、假闭合线与 MapPolyline 背面穿透）
-    if (data.kind === 'solar') {
+    //    杜绝极区反转、假闭合线与 MapPolyline 背面穿透）。图层开关由统一事件图层计划驱动。
+    if (hasLayer('partial-fill') || hasLayer('deep-partial-fill')) {
       const cols = data.cols ?? 72
       const rows = data.rows ?? 36
       const grid = data.grid ?? ''
       const vec = buildSolarEclipseVectorLayers(grid, cols, rows)
       // 外层偏食区（>0%）：柔和深靛影面（无内部切缝边），在陆地与海洋上清晰勾勒偏食边界
-      for (let i = 0; i < vec.partial.fillPolygons.length; i++) {
-        if (!this.alive || this.controller !== controller) return
-        try {
-          const poly = await controller.addPolygon({
-            points: geoPointsToLatLngs(vec.partial.fillPolygons[i]),
-            fillColor: this.c.isNight ? 0x487C2A1E : 0x56162F56,
-            strokeColor: 0x00000000,
-            strokeWidth: 0,
-            geodesic: false,
-            clickable: false,
-            zIndex: 4
-          })
-          this.polygons.push(poly)
-        } catch (_err) {}
+      if (hasLayer('partial-fill')) {
+        for (let i = 0; i < vec.partial.fillPolygons.length; i++) {
+          if (!this.alive || this.controller !== controller) return
+          try {
+            const poly = await controller.addPolygon({
+              points: geoPointsToLatLngs(vec.partial.fillPolygons[i]),
+              fillColor: this.c.isNight ? 0x487C2A1E : 0x56162F56,
+              strokeColor: 0x00000000,
+              strokeWidth: 0,
+              geodesic: false,
+              clickable: false,
+              zIndex: 4
+            })
+            this.polygons.push(poly)
+          } catch (_err) {}
+        }
       }
       // 中层深偏食区（≥50%）：暖琥珀影面（无内部切缝边），自然过渡到中心全食/环食带
-      for (let i = 0; i < vec.deepPartial.fillPolygons.length; i++) {
-        if (!this.alive || this.controller !== controller) return
-        try {
-          const poly = await controller.addPolygon({
-            points: geoPointsToLatLngs(vec.deepPartial.fillPolygons[i]),
-            fillColor: this.c.isNight ? 0x58C44A2C : 0x5EFF7B24,
-            strokeColor: 0x00000000,
-            strokeWidth: 0,
-            geodesic: false,
-            clickable: false,
-            zIndex: 6
-          })
-          this.polygons.push(poly)
-        } catch (_err) {}
+      if (hasLayer('deep-partial-fill')) {
+        for (let i = 0; i < vec.deepPartial.fillPolygons.length; i++) {
+          if (!this.alive || this.controller !== controller) return
+          try {
+            const poly = await controller.addPolygon({
+              points: geoPointsToLatLngs(vec.deepPartial.fillPolygons[i]),
+              fillColor: this.c.isNight ? 0x58C44A2C : 0x5EFF7B24,
+              strokeColor: 0x00000000,
+              strokeWidth: 0,
+              geodesic: false,
+              clickable: false,
+              zIndex: 6
+            })
+            this.polygons.push(poly)
+          } catch (_err) {}
+        }
       }
-    } else if (data.kind === 'lunar' && Array.isArray(data.subLunarPoints) && data.subLunarPoints.length > 0) {
-      const vec = buildLunarEclipseVectorLayers(data.subLunarPoints)
-      for (let i = 0; i < vec.visible.fillPolygons.length; i++) {
-        if (!this.alive || this.controller !== controller) return
-        try {
-          const poly = await controller.addPolygon({
-            points: geoPointsToLatLngs(vec.visible.fillPolygons[i]),
-            fillColor: this.c.isNight ? 0x44B84830 : 0x48D9784E,
-            strokeColor: 0x00000000,
-            strokeWidth: 0,
-            geodesic: false,
-            clickable: false,
-            zIndex: 4
-          })
-          this.polygons.push(poly)
-        } catch (_err) {}
+    } else if (hasLayer('lunar-visible')) {
+      const vec = buildLunarEclipseVectorLayers(data.subLunarPoints ?? [])
+      if (hasLayer('lunar-visible')) {
+        for (let i = 0; i < vec.visible.fillPolygons.length; i++) {
+          if (!this.alive || this.controller !== controller) return
+          try {
+            const poly = await controller.addPolygon({
+              points: geoPointsToLatLngs(vec.visible.fillPolygons[i]),
+              fillColor: this.c.isNight ? 0x44B84830 : 0x48D9784E,
+              strokeColor: 0x00000000,
+              strokeWidth: 0,
+              geodesic: false,
+              clickable: false,
+              zIndex: 4
+            })
+            this.polygons.push(poly)
+          } catch (_err) {}
+        }
       }
-      for (let i = 0; i < vec.fullVisible.fillPolygons.length; i++) {
-        if (!this.alive || this.controller !== controller) return
-        try {
-          const poly = await controller.addPolygon({
-            points: geoPointsToLatLngs(vec.fullVisible.fillPolygons[i]),
-            fillColor: this.c.isNight ? 0x62D63E28 : 0x64CE4A2E,
-            strokeColor: 0x00000000,
-            strokeWidth: 0,
-            geodesic: false,
-            clickable: false,
-            zIndex: 6
-          })
-          this.polygons.push(poly)
-        } catch (_err) {}
+      if (hasLayer('lunar-full-visible')) {
+        for (let i = 0; i < vec.fullVisible.fillPolygons.length; i++) {
+          if (!this.alive || this.controller !== controller) return
+          try {
+            const poly = await controller.addPolygon({
+              points: geoPointsToLatLngs(vec.fullVisible.fillPolygons[i]),
+              fillColor: this.c.isNight ? 0x62D63E28 : 0x64CE4A2E,
+              strokeColor: 0x00000000,
+              strokeWidth: 0,
+              geodesic: false,
+              clickable: false,
+              zIndex: 6
+            })
+            this.polygons.push(poly)
+          } catch (_err) {}
+        }
       }
     }
 
     if (!this.alive || this.controller !== controller) return
 
     // 2. 真实物理宽度的全食带/环食带走廊多边形（Polygon）
-    if (data.kind === 'solar' && Array.isArray(data.centralNorth) && Array.isArray(data.centralSouth) &&
-      data.centralNorth.length >= 2 && data.centralSouth.length >= 2) {
+    if (hasLayer('umbra-corridor') && Array.isArray(data.centralNorth) && Array.isArray(data.centralSouth)) {
       const rings = splitCorridorPolygons(data.centralNorth, data.centralSouth)
       for (let i = 0; i < rings.length; i++) {
         try {
@@ -585,9 +580,7 @@ export struct CalendarEclipsePetalModal {
     if (!this.alive || this.controller !== controller) return
 
     // 3. 日食中心轴线回退（仅当旧数据缺少真实物理宽度走廊时启用，避免 MapPolyline 在球面背面透视）
-    const hasCorridor = data.centralNorth !== undefined && data.centralSouth !== undefined &&
-      data.centralNorth.length >= 2 && data.centralSouth.length >= 2
-    if (data.kind === 'solar' && !hasCorridor && Array.isArray(data.centralPath) && data.centralPath.length >= 2) {
+    if (hasLayer('centerline') && Array.isArray(data.centralPath)) {
       const segments = splitCentralPathSegments(data.centralPath)
       for (let i = 0; i < segments.length; i++) {
         const seg = segments[i]
@@ -609,7 +602,7 @@ export struct CalendarEclipsePetalModal {
 
     // 4. 最佳食甚点金色矢量信标（双层测地多边形圆盘，确保在 3D 球面缩放各层级 100% 清晰可见）
     const greatest = this.greatestPointCoords()
-    if (greatest !== undefined) {
+    if (greatest !== undefined && (hasLayer('greatest') || hasLayer('lunar-sublunar'))) {
       try {
         const haloPts = geoPointsToLatLngs(buildGeodesicCircle(greatest[0], greatest[1], 240, 28))
         const halo = await controller.addPolygon({

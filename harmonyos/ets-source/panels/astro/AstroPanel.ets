@@ -133,6 +133,7 @@ export interface AstroPanelHost {
   selectAstroGroup: (group: number) => void
   selectAstroTab: (tab: number) => void
   selectEclipseMode: (mode: number) => void
+  setOccultationLocalVisibleOnly: (enabled: boolean) => void
   openEclipseDetail: (jd: number) => void
   closeEclipseDetail: () => void
   viewEclipse: (e: EclipseItem, localOnly: boolean, label: string) => void
@@ -245,6 +246,7 @@ function noopAstroPanelHost(): AstroPanelHost {
     selectAstroGroup: () => {},
     selectAstroTab: () => {},
     selectEclipseMode: () => {},
+    setOccultationLocalVisibleOnly: () => {},
     openEclipseDetail: () => {},
     closeEclipseDetail: () => {},
     viewEclipse: () => {},
@@ -692,6 +694,7 @@ export struct AstroPanel {
                 onlineMapAllowed: this.onlineMapAllowed,
                 host: {
                   selectEclipseMode: (mode: number) => { this.host.selectEclipseMode(mode) },
+                  setOccultationLocalVisibleOnly: (enabled: boolean) => { this.host.setOccultationLocalVisibleOnly(enabled) },
                   reloadEclipses: () => { this.host.reloadEclipses() },
                   loadPlanetaryTransits: () => { this.host.loadPlanetaryTransits() },
                   eclipseStartOptionLabel: (offsetDays: number) => this.host.eclipseStartOptionLabel(offsetDays),

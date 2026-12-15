@@ -5,6 +5,7 @@
 import { TonightEvents, EphemerisRow, AstroCalcContext, RtsCalendarDay, AltAzPoint, AnnualElevationPoint, ObservabilityDay, LunarElongationPoint, PlanetTimeSeriesPoint, PlanetPairDistancePoint, PlanetCalcItem, PhenomenonItem, EclipseItem, PlanetaryTransitItem, MoonPhaseItem, SeasonEvent, PlanetPosition, HeliocentricPosition, CelestialPosition, WutTarget } from '../pages/StellariumTypes'
 import { AstroCsvExport } from '../pages/MainWindowModels'
 import { graphModeLabel, graphStartOptionLabel, hourOffsetLabel, planetPairBodyName, planetMetricLabel } from '../common/derive/astro'
+import { occultationEclipseMatchesFilter } from '../common/derive/occultationEvents'
 import { zhNameOf, planetZh, celestialTitle } from '../common/derive/labels'
 import { csvCell } from '../common/derive/skycult'
 import { AstroColors } from './StellariumTheme'
@@ -157,6 +158,7 @@ export class AstroStore {
   eclipseError: string = ''
   eclipseKindFilter: number = 0
   eclipseTypeFilter: number = 0
+  occultationLocalVisibleOnly: boolean = false
   eclipseMode: number = 0
   eclipseMapJd: number = 0
   eclipseMapData: CalendarEclipseMapData | undefined = undefined
@@ -317,12 +319,17 @@ export class AstroStore {
   filteredEclipses(): Array<EclipseItem> {
     const filtered: Array<EclipseItem> = []
     for (const eclipse of this.eclipseData) {
-      const type = eclipse.type ?? ''
-      if (this.eclipseTypeFilter === 1 && type !== '全食') continue
-      if (this.eclipseTypeFilter === 2 && type !== '环食') continue
-      if (this.eclipseTypeFilter === 3 && type !== '偏食') continue
-      if (this.eclipseTypeFilter === 4 && type !== '半影食') continue
+      if (!occultationEclipseMatchesFilter(eclipse, this.eclipseTypeFilter, this.occultationLocalVisibleOnly)) continue
       filtered.push(eclipse)
+    }
+    return filtered
+  }
+
+  filteredPlanetaryTransits(): Array<PlanetaryTransitItem> {
+    if (!this.occultationLocalVisibleOnly) return this.planetaryTransitData
+    const filtered: Array<PlanetaryTransitItem> = []
+    for (const transit of this.planetaryTransitData) {
+      if (transit.localVisible === true) filtered.push(transit)
     }
     return filtered
   }

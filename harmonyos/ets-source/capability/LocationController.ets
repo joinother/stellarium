@@ -651,14 +651,49 @@ export class LocationController {
       complete, complete, 0, silent ? 120 : 24, 80)
   }
 
-  private commitLocation(name: string, latitude: number, longitude: number, altitude: number, targetPlanet: string, source: string): void {
+  // 日月食最佳点/沙盘试看与返回原观测点：由引擎回包同步 picker、快捷面板标题、
+  // 位置面板与今晚天象数据，但不写持久化常用观测点、不写最近地点、不弹提示。
+  // 修复“跳转地点后快捷面板名称没有随动”：此前宿主直接下发 setObserverPlanet，
+  // locationText / locationPickerStore 只在后续 getState 才可能被间接刷新。
+  applyTransientObserverLocation(name: string, latitude: number, longitude: number, altitude: number,
+    planet: string = 'Earth', source: string = 'named', gpsDetail: string = '',
+    onComplete?: () => void): void {
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !Number.isFinite(altitude) ||
+      latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+      if (onComplete !== undefined) onComplete()
+      return
+    }
+    const targetPlanet = planet.length > 0 ? planet : 'Earth'
+    const cleanName = name.replace(/\|/g, ' ').trim() || 'Eclipse Site'
+    const safeSource = source.length > 0 ? source : 'named'
+    const safeDetail = gpsDetail.replace(/\|/g, ' ').trim()
+    this.pickerStore.gpsPlaceDetail = safeSource === 'gps' ? safeDetail : ''
+    const payload = `${targetPlanet}|${latitude}|${longitude}|${Math.round(altitude)}|${cleanName}`
+    const complete = (response: StellariumBridgeResponse): void => {
+      if (response.ok === true) {
+        const appliedName = response.locationName ?? cleanName
+        const appliedLat = response.latitude ?? latitude
+        const appliedLon = response.longitude ?? longitude
+        const appliedAlt = response.altitude ?? Math.round(altitude)
+        const appliedPlanet = response.planetName ?? targetPlanet
+        this.commitLocation(appliedName, appliedLat, appliedLon, appliedAlt,
+          appliedPlanet, safeSource, false, false)
+        this.hooks.refreshState()
+      }
+      if (onComplete !== undefined) onComplete()
+    }
+    this.port.requestWhenReady('setObserverPlanet', payload, complete, complete, 0, 24, 80)
+  }
+
+  private commitLocation(name: string, latitude: number, longitude: number, altitude: number, targetPlanet: string, source: string,
+    persist: boolean = true, updateLastEarth: boolean = true): void {
     const planetChanged = targetPlanet !== this.sessionToolStore.observerPlanet
     const status = source === 'gps' && this.gpsAltitudeUnavailable
       ? I18n.t('m_gps_altitude_unavailable') : I18n.t('m_synced_to_sky')
     this.pickerStore.setPickerLocation(name, latitude, longitude, altitude, status)
     this.gpsAltitudeUnavailable = false
     this.pickerStore.locationSource = source
-    if (targetPlanet === 'Earth') {
+    if (targetPlanet === 'Earth' && updateLastEarth) {
       this.hasLastEarthLocation = true
       this.lastEarthName = name
       this.lastEarthLatitude = latitude
@@ -677,7 +712,7 @@ export class LocationController {
       this.locationStore.searchLocations('')
       if (targetPlanet !== 'Earth') this.setLocationMapProvider('offline')
     }
-    this.saveObserverLocationToStorage()
+    if (persist) this.saveObserverLocationToStorage()
     const planetDisplay = this.sessionToolStore.observerPlanetLabel(targetPlanet)
     // 位置变了，位置面板的今晚天象（月出/日落/行星可见性）必须按新坐标重算。
     this.hooks.refreshTonightData()
@@ -693,7 +728,7 @@ export class LocationController {
     // detail skips the call; legacy records without detail are filled here.
     // This also removes the old parallel resolve/setLocation race that could
     // discard a fast reverse-geocode result.
-    if (source === 'gps' && targetPlanet === 'Earth' &&
+    if (persist && source === 'gps' && targetPlanet === 'Earth' &&
       (this.pickerStore.gpsPlaceDetail ?? '').length === 0) {
       const requestId = ++this.gpsNameRequestId
       void this.resolveGpsPlaceName(latitude, longitude, requestId)
@@ -701,7 +736,7 @@ export class LocationController {
     // 地图点按/坐标输入提交后，无论地图侧精修是否落地，控制器再用同一
     // 公共逆地理入口补查一次；搜索结果/命名地点（refineName=false）不覆盖
     // 用户选中的 POI 名称。
-    if (source === 'map' && targetPlanet === 'Earth' && this.pickerStore.locationSource === 'map') {
+    if (persist && source === 'map' && targetPlanet === 'Earth' && this.pickerStore.locationSource === 'map') {
       const target = this.lastPickedRefine
       if (target !== null && target.refineName &&
         Math.abs(target.latitude - latitude) < 0.005 &&
