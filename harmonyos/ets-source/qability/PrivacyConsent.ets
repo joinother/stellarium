@@ -28,6 +28,10 @@ export function primePrivacyConsentCache(ttlMs: number = 2500): boolean {
   return accepted;
 }
 
+// 实时核验隐私同意（同步 AppGalleryKit IPC，单次约 70ms）。
+// 禁止在 180ms 详情刷新、定时器、build/渲染或脉冲等热路径调用；
+// 低频批量流程可用 primePrivacyConsentCache()/invalidatePrivacyConsentCache()
+// 包住，界面可见性同步使用宿主的生命周期缓存 cachedPrivacyConsent。
 export function hasCurrentPrivacyConsent(): boolean {
   if (cachedConsentValue !== undefined && Date.now() < cachedConsentUntilMs) {
     return cachedConsentValue;

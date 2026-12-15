@@ -8,6 +8,7 @@ import { graphModeLabel, graphStartOptionLabel, hourOffsetLabel, planetPairBodyN
 import { zhNameOf, planetZh, celestialTitle } from '../common/derive/labels'
 import { csvCell } from '../common/derive/skycult'
 import { AstroColors } from './StellariumTheme'
+import { CalendarEclipseMapData } from './AstronomyCalendarEvent'
 
 // 本域 hooks 接口：store 不 import NAPI/UI，跨 store 与宿主逻辑经具名回调注入。
 export interface AstroHostHooks {
@@ -157,6 +158,11 @@ export class AstroStore {
   eclipseKindFilter: number = 0
   eclipseTypeFilter: number = 0
   eclipseMode: number = 0
+  eclipseMapJd: number = 0
+  eclipseMapData: CalendarEclipseMapData | undefined = undefined
+  eclipseMapLoading: boolean = false
+  eclipseMapError: string = ''
+  eclipseDetailJd: number = 0
   planetaryTransitData: Array<PlanetaryTransitItem> = []
   planetaryTransitYears: number = 20
   planetaryTransitLoaded: boolean = false
@@ -590,6 +596,11 @@ export class AstroStore {
     this.eclipseNote = ''
     this.eclipseProgress = 0
     this.eclipseTotal = 0
+    this.eclipseMapJd = 0
+    this.eclipseMapData = undefined
+    this.eclipseMapLoading = false
+    this.eclipseMapError = ''
+    this.eclipseDetailJd = 0
     this.planetaryTransitData = []
     this.planetaryTransitError = ''
     this.planetaryTransitNote = ''

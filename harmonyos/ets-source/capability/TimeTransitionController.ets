@@ -68,7 +68,8 @@ export class TimeTransitionController {
   }
 
   // 平滑前往 targetJd；完成后回调 onFinished。
-  animate(targetJd: number, label: string, onFinished?: () => void): void {
+  // preRollDays > 0：先直接落到目标前一日，再用短星轨过场推进最后一日（日月食「查看」）。
+  animate(targetJd: number, label: string, onFinished?: () => void, preRollDays: number = 0): void {
     if (!Number.isFinite(targetJd) || targetJd <= 0) {
       this.hooks.flashHint('没有可用的目标时刻。')
       return
@@ -82,7 +83,16 @@ export class TimeTransitionController {
         return
       }
       this.restoreRate = Number.isFinite(currentRate) ? currentRate : 0
-      const distanceSeconds = Math.abs(targetJd - startJd) * 86400.0
+      let animationStartJd = startJd
+      let preRollJump = false
+      if (Number.isFinite(preRollDays) && preRollDays > 0) {
+        const preJd = targetJd - preRollDays
+        if (preJd > 0 && (startJd <= preJd || startJd >= targetJd)) {
+          animationStartJd = preJd
+          preRollJump = true
+        }
+      }
+      const distanceSeconds = Math.abs(targetJd - animationStartJd) * 86400.0
       if (distanceSeconds < 1.0) {
         this.port.fire('setTimeToJD', targetJd.toFixed(8))
         this.hooks.refreshTimeNow()
@@ -91,11 +101,15 @@ export class TimeTransitionController {
       }
       this.hooks.setTimeRate(0)
       this.hooks.syncTimeRateState(0)
+      if (preRollJump) {
+        // 跨多年跳转不驱动高速时间推进：直接落到食前一天，再做 1 天星轨过场。
+        this.port.fire('setTimeToJD', animationStartJd.toFixed(8))
+      }
       const distanceDays = distanceSeconds / 86400.0
       const durationMs = this.durationMs(distanceDays)
       const useNativeRate = distanceDays >= 3.0
       if (useNativeRate) {
-        const travelRate = (targetJd - startJd) / (durationMs / 1000.0)
+        const travelRate = (targetJd - animationStartJd) / (durationMs / 1000.0)
         this.usesNativeRate = true
         this.targetJd = targetJd
         this.hooks.setTimeRate(travelRate)
@@ -114,7 +128,7 @@ export class TimeTransitionController {
           return
         }
         const eased = progress * progress * (3 - 2 * progress)
-        const jd = startJd + (targetJd - startJd) * eased
+        const jd = animationStartJd + (targetJd - animationStartJd) * eased
         const now = Date.now()
         if (progress >= 1 || now - this.lastPushMs >= pushIntervalMs) {
           this.lastPushMs = now

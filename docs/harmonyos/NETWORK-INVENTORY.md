@@ -28,6 +28,13 @@
 - **鉴权与外发字段：** 仅发送观测点/地图中心经纬度（小数点后 3 位）、跨度/格点数及分应用双向签名头（`X-NW-App: skyinstrument`、`X-NW-Ts`、`X-NW-Nonce`、`X-NW-Req-Sig` 独立 HMAC-SHA256，响应验签 `X-NW-Res-Ts`/`X-NW-Res-Sig` ECDSA P-256）；不发送 SN、UDID、账号、Push token 或设备标识。星象仪使用与「今夜星」隔离的独立客户端密钥、独立 IP 限流桶（60 次/小时）与优先保今夜星配额策略（上游配额达 60% 先降级星象仪 `/v1/grid`、达 85% 仅返缓存，且仅允许访问 `/v1/wx` 与 `/v1/grid`）。本地签名密钥置于 `.gitignore` 忽略的 `NightWindowSecret.local.ets`，公开仓库仅保留空模板 `NightWindowSecret.example.ets`。
 - **门禁与离线回退：** 严格受 `privacyNativeStartupAllowed && cachedPrivacyConsent`（以及全屏地图 `mapAllowed && !localGlobe`）与地球观测门禁约束；连接超时 8 秒、读取超时 12 秒。离线、无凭证、未同意隐私、签名不通过或非地球观测时，卡片自动回落 NASA VIIRS 离线暗空评分，全屏地图自动回落纯离线 VIIRS 光害分布图，不新增系统权限。
 - **实现入口：** `harmonyos/ets-source/bridge/ohos/NightWindowWeatherPort.ets`、`harmonyos/ets-source/capability/StargazingWeatherController.ets`、`harmonyos/ets-source/common/derive/nightWindowScore.ets`、`harmonyos/ets-source/panels/layers/StargazingIndexCard.ets`、`harmonyos/ets-source/panels/location/LocationFullScreenMap.ets`。
+## 2026-12-15 天文计算日/月食详情食域地图（复用日历地图卡片）
+
+- **触发方式：** 用户在天文计算 → 食凌现象（日食/月食模式）点击日历样式结果卡进入详情；详情内嵌食域图只使用应用内 `earth_cmap.png` 与端侧计算的贝塞尔网格/月下点（`getSolarEclipseMap` / `getLunarEclipseMap`），完全离线。只有用户再点击地图卡打开全屏沙盘时才与天象日历食域地图使用同一套在线门禁，在线状态下可挂载华为花瓣地图 3D 底图并支持用户主动点选位置按本地 `getEclipseAtLocation` 计算当地食况。
+- **外发字段：** 不新增外发字段或服务器端点。在线全屏地图沿用既有 Map Kit 组件的视口/用户主动点按坐标处理；食带网格、中心路径、食甚点、月下点与选点探测均由 `getSolarEclipseMap` / `getLunarEclipseMap` / `getEclipseAtLocation` 端侧计算，不发送 SN、UDID、账号、观测位置或观测列表。
+- **门禁与回退：** `onlineMapAllowed = privacyNativeStartupAllowed && applicationInForeground && cachedPrivacyConsent`（与日历一致）；未授权、离线或网络不可用时全屏回退本地 Canvas 全球平图（缩放/平移/选点仍可用），不阻塞地图卡片显示。
+- **国内镜像评估：** 沿用华为 Map Kit 国内服务与现有配置，不新增第三方 SDK、AppKey、权限或自建镜像。
+
 
 ## 2026-12-10 观测记录分享图：按主记录坐标逆地理编码
 

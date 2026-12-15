@@ -46,8 +46,10 @@ function setup() {
   const calls = [], feeds = [], views = [], reminders = [];
   const hooks = { feedChanged: events => feeds.push(events), viewSky: event => views.push(event),
     remind: async event => { reminders.push(event); return { ok: true, reminderId: 0, message: 'scheduled' }; } };
-  const port = { requestLongRunning: (name, payload, ok, fail, progress, attempts, cancelled) =>
-    calls.push({ name, payload, ok, fail, cancelled }) };
+  const port = { requestLongRunning: (name, payload, ok, fail, progress, attempts, cancelled) => {
+    // Auxiliary catalog fetches (e.g. getReentryCatalog) are not calendar requests.
+    if (name === 'getAstronomyCalendarEvents') calls.push({ name, payload, ok, fail, cancelled });
+  } };
   return { store, calls, feeds, views, reminders, hooks, controller: new AstronomyCalendarController(port, store, hooks) };
 }
 

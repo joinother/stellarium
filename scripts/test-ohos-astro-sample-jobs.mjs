@@ -40,6 +40,21 @@ test('native heavy astro commands have resumable slice jobs with pending progres
   }
 });
 
+test('QAbility CLI polling allows long sliced jobs to finish instead of timing out at ~10 s', () => {
+  const ability = readFileSync(new URL('../harmonyos/ets-source/qability/QAbility.ets', import.meta.url), 'utf8');
+  assert.match(ability, /const maxAttempts = this\.cliPendingMaxAttempts\(request\.commandName\);/);
+  const helper = ability.slice(ability.indexOf('  private cliPendingMaxAttempts(commandName: string): number {'),
+    ability.indexOf('  private isCliFireAndForget(commandName: string): boolean {'));
+  assert.match(helper, /commandName === 'captureObservingHero'\) return 400/);
+  for (const command of ['getEclipses', 'getEphemeris', 'getAltAzCurve', 'getLunarElongationCurve',
+    'getPlanetTimeSeries', 'getAnnualElevation', 'getPlanetPairDistanceCurve', 'getPhenomena',
+    'getMoonPhases', 'getAstronomyCalendarEvents']) {
+    assert.ok(helper.includes(`commandName === '${command}'`), command);
+  }
+  assert.match(helper, /return 1200;/);
+  assert.match(helper, /return 120;/);
+});
+
 test('controller drives every heavy astro command through requestLongRunning with cancel guards', () => {
   for (const [command] of JOB_COMMANDS) {
     assert.match(controller, new RegExp(`requestLongRunning\\('${command}'`), command);

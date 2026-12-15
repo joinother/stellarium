@@ -7597,6 +7597,354 @@ static double ohosCalendarTopocentricAlt(StelCore* core, const PlanetP& observer
 	return std::asin(qBound(-1.0, sinAlt, 1.0)) * M_180_PI;
 }
 
+struct OhosSolarMapBesselSample
+{
+	double jd = 0.0;
+	double gmstRad = 0.0;
+	Vec3d xAxis, yAxis, sAxis;
+	double x0 = 0.0, y0 = 0.0, L1 = 0.0, L2 = 0.0, tanF1 = 0.0, tanF2 = 0.0;
+};
+
+// Pure Besselian vector map for an Earth-observed solar eclipse near approxJD.
+// Uses the same 73-sample / 144x72 grid geometry as the astronomy calendar.
+static QJsonObject ohosBuildSolarEclipseMap(StelCore* core, const PlanetP& earth,
+	const PlanetP& sun, const PlanetP& moon, double approxJD)
+{
+	QJsonObject mapObj;
+	if (!core || !earth || !sun || !moon || !std::isfinite(approxJD) || approxJD <= 0.0)
+		return mapObj;
+	const double eventJD = approxJD;
+	const double eventJdeForEq = eventJD + core->computeDeltaT(eventJD) / 86400.0;
+	const Mat4d vsopToEq = ohosCalendarVsopToEq(earth, eventJdeForEq);
+	const double rE = earth->getEquatorialRadius();
+	const double rS = sun->getEquatorialRadius();
+	const double rM = moon->getEquatorialRadius();
+	auto solSepFn = [&](double jd) -> double {
+		const Vec3d dm = ohosCalendarDirection(core, earth, moon, jd);
+		const Vec3d ds = ohosCalendarDirection(core, earth, sun, jd);
+		return (dm.norm() > 0.0 && ds.norm() > 0.0) ? dm.angle(ds) : 10.0;
+	};
+	constexpr double invPhi = 0.6180339887498949;
+	double lo = eventJD - 0.16, hi = eventJD + 0.16;
+	double c = hi - (hi - lo) * invPhi, d = lo + (hi - lo) * invPhi;
+	double fc = solSepFn(c), fd = solSepFn(d);
+	for (int it = 0; it < 22; ++it)
+	{
+		if (fc < fd) { hi = d; d = c; fd = fc; c = hi - (hi - lo) * invPhi; fc = solSepFn(c); }
+		else { lo = c; c = d; fc = fd; d = lo + (hi - lo) * invPhi; fd = solSepFn(d); }
+	}
+	const double maxJD = 0.5 * (lo + hi);
+	QVector<OhosSolarMapBesselSample> samples;
+	samples.reserve(73);
+	QJsonArray centralPath;
+	QJsonArray centralNorth;
+	QJsonArray centralSouth;
+	struct CentralTrackSample {
+		int sampleIdx;
+		double jd;
+		double lat;
+		double lon;
+		double rAxis;
+		double rShadow;
+		double mag;
+	};
+	QVector<CentralTrackSample> centralSamples;
+	centralSamples.reserve(73);
+	bool touchesEarth = false;
+	double globalMaxMag = 0.0;
+	double bestCentralRAxis = 2.0;
+	double greatestLat = 0.0;
+	double greatestLon = 0.0;
+	double greatestJD = maxJD;
+	bool hasGreatest = false;
+	double bestLimbMag = -1.0;
+	const int sampleCount = 72;
+	const double halfWindow = 0.145;
+	for (int si = 0; si <= sampleCount; ++si)
+	{
+		const double t = maxJD - halfWindow + (2.0 * halfWindow * si) / sampleCount;
+		const Vec3d dS = ohosCalendarDirection(core, earth, sun, t);
+		const Vec3d dM = ohosCalendarDirection(core, earth, moon, t);
+		if (dS.norm() <= 0.0 || dM.norm() <= 0.0) continue;
+		const Vec3d eqS = vsopToEq * dS;
+		const Vec3d eqM = vsopToEq * dM;
+		const Vec3d diff = eqS - eqM;
+		const double diffNorm = diff.norm();
+		if (diffNorm <= 1e-12) continue;
+		const Vec3d sAxis = diff / diffNorm;
+		Vec3d xAxis(-sAxis[1], sAxis[0], 0.0);
+		if (xAxis.norm() <= 1e-9) xAxis = Vec3d(1.0, 0.0, 0.0);
+		else xAxis.normalize();
+		const Vec3d yAxis(
+			sAxis[1] * xAxis[2] - sAxis[2] * xAxis[1],
+			sAxis[2] * xAxis[0] - sAxis[0] * xAxis[2],
+			sAxis[0] * xAxis[1] - sAxis[1] * xAxis[0]);
+		const double x0 = eqM.dot(xAxis) / rE;
+		const double y0 = eqM.dot(yAxis) / rE;
+		const double zM = eqM.dot(sAxis) / rE;
+		const double sinF1 = qBound(0.0, (rS + rM) / diffNorm, 0.5);
+		const double cosF1 = std::sqrt(1.0 - sinF1 * sinF1);
+		const double tanF1 = sinF1 / cosF1;
+		const double sinF2 = qBound(0.0, (rS - rM) / diffNorm, 0.5);
+		const double cosF2 = std::sqrt(1.0 - sinF2 * sinF2);
+		const double tanF2 = sinF2 / cosF2;
+		const double L1 = zM * tanF1 + (rM / rE) / cosF1;
+		const double L2 = zM * tanF2 - (rM / rE) / cosF2;
+		const double rAxis = std::hypot(x0, y0);
+		if (rAxis < 1.0 + L1)
+			touchesEarth = true;
+		const double jde = t + core->computeDeltaT(t) / 86400.0;
+		const double gmstDeg = earth->getSiderealTime(t, jde);
+		const double gmstRad = gmstDeg * M_PI / 180.0;
+		const int sIdx = samples.size();
+		OhosSolarMapBesselSample bs;
+		bs.jd = t;
+		bs.gmstRad = gmstRad;
+		bs.xAxis = xAxis;
+		bs.yAxis = yAxis;
+		bs.sAxis = sAxis;
+		bs.x0 = x0;
+		bs.y0 = y0;
+		bs.L1 = L1;
+		bs.L2 = L2;
+		bs.tanF1 = tanF1;
+		bs.tanF2 = tanF2;
+		samples.append(bs);
+		if (rAxis < 0.998)
+		{
+			const double zeta0 = std::sqrt(1.0 - rAxis * rAxis);
+			const Vec3d pC = xAxis * x0 + yAxis * y0 + sAxis * zeta0;
+			const double cLat = std::asin(qBound(-1.0, pC[2], 1.0)) * M_180_PI;
+			const double cRaDeg = std::atan2(pC[1], pC[0]) * M_180_PI;
+			const double cLon = StelUtils::fmodpos(cRaDeg - gmstDeg + 180.0, 360.0) - 180.0;
+			QJsonArray pt;
+			pt.append(std::round(cLat * 100.0) / 100.0);
+			pt.append(std::round(cLon * 100.0) / 100.0);
+			centralPath.append(pt);
+			const double l2c = L2 - zeta0 * tanF2;
+			const double l1c = L1 - zeta0 * tanF1;
+			const double magC = l1c / std::max(1e-6, l1c + l2c);
+			if (magC > globalMaxMag) globalMaxMag = magC;
+			centralSamples.append({sIdx, t, cLat, cLon, rAxis, std::fabs(l2c), magC});
+			if (rAxis < bestCentralRAxis)
+			{
+				bestCentralRAxis = rAxis;
+				greatestLat = cLat;
+				greatestLon = cLon;
+				greatestJD = t;
+				hasGreatest = true;
+			}
+		}
+		else if (rAxis < 1.0 + L1)
+		{
+			const double distLimb = std::max(0.0, rAxis - 1.0);
+			const double magLimb = (L1 - distLimb) / std::max(1e-6, L1 + L2);
+			if (magLimb > globalMaxMag) globalMaxMag = magLimb;
+			if (!hasGreatest && magLimb > bestLimbMag && rAxis > 1e-6)
+			{
+				bestLimbMag = magLimb;
+				const Vec3d pLimb = (xAxis * x0 + yAxis * y0) / rAxis;
+				greatestLat = std::asin(qBound(-1.0, pLimb[2], 1.0)) * M_180_PI;
+				const double lRaDeg = std::atan2(pLimb[1], pLimb[0]) * M_180_PI;
+				greatestLon = StelUtils::fmodpos(lRaDeg - gmstDeg + 180.0, 360.0) - 180.0;
+				greatestJD = t;
+			}
+		}
+	}
+	for (int ci = 0; ci < centralSamples.size(); ++ci)
+	{
+		const CentralTrackSample& cs = centralSamples.at(ci);
+		const OhosSolarMapBesselSample& bs = samples.at(cs.sampleIdx);
+		const int prevIdx = qMax(0, cs.sampleIdx - 1);
+		const int nextIdx = qMin(samples.size() - 1, cs.sampleIdx + 1);
+		const double vx = samples.at(nextIdx).x0 - samples.at(prevIdx).x0;
+		const double vy = samples.at(nextIdx).y0 - samples.at(prevIdx).y0;
+		const double vNorm = std::hypot(vx, vy);
+		double nx = 0.0, ny = 1.0;
+		if (vNorm > 1e-9)
+		{
+			nx = -vy / vNorm;
+			ny = vx / vNorm;
+		}
+		if (ny < 0.0) { nx = -nx; ny = -ny; }
+		const double rEdge = std::max(0.004, cs.rShadow);
+		auto projectEdge = [&](double sign) -> QJsonArray {
+			double px = bs.x0 + sign * nx * rEdge;
+			double py = bs.y0 + sign * ny * rEdge;
+			const double pr = std::hypot(px, py);
+			if (pr > 0.999)
+			{
+				px = (px / pr) * 0.999;
+				py = (py / pr) * 0.999;
+			}
+			const double zeta = std::sqrt(std::max(0.0, 1.0 - px * px - py * py));
+			const Vec3d pEq = bs.xAxis * px + bs.yAxis * py + bs.sAxis * zeta;
+			const double eLat = std::asin(qBound(-1.0, pEq[2], 1.0)) * M_180_PI;
+			const double eRaDeg = std::atan2(pEq[1], pEq[0]) * M_180_PI;
+			const double eLon = StelUtils::fmodpos(eRaDeg - bs.gmstRad * M_180_PI + 180.0, 360.0) - 180.0;
+			QJsonArray pt;
+			pt.append(std::round(eLat * 100.0) / 100.0);
+			pt.append(std::round(eLon * 100.0) / 100.0);
+			return pt;
+		};
+		centralNorth.append(projectEdge(1.0));
+		centralSouth.append(projectEdge(-1.0));
+	}
+	if (!touchesEarth || globalMaxMag <= 0.01)
+		return mapObj;
+	constexpr int kCols = 144;
+	constexpr int kRows = 72;
+	QString gridStr;
+	gridStr.reserve(kCols * kRows);
+	for (int r = 0; r < kRows; ++r)
+	{
+		const double latRad = (88.75 - r * 2.5) * M_PI / 180.0;
+		const double cosLat = std::cos(latRad);
+		const double sinLat = std::sin(latRad);
+		for (int col = 0; col < kCols; ++col)
+		{
+			const double lonRad = (-178.75 + col * 2.5) * M_PI / 180.0;
+			double bestMag = 0.0;
+			bool hitCentral = false;
+			for (const OhosSolarMapBesselSample& bs : samples)
+			{
+				const double phi = lonRad + bs.gmstRad;
+				const Vec3d pEq(cosLat * std::cos(phi), cosLat * std::sin(phi), sinLat);
+				const double zeta = pEq.dot(bs.sAxis);
+				if (zeta <= 0.0) continue;
+				const double xi = pEq.dot(bs.xAxis);
+				const double eta = pEq.dot(bs.yAxis);
+				const double l1 = bs.L1 - zeta * bs.tanF1;
+				const double dist = std::hypot(bs.x0 - xi, bs.y0 - eta);
+				if (dist >= l1) continue;
+				const double l2 = bs.L2 - zeta * bs.tanF2;
+				const double mag = (l1 - dist) / std::max(1e-6, l1 + l2);
+				if (mag > bestMag) bestMag = mag;
+				if (dist <= std::fabs(l2)) hitCentral = true;
+			}
+			if (hitCentral || bestMag >= 0.98) gridStr.append(QLatin1Char('3'));
+			else if (bestMag >= 0.50) gridStr.append(QLatin1Char('2'));
+			else if (bestMag > 0.02) gridStr.append(QLatin1Char('1'));
+			else gridStr.append(QLatin1Char('0'));
+		}
+	}
+	mapObj["kind"] = "solar";
+	mapObj["cols"] = kCols;
+	mapObj["rows"] = kRows;
+	mapObj["grid"] = gridStr;
+	mapObj["centralPath"] = centralPath;
+	if (centralNorth.size() >= 2 && centralSouth.size() == centralNorth.size())
+	{
+		mapObj["centralNorth"] = centralNorth;
+		mapObj["centralSouth"] = centralSouth;
+	}
+	if (hasGreatest || bestLimbMag > 0.0)
+	{
+		mapObj["greatestLat"] = std::round(greatestLat * 100.0) / 100.0;
+		mapObj["greatestLon"] = std::round(greatestLon * 100.0) / 100.0;
+		mapObj["greatestJD"] = greatestJD;
+	}
+	return mapObj;
+}
+
+// Pure Besselian/vector map for an Earth-observed lunar eclipse near approxJD.
+// The five sub-lunar contact points match the astronomy calendar's lunar visibility map.
+static QJsonObject ohosBuildLunarEclipseMap(StelCore* core, const PlanetP& earth,
+	const PlanetP& sun, const PlanetP& moon, double approxJD)
+{
+	QJsonObject mapObj;
+	if (!core || !earth || !sun || !moon || !std::isfinite(approxJD) || approxJD <= 0.0)
+		return mapObj;
+	const double eventJD = approxJD;
+	const double eventJdeForEq = eventJD + core->computeDeltaT(eventJD) / 86400.0;
+	const Mat4d vsopToEq = ohosCalendarVsopToEq(earth, eventJdeForEq);
+	const double rE = earth->getEquatorialRadius();
+	const double rS = sun->getEquatorialRadius();
+	const double rM = moon->getEquatorialRadius();
+	auto antiSepFn = [&](double jd) -> double {
+		const Vec3d dm = ohosCalendarDirection(core, earth, moon, jd);
+		const Vec3d ds = ohosCalendarDirection(core, earth, sun, jd);
+		return (dm.norm() > 0.0 && ds.norm() > 0.0) ? dm.angle(-ds) : 10.0;
+	};
+	constexpr double invPhi = 0.6180339887498949;
+	double lo = eventJD - 0.16, hi = eventJD + 0.16;
+	double c = hi - (hi - lo) * invPhi, d = lo + (hi - lo) * invPhi;
+	double fc = antiSepFn(c), fd = antiSepFn(d);
+	for (int it = 0; it < 22; ++it)
+	{
+		if (fc < fd) { hi = d; d = c; fd = fc; c = hi - (hi - lo) * invPhi; fc = antiSepFn(c); }
+		else { lo = c; c = d; fc = fd; d = lo + (hi - lo) * invPhi; fd = antiSepFn(d); }
+	}
+	const double maxJD = 0.5 * (lo + hi);
+	const Vec3d dMax = ohosCalendarDirection(core, earth, moon, maxJD);
+	const Vec3d dSMax = ohosCalendarDirection(core, earth, sun, maxJD);
+	const double L = dMax.norm();
+	const double D = dSMax.norm();
+	if (L <= 0.0 || D <= 0.0)
+		return mapObj;
+	const double minSep = dMax.angle(-dSMax);
+	const double piM = std::asin(qBound(0.0, rE / L, 0.99));
+	const double piS = std::asin(qBound(0.0, rE / D, 0.99));
+	const double sS = std::asin(qBound(0.0, rS / D, 0.99));
+	const double sM = std::asin(qBound(0.0, rM / L, 0.99));
+	const double rUmbra = 1.02 * (piM + piS - sS);
+	const double rPenumbra = 1.02 * (piM + piS + sS);
+	const double umbMag = (rUmbra + sM - minSep) / std::max(1e-9, 2.0 * sM);
+	const double penMag = (rPenumbra + sM - minSep) / std::max(1e-9, 2.0 * sM);
+	if (penMag <= 0.05)
+		return mapObj;
+	auto findContact = [&](double targetSep, double sign) -> double {
+		double a = maxJD;
+		double b = maxJD + sign * 0.18;
+		if (antiSepFn(b) < targetSep) return b;
+		for (int it = 0; it < 18; ++it)
+		{
+			const double m = 0.5 * (a + b);
+			if (antiSepFn(m) <= targetSep) a = m;
+			else b = m;
+		}
+		return 0.5 * (a + b);
+	};
+	const double p1JD = findContact(rPenumbra + sM, -1.0);
+	const double p4JD = findContact(rPenumbra + sM, 1.0);
+	const double u1JD = umbMag > 0.0 ? findContact(rUmbra + sM, -1.0) : p1JD;
+	const double u4JD = umbMag > 0.0 ? findContact(rUmbra + sM, 1.0) : p4JD;
+	const double mainStartJD = umbMag > 0.0 ? u1JD : p1JD;
+	const double mainEndJD = umbMag > 0.0 ? u4JD : p4JD;
+	auto subPointFor = [&](double jd, double& outLat, double& outLon) -> bool {
+		const Vec3d dir = ohosCalendarDirection(core, earth, moon, jd);
+		const double dn = dir.norm();
+		if (!std::isfinite(dn) || dn <= 1e-12) return false;
+		const Vec3d eq = vsopToEq * (dir / dn);
+		const double eqN = eq.norm();
+		if (!std::isfinite(eqN) || eqN <= 1e-12) return false;
+		const double jde = jd + core->computeDeltaT(jd) / 86400.0;
+		const double gmstDeg = earth->getSiderealTime(jd, jde);
+		const double raDeg = std::atan2(eq[1], eq[0]) * M_180_PI;
+		outLat = std::asin(qBound(-1.0, eq[2] / eqN, 1.0)) * M_180_PI;
+		outLon = StelUtils::fmodpos(raDeg - gmstDeg + 180.0, 360.0) - 180.0;
+		return true;
+	};
+	QJsonArray subPts;
+	const QVector<double> contactJDs = {p1JD, mainStartJD, maxJD, mainEndJD, p4JD};
+	for (double cjd : contactJDs)
+	{
+		double slat = 0.0, slon = 0.0;
+		if (subPointFor(cjd, slat, slon))
+		{
+			QJsonArray pt;
+			pt.append(std::round(slat * 10.0) / 10.0);
+			pt.append(std::round(slon * 10.0) / 10.0);
+			subPts.append(pt);
+		}
+	}
+	if (subPts.isEmpty())
+		return mapObj;
+	mapObj["kind"] = "lunar";
+	mapObj["subLunarPoints"] = subPts;
+	return mapObj;
+}
+
 static QJsonObject ohosOffEarthCalendarEvents(StelCore* core, SolarSystem* solarSystem, const PlanetP& observer,
 	int year, int month, double startJD, double endJD)
 {
@@ -14830,6 +15178,86 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 
 		if (commandName == "getAstronomyCalendarEvents")
 			return ohosAstronomyCalendarEvents(core, arg);
+
+		if (commandName == "getLunarEclipseMap")
+		{
+			QJsonDocument doc = QJsonDocument::fromJson(arg.toUtf8());
+			const QJsonObject jo = doc.isObject() ? doc.object() : QJsonObject();
+			double jd = jo.value("jd").toDouble(0.0);
+			if (jd <= 0.0 && !doc.isObject())
+			{
+				bool parsed = false;
+				const double plainJD = arg.trimmed().toDouble(&parsed);
+				if (parsed) jd = plainJD;
+			}
+			if (!std::isfinite(jd) || jd <= 0.0)
+			{
+				result["ok"] = false;
+				result["error"] = "jd must be a positive finite Julian date";
+				return result;
+			}
+			SolarSystem* ssys = GETSTELMODULE(SolarSystem);
+			PlanetP sun = ssys ? ssys->getSun() : PlanetP();
+			PlanetP moon = ssys ? ssys->getMoon() : PlanetP();
+			PlanetP earth = ssys ? ssys->getEarth() : PlanetP();
+			if (!core || !earth || !sun || !moon)
+			{
+				result["ok"] = false;
+				result["error"] = "Solar system ephemeris unavailable";
+				return result;
+			}
+			const QJsonObject mapObj = ohosBuildLunarEclipseMap(core, earth, sun, moon, jd);
+			if (mapObj.isEmpty())
+			{
+				result["ok"] = false;
+				result["error"] = "no lunar eclipse visibility data at this instant";
+				return result;
+			}
+			result["ok"] = true;
+			result["jd"] = jd;
+			result["eclipseMap"] = mapObj;
+			return result;
+		}
+
+		if (commandName == "getSolarEclipseMap")
+		{
+			QJsonDocument doc = QJsonDocument::fromJson(arg.toUtf8());
+			const QJsonObject jo = doc.isObject() ? doc.object() : QJsonObject();
+			double jd = jo.value("jd").toDouble(0.0);
+			if (jd <= 0.0 && !doc.isObject())
+			{
+				bool parsed = false;
+				const double plainJD = arg.trimmed().toDouble(&parsed);
+				if (parsed) jd = plainJD;
+			}
+			if (!std::isfinite(jd) || jd <= 0.0)
+			{
+				result["ok"] = false;
+				result["error"] = "jd must be a positive finite Julian date";
+				return result;
+			}
+			SolarSystem* ssys = GETSTELMODULE(SolarSystem);
+			PlanetP sun = ssys ? ssys->getSun() : PlanetP();
+			PlanetP moon = ssys ? ssys->getMoon() : PlanetP();
+			PlanetP earth = ssys ? ssys->getEarth() : PlanetP();
+			if (!core || !earth || !sun || !moon)
+			{
+				result["ok"] = false;
+				result["error"] = "Solar system ephemeris unavailable";
+				return result;
+			}
+			const QJsonObject mapObj = ohosBuildSolarEclipseMap(core, earth, sun, moon, jd);
+			if (mapObj.isEmpty())
+			{
+				result["ok"] = false;
+				result["error"] = "no solar eclipse visibility data at this instant";
+				return result;
+			}
+			result["ok"] = true;
+			result["jd"] = jd;
+			result["eclipseMap"] = mapObj;
+			return result;
+		}
 
 		if (commandName == "getEclipseAtLocation")
 			return ohosEclipseAtLocation(core, arg);

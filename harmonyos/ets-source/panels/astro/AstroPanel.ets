@@ -33,6 +33,7 @@ import { AstroRts } from './features/AstroRts'
 import { AstroTonight } from './features/AstroTonight'
 import { astroToolDescription, astroToolGroupTitle, astroToolTitle } from '../../common/derive/astroHub'
 import { planetZh } from '../../common/derive/labels'
+import { EclipseLocalProbeResult } from '../../state/AstronomyCalendarEvent'
 
 export interface AstroPanelHost {
   almanacHoursLabel: (key: string) => string
@@ -132,6 +133,12 @@ export interface AstroPanelHost {
   selectAstroGroup: (group: number) => void
   selectAstroTab: (tab: number) => void
   selectEclipseMode: (mode: number) => void
+  openEclipseDetail: (jd: number) => void
+  closeEclipseDetail: () => void
+  viewEclipse: (e: EclipseItem, localOnly: boolean, label: string) => void
+  queryEclipseAtLocation: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number) => Promise<EclipseLocalProbeResult | undefined>
+  describePlace: (lat: number, lon: number) => string
+  simulateEclipseAtLocation: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean) => void
   switchObserverPlanet: (planetEn: string) => void
   openCalendarsPanel: () => void
   openAstroHub: () => void
@@ -238,6 +245,12 @@ function noopAstroPanelHost(): AstroPanelHost {
     selectAstroGroup: () => {},
     selectAstroTab: () => {},
     selectEclipseMode: () => {},
+    openEclipseDetail: () => {},
+    closeEclipseDetail: () => {},
+    viewEclipse: () => {},
+    queryEclipseAtLocation: () => Promise.resolve(undefined),
+    describePlace: () => '',
+    simulateEclipseAtLocation: () => {},
     switchObserverPlanet: () => {},
     openCalendarsPanel: () => {},
     openAstroHub: () => {},
@@ -252,6 +265,9 @@ export struct AstroPanel {
   @StorageProp('stellariumReadableUi') readableUi: boolean = false
   @StorageProp('stellariumUiFontScale') uiFontScale: number = 1.0
   @StorageProp('stellariumControlScale') controlScale: number = 1.0
+  @Prop language: string = 'zh'
+  @Prop earthMapUri: string = ''
+  @Prop onlineMapAllowed: boolean = false
   @ObjectLink store: AstroStore
   @ObjectLink wutStore: WutStore
   @ObjectLink objectDetailStore: ObjectDetailStore
@@ -671,6 +687,9 @@ export struct AstroPanel {
             } else if (this.store.astroTab === 7) {
               AstroEclipseTransit({
                 store: this.store,
+                language: this.language,
+                earthMapUri: this.earthMapUri,
+                onlineMapAllowed: this.onlineMapAllowed,
                 host: {
                   selectEclipseMode: (mode: number) => { this.host.selectEclipseMode(mode) },
                   reloadEclipses: () => { this.host.reloadEclipses() },
@@ -679,7 +698,13 @@ export struct AstroPanel {
                   chooseEclipseStartDate: () => { this.host.chooseEclipseStartDate() },
                   fmtDateTime: (s: string | undefined) => this.host.fmtDateTime(s),
                   fmtClock: (s: string | undefined) => this.host.fmtClock(s),
-                  jumpToJdSmooth: (jd: number, label: string) => this.host.jumpToJdSmooth(jd, label)
+                  jumpToJdSmooth: (jd: number, label: string) => this.host.jumpToJdSmooth(jd, label),
+                  openEclipseDetail: (jd: number) => { this.host.openEclipseDetail(jd) },
+                  closeEclipseDetail: () => { this.host.closeEclipseDetail() },
+                  viewEclipse: (e: EclipseItem, localOnly: boolean, label: string) => { this.host.viewEclipse(e, localOnly, label) },
+                  queryEclipseAtLocation: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number) => this.host.queryEclipseAtLocation(kind, jd, lat, lon),
+                  describePlace: (lat: number, lon: number) => this.host.describePlace(lat, lon),
+                  simulateEclipseAtLocation: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean) => { this.host.simulateEclipseAtLocation(lat, lon, label, jd, target, isSolar) }
                 }
               })
             } else if (this.store.astroTab === 8) {

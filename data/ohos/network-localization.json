@@ -239,15 +239,59 @@
       "nextAction": "永久关闭；使用系统定位（用户授权）或手动选择地点"
     },
     {
-      "id": "catalog.mpc",
-      "sourceId": "catalog.mpc",
-      "name": "MPC 小行星和彗星资料",
+      "id": "catalog.mpc.comets",
+      "sourceId": "catalog.mpc.comets",
+      "name": "MPC 彗星轨道目录",
       "state": "build-mirror",
-      "localFallback": "user-local-file-import",
+      "localFallback": "data/ohos/mirror-cache/catalogs/mpc/comets.txt",
       "mirrorEligible": "domestic-static-mirror",
       "trigger": "构建期目录更新或用户导入本地轨道文件",
-      "outboundFields": ["object-query"],
-      "nextAction": "动态星历仍需用户主动查询；静态轨道文件先做许可核对和构建期镜像"
+      "outboundFields": [],
+      "nextAction": "核对 MPC 再分发许可后纳入构建期镜像；运行时不后台下载"
+    },
+    {
+      "id": "catalog.mpc.bright-asteroids",
+      "sourceId": "catalog.mpc.bright-asteroids",
+      "name": "MPC 亮小行星轨道目录",
+      "state": "build-mirror",
+      "localFallback": "data/ohos/mirror-cache/catalogs/mpc/bright-asteroids.txt",
+      "mirrorEligible": "domestic-static-mirror",
+      "trigger": "构建期目录更新或用户导入本地轨道文件",
+      "outboundFields": [],
+      "nextAction": "核对 MPC 再分发许可后纳入构建期镜像；运行时不后台下载"
+    },
+    {
+      "id": "catalog.mpc.critlist-asteroids",
+      "sourceId": "catalog.mpc.critlist-asteroids",
+      "name": "MPC 临界表小行星轨道目录",
+      "state": "build-mirror",
+      "localFallback": "data/ohos/mirror-cache/catalogs/mpc/critlist-asteroids.txt",
+      "mirrorEligible": "domestic-static-mirror",
+      "trigger": "构建期目录更新或用户导入本地轨道文件",
+      "outboundFields": [],
+      "nextAction": "核对 MPC 再分发许可后纳入构建期镜像；运行时不后台下载"
+    },
+    {
+      "id": "catalog.mpc.distant",
+      "sourceId": "catalog.mpc.distant",
+      "name": "MPC 远距小行星轨道目录",
+      "state": "build-mirror",
+      "localFallback": "data/ohos/mirror-cache/catalogs/mpc/distant.txt",
+      "mirrorEligible": "domestic-static-mirror",
+      "trigger": "构建期目录更新或用户导入本地轨道文件",
+      "outboundFields": [],
+      "nextAction": "核对 MPC 再分发许可后纳入构建期镜像；运行时不后台下载"
+    },
+    {
+      "id": "catalog.spaceflight.crew",
+      "sourceId": "catalog.spaceflight.crew",
+      "name": "在轨航天员名录",
+      "state": "build-mirror",
+      "localFallback": "data/ohos/mirror-cache/spaceflight/people-in-space.json",
+      "mirrorEligible": "domestic-static-mirror",
+      "trigger": "构建期目录更新或用户导入本地文件",
+      "outboundFields": [],
+      "nextAction": "核对上游数据许可与更新频率后纳入构建期镜像；运行时不后台下载"
     },
     {
       "id": "realtime.planes",

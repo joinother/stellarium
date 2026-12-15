@@ -377,6 +377,16 @@ export default class QAbility extends UIAbility {
     this.drainCliRequests();
   }
 
+  private cliPendingMaxAttempts(commandName: string): number {
+    if (commandName === 'captureObservingHero') return 400;
+    if (commandName === 'getEclipses' || commandName === 'getEphemeris' ||
+      commandName === 'getAltAzCurve' || commandName === 'getLunarElongationCurve' ||
+      commandName === 'getPlanetTimeSeries' || commandName === 'getAnnualElevation' ||
+      commandName === 'getPlanetPairDistanceCurve' || commandName === 'getPhenomena' ||
+      commandName === 'getMoonPhases' || commandName === 'getAstronomyCalendarEvents') return 1200;
+    return 120;
+  }
+
   private isCliFireAndForget(commandName: string): boolean {
     return commandName === 'dragView' || commandName === 'zoomBy' || commandName === 'zoomStep' ||
       commandName === 'endPinch' || commandName === 'beginSkyGesture' || commandName === 'panBy' || commandName === 'moveToAltAz' ||
@@ -387,7 +397,7 @@ export default class QAbility extends UIAbility {
   private isUiCliCommand(commandName: string): boolean {
     if (commandName === 'startGuide' || commandName === 'guideAction') return true;
     if (commandName === 'setSearchBrowserPage' || commandName === 'selectSearchCategory' || commandName === 'setSearchBrowserFilter') return true;
-    if (commandName === 'setAstroTab' || commandName === 'setAstroGroup' || commandName === 'setAstroFilter' || commandName === 'setAstroScroll' || commandName === 'setAstroEclipseMode') return true;
+    if (commandName === 'setAstroTab' || commandName === 'setAstroGroup' || commandName === 'setAstroFilter' || commandName === 'setAstroScroll' || commandName === 'setAstroEclipseMode' || commandName === 'setAstroEclipseMap' || commandName === 'setAstroEclipseDetail' || commandName === 'viewAstroEclipse') return true;
     if (commandName === 'setSatellitePanelGroup' || commandName === 'setSatellitePanelScroll' || commandName === 'setSatellitePanelSection') return true;
     if (commandName === 'setObjectDetailTab') return true;
     if (commandName === 'setObjectModelView') return true;
@@ -800,6 +810,16 @@ export default class QAbility extends UIAbility {
         this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected eclipse mode 0..2' }));
         return;
       }
+      if ((request.commandName === 'setAstroEclipseMap' || request.commandName === 'setAstroEclipseDetail') &&
+        !/^(first|back|[0-9]+(\.[0-9]+)?)$/.test(value)) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected first, positive JD or back' }));
+        return;
+      }
+      if (request.commandName === 'viewAstroEclipse' &&
+        !/^(first|[0-9]+(\.[0-9]+)?)(\|local)?$/.test(value)) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected first[|local] or positive JD[|local]' }));
+        return;
+      }
       if (request.commandName === 'setOcularsTab' && !/^[0-5]$/.test(value)) {
         this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected oculars tab 0..5' }));
         return;
@@ -879,8 +899,9 @@ export default class QAbility extends UIAbility {
         return;
       }
       // The sky-hero capture renders warm-up frames so star chunks / DSO tiles
-      // can load; allow the same longer budget as the observing exports.
-      const maxAttempts = request.commandName === 'captureObservingHero' ? 400 : 120;
+      // can load; the sliced astro/calendar jobs can run for up to ~90 s before
+      // native reports done, so keep polling instead of timing out at ~10 s.
+      const maxAttempts = this.cliPendingMaxAttempts(request.commandName);
       if (request.attempts < maxAttempts) {
         setTimeout(() => this.drainCliRequests(), 80);
         return;

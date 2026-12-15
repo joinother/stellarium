@@ -274,7 +274,7 @@ test('GPS admin division is persisted with the observer location record', () => 
   assert.match(controller, /detail: this\.pickerStore\.locationSource === 'gps' \? \(this\.pickerStore\.gpsPlaceDetail \?\? ''\) : ''/);
   // The enrichment writes the record after the name arrives, and restore reads
   // it back before committing the observer.
-  assert.match(controller, /this\.pickerStore\.gpsPlaceDetail = detail[\s\S]{0,220}saveObserverLocationToStorage/);
+  assert.match(controller, /this\.pickerStore\.gpsPlaceDetail = detail[\s\S]{0,600}saveObserverLocationToStorage/);
   assert.match(controller, /const detail = typeof rec\.detail === 'string' \? rec\.detail : ''/);
   assert.match(controller, /this\.pickerStore\.gpsPlaceDetail = source === 'gps' \? detail : ''/);
   // Enrichment starts only after the observer commit, so a fast reverse

@@ -33,3 +33,15 @@ test('time wheel haptic attempts are gated by speed and inertia cadence', () => 
   assert.match(wheel, /const hapticGap = speed < 0\.35 \? 70 : \(speed < 0\.8 \? 100 : 140\)/);
   assert.match(wheel, /now - this\.lastInertiaHapticMs >= 100/);
 });
+test('eclipse star-trail pre-roll lands one day before target and skips multi-year native rate', () => {
+  assert.match(astro, /animate\(targetJd: number, label: string, onFinished\?: \(\) => void, preRollDays: number = 0\)/);
+  assert.match(astro, /const preJd = targetJd - preRollDays/);
+  assert.match(astro, /if \(preJd > 0 && \(startJd <= preJd \|\| startJd >= targetJd\)\)/);
+  assert.match(astro, /animationStartJd = preJd/);
+  assert.match(astro, /this\.port\.fire\('setTimeToJD', animationStartJd\.toFixed\(8\)\)/);
+  assert.match(astro, /const distanceDays = distanceSeconds \/ 86400\.0/);
+  assert.match(astro, /const durationMs = this\.durationMs\(distanceDays\)/);
+  assert.match(astro, /const jd = animationStartJd \+ \(targetJd - animationStartJd\) \* eased/);
+  // 一日星轨沿用 <3 天的 eased 路径而非原生高速推进。
+  assert.match(astro, /const useNativeRate = distanceDays >= 3\.0/);
+});

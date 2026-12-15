@@ -19,6 +19,12 @@ import { astroGroupForTab, dateToJD, planetPairBodyName } from '../common/derive
 import { astroPageForTab } from '../common/derive/astroHub'
 import { planetZh } from '../common/derive/labels'
 import { BehaviorHostHooks } from './ControllerHooks'
+import { CalendarEclipseMapData } from '../state/AstronomyCalendarEvent'
+import { astroEclipseTitle } from '../common/derive/astroEclipse'
+
+interface SolarEclipseMapResponse extends StellariumBridgeResponse {
+  eclipseMap?: CalendarEclipseMapData
+}
 
 // 宿主 → 控制器回注：UI（DatePicker / animateTo / Scroller）、壳层路由与保留宿主方法。
 export interface AstroCalcHostHooks extends BehaviorHostHooks {
@@ -48,7 +54,10 @@ export interface AstroCalcHostHooks extends BehaviorHostHooks {
   selectedObjectName(): string
   hecLayoutPositions(positions: Array<HeliocentricPosition>): Array<HeliocentricPosition>
   // 平滑前往目标时刻（宿主 TimeTransitionController）；onFinished 在到达后回调。
-  animateTimeToJd(targetJd: number, label: string, onFinished?: () => void): void
+  // preRollDays > 0 时宿主先落到目标前一日的星轨过场（日月食查看）。
+  animateTimeToJd(targetJd: number, label: string, onFinished?: () => void, preRollDays?: number): void
+  // 日月食「查看」：按桌面端逻辑可选移动到最佳观测点，星轨过场到食甚并选中日/月。
+  viewEclipseAtLocation(jd: number, label: string, target: string, isSolar: boolean, moveObserver: boolean, lat: number, lon: number, placeLabel: string): void
   // 年历加载完成后刷新桌面卡片快照（宿主 AstronomyCardService.publishAstronomyCard）。
   persistAlmanacCardSnapshot(): void
 }
@@ -81,6 +90,8 @@ export class AstroCalcController {
   private eclipseCache: Map<number, Array<EclipseItem>> = new Map()
   private eclipseCacheKeys: Map<number, string> = new Map()
   private eclipseCacheNotes: Map<number, string> = new Map()
+  private eclipseMapCache: Map<string, CalendarEclipseMapData> = new Map()
+  private eclipseMapLoadSequence: number = 0
   private planetaryTransitRequestSequence: number = 0
   private phenomenaRequestSequence: number = 0
   private almanacRequestSequence: number = 0
@@ -418,6 +429,33 @@ export class AstroCalcController {
       this.astroStore.astroContentOpacity = 0
       this.astroStore.astroContentOffsetX = (0 - direction) * 8
     })
+  }
+
+  // 日月食详情「查看」：桌面端全局日食列表双击会移动到食甚最佳观测点（centralLat/centralLng）
+  // 再前往时刻；月食/本地查看不移动观测点，留在当前地点；非地球视角同样不移动。
+  viewEclipse(e: EclipseItem, localOnly: boolean, label: string): void {
+    const jd = e.jd ?? 0
+    if (!Number.isFinite(jd) || jd <= 0) return
+    const isSolar = e.kind === 'solar'
+    const target = isSolar ? 'Sun' : 'Moon'
+    let moveObserver = false
+    let lat = 0
+    let lon = 0
+    let placeLabel = ''
+    if (isSolar && !localOnly && this.isEarthEclipseItem(e)) {
+      const bestLat = e.centralLat
+      const bestLon = e.centralLng
+      if (bestLat !== undefined && bestLon !== undefined &&
+        Number.isFinite(bestLat) && Number.isFinite(bestLon) &&
+        bestLat >= -90 && bestLat <= 90 && bestLon >= -180 && bestLon <= 180) {
+        moveObserver = true
+        lat = bestLat
+        lon = bestLon
+        placeLabel = '最佳观测点'
+      }
+    }
+    const title = label.length > 0 ? label : astroEclipseTitle(e, 'zh')
+    this.hooks.viewEclipseAtLocation(jd, title, target, isSolar, moveObserver, lat, lon, placeLabel)
   }
 
   // 通用平滑时刻跳转（供日月食/行星凌日/今晚天体中天等事件行统一使用）。
@@ -1188,6 +1226,95 @@ export class AstroCalcController {
     return `${mode}|${planetKey}|${loc}|${jdBucket}|${this.astroStore.eclipseMonths}|${startKey}`
   }
 
+  private resetEclipseMapState(): void {
+    ++this.eclipseMapLoadSequence
+    this.astroStore.eclipseMapJd = 0
+    this.astroStore.eclipseMapData = undefined
+    this.astroStore.eclipseMapLoading = false
+    this.astroStore.eclipseMapError = ''
+  }
+
+  private resetEclipseDetailState(): void {
+    this.astroStore.eclipseDetailJd = 0
+    this.resetEclipseMapState()
+  }
+
+  private isEarthEclipseItem(item: EclipseItem): boolean {
+    const occulterEmpty = item.occulter === undefined || item.occulter.length === 0
+    const planet = (item.observerPlanet ?? '').trim().toLowerCase()
+    return occulterEmpty && (planet.length === 0 || planet === 'earth') &&
+      (item.kind === 'solar' || item.kind === 'lunar')
+  }
+
+  private ensureEclipseMap(item: EclipseItem): void {
+    const jd = item.jd ?? 0
+    const kind = item.kind === 'lunar' ? 'lunar' : 'solar'
+    if (!Number.isFinite(jd) || jd <= 0) return
+    const key = kind + '|' + jd.toFixed(6)
+    ++this.eclipseMapLoadSequence
+    const requestId = this.eclipseMapLoadSequence
+    this.astroStore.eclipseMapJd = jd
+    this.astroStore.eclipseMapError = ''
+    const cached = this.eclipseMapCache.get(key)
+    if (cached !== undefined) {
+      this.astroStore.eclipseMapLoading = false
+      this.astroStore.eclipseMapData = cached
+      this.hooks.publishAstroPanelState()
+      return
+    }
+    this.astroStore.eclipseMapData = undefined
+    this.astroStore.eclipseMapLoading = true
+    this.hooks.publishAstroPanelState()
+    const command = kind === 'lunar' ? 'getLunarEclipseMap' : 'getSolarEclipseMap'
+    const isCurrent = (): boolean => requestId === this.eclipseMapLoadSequence && this.astroStore.eclipseMapJd === jd
+    try {
+      // 原生命令在 Qt 渲染泵执行，首包必为 pending；requestInteractive 按帧
+      // 轮询至结果就绪，不阻塞 ArkUI 线程，也不像 requestWhenReady 那样对真实失败重试 60 次。
+      this.port.requestInteractive(command, JSON.stringify({ jd: jd }), (response: StellariumBridgeResponse) => {
+        if (!isCurrent()) return
+        const mapResponse = response as Object as SolarEclipseMapResponse
+        this.astroStore.eclipseMapLoading = false
+        if (mapResponse.eclipseMap !== undefined) {
+          this.eclipseMapCache.set(key, mapResponse.eclipseMap)
+          this.astroStore.eclipseMapData = mapResponse.eclipseMap
+        } else {
+          this.astroStore.eclipseMapError = mapResponse.error ?? '食带地图生成失败，请重试。'
+        }
+        this.hooks.publishAstroPanelState()
+      }, (failure: StellariumBridgeResponse) => {
+        if (!isCurrent()) return
+        this.astroStore.eclipseMapLoading = false
+        this.astroStore.eclipseMapError = failure.error ?? '食带地图生成失败，请重试。'
+        this.hooks.publishAstroPanelState()
+      })
+    } catch (_) {
+      if (isCurrent()) {
+        this.astroStore.eclipseMapLoading = false
+        this.astroStore.eclipseMapError = '食带地图生成失败，请重试。'
+      }
+      this.hooks.publishAstroPanelState()
+    }
+  }
+
+  // 打开日月食详情页（天象日历同款详情布局），地球日/月食自动懒加载食域地图。
+  openEclipseDetail(jd: number): void {
+    if (!Number.isFinite(jd) || jd <= 0) return
+    const item = this.astroStore.eclipseData.find((candidate: EclipseItem) => candidate.jd === jd)
+    if (item === undefined) return
+    this.astroStore.eclipseDetailJd = jd
+    this.hooks.scrollAstroPanelToTop()
+    this.resetEclipseMapState()
+    if (this.isEarthEclipseItem(item)) this.ensureEclipseMap(item)
+    this.hooks.publishAstroPanelState()
+  }
+
+  closeEclipseDetail(): void {
+    if (this.astroStore.eclipseDetailJd === 0) return
+    this.astroStore.eclipseDetailJd = 0
+    this.resetEclipseMapState()
+    this.hooks.publishAstroPanelState()
+  }
+
   selectEclipseMode(mode: number): void {
     if (!Number.isInteger(mode) || mode < 0 || mode > 2) return
     if (this.astroStore.eclipseMode === mode) {
@@ -1207,6 +1334,7 @@ export class AstroCalcController {
     this.astroStore.eclipseError = ''
     this.astroStore.eclipseNote = ''
     this.astroStore.eclipseData = []
+    this.resetEclipseDetailState()
     this.astroStore.eclipseMode = mode
     this.astroStore.eclipseKindFilter = mode === 0 ? 1 : (mode === 1 ? 2 : 0)
     this.astroStore.updateAstroCalcSnapshot()
@@ -1240,6 +1368,7 @@ export class AstroCalcController {
       return
     }
     const requestId = ++this.eclipseLoadSequence
+    this.resetEclipseDetailState()
     this.astroStore.eclipseLoading = true
     this.astroStore.eclipseError = ''
     this.astroStore.eclipseNote = ''
@@ -1305,6 +1434,7 @@ export class AstroCalcController {
     this.astroStore.eclipseData = []
     this.astroStore.eclipseError = ''
     this.astroStore.eclipseNote = ''
+    this.resetEclipseDetailState()
     if (this.astroStore.eclipseMode !== 2) this.loadEclipses()
   }
 
@@ -1323,6 +1453,7 @@ export class AstroCalcController {
 
   cancelAstroToolLoads(): void {
     this.cancelEclipsePolling()
+    this.resetEclipseDetailState()
     if (this.astroStore.rtsCalendarLoading) {
       ++this.rtsCalendarLoadSequence
       this.astroStore.rtsCalendarLoading = false

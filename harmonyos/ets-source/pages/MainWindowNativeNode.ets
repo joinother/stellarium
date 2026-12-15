@@ -588,6 +588,9 @@ export struct WindowNativeNode {
   private hostObservingSharePort: HostObservingSharePort =
     new HostObservingSharePort(this.hostMediaPort, this.hostPlatformPort)
   private observingProximityShare: ObservingProximityShare = new ObservingProximityShare()
+  // 上次同步给近场分享监听器的 active 状态：只在状态真正切换时注册/注销，
+  // 不在 180ms 详情刷新路径里反复触碰系统能力或同步查询隐私 IPC。
+  private observingProximityShareActive: boolean = false
   private hostObservingImportPort: HostObservingImportPort =
     new HostObservingImportPort(this.hostMediaPort)
   @State private observingShareCard: ObservingShareCardModel = new ObservingShareCardModel()
@@ -992,7 +995,7 @@ export struct WindowNativeNode {
   }
   private handleApplicationLifecycle = (foreground: boolean): void => {
     this.applicationInForeground = foreground
-    this.syncObservingProximityShare()
+    if (!foreground) this.syncObservingProximityShare()
     // 红光手电只服务于前台观测；切后台时关掉，避免屏幕常亮耗电。
     if (!foreground && this.redLightOn) this.setRedLight(false)
     if (foreground && this.engineReady && this.notificationControllerImpl !== null) void this.notificationControllerImpl.refreshSubscriptions()
@@ -1004,6 +1007,7 @@ export struct WindowNativeNode {
     this.objectModelRendererCtl().setForeground(foreground)
     if (foreground) {
       this.refreshPrivacyConsentCache()
+      this.syncObservingProximityShare()
       // 回前台时引擎可能已被外部（CLI/配置）改变；引擎就绪后立即同步一次 UI store。
       if (this.engineReady) {
         this.refreshStateNow()
@@ -1720,6 +1724,7 @@ export struct WindowNativeNode {
     hilog.info(0x0000, 'StellariumArkUI',
       '[privacy-probe] phase=native-node-gate-observed allowed=%{public}s', this.privacyNativeStartupAllowed.toString())
     this.refreshPrivacyConsentCache()
+    this.syncObservingProximityShare()
     this.startPageAfterPrivacyIfNeeded()
   }
 
@@ -1870,6 +1875,47 @@ export struct WindowNativeNode {
         this.openAstroTool(7)
         this.astroCalcCtl().selectEclipseMode(mode)
         this.publishAstroPanelState()
+        return
+      }
+      if (commandName === 'viewAstroEclipse') {
+        const parts = String(event['payload'] ?? '').trim().split('|')
+        const raw = parts[0] ?? ''
+        const localOnly = parts.length > 1 && parts[1] === 'local'
+        let jd = Number(raw)
+        let item: EclipseItem | undefined = undefined
+        if (raw === 'first') {
+          const wantKind = this.astroStore.eclipseMode === 1 ? 'lunar' : 'solar'
+          item = this.astroStore.filteredEclipses().find((candidate: EclipseItem) =>
+            candidate.kind === wantKind && (candidate.occulter === undefined || candidate.occulter.length === 0) &&
+            candidate.jd !== undefined && candidate.jd > 0)
+          jd = item !== undefined && item.jd !== undefined ? item.jd : 0
+        } else if (Number.isFinite(jd) && jd > 0) {
+          item = this.astroStore.eclipseData.find((candidate: EclipseItem) => candidate.jd === jd)
+        }
+        if (item !== undefined && Number.isFinite(jd) && jd > 0) {
+          this.astroCalcCtl().viewEclipse(item, localOnly, '')
+        }
+        return
+      }
+      if (commandName === 'setAstroEclipseMap' || commandName === 'setAstroEclipseDetail') {
+        const raw = String(event['payload'] ?? '').trim()
+        if (raw === 'back') {
+          this.astroCalcCtl().closeEclipseDetail()
+          this.publishAstroPanelState()
+          return
+        }
+        let jd = Number(raw)
+        if (raw === 'first') {
+          const wantKind = this.astroStore.eclipseMode === 1 ? 'lunar' : 'solar'
+          const found = this.astroStore.filteredEclipses().find((item: EclipseItem) =>
+            item.kind === wantKind && (item.occulter === undefined || item.occulter.length === 0) &&
+            item.jd !== undefined && item.jd > 0)
+          jd = found !== undefined && found.jd !== undefined ? found.jd : 0
+        }
+        if (Number.isFinite(jd) && jd > 0) {
+          this.astroCalcCtl().openEclipseDetail(jd)
+          this.publishAstroPanelState()
+        }
         return
       }
       if (commandName === 'setAstroScroll') {
@@ -2188,6 +2234,7 @@ export struct WindowNativeNode {
     this.replayBannerVisible = false
     this.replayBannerLabel = ''
     this.observingProximityShare.unregisterAll()
+    this.observingProximityShareActive = false
     this.liveViewControllerImpl?.dispose()
     this.liveViewControllerImpl = undefined
     if (this.satPromptScanTimer !== 0) {
@@ -4016,7 +4063,12 @@ export struct WindowNativeNode {
         hasSelectedObject: (): boolean => this.objectDetailStore.hasSelectedObject(),
         selectedObjectName: (): string => this.objectDetailStore.selectedName,
         hecLayoutPositions: (positions: Array<HeliocentricPosition>): Array<HeliocentricPosition> => hecLayoutPositions(positions),
-        animateTimeToJd: (targetJd: number, label: string, onFinished?: () => void): void => { this.timeTransitionCtl().animate(targetJd, label, onFinished) },
+        animateTimeToJd: (targetJd: number, label: string, onFinished?: () => void, preRollDays?: number): void => {
+          this.timeTransitionCtl().animate(targetJd, label, onFinished, preRollDays ?? 0)
+        },
+        viewEclipseAtLocation: (jd: number, label: string, target: string, isSolar: boolean, moveObserver: boolean, lat: number, lon: number, placeLabel: string): void => {
+          this.viewEclipseAtLocation(jd, label, target, isSolar, moveObserver, lat, lon, placeLabel)
+        },
         persistAlmanacCardSnapshot: (): void => { this.persistAlmanacCardSnapshot() }
       }
       this.astroCalcControllerImpl = new AstroCalcController(
@@ -4587,6 +4639,12 @@ export struct WindowNativeNode {
       eclipseTypeFilter: this.astroStore.eclipseTypeFilter,
       eclipseFilteredCount: filteredEclipses.length,
       eclipseFirstDate: filteredEclipses.length > 0 ? (filteredEclipses[0].date ?? '') : '',
+      eclipseMapJd: this.astroStore.eclipseMapJd,
+      eclipseMapLoading: this.astroStore.eclipseMapLoading,
+      eclipseMapReady: this.astroStore.eclipseMapData !== undefined,
+      eclipseMapGridSize: this.astroStore.eclipseMapData?.grid?.length ?? 0,
+      eclipseMapError: this.astroStore.eclipseMapError,
+      eclipseDetailJd: this.astroStore.eclipseDetailJd,
       period: this.wutStore.wutPeriod, altitude: this.wutStore.wutMinAltitude,
       magnitude: this.wutStore.wutMaxMagnitude, direction: this.wutStore.wutDirection,
       scrollY: this.activePanel === 'astro' && this.panelVisible
@@ -5087,6 +5145,57 @@ export struct WindowNativeNode {
     })
     const eventAtIso = new Date((jd - 2440587.5) * 86400000).toISOString()
     this.showLandingBanner(safeLabel, 'eclipse_preview', target, true, '', eventAtIso)
+  }
+
+  // 日月食详情「查看」：可选移动到最佳观测点，直接落到食前一天后做短星轨过场，
+  // 到达食甚后选中并居中太阳/月亮；保留与选点试看一致的落地横幅与恢复观测点能力。
+  private viewEclipseAtLocation(jd: number, label: string, target: string, isSolar: boolean,
+    moveObserver: boolean, lat: number, lon: number, placeLabel: string): void {
+    if (!Number.isFinite(jd) || jd <= 0) return
+    this.clearMeteorShowcase()
+    const place = placeLabel.replace(/\|/g, ' ').trim()
+    if (moveObserver) {
+      if (!this.eclipsePreviewActive) {
+        this.eclipsePreviewSavedLat = Number.isFinite(this.observerLatLive) ? this.observerLatLive : 39.9
+        this.eclipsePreviewSavedLon = Number.isFinite(this.observerLonLive) ? this.observerLonLive : 116.4
+        this.eclipsePreviewSavedAlt = Number.isFinite(this.locationPickerStore.locationPickerAltitude)
+          ? this.locationPickerStore.locationPickerAltitude
+          : 44
+        this.eclipsePreviewSavedName = this.locationPickerStore.locationPickerName || ''
+        this.eclipsePreviewSavedPlanet = this.sessionToolStore.observerPlanet || 'Earth'
+      }
+      this.eclipsePreviewActive = true
+      this.eclipsePreviewLabel = place
+      this.eclipsePreviewResetWasLocation = false
+    }
+    this.closePanel(true)
+    const eventAtIso = new Date((jd - 2440587.5) * 86400000).toISOString()
+    const bannerTitle = moveObserver && place.length > 0 ? (label + ' · ' + place) : label
+    this.showLandingBanner(bannerTitle.length > 0 ? bannerTitle : target, 'eclipse_preview', target, true, '', eventAtIso)
+    const startTravel = (): void => {
+      this.timeTransitionCtl().animate(jd, label, () => {
+        this.callInteractive('searchObject', `object|Planet|${target}`, (response: StellariumBridgeResponse) => {
+          this.applySelectedObject(response, false, '', true)
+          if (!this.gyroStore.gyroscopeEnabled && response.found !== false) {
+            this.callInteractive('moveToSelected', '', () => {
+              this.callInteractive('setFOV', isSolar ? '4.5' : '2.6', () => {
+                this.refreshState()
+              })
+            })
+          } else {
+            this.refreshState()
+          }
+        })
+      }, 1.0)
+    }
+    if (moveObserver) {
+      const safeLabel = place.length > 0 ? place : 'Eclipse Best Point'
+      this.callInteractive('setObserverPlanet', `Earth|${lat}|${lon}|0|${safeLabel}`, () => {
+        startTravel()
+      })
+    } else {
+      startTravel()
+    }
   }
 
   private returnToNowFromLanding(): void {
@@ -9547,7 +9656,11 @@ export struct WindowNativeNode {
     const objectCardReady = this.objectDetailStore.selectedStatus === 'Selected' &&
       this.infoWindowStore.infoWinVisible &&
       (this.objectDetailStore.selectedEnglishName.trim().length > 0 || this.objectDetailStore.selectedName.trim().length > 0)
-    const active = this.applicationInForeground && hasCurrentPrivacyConsent() && objectCardReady
+    // 使用启动/回前台/隐私门禁时刷新的生命周期缓存，不在 180ms 详情刷新里
+    // 同步调用 privacyManager（单次约 70ms Binder IPC，会持续阻塞 ArkUI 主线程）。
+    const active = this.applicationInForeground && this.cachedPrivacyConsent && objectCardReady
+    if (active === this.observingProximityShareActive) return
+    this.observingProximityShareActive = active
     this.observingProximityShare.syncProximityListeners(active)
   }
 
@@ -13443,6 +13556,9 @@ export struct WindowNativeNode {
         objectDetailStore: this.objectDetailStore,
         sessionToolStore: this.sessionToolStore,
         scroller: this.astroPanelScroller,
+        language: this.i18nLang,
+        earthMapUri: this.stellariumFilesDir().length > 0 ? ('file://' + this.stellariumFilesDir() + '/stellarium/textures/earth_cmap.png') : '',
+        onlineMapAllowed: this.privacyNativeStartupAllowed && this.applicationInForeground && this.cachedPrivacyConsent,
         host: {
           almanacHoursLabel: (key: string) => this.astroStore.almanacHoursLabel(key),
           altAzMaxLabel: () => this.astroStore.altAzMaxLabel(),
@@ -13543,6 +13659,19 @@ export struct WindowNativeNode {
           selectAstroGroup: (group: number) => { this.astroCalcCtl().selectAstroGroup(group) },
           selectAstroTab: (tab: number) => { this.astroCalcCtl().selectAstroTab(tab) },
           selectEclipseMode: (mode: number) => { this.astroCalcCtl().selectEclipseMode(mode) },
+          openEclipseDetail: (jd: number) => { this.astroCalcCtl().openEclipseDetail(jd) },
+          closeEclipseDetail: () => { this.astroCalcCtl().closeEclipseDetail() },
+          viewEclipse: (e: EclipseItem, localOnly: boolean, label: string) => { this.astroCalcCtl().viewEclipse(e, localOnly, label) },
+          queryEclipseAtLocation: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number): Promise<EclipseLocalProbeResult | undefined> => {
+            return this.queryEclipseAtLocation(kind, jd, lat, lon)
+          },
+          describePlace: (lat: number, lon: number): string => {
+            const m = this.locationStore.describePointFast(lat, lon)
+            return m.found ? m.label : ''
+          },
+          simulateEclipseAtLocation: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean): void => {
+            this.simulateEclipseAtLocation(lat, lon, label, jd, target, isSolar)
+          },
           openAstroHub: () => { this.astroCalcCtl().openAstroHub() },
           switchObserverPlanet: (planetEn: string) => { this.astroCalcCtl().switchObserverPlanet(planetEn) },
           openCalendarsPanel: () => { this.openSubPanel('calendars') },

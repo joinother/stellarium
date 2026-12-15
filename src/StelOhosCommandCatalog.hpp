@@ -11,8 +11,8 @@ inline QStringList names()
 {
 	return QStringLiteral(
 		"convertCoords,copyTextToClipboard,getAppFilingInfo,getNotificationStatus,requestNotificationAuthorization,publishAstronomyNotification,cancelAstronomyNotification,getAstronomyReminderStatus,getAstronomyReminders,scheduleAstronomyReminder,scheduleNextSolarTermReminder,cancelAstronomyReminder,clearAstronomyReminders,getGuideState,startGuide,guideAction,beginGuidedSession,endGuidedSession,setGuideOverlayLines,"
-		"getHapticState,setHapticEnabled,playHapticFeedback,getAstronomyCalendarEvents,getEclipseAtLocation,getMeteorShowerForecast,getCalendarState,setCalendarMonth,selectCalendarDay,selectCalendarEvent,remindCalendarEvent,viewCalendarEvent,loadMoreCalendarEvents,closeCalendarEvent,getNotificationSubscriptionState,setNotificationSubscription,setNotificationQuietHours,"
-		"setAstroTab,setAstroGroup,setAstroFilter,setAstroScroll,setAstroEclipseMode,getAstroPanelState,getUiPanelState,getFormSnapshot,refreshFormSnapshot,"
+		"getHapticState,setHapticEnabled,playHapticFeedback,getAstronomyCalendarEvents,getEclipseAtLocation,getSolarEclipseMap,getLunarEclipseMap,getMeteorShowerForecast,getCalendarState,setCalendarMonth,selectCalendarDay,selectCalendarEvent,remindCalendarEvent,viewCalendarEvent,loadMoreCalendarEvents,closeCalendarEvent,getNotificationSubscriptionState,setNotificationSubscription,setNotificationQuietHours,"
+		"setAstroTab,setAstroGroup,setAstroFilter,setAstroScroll,setAstroEclipseMode,setAstroEclipseMap,setAstroEclipseDetail,viewAstroEclipse,getAstroPanelState,getUiPanelState,getFormSnapshot,refreshFormSnapshot,"
 		"addDay,addHour,addMinute,addMonth,addYear,advanceTime,angleMeasurePoint,applyCollaborationSession,applySessionState,"
 		"beginGyroViewTransition,beginSkyGesture,cancelGyroViewTransition,clearSelection,cycleCCD,cycleLens,cycleOcular,cycleTelescope,getViewAnchorState,setViewAnchorProbe,"
 		"deleteRecording,downloadStarCatalog,cancelStarCatalogDownload,removeStarCatalog,dragView,endPinch,exportConfig,getAboutInfo,"
@@ -133,16 +133,17 @@ inline QJsonObject item(const QString& name)
 		if (name == "startGuide") value["examplePayload"] = "solar-neighbours";
 		if (name == "guideAction") value["examplePayload"] = "explore";
 	}
-	if (name == "getAstroPanelState" || name == "setAstroTab" || name == "setAstroGroup" || name == "setAstroFilter" || name == "setAstroScroll" || name == "setAstroEclipseMode")
+	if (name == "getAstroPanelState" || name == "setAstroTab" || name == "setAstroGroup" || name == "setAstroFilter" || name == "setAstroScroll" || name == "setAstroEclipseMode" || name == "setAstroEclipseMap" || name == "setAstroEclipseDetail" || name == "viewAstroEclipse")
 	{
 		value["category"] = QStringLiteral("ArkUI 天文计算");
 		value["executionLayer"] = QStringLiteral("ArkUI");
-		value["description"] = QStringLiteral("鸿蒙 UI 命令：先打开天文计算面板；accepted 仅表示接收，getAstroPanelState 返回最近面板状态，transitioning=false 表示切换结束而非计算完成；setAstroEclipseMode 0..2 进入食凌现象工具页并切换日食/月食/行星凌日模式");
+		value["description"] = QStringLiteral("鸿蒙 UI 命令：先打开天文计算面板；accepted 仅表示接收，getAstroPanelState 返回最近面板状态，transitioning=false 表示切换结束而非计算完成；setAstroEclipseMode 0..2 进入食凌现象工具页并切换日食/月食/行星凌日模式；setAstroEclipseMap/setAstroEclipseDetail first|<jd|back> 打开日月食详情页（back 返回列表，first 取当前模式筛选结果中第一条地球日月食）并加载食域地图；viewAstroEclipse first|<jd>[|local] 查看日月食：日食默认移动到最佳观测点（local 留本地），先落到食前一天再星轨过场；月食留当前观测点（getAstroPanelState 回读 eclipseDetailJd/eclipseMapJd/eclipseMapReady/eclipseMapGridSize/eclipseMapError）");
 		if (name == "setAstroTab") value["examplePayload"] = "5";
 		else if (name == "setAstroGroup") value["examplePayload"] = "0";
 		else if (name == "setAstroFilter") value["examplePayload"] = "period|morning";
 		else if (name == "setAstroScroll") value["examplePayload"] = "380";
 		else if (name == "setAstroEclipseMode") value["examplePayload"] = "1";
+		else if (name == "setAstroEclipseMap" || name == "setAstroEclipseDetail" || name == "viewAstroEclipse") value["examplePayload"] = "first";
 	}
 	if (name == "getUiPanelState")
 	{

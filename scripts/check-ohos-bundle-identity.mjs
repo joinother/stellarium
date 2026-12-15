@@ -19,6 +19,8 @@ const FORBIDDEN = [
 const ALLOWLIST = new Set([
   'docs/harmonyos/CHANGELOG.md',
   'docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md',
+  // The checker itself must name the forbidden prefix in its rule table.
+  'scripts/check-ohos-bundle-identity.mjs',
 ]);
 
 // 跳过二进制/大体积资产，只扫文本。

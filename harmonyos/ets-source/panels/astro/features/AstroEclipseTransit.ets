@@ -1,13 +1,32 @@
 // 食凌现象工具页：日食 / 月食 / 行星凌日三模式。
+// 日/月食列表与详情复用天象日历的封面 item（CalendarEclipseItemCard）与详情布局
+// （头图、观测说明、正文、食域地图卡、成因简析与日食安全观看提示）。
 // 从 AstroPanel 抽出的 feature 组件；只依赖 AstroStore 与窄接口 AstroEclipseTransitHost。
 
 import { Theme } from '@kit.ArkUI'
 import { EclipseItem, PlanetaryTransitItem } from '../../../pages/StellariumTypes'
 import { AstroStore } from '../../../state/AstroStore'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../../state/StellariumTheme'
-import { UI_RADIUS_CONTROL, UI_RADIUS_PILL, UI_OPTION_ANIMATION_MS } from '../../../common/ui/UiTokens'
+import { UI_RADIUS_CARD, UI_RADIUS_CONTROL, UI_RADIUS_PILL, UI_OPTION_ANIMATION_MS } from '../../../common/ui/UiTokens'
 import { InfoTipButton } from '../../../common/ui/InfoTipButton'
 import { uiChipPaddingV, uiControlHeight, uiFontSize } from '../../../common/ui/UiTypography'
+import { CalendarEclipseItemCard } from '../../calendar/CalendarEclipseItemCard'
+import { CalendarEclipseMapCard } from '../../calendar/CalendarEventVisuals'
+import {
+  AstronomyCalendarEvent,
+  EclipseLocalProbeResult,
+  calendarEventTime
+} from '../../../state/AstronomyCalendarEvent'
+import {
+  calendarEclipseScienceNote,
+  calendarSolarEclipseSafetyNote,
+  calendarText
+} from '../../../state/AstronomyCalendarText'
+import {
+  astroEclipseCalendarEvent,
+  astroEclipseIsEarth,
+  astroEclipseTitle
+} from '../../../common/derive/astroEclipse'
 
 export interface AstroEclipseTransitHost {
   selectEclipseMode: (mode: number) => void
@@ -18,6 +37,12 @@ export interface AstroEclipseTransitHost {
   fmtDateTime: (s: string | undefined) => string
   fmtClock: (s: string | undefined) => string
   jumpToJdSmooth: (jd: number, label: string) => void
+  openEclipseDetail: (jd: number) => void
+  closeEclipseDetail: () => void
+  viewEclipse: (e: EclipseItem, localOnly: boolean, label: string) => void
+  queryEclipseAtLocation: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number) => Promise<EclipseLocalProbeResult | undefined>
+  describePlace: (lat: number, lon: number) => string
+  simulateEclipseAtLocation: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean) => void
 }
 
 function noopAstroEclipseTransitHost(): AstroEclipseTransitHost {
@@ -29,13 +54,22 @@ function noopAstroEclipseTransitHost(): AstroEclipseTransitHost {
     chooseEclipseStartDate: () => {},
     fmtDateTime: () => '',
     fmtClock: () => '',
-    jumpToJdSmooth: () => {}
+    jumpToJdSmooth: () => {},
+    openEclipseDetail: () => {},
+    closeEclipseDetail: () => {},
+    viewEclipse: () => {},
+    queryEclipseAtLocation: () => Promise.resolve(undefined),
+    describePlace: () => '',
+    simulateEclipseAtLocation: () => {}
   }
 }
 
 @Component
 export struct AstroEclipseTransit {
   @ObjectLink store: AstroStore
+  @Prop language: string = 'zh'
+  @Prop earthMapUri: string = ''
+  @Prop onlineMapAllowed: boolean = false
   @StorageProp('stellariumReadableUi') readableUi: boolean = false
   @StorageProp('stellariumUiFontScale') uiFontScale: number = 1.0
   @StorageProp('stellariumControlScale') controlScale: number = 1.0
@@ -58,13 +92,16 @@ export struct AstroEclipseTransit {
     return uiChipPaddingV(base, this.controlScale)
   }
 
+  private t(zh: string, en: string): string {
+    return calendarText(this.language, zh, en)
+  }
+
   private eclipseRowTitle(e: EclipseItem): string {
-    if (e.occulter !== undefined && e.occulter.length > 0) {
-      return e.kind === 'solar'
-        ? (e.occulter + '日' + (e.type ?? '食'))
-        : (e.occulter + '卫' + (e.type ?? '食'))
-    }
-    return ((e.kind === 'solar') ? '日' : '月') + (e.type ?? '')
+    return astroEclipseTitle(e, this.language)
+  }
+
+  private calendarEventFor(e: EclipseItem): AstronomyCalendarEvent {
+    return astroEclipseCalendarEvent(e, this.language)
   }
 
   private eclipseModeLabels(): string[] {
@@ -77,13 +114,198 @@ export struct AstroEclipseTransit {
     return this.store.isEarthObserver() ? labels[idx] : (this.store.observerPlanetZh + ' · ' + labels[idx])
   }
 
+  private isEarthEclipse(e: EclipseItem): boolean {
+    return astroEclipseIsEarth(e) && this.store.isEarthObserver()
+  }
+
+  private observerLat(): number {
+    const ctx = this.store.astroContext
+    const lat = ctx !== undefined ? ctx.latitude : undefined
+    return lat !== undefined && Number.isFinite(lat) ? lat : 39.9
+  }
+
+  private observerLon(): number {
+    const ctx = this.store.astroContext
+    const lon = ctx !== undefined ? ctx.longitude : undefined
+    return lon !== undefined && Number.isFinite(lon) ? lon : 116.4
+  }
+
   private eclipseKindLabel(): string {
     if (this.store.isEarthObserver()) return this.store.eclipseMode === 0 ? '日食' : '月食'
     return this.store.observerPlanetZh + '星食'
   }
 
+  private eclipseBestPointAvailable(e: EclipseItem): boolean {
+    if (e.kind !== 'solar' || !this.isEarthEclipse(e)) return false
+    const lat = e.centralLat
+    const lon = e.centralLng
+    return lat !== undefined && lon !== undefined && Number.isFinite(lat) && Number.isFinite(lon) &&
+      lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180
+  }
+
+  private showLocalEclipseView(e: EclipseItem): boolean {
+    return e.kind === 'solar' && this.isEarthEclipse(e) && e.localVisible === true
+  }
+
+  private detailEclipse(): EclipseItem | undefined {
+    const jd = this.store.eclipseDetailJd
+    if (jd <= 0) return undefined
+    return this.store.eclipseData.find((item: EclipseItem) => item.jd === jd)
+  }
+
+  private detailEclipseSafe(): EclipseItem {
+    const found = this.detailEclipse()
+    if (found !== undefined) return found
+    const list = this.store.eclipseData
+    return list.length > 0 ? list[0] : {}
+  }
+
+  private detailLines(e: EclipseItem): string[] {
+    const lines: string[] = []
+    if (e.kind === 'solar' && e.saros !== undefined) {
+      lines.push('沙罗周期 ' + (e.saros ?? 0).toString() + '   ' + (Math.abs(e.pathWidthKm ?? 0) > 0.1
+        ? '中心路径宽 ' + Math.abs(e.pathWidthKm ?? 0).toFixed(0) + ' 千米' : '非中心食'))
+    }
+    if (e.durationMin !== undefined && Math.abs(e.durationMin ?? 0) > 0.001 && e.centralLat !== undefined) {
+      lines.push('中心食持续 ' + Math.abs(e.durationMin ?? 0).toFixed(1) + ' 分钟   中心点 '
+        + (e.centralLat ?? 0).toFixed(1) + '°, ' + (e.centralLng ?? 0).toFixed(1) + '°   路径偏离 ' + (e.gamma ?? 0).toFixed(3))
+    } else if (e.durationMin !== undefined && Math.abs(e.durationMin ?? 0) > 0.001) {
+      lines.push('预计持续约 ' + Math.abs(e.durationMin ?? 0).toFixed(1) + ' 分钟')
+    }
+    if (e.kind === 'lunar') {
+      if (e.saros !== undefined) {
+        lines.push('沙罗周期 ' + (e.saros ?? 0).toString() + '   路径偏离 ' + (e.gamma ?? 0).toFixed(3)
+          + '   半影 ' + (e.penumbralMagnitude ?? 0).toFixed(2)
+          + '   本影 ' + (e.umbralMagnitude ?? 0).toFixed(2))
+      } else {
+        lines.push('本影食分 ' + (e.umbralMagnitude ?? 0).toFixed(2) + '   半影食分 ' + (e.penumbralMagnitude ?? 0).toFixed(2))
+      }
+      lines.push((e.visibility ?? '本地条件未知') + '   目标高度 ' + (e.localMoonAltitude ?? 0).toFixed(1) + '°')
+    }
+    if (e.kind === 'solar' && e.localVisible === true) {
+      lines.push('本地食甚 ' + this.host.fmtClock(e.localMax) + '   太阳高度 ' + (e.localSunAltitude ?? 0).toFixed(1) + '°')
+      if (e.localFirstContact !== undefined && e.localLastContact !== undefined) {
+        lines.push((e.localFirstContactLabel ?? '初亏') + ' ' + this.host.fmtClock(e.localFirstContact)
+          + '   ' + (e.localLastContactLabel ?? '复圆') + ' ' + this.host.fmtClock(e.localLastContact))
+      }
+      if (e.localCentralType !== undefined) {
+        lines.push('本地' + e.localCentralType + '：' + this.host.fmtClock(e.localCentralStart)
+          + ' - ' + this.host.fmtClock(e.localCentralEnd))
+      }
+    } else if (e.kind === 'solar' && e.localVisible === false) {
+      lines.push('当前地点地平线以下（全球其他经度可见）')
+    }
+    if (e.note !== undefined && e.note.length > 0) {
+      lines.push(e.note)
+    }
+    return lines
+  }
+
+  @Builder
+  detailContent(e: EclipseItem) {
+    Column({ space: 12 }) {
+      Row({ space: 8 }) {
+        Button({ type: ButtonType.Normal }) {
+          Text(this.t('‹ 返回', '‹ Back'))
+            .fontSize(this.fs(12.5)).fontColor(this.c.text)
+        }
+        .height(this.ch(34)).padding({ left: 12, right: 12 })
+        .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_PILL)
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+        .onClick(() => { this.host.closeEclipseDetail() })
+        Text(this.t('日月食详情', 'Eclipse Detail'))
+          .fontSize(this.fs(14)).fontWeight(FontWeight.Medium).fontColor(this.c.text)
+          .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }.width('100%').alignItems(VerticalAlign.Center).margin({ top: 4, bottom: 2 })
+
+      CalendarEclipseItemCard({
+        event: this.calendarEventFor(e),
+        detail: true,
+        panelFontSize: this.fs(14),
+        language: this.language
+      })
+
+      Row({ space: 8 }) {
+        Row({ space: 2 }) {
+          Text(calendarEventTime(this.calendarEventFor(e))).fontSize(this.fs(12)).fontColor(this.c.sub)
+          InfoTipButton({
+            title: this.t('观测说明', 'Observation Note'),
+            tip: this.t('时间按设备时区显示。日食「查看最佳点」会前往食甚最佳观测点并选中太阳；「本地查看」留在当前观测点；月食保持在当前观测点。跳转先落到食前一天再做短暂星轨过场。是否可见取决于观测地点和天气。',
+              'Times use the device time zone. Solar best-site view moves to the greatest-eclipse point and selects the Sun; local view stays at your site; lunar eclipses stay at your site. The jump lands one day before the eclipse, then plays a short star-trail transition.')
+          })
+        }.layoutWeight(1).alignItems(VerticalAlign.Center)
+        if (this.showLocalEclipseView(e)) {
+          Button(this.t('本地查看', 'View local'), { type: ButtonType.Capsule })
+            .height(this.ch(42)).padding({ left: 12, right: 12 }).fontSize(this.fs(12.5))
+            .backgroundColor(this.c.softStrong).fontColor(this.c.text)
+            .clickEffect({ level: ClickEffectLevel.LIGHT })
+            .onClick(() => { this.host.viewEclipse(e, true, this.eclipseRowTitle(e)) })
+        }
+        Button(this.eclipseBestPointAvailable(e) ? this.t('查看最佳点', 'View best site') : this.t('查看', 'View'), { type: ButtonType.Capsule })
+          .height(this.ch(42)).padding({ left: 16, right: 16 }).fontSize(this.fs(13))
+          .backgroundColor(this.c.accent).fontColor(this.c.onAccent)
+          .clickEffect({ level: ClickEffectLevel.LIGHT })
+          .onClick(() => { this.host.viewEclipse(e, false, this.eclipseRowTitle(e)) })
+      }.width('100%').alignItems(VerticalAlign.Center)
+
+      Text(this.calendarEventFor(e).body)
+        .fontSize(this.fs(13)).lineHeight(this.fs(13) * 1.8).fontColor(this.c.text).width('100%')
+
+      if (this.detailLines(e).length > 0) {
+        Column({ space: 4 }) {
+          ForEach(this.detailLines(e), (line: string, index: number) => {
+            Text(line).fontSize(this.fs(11.5)).lineHeight(this.fs(11.5) * 1.55).fontColor(this.c.sub).width('100%')
+          }, (line: string, index: number) => index.toString() + ':' + line)
+        }.width('100%').padding(12).backgroundColor(this.c.soft).borderRadius(UI_RADIUS_CONTROL)
+      }
+
+      if (this.isEarthEclipse(e)) {
+        if (this.store.eclipseMapJd === e.jd && this.store.eclipseMapLoading) {
+          Row({ space: 8 }) {
+            LoadingProgress().width(22).height(22).color(this.c.accent)
+            Text(this.t('正在绘制食域地图…', 'Drawing eclipse visibility map…'))
+              .fontSize(this.fs(12)).fontColor(this.c.sub)
+          }.width('100%').padding({ left: 8 })
+        } else if (this.store.eclipseMapJd === e.jd && this.store.eclipseMapError.length > 0) {
+          Text(this.store.eclipseMapError).fontSize(this.fs(12)).fontColor(this.c.sub).width('100%').padding({ left: 8 })
+        } else if (this.store.eclipseMapJd === e.jd && this.store.eclipseMapData !== undefined) {
+          CalendarEclipseMapCard({
+            event: this.calendarEventFor(e),
+            mapData: this.store.eclipseMapData,
+            language: this.language,
+            observerLat: this.observerLat(),
+            observerLon: this.observerLon(),
+            earthMapUri: this.earthMapUri,
+            onlineMapAllowed: this.onlineMapAllowed,
+            onQueryEclipseAtLocation: this.host.queryEclipseAtLocation,
+            onDescribePlace: this.host.describePlace,
+            onSimulateEclipseAtLocation: this.host.simulateEclipseAtLocation
+          })
+          Text(calendarEclipseScienceNote(this.language,
+            e.kind === 'solar' ? 'solar-eclipse' : 'lunar-eclipse', this.calendarEventFor(e).subtype))
+            .fontSize(this.fs(12)).lineHeight(this.fs(12) * 1.65).fontColor(this.c.sub).width('100%')
+        }
+      }
+
+      if (e.kind === 'solar' && this.isEarthEclipse(e)) {
+        Column({ space: 6 }) {
+          Text(this.t('安全观看提示', 'Safe Viewing Notice'))
+            .fontSize(this.fs(13)).fontWeight(FontWeight.Bold)
+            .fontColor(this.c.isNight ? this.c.text : '#FFD180')
+          Text(calendarSolarEclipseSafetyNote(this.language))
+            .fontSize(this.fs(12)).lineHeight(this.fs(12) * 1.65).fontColor(this.c.text).width('100%')
+        }.width('100%').alignItems(HorizontalAlign.Start).padding(12).backgroundColor(this.c.soft)
+          .border({ width: 0.8, color: this.c.isNight ? this.c.border : 'rgba(255,209,128,0.28)' })
+          .borderRadius(UI_RADIUS_CARD)
+      }
+    }.width('100%').alignItems(HorizontalAlign.Start)
+  }
+
   build() {
     Column({ space: 0 }) {
+      if (this.store.eclipseDetailJd > 0 && this.detailEclipse() !== undefined) {
+        this.detailContent(this.detailEclipseSafe())
+      } else {
               Row({ space: 6 }) {
                 Text(this.eclipseModeTitle())
                   .fontSize(this.fs(14)).fontWeight(FontWeight.Medium).fontColor(this.c.text).layoutWeight(1)
@@ -183,67 +405,23 @@ export struct AstroEclipseTransit {
               } else if (this.store.eclipseNote.length > 0 && this.store.eclipseData.length === 0) {
                 Text(this.store.eclipseNote).fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding(10).backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).margin({ top: 6 })
               } else if (this.store.eclipseData.length === 0) {
-                Text('点击上方按钮生成' + this.eclipseKindLabel() + '预测（点任意结果可平滑前往食甚时刻）。').fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
+                Text('点击上方按钮生成' + this.eclipseKindLabel() + '预测（点任意结果查看详情与食域地图）。').fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
               } else if (this.store.filteredEclipses().length === 0) {
                 Text('当前筛选条件下没有星食事件。').fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
               }
               ForEach(this.store.filteredEclipses(), (e: EclipseItem) => {
-                Column({ space: 3 }) {
-                  Row({ space: 6 }) {
-                    Text(this.eclipseRowTitle(e))
-                      .fontSize(this.fs(12)).fontWeight(FontWeight.Medium).fontColor(this.c.accent).constraintSize({ minWidth: 60 })
-                    Text(this.host.fmtDateTime(e.date)).fontSize(this.fs(11.5)).fontColor(this.c.text).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                    Text('食分 ' + (e.magnitude ?? 0).toFixed(2)).fontSize(this.fs(10.5)).fontColor(this.c.sub)
-                  }.width('100%')
-                  if (e.kind === 'solar' && e.saros !== undefined) {
-                    Text('沙罗周期 ' + (e.saros ?? 0).toString() + '   ' + (Math.abs(e.pathWidthKm ?? 0) > 0.1
-                      ? '中心路径宽 ' + Math.abs(e.pathWidthKm ?? 0).toFixed(0) + ' 千米' : '非中心食'))
-                      .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%').maxLines(1)
-                  }
-                  if (e.durationMin !== undefined && Math.abs(e.durationMin ?? 0) > 0.001 && e.centralLat !== undefined) {
-                    Text('中心食持续 ' + Math.abs(e.durationMin ?? 0).toFixed(1) + ' 分钟   中心点 '
-                      + (e.centralLat ?? 0).toFixed(1) + '°, ' + (e.centralLng ?? 0).toFixed(1) + '°   路径偏离 ' + (e.gamma ?? 0).toFixed(3))
-                      .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%')
-                  } else if (e.durationMin !== undefined && Math.abs(e.durationMin ?? 0) > 0.001) {
-                    Text('预计持续约 ' + Math.abs(e.durationMin ?? 0).toFixed(1) + ' 分钟')
-                      .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%')
-                  }
-                  if (e.kind === 'lunar') {
-                    if (e.saros !== undefined) {
-                      Text('沙罗周期 ' + (e.saros ?? 0).toString() + '   路径偏离 ' + (e.gamma ?? 0).toFixed(3)
-                        + '   半影 ' + (e.penumbralMagnitude ?? 0).toFixed(2)
-                        + '   本影 ' + (e.umbralMagnitude ?? 0).toFixed(2))
-                        .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%').maxLines(1)
-                    } else {
-                      Text('本影食分 ' + (e.umbralMagnitude ?? 0).toFixed(2) + '   半影食分 ' + (e.penumbralMagnitude ?? 0).toFixed(2))
-                        .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%')
-                    }
-                    Text((e.visibility ?? '本地条件未知') + '   目标高度 ' + (e.localMoonAltitude ?? 0).toFixed(1) + '°')
-                      .fontSize(this.fs(10.5)).fontColor(this.c.accent).width('100%')
-                  }
-                  if (e.kind === 'solar' && e.localVisible === true) {
-                    Text('本地食甚 ' + this.host.fmtClock(e.localMax) + '   太阳高度 ' + (e.localSunAltitude ?? 0).toFixed(1) + '°')
-                      .fontSize(this.fs(10.5)).fontColor(this.c.accent).width('100%')
-                    if (e.localFirstContact !== undefined && e.localLastContact !== undefined) {
-                      Text((e.localFirstContactLabel ?? '初亏') + ' ' + this.host.fmtClock(e.localFirstContact)
-                        + '   ' + (e.localLastContactLabel ?? '复圆') + ' ' + this.host.fmtClock(e.localLastContact))
-                        .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%')
-                    }
-                    if (e.localCentralType !== undefined) {
-                      Text('本地' + e.localCentralType + '：' + this.host.fmtClock(e.localCentralStart)
-                        + ' - ' + this.host.fmtClock(e.localCentralEnd))
-                        .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%')
-                    }
-                  } else if (e.kind === 'solar' && e.localVisible === false) {
-                    Text('当前地点地平线以下（全球其他经度可见）').fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%')
-                  }
-                  if (e.note !== undefined && e.note.length > 0) {
-                    Text(e.note ?? '').fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%')
-                  }
-                }.width('100%').padding({ left: 10, right: 10, top: 8, bottom: 8 }).backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).margin({ bottom: 4 })
-                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                .onClick(() => { if (e.jd !== undefined) this.host.jumpToJdSmooth(e.jd, this.eclipseRowTitle(e)) })
-              }, (e: EclipseItem, index: number) => (e.jd !== undefined ? e.jd.toFixed(6) : index.toString()) + ':' + (e.occulter ?? ''))
+                Button({ type: ButtonType.Normal }) {
+                  CalendarEclipseItemCard({
+                    event: this.calendarEventFor(e),
+                    detail: false,
+                    panelFontSize: this.fs(14),
+                    language: this.language
+                  })
+                }.width('100%').padding(0).borderRadius(UI_RADIUS_CARD).backgroundColor(Color.Transparent).margin({ bottom: 8 })
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+                  .accessibilityText(this.eclipseRowTitle(e) + ' ' + calendarEventTime(this.calendarEventFor(e)))
+                  .onClick(() => { if (e.jd !== undefined) this.host.openEclipseDetail(e.jd) })
+              }, (e: EclipseItem, index: number) => (e.jd !== undefined ? e.jd.toFixed(6) : index.toString()) + ':' + (e.occulter ?? '') + ':' + this.language)
               } else {
                 Row({ space: 6 }) {
                   Button('计算' + this.store.observerPlanetZh + '视角凌日').fontSize(this.fs(12)).fontWeight(FontWeight.Medium).fontColor(this.c.onAccent).backgroundColor(this.c.accent)
@@ -315,6 +493,7 @@ export struct AstroEclipseTransit {
                   .onClick(() => { if (transit.jd !== undefined) this.host.jumpToJdSmooth(transit.jd, (transit.planet ?? '行星') + '凌日') })
                 }, (transit: PlanetaryTransitItem, index: number) => transit.jd !== undefined ? transit.jd.toFixed(6) : index.toString())
               }
+      }
     }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
