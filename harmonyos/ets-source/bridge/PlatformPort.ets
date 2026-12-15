@@ -19,4 +19,7 @@ export interface PlatformPort {
   // 语音合成（TTS）。当前基础 SDK（API 24）不含 @kit.CoreSpeechKit，宿主实现为「仅生成可读文本」，
   // 留待切换到含语音合成的 SDK 后接真实播报。
   speak(text: string): void
+  // 本机跨应用拉起「今夜星」（com.skyinstrument.nightwindow/EntryAbility）查看实时云量与 7 天观星窗口。
+  // 纯本机 IPC（startAbility），不产生联网；未安装时返回 false 由调用方提示。
+  openNightWindow?(latitude: number, longitude: number, locationName: string): Promise<boolean>
 }

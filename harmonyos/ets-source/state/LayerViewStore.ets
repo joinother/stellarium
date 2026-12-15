@@ -23,6 +23,25 @@ export class LayerViewStore {
   // 星等上限随已加载星表调整（最低支持到 21 等），启动时由 StartupBridge 回读。
   starMagLimitMax: number = 21.0
   bortleScale: number = 3
+  // 离线观星条件快照（由 getState 随地点/时间刷新同步，零额外轮询）。
+  sunAltitudeDeg: number = -30
+  moonAltitudeDeg: number = -30
+  moonIlluminationPct: number = 0
+  estimatedBortle: number = 4
+  estimatedBortleCity: string = ''
+  // NASA VIIRS 全球离线栅格实测连续 Bortle（1.0..9.0，未就绪为 -1）。
+  viirsBortleFloat: number = -1
+  // 与「今夜星」严格同源的在线实时观星指数（https://skyinstrument.cn/nw/v1/wx；离线或未同意联网时为 false）。
+  onlineScoreAvailable: boolean = false
+  onlineScoreLoading: boolean = false
+  onlineScoreTotal: number = -1
+  onlineScoreWeather: number = -1
+  onlineScoreSky: number = -1
+  onlineCloudPct: number = -1
+  onlineBestWindow: string = ''
+  onlineTargetName: string = ''
+  onlineLimitFactor: string = ''
+  onlineScoreStale: boolean = false
   milkyWayBright: number = 3
   meteorZhr: number = 10
   meteorZhrMax: number = 240000

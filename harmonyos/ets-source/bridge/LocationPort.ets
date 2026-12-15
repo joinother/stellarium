@@ -12,6 +12,8 @@ export interface LocationFix {
   accuracy?: number
   // 垂直精度（米）。0/缺省表示该次定位没有可用的海拔分量（室内/网络定位常见）。
   altitudeAccuracy?: number
+  // 系统位置时间戳（毫秒），用于判断 getLastLocation() 缓存是否足够新鲜。
+  timeStamp?: number
 }
 
 // 逆地理编码结果。displayName 是唯一用于界面/持久化的名称：最小行政区
@@ -30,6 +32,8 @@ export interface LocationPort {
   requestLocationPermissions(): Promise<string>
   // 静默检查是否已具备精确位置权限（checkAccessTokenSync），绝不触发权限弹窗。
   hasPreciseLocationPermission?(): boolean
+  // 零功耗读取系统最近一次已知位置缓存（geoLocationManager.getLastLocation）；不可用返回 null。
+  getLastLocation?(): LocationFix | null
   // 取当前位置（geoLocationManager.getCurrentLocation：SingleLocationRequest、
   // PRIORITY_ACCURACY、10s 超时；需要精确位置权限才能拿到海拔）。
   getCurrentLocation(): Promise<LocationFix>

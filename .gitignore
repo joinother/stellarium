@@ -109,3 +109,6 @@ harmonyos/.codegenie/
 harmonyos/.gitignore
 .cache/
 
+
+# Local-only API signing secrets (never commit)
+*.local.ets

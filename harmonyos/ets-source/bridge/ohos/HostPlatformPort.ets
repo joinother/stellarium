@@ -67,4 +67,26 @@ export class HostPlatformPort implements PlatformPort {
   speak(text: string): void {
     // 基础 SDK 无 @kit.CoreSpeechKit；此处保留槽位，暂不发声（朗读文本由 SpeechService 生成后显示）。
   }
+
+  async openNightWindow(latitude: number, longitude: number, locationName: string): Promise<boolean> {
+    const factory = this.contextFactory
+    if (factory === null) return false
+    try {
+      const context = factory()
+      await context.startAbility({
+        bundleName: 'com.skyinstrument.nightwindow',
+        abilityName: 'EntryAbility',
+        parameters: {
+          source: 'skyinstrument',
+          latitude: Number.isFinite(latitude) ? latitude : 0,
+          longitude: Number.isFinite(longitude) ? longitude : 0,
+          locationName: locationName
+        }
+      })
+      return true
+    } catch (error) {
+      hilog.warn(0x0000, 'StellariumArkUI', 'openNightWindow failed (not installed or unavailable): %{public}s', String(error))
+      return false
+    }
+  }
 }

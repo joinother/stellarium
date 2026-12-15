@@ -11,6 +11,7 @@ import { InfoTipButton } from '../../common/ui/InfoTipButton'
 import { getLandscapeStoryZh, LandscapeStoryZh } from '../../common/derive/LandscapeStoriesZh'
 import { absoluteScaleToStarBrightness, starBrightnessToAbsoluteScale } from '../../capability/SkyInputController'
 import { LayerSwitchRow } from './LayerSwitchRow'
+import { StargazingIndexCard } from './StargazingIndexCard'
 import { ObservationAidBlock } from './ObservationAidBlock'
 import { AtmosphereGroundSection } from './AtmosphereGroundSection'
 import { LayerSpectralSection } from './LayerSpectralSection'
@@ -135,6 +136,8 @@ export struct LayerSkyTab {
   onStarMagLimit: (value: number) => void = () => {}
   onMilkyWayBright: (value: number) => void = () => {}
   onAtmosphere: (pressure: number, temperature: number, extinction: number) => void = () => {}
+  onOpenNightWindow: () => void = () => {}
+  onRefreshOnlineScore: () => void = () => {}
 
   onWillApplyTheme(theme: Theme) { this.c = slotsFromTheme(theme) }
 
@@ -376,6 +379,23 @@ export struct LayerSkyTab {
       LayerSwitchRow({ label: I18n.t('s0305'), isOn: this.layerStore.atmosphere, onToggle: (value: boolean) => { this.onToggleLayer('actionShow_Atmosphere', '', value) } })
       LayerSwitchRow({ label: I18n.t('s0306'), isOn: this.layerStore.ground, onToggle: (value: boolean) => { this.onToggleLayer('actionShow_Ground', '', value) } })
       LayerSwitchRow({ label: I18n.t('s0307'), isOn: this.layerStore.fogEffect, onToggle: (value: boolean) => { this.onToggleLayer('actionShow_Fog', '', value) } })
+      if (this.earthObserver) {
+        StargazingIndexCard({
+          layerStore: this.layerStore,
+          layerViewStore: this.layerViewStore,
+          onEarth: this.earthObserver,
+          compact: false,
+          onApplyEstimatedBortle: (bortle: number) => {
+            this.onSetSkyDisplay('bortleScale', bortle)
+          },
+          onMatchRealisticSky: (bortle: number, enableRealistic: boolean) => {
+            this.onSetSkyDisplay('bortleScale', bortle)
+            this.onSetSkyDisplay('realisticStarVisibility', enableRealistic)
+          },
+          onOpenNightWindow: () => { this.onOpenNightWindow() },
+          onRefreshOnlineScore: () => { this.onRefreshOnlineScore() }
+        })
+      }
       Row({ space: 8 }) {
         Text('光污染等级').fontSize(panelFontSize(14, this.readableUi)).fontColor(this.c.text).width(86)
         // 标题在左，中间留白，步进控件整体靠右（与银河亮度行一致）。

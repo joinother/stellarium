@@ -63,6 +63,8 @@ export struct LayersPanel {
   onStarMagLimit: (value: number) => void = () => {}
   onMilkyWayBright: (value: number) => void = () => {}
   onAtmosphere: (pressure: number, temperature: number, extinction: number) => void = () => {}
+  onOpenNightWindow: () => void = () => {}
+  onRefreshOnlineScore: () => void = () => {}
   onSetOrbitFlag: (setting: string, enabled: boolean) => void = () => {}
   onSetOrbitThickness: (value: number) => void = () => {}
   onSetOrbitColorStyle: (index: number) => void = () => {}
@@ -138,7 +140,9 @@ export struct LayersPanel {
               onSetSkyDisplay: (setting: string, value: boolean | number) => { this.onSetSkyDisplay(setting, value) },
               onStarMagLimit: (value: number) => { this.onStarMagLimit(value) },
               onMilkyWayBright: (value: number) => { this.onMilkyWayBright(value) },
-              onAtmosphere: (pressure: number, temperature: number, extinction: number) => { this.onAtmosphere(pressure, temperature, extinction) }
+              onAtmosphere: (pressure: number, temperature: number, extinction: number) => { this.onAtmosphere(pressure, temperature, extinction) },
+              onOpenNightWindow: () => { this.onOpenNightWindow() },
+              onRefreshOnlineScore: () => { this.onRefreshOnlineScore() }
             })
           } else if (this.viewTab === 1) {
             LayerSsoTab({
@@ -259,7 +263,9 @@ export struct LayersPanel {
               onSetSkyDisplay: (setting: string, value: boolean | number) => { this.onSetSkyDisplay(setting, value) },
               onStarMagLimit: (value: number) => { this.onStarMagLimit(value) },
               onMilkyWayBright: (value: number) => { this.onMilkyWayBright(value) },
-              onAtmosphere: (pressure: number, temperature: number, extinction: number) => { this.onAtmosphere(pressure, temperature, extinction) }
+              onAtmosphere: (pressure: number, temperature: number, extinction: number) => { this.onAtmosphere(pressure, temperature, extinction) },
+              onOpenNightWindow: () => { this.onOpenNightWindow() },
+              onRefreshOnlineScore: () => { this.onRefreshOnlineScore() }
             })
           }
         }

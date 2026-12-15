@@ -107,6 +107,8 @@ export class SensorController {
   private gyroOrientationSubscribed: boolean = false
   private gyroGravitySubscribed: boolean = false
   private gyroMagneticSubscribed: boolean = false
+  // 重力与磁力计仅用于陀螺仪校准浮窗的磁北罗盘读数；校准浮窗未展开时保持退订以零功耗。
+  private auxCompassWanted: boolean = false
   private gyroCallback: ((data: OrientationSample) => void) | undefined = undefined
   private gyroRotationCallback: ((data: RotationVectorSample) => void) | undefined = undefined
   private gyroGravityCallback: ((data: GravitySample) => void) | undefined = undefined
@@ -127,6 +129,7 @@ export class SensorController {
   private gyroFwd: number[] = []
   private gyroUp: number[] = []
   private gyroSentFwd: number[] = []
+  private gyroSentUp: number[] = []
   private gyroLastSampleMs: number = 0
   private gyroLastDispatchMs: number = 0
   private gyroLastRawQ: number[] = [0, 0, 0, 1]
@@ -173,6 +176,65 @@ export class SensorController {
       this.startGyroscope()
       hilog.info(0x0000, 'StellariumArkUI', 'foreground: gyroscope subscriptions restored')
     }
+  }
+
+  // 按需启停重力 + 磁力计辅助罗盘传感器：仅校准面板展开且陀螺仪运行时订阅，收起即释放。
+  setAuxiliaryCompassActive(active: boolean): void {
+    this.auxCompassWanted = active
+    if (active && this.gyroStore.gyroscopeEnabled && this.gyroRotationSubscribed) {
+      this.subscribeCompassAuxiliarySensors()
+    } else {
+      this.unsubscribeCompassAuxiliarySensors()
+    }
+  }
+
+  private subscribeCompassAuxiliarySensors(): void {
+    if (!this.gyroGravitySubscribed) {
+      const gravityCallback = this.gyroGravityCallback
+      if (this.sensorPort.probeSensor('gravity') !== undefined && gravityCallback !== undefined) {
+        try {
+          this.sensorPort.subscribeGravity(gravityCallback, 100000000)
+          this.gyroGravitySubscribed = true
+          hilog.info(0x0000, 'StellariumArkUI', '[gyro-probe] subscribed on-demand sensor=gravity intervalNs=100000000')
+        } catch (error) {
+          hilog.warn(0x0000, 'StellariumArkUI', '[gyro-probe] subscribe failed sensor=gravity error=%{public}s', JSON.stringify(error))
+        }
+      }
+    }
+    if (!this.gyroMagneticSubscribed) {
+      const magneticCallback = this.gyroMagneticCallback
+      if (this.sensorPort.probeSensor('magnetic-field') !== undefined && magneticCallback !== undefined) {
+        try {
+          this.sensorPort.subscribeMagneticField(magneticCallback, 150000000)
+          this.gyroMagneticSubscribed = true
+          hilog.info(0x0000, 'StellariumArkUI', '[gyro-probe] subscribed on-demand sensor=magnetic-field intervalNs=150000000')
+        } catch (error) {
+          hilog.warn(0x0000, 'StellariumArkUI', '[gyro-probe] subscribe failed sensor=magnetic-field error=%{public}s', JSON.stringify(error))
+        }
+      }
+    }
+  }
+
+  private unsubscribeCompassAuxiliarySensors(): void {
+    if (this.gyroGravitySubscribed && this.gyroGravityCallback !== undefined) {
+      try {
+        this.sensorPort.unsubscribeGravity(this.gyroGravityCallback)
+      } catch (_error) {
+      }
+    }
+    if (this.gyroMagneticSubscribed && this.gyroMagneticCallback !== undefined) {
+      try {
+        this.sensorPort.unsubscribeMagneticField(this.gyroMagneticCallback)
+      } catch (_error) {
+      }
+    }
+    this.gyroGravitySubscribed = false
+    this.gyroMagneticSubscribed = false
+    this.gyroGravityDevice = []
+    this.gyroMagneticDevice = []
+    this.gyroFilteredGravityDevice = []
+    this.gyroFilteredMagneticDevice = []
+    this.gyroMagneticHeading = Number.NaN
   }
 
   // 目标引导目标坐标。
@@ -231,6 +293,7 @@ export class SensorController {
       this.gyroFwd = []
       this.gyroUp = []
       this.gyroSentFwd = []
+      this.gyroSentUp = []
       this.gyroLastDispatchMs = 0
       hilog.info(0x0000, 'StellariumArkUI', '[gyro-probe] displayRotation source=%{public}s value=%{public}s', source, rotation.toString())
     }
@@ -246,7 +309,9 @@ export class SensorController {
     this.gyroRawPrevMs = 0
     if (this.gyroRotationSubscribed && this.gyroRotationCallback !== undefined) {
       const cb = this.gyroRotationCallback
-      const nextInterval = enabled ? 8333333 : 16666667
+      // 非 AR 普通观星采用 30Hz 采样 + C++ 渲染线程逐帧球面插值，兼顾丝滑与功耗；
+      // AR 实景相机叠加才切到 120Hz 超低延迟。
+      const nextInterval = enabled ? 8333333 : 33333333
       try {
         this.sensorPort.unsubscribeRotationVector(cb)
         this.sensorPort.subscribeRotationVector(cb, nextInterval)
@@ -254,7 +319,7 @@ export class SensorController {
           enabled.toString(), nextInterval)
       } catch (_err) {
         try {
-          this.sensorPort.subscribeRotationVector(cb, 16666667)
+          this.sensorPort.subscribeRotationVector(cb, 33333333)
         } catch (_err2) {
         }
       }
@@ -318,6 +383,7 @@ export class SensorController {
     this.gyroFwd = []
     this.gyroUp = []
     this.gyroSentFwd = []
+    this.gyroSentUp = []
     this.gyroGravityDevice = []
     this.gyroMagneticDevice = []
     this.gyroFilteredGravityDevice = []
@@ -340,7 +406,8 @@ export class SensorController {
     const rotationSupported = this.sensorPort.probeSensor('rotation-vector') !== undefined
     const rotationCallback = this.gyroRotationCallback
     if (rotationSupported && rotationCallback !== undefined) {
-      const intervalNs = this.arLowLatencyMode ? 8333333 : 16666667
+      // 普通观星 30Hz 采样（33.3ms）+ 原生 C++ 渲染线程插值；AR 实景才开 120Hz（8.3ms）。
+      const intervalNs = this.arLowLatencyMode ? 8333333 : 33333333
       try {
         this.sensorPort.subscribeRotationVector(rotationCallback, intervalNs)
         this.gyroRotationSubscribed = true
@@ -349,10 +416,10 @@ export class SensorController {
       } catch (error) {
         if (this.arLowLatencyMode) {
           try {
-            this.sensorPort.subscribeRotationVector(rotationCallback, 16666667)
+            this.sensorPort.subscribeRotationVector(rotationCallback, 33333333)
             this.gyroRotationSubscribed = true
             this.gyroUsingRotationVector = true
-            hilog.info(0x0000, 'StellariumArkUI', '[gyro-probe] subscribed sensor=rotation-vector fallback intervalNs=16666667')
+            hilog.info(0x0000, 'StellariumArkUI', '[gyro-probe] subscribed sensor=rotation-vector fallback intervalNs=33333333')
           } catch (fallbackErr) {
             hilog.error(0x0000, 'StellariumArkUI', '[gyro-probe] subscribe failed sensor=rotation-vector error=%{public}s', JSON.stringify(fallbackErr))
           }
@@ -363,25 +430,9 @@ export class SensorController {
     }
 
     if (this.gyroRotationSubscribed) {
-      const gravityCallback = this.gyroGravityCallback
-      if (this.sensorPort.probeSensor('gravity') !== undefined && gravityCallback !== undefined) {
-        try {
-          this.sensorPort.subscribeGravity(gravityCallback, 16666667)
-          this.gyroGravitySubscribed = true
-          hilog.info(0x0000, 'StellariumArkUI', '[gyro-probe] subscribed sensor=gravity intervalNs=16666667')
-        } catch (error) {
-          hilog.warn(0x0000, 'StellariumArkUI', '[gyro-probe] subscribe failed sensor=gravity error=%{public}s', JSON.stringify(error))
-        }
-      }
-      const magneticCallback = this.gyroMagneticCallback
-      if (this.sensorPort.probeSensor('magnetic-field') !== undefined && magneticCallback !== undefined) {
-        try {
-          this.sensorPort.subscribeMagneticField(magneticCallback, 33333333)
-          this.gyroMagneticSubscribed = true
-          hilog.info(0x0000, 'StellariumArkUI', '[gyro-probe] subscribed sensor=magnetic-field intervalNs=33333333')
-        } catch (error) {
-          hilog.warn(0x0000, 'StellariumArkUI', '[gyro-probe] subscribe failed sensor=magnetic-field error=%{public}s', JSON.stringify(error))
-        }
+      // 重力与磁力计仅用于校准面板的磁北罗盘读数：仅在校准面板展开时按需订阅，平时纯观星零额外传感器唤醒。
+      if (this.auxCompassWanted || this.gyroStore.gyroCalibPanelOpen) {
+        this.subscribeCompassAuxiliarySensors()
       }
       hilog.info(0x0000, 'StellariumArkUI', '[gyro-probe] start mode=rotation-vector gravity=%{public}s magnetic=%{public}s',
         this.gyroGravitySubscribed.toString(), this.gyroMagneticSubscribed.toString())
@@ -429,23 +480,10 @@ export class SensorController {
       } catch (error) {
       }
     }
-    if (this.gyroGravitySubscribed && this.gyroGravityCallback !== undefined) {
-      try {
-        this.sensorPort.unsubscribeGravity(this.gyroGravityCallback)
-      } catch (error) {
-      }
-    }
-    if (this.gyroMagneticSubscribed && this.gyroMagneticCallback !== undefined) {
-      try {
-        this.sensorPort.unsubscribeMagneticField(this.gyroMagneticCallback)
-      } catch (error) {
-      }
-    }
+    this.unsubscribeCompassAuxiliarySensors()
     this.port.fire('cancelGyroViewTransition')
     this.gyroOrientationSubscribed = false
     this.gyroRotationSubscribed = false
-    this.gyroGravitySubscribed = false
-    this.gyroMagneticSubscribed = false
     this.gyroLastTimeMs = 0
     this.gyroCalibrated = false
     this.gyroFirstReading = true
@@ -883,7 +921,9 @@ export class SensorController {
       this.emitGyroPoseProbe('invalid-basis', forward, up)
       return
     }
-    this.updateGyroCompassReadout()
+    if (this.gyroGravitySubscribed && this.gyroMagneticSubscribed) {
+      this.updateGyroCompassReadout()
+    }
     if (this.gyroStore.gyroOffsetAz !== 0) {
       up = gyroRotateAboutVertical(up, this.gyroStore.gyroOffsetAz)
     }
@@ -954,9 +994,8 @@ export class SensorController {
     }
     this.emitGyroPoseProbe('sample', forward, up, rawAltAz[0], rawAltAz[1])
 
-    const minDispatchMs = this.arLowLatencyMode ? 8 : 16
+    const minDispatchMs = this.arLowLatencyMode ? 8 : 30
     if (now - this.gyroLastDispatchMs < minDispatchMs) { return }
-    this.gyroLastDispatchMs = now
 
     let dispatchFwd = this.gyroFwd
     let dispatchUp = this.gyroUp
@@ -979,14 +1018,26 @@ export class SensorController {
         ])
         dispatchUp = this.gyroOrthonormalizeUp(dispatchFwd, this.gyroUp)
       }
+    } else if (this.gyroSentFwd.length === 3 && this.gyroSentUp.length === 3) {
+      // 普通观星静止死区：视线变化 < ~0.04° 且滚转变化 < ~0.10° 时跳过跨桥派发，
+      // 允许 C++ 渲染泵在 450ms 后自动降回 30 FPS 节能帧率。
+      const fwdDot = gyroDot(this.gyroSentFwd, dispatchFwd)
+      const upDot = Math.abs(gyroDot(this.gyroSentUp, dispatchUp))
+      if (fwdDot >= 0.99999975 && upDot >= 0.9999985) {
+        return
+      }
     }
+    this.gyroLastDispatchMs = now
+    this.gyroSentFwd = [dispatchFwd[0], dispatchFwd[1], dispatchFwd[2]]
+    this.gyroSentUp = [dispatchUp[0], dispatchUp[1], dispatchUp[2]]
 
     const altAz = this.gyroVectorAltAz(dispatchFwd)
     this.gyroLastAz = altAz[0]
     this.gyroLastAlt = altAz[1]
     this.updateGyroTargetGuide()
+    const directFlag = this.arLowLatencyMode ? '|1' : ''
     this.port.fire('setGyroView', this.gyroLastAz.toFixed(3) + '|' + this.gyroLastAlt.toFixed(3) + '|'
-      + dispatchUp[0].toFixed(5) + '|' + dispatchUp[1].toFixed(5) + '|' + dispatchUp[2].toFixed(5))
+      + dispatchUp[0].toFixed(5) + '|' + dispatchUp[1].toFixed(5) + '|' + dispatchUp[2].toFixed(5) + directFlag)
     this.gyroEventCount += 1
     this.gyroDispatchCount += 1
     if (this.gyroEventCount % 20 === 0 && this.gyroStore.gyroscopeStatus !== I18n.t('m_gyro_working')) {

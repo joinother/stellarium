@@ -14,6 +14,15 @@ export struct GyroCalibPanel {
   onFlashHint: (text: string) => void = () => {}
   onCalibrate: () => void = () => {}
   onToggle: (enabled: boolean) => void = () => {}
+  onCompassNeeded: (active: boolean) => void = () => {}
+
+  aboutToAppear(): void {
+    this.onCompassNeeded(true)
+  }
+
+  aboutToDisappear(): void {
+    this.onCompassNeeded(false)
+  }
 
   onWillApplyTheme(theme: Theme): void {
     this.c = slotsFromTheme(theme)
@@ -103,10 +112,14 @@ export struct GyroCalibPanel {
           })
       }.width('100%').margin({ top: 4 })
 
-      // 状态信息
-      Row() {
+      // 状态信息 + 校准时按需显示的磁北罗盘读数
+      Row({ space: 8 }) {
         Text((this.store.gyroscopeStatus as string))
-          .fontSize(10).fontColor(this.c.tertiary)
+          .fontSize(10).fontColor(this.c.tertiary).layoutWeight(1)
+        if (this.store.gyroCompassText.length > 0 && this.store.gyroCompassText !== '罗盘 --') {
+          Text(this.store.gyroCompassText)
+            .fontSize(10).fontColor(this.c.accent)
+        }
       }.width('100%')
     }
     .width(280)

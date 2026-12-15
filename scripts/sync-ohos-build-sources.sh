@@ -119,6 +119,15 @@ echo "Synced:"
 # 1. ArkTS / TypeScript sources (harmonyos/ets-source/resources is handled separately).
 mirror_ets_sources
 
+# Clean checkouts without local NightWindow API credentials fall back to the
+# tracked empty stub so offline builds compile without touching tracked files.
+if [ ! -f "$MODULE_ROOT/ets/bridge/ohos/NightWindowSecret.local.ets" ] &&
+  [ -f "$MODULE_ROOT/ets/bridge/ohos/NightWindowSecret.example.ets" ]; then
+  cp "$MODULE_ROOT/ets/bridge/ohos/NightWindowSecret.example.ets" \
+    "$MODULE_ROOT/ets/bridge/ohos/NightWindowSecret.local.ets"
+  echo "  seeded NightWindowSecret.local.ets from example stub (online weather disabled)"
+fi
+
 # Apply build-time feature flags to the mirrored sources. The tracked source
 # value is authoritative unless the caller explicitly overrides it:
 # OHOS_METERED_MAP_APIS=0 produces a HAP that avoids the metered Map Kit server

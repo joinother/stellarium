@@ -24,7 +24,7 @@ inline QStringList names()
 		"getDSOCounts,getDateFormat,getDateTimeLocal,getDeepSkyImageStatus,getDeltaT,getDeltaTAlgorithmDescription,getNebulaTextureStatus,"
 		"getDistanceInfo,getDitheringMode,getDsoLabels,getEclipses,getEphemeris,getFOV,getFPS,getFieldOfView,"
 		"getFlagClearSky,getFlagGravityLabels,getGridFlags,getGyroGuidePosition,getHeliocentricEclipticPositions,"
-		"getIsDaylight,getLandscapeCount,getLandscapeInfo,getLandscapeList,getLandscapeAutoSelection,getEnvironmentAutoEnable,applyDeepSkyDefaults,applyLandscapeDefaults,applyEnvironmentDefaults,setEnvironmentAutoEnable,restoreSavedEarthLandscape,getScenery3dList,getLandscapeOpacity,getLightPollution,"
+		"getIsDaylight,getLandscapeCount,getLandscapeInfo,getLandscapeList,getLandscapeAutoSelection,getEnvironmentAutoEnable,applyDeepSkyDefaults,applyLandscapeDefaults,applyEnvironmentDefaults,setEnvironmentAutoEnable,restoreSavedEarthLandscape,getScenery3dList,getLandscapeOpacity,getLightPollution,getStargazingCondition,"
 		"getLimitMagnitude,getLoadedModuleNames,getLocationList,getLog,getLunarElongationCurve,getMemoryUsage,"
 		"getMeteorDiagnostics,getMeteorShowers,getMeteors,getMilkyWayFlags,getMilkyWayIntensity,getMoonPhases,getMountMode,getNebulaFlags,"
 		"getNightMode,getObjectCatalogCategories,getObjectInfo,getObjectPositions,getObjectSpokenText,getObservabilityCalendar,getObserverInfo,"
@@ -457,6 +457,10 @@ inline QJsonObject item(const QString& name)
 	{
 		value["description"] = QStringLiteral("在原生星图渲染帧中显示或隐藏极轴镜分划；payload 使用 active|水平翻转|垂直翻转");
 		value["examplePayload"] = "1|0|0";
+	}
+	else if (name == "getStargazingCondition")
+	{
+		value["description"] = QStringLiteral("读取当前离线观星条件快照（太阳/月亮高度、月面照度、当前光害 Bortle 等级与按城市库人口/距离离线估算的本地 Bortle）");
 	}
 	else if (name == "getCommandSchema") value["examplePayload"] = "getTimeInfo";
 	return value;

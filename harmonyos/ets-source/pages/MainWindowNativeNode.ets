@@ -106,6 +106,9 @@ import { BridgeClient } from '../bridge/BridgeClient'
 import { HostCommandPort } from '../bridge/ohos/HostCommandPort'
 import { HostMediaPort } from '../bridge/ohos/HostMediaPort'
 import { HostPlatformPort } from '../bridge/ohos/HostPlatformPort'
+import { HostViirsBortlePort } from '../bridge/ohos/ViirsBortlePort'
+import { HostNightWindowWeatherPort } from '../bridge/ohos/NightWindowWeatherPort'
+import { StargazingWeatherController } from '../capability/StargazingWeatherController'
 import { HostSensorPort } from '../bridge/ohos/HostSensorPort'
 import { HostObservingSharePort } from '../bridge/ohos/HostObservingSharePort'
 import { HostObservingImportPort } from '../bridge/ohos/HostObservingImportPort'
@@ -563,6 +566,9 @@ export struct WindowNativeNode {
   private hostCommandPort: HostCommandPort | null = null
   private hostMediaPort: HostMediaPort = new HostMediaPort()
   private hostPlatformPort: HostPlatformPort = new HostPlatformPort()
+  private hostViirsBortlePort: HostViirsBortlePort = new HostViirsBortlePort()
+  private hostNightWindowWeatherPort: HostNightWindowWeatherPort = new HostNightWindowWeatherPort()
+  private stargazingWeatherControllerImpl: StargazingWeatherController | null = null
   private hostSensorPort: HostSensorPort = new HostSensorPort()
   // 设备是否具备真实物理陀螺仪 + 姿态传感器（aboutToAppear 中一次性探测；用于紧凑/平板模式右上快捷区显隐陀螺仪按钮）。
   @State private gyroHardwareSupported: boolean = false
@@ -1346,6 +1352,17 @@ export struct WindowNativeNode {
       (): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext,
       (): boolean => this.isExpandedLayout
     )
+    this.hostViirsBortlePort.configure(
+      (): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext
+    )
+    void this.hostViirsBortlePort.init().then((ok: boolean) => {
+      if (ok && this.sessionToolStore.observerPlanet === 'Earth' &&
+        Number.isFinite(this.observerLatLive) && Number.isFinite(this.observerLonLive)) {
+        this.layerViewStore.viirsBortleFloat =
+          this.hostViirsBortlePort.bortleFloat(this.observerLatLive, this.observerLonLive)
+        this.stargazingWeatherCtl().recomputeFromCache()
+      }
+    })
     // 配置位置端口适配器（权限/定位/preferences NAPI 在此收口）。
     this.hostLocationPort.configure((): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext)
     this.hostLocationSharePort.configure((): common.UIAbilityContext => this.getUIContext().getHostContext() as common.UIAbilityContext)
@@ -3521,6 +3538,24 @@ export struct WindowNativeNode {
       this.locationShareControllerImpl.attach(this.hostLocationSharePort)
     }
     return this.locationShareControllerImpl
+  }
+
+  private stargazingWeatherCtl(): StargazingWeatherController {
+    if (this.stargazingWeatherControllerImpl === null) {
+      this.stargazingWeatherControllerImpl = new StargazingWeatherController(
+        this.hostNightWindowWeatherPort,
+        this.hostViirsBortlePort,
+        this.layerViewStore,
+        {
+          isOnlineAllowed: (): boolean => this.privacyNativeStartupAllowed && this.cachedPrivacyConsent,
+          isEarthObserver: (): boolean => this.sessionToolStore.observerPlanet === 'Earth',
+          onDebugLog: (msg: string): void => {
+            hilog.info(0x0000, 'StellariumArkUI', '%{public}s', msg)
+          }
+        }
+      )
+    }
+    return this.stargazingWeatherControllerImpl
   }
 
   private locationCtl(): LocationController {
@@ -7534,7 +7569,9 @@ export struct WindowNativeNode {
     const editableExtra = this.quickPanelStore.editable ? (8 + 28) : 0
     // 开启转动手机（陀螺仪）且非编辑态时，下方伸出 38vp 的「AR 实景相机」快捷标签（受 AR_FEATURE_ENABLED 门控）。
     const arTabExtra = (AR_FEATURE_ENABLED && this.gyroStore.gyroscopeVisualEnabled() && !this.quickPanelStore.editable) ? (10 + 38) : 0
-    const grid = slots + arTabExtra + candidates + editableExtra + this.getUIContext().px2vp(4)
+    // 地球观测态且非编辑态时，下方展示 42vp 的「今夜观星指数」轻提示条。
+    const stargazingStripExtra = (this.sessionToolStore.observerPlanet === 'Earth' && !this.quickPanelStore.editable) ? (10 + 42) : 0
+    const grid = slots + arTabExtra + stargazingStripExtra + candidates + editableExtra + this.getUIContext().px2vp(4)
     const header = this.timeStore.panelSubtitle(this.activePanel).length > 0 ? 56 : 44
     const damp = this.quickPanelStore.editable ? 0 : this.quickDampOffset
     if (this.isExpandedLayout) {
@@ -10485,6 +10522,24 @@ export struct WindowNativeNode {
     this.layerStore.meteors = result.meteors === true
     if (result.satHints !== undefined) this.satelliteStore.satHints = result.satHints === true
     if (result.bortleScale !== undefined) this.layerViewStore.bortleScale = Math.round(result.bortleScale as number)
+    if (result.sunAltitudeDeg !== undefined) this.layerViewStore.sunAltitudeDeg = result.sunAltitudeDeg as number
+    if (result.moonAltitudeDeg !== undefined) this.layerViewStore.moonAltitudeDeg = result.moonAltitudeDeg as number
+    if (result.moonIlluminationPct !== undefined) this.layerViewStore.moonIlluminationPct = result.moonIlluminationPct as number
+    if (result.estimatedBortle !== undefined) this.layerViewStore.estimatedBortle = Math.round(result.estimatedBortle as number)
+    if (typeof result.estimatedBortleCity === 'string') this.layerViewStore.estimatedBortleCity = result.estimatedBortleCity
+    const stateLat = typeof result.latitude === 'number' ? result.latitude : this.observerLatLive
+    const stateLon = typeof result.longitude === 'number' ? result.longitude : this.observerLonLive
+    const statePlanet = typeof result.planetName === 'string' ? result.planetName : this.sessionToolStore.observerPlanet
+    if (this.hostViirsBortlePort.isReady()) {
+      this.layerViewStore.viirsBortleFloat = (statePlanet === 'Earth' && Number.isFinite(stateLat) && Number.isFinite(stateLon))
+        ? this.hostViirsBortlePort.bortleFloat(stateLat, stateLon)
+        : -1
+    }
+    if (statePlanet === 'Earth' && Number.isFinite(stateLat) && Number.isFinite(stateLon)) {
+      void this.stargazingWeatherCtl().refreshForLocation(stateLat, stateLon, false)
+    } else if (this.stargazingWeatherControllerImpl !== null) {
+      this.stargazingWeatherControllerImpl.clearOnlineScore()
+    }
     if (result.milkyWayIntensity !== undefined) this.layerViewStore.milkyWayBright = Math.max(0, Math.min(6, Math.round((result.milkyWayIntensity as number) * 3)))
     if (result.luminanceAdaptation !== undefined) this.layerStore.luminanceAdaptation = result.luminanceAdaptation === true
     if (result.realisticStarVisibility !== undefined) this.layerStore.realisticStarVisibility = result.realisticStarVisibility === true
@@ -11365,6 +11420,7 @@ export struct WindowNativeNode {
                 onFlashHint: (text: string) => { this.flashHint(text) },
                 onCalibrate: () => { this.gyroCtl().calibrateGyroscope() },
                 onToggleGyroscope: (enabled: boolean) => { this.gyroCtl().requestGyroscopeToggle(enabled) },
+                onCompassNeeded: (active: boolean) => { this.gyroCtl().setAuxiliaryCompassActive(active) },
                 resolve: (key: string) => this.selectedDisplayValue(key),
                 nameOf: (name: string) => zhNameOf(name),
                 typeOf: (type: string) => zhType(type),
@@ -11501,6 +11557,7 @@ export struct WindowNativeNode {
                 onFlashHint: (text: string) => { this.flashHint(text) },
                 onCalibrate: () => { this.gyroCtl().calibrateGyroscope() },
                 onToggleGyroscope: (enabled: boolean) => { this.gyroCtl().requestGyroscopeToggle(enabled) },
+                onCompassNeeded: (active: boolean) => { this.gyroCtl().setAuxiliaryCompassActive(active) },
                 resolve: (key: string) => this.selectedDisplayValue(key),
                 nameOf: (name: string) => zhNameOf(name),
                 typeOf: (type: string) => zhType(type),
@@ -12026,6 +12083,8 @@ export struct WindowNativeNode {
           altitudeSource: this.locationPickerStore.locationSource,
           locationName: this.locationPickerStore.locationPickerName,
           locationPort: this.hostLocationPort,
+          viirsBortlePort: this.hostViirsBortlePort,
+          nightWindowWeatherPort: this.hostNightWindowWeatherPort,
           // Named surface sites for non-Earth bodies: show every offline place
           // as a labelled marker so it can be picked without the hierarchy tab.
           namedPlaces: this.sessionToolStore.observerPlanet === 'Earth'
@@ -12761,6 +12820,20 @@ export struct WindowNativeNode {
         onStarMagLimit: (value: number) => { this.layerCtl().applyStarMagLimit(value) },
         onMilkyWayBright: (value: number) => { this.layerCtl().applyMilkyWayBright(value) },
         onAtmosphere: (pressure: number, temperature: number, extinction: number) => { this.astroCalcCtl().applyAtmosphere(pressure, temperature, extinction) },
+        onOpenNightWindow: () => {
+          void this.hostPlatformPort.openNightWindow(
+            this.observerLatLive,
+            this.observerLonLive,
+            this.locationPickerStore.locationPickerName
+          ).then((ok: boolean) => {
+            if (!ok) {
+              this.flashHint('未检测到「今夜星」，可在应用市场安装后查看实时云量与 7 天窗口')
+            }
+          })
+        },
+        onRefreshOnlineScore: () => {
+          void this.stargazingWeatherCtl().refreshForLocation(this.observerLatLive, this.observerLonLive, true)
+        },
         onSetOrbitFlag: (setting: string, enabled: boolean) => { this.layerCtl().setOrbitDisplayFlag(setting, enabled) },
         onSetOrbitThickness: (value: number) => { this.layerCtl().setOrbitDisplayThickness(value) },
         onSetOrbitColorStyle: (index: number) => { this.layerCtl().setOrbitColorStyle(index) },
@@ -12822,7 +12895,10 @@ export struct WindowNativeNode {
       QuickPanel({
         store: this.quickPanelStore,
         nightModeStore: this.nightModeStore,
+        layerStore: this.layerStore,
+        layerViewStore: this.layerViewStore,
         values: this.quickActionValues(),
+        onEarth: this.sessionToolStore.observerPlanet === 'Earth',
         gyroActive: this.gyroStore.gyroscopeVisualEnabled(),
         arCameraActive: this.arStore.arCameraActive,
         arCameraStarting: this.arStore.arCameraStarting,
@@ -12831,6 +12907,12 @@ export struct WindowNativeNode {
         candidateScroller: this.quickCandidateScroller,
         onToggle: (id: string, value: boolean) => { this.quickToggle(id, value) },
         onToggleExpand: () => { this.commitQuickExpandState(!this.quickPanelStore.expanded) },
+        onMatchRealisticSky: (bortle: number, enableRealistic: boolean) => {
+          this.layerCtl().setSkyDisplaySetting('bortleScale', bortle)
+          this.layerCtl().setSkyDisplaySetting('realisticStarVisibility', enableRealistic)
+          this.flashHint(enableRealistic ? ('已按 Bortle ' + bortle.toString() + ' 匹配肉眼星等') : '已恢复全星表视野')
+        },
+        onOpenStargazingDetail: () => { this.viewTab = 0; this.openSubPanel('layers') },
         onToggleArCamera: () => {
           const willEnable = !this.arStore.arCameraActive
           void this.arCtl().toggleArCamera().then(() => {

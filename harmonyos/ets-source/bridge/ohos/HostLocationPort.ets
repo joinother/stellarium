@@ -58,6 +58,25 @@ export class HostLocationPort implements LocationPort {
     return 'denied'
   }
 
+  getLastLocation(): LocationFix | null {
+    try {
+      const last = geoLocationManager.getLastLocation()
+      if (!Number.isFinite(last.latitude) || !Number.isFinite(last.longitude)) return null
+      const altitude = Number.isFinite(last.altitude) ? last.altitude : 0
+      const timeStamp = Number.isFinite(last.timeStamp) ? last.timeStamp : 0
+      return {
+        latitude: last.latitude,
+        longitude: last.longitude,
+        altitude,
+        accuracy: last.accuracy,
+        altitudeAccuracy: last.altitudeAccuracy,
+        timeStamp
+      }
+    } catch (_err) {
+      return null
+    }
+  }
+
   async getCurrentLocation(): Promise<LocationFix> {
     // Use the single-fix accuracy priority rather than the old
     // DAILY_LIFE_SERVICE request: the low-power path may return a

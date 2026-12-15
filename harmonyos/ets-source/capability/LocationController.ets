@@ -77,6 +77,8 @@ export class LocationController {
   private foregroundWatchActive: boolean = false
   // 后台 GNSS 海拔精修序号：仅当快速定位无海拔时静默补一次，过时或用户改点后自动丢弃。
   private altitudeRefineRequestId: number = 0
+  // 上次室内/无卫星 GNSS 海拔精修失败的时间戳（5 分钟冷却，避免室内反复拉起 10s GNSS 耗电）。
+  private lastAltitudeRefineFailAt: number = 0
   // 本次 GPS 定位没有可用的垂直分量；commitLocation 用它替换“已同步”状态。
   private gpsAltitudeUnavailable: boolean = false
   // GPS 定位后异步反查的最小行政区名称，追加在 “GPS” 标签后；过期请求序号。
@@ -108,10 +110,14 @@ export class LocationController {
   private static readonly EARTH_ALTITUDE_MIN: number = -500
   private static readonly EARTH_ALTITUDE_MAX: number = 9000
   // 自动定位策略阈值（Plan 1/2/3）：位移 >= 3km 或海拔变化 >= 100m 才静默更新星图；
-  // 回前台冷却 10 分钟；前台低功耗监听 5km / 300s。
+  // 回前台冷却 10 分钟；系统最后已知位置缓存 30 分钟内免唤醒定位；室内水平精度 > 35m 或 5 分钟内失败过则跳过 GNSS 海拔精修；
+  // 前台低功耗监听 5km / 300s。
   private static readonly AUTO_UPDATE_MIN_DISTANCE_M: number = 3000
   private static readonly AUTO_UPDATE_MIN_ALTITUDE_DELTA_M: number = 100
   private static readonly AUTO_REFRESH_COOLDOWN_MS: number = 10 * 60 * 1000
+  private static readonly CACHED_LAST_LOCATION_MAX_AGE_MS: number = 30 * 60 * 1000
+  private static readonly INDOOR_ACCURACY_SKIP_GNSS_M: number = 35
+  private static readonly ALTITUDE_REFINE_FAIL_COOLDOWN_MS: number = 5 * 60 * 1000
   private static readonly WATCH_DISTANCE_INTERVAL_M: number = 5000
   private static readonly WATCH_TIME_INTERVAL_S: number = 300
 
@@ -236,10 +242,19 @@ export class LocationController {
       this.pickerStore.hierCountry = ''
       this.pickerStore.hierRegion = ''
       this.pickerStore.hierCity = ''
-      // 如果快速定位未返回有效 GNSS 海拔，静默在后台补一次高精度 GNSS 海拔精修（不阻塞 UI、不转圈）。
-      if (this.gpsAltitudeUnavailable && this.locationPort.getQuickCurrentLocation !== undefined) {
+      // 如果快速定位未返回有效 GNSS 海拔，仅在疑似室外（水平精度 <= 35m）且不在失败冷却期内时，
+      // 静默补一次高精度 GNSS 海拔精修；室内弱信号直接跳过，避免反复空跑 10s GNSS 射频耗电。
+      const likelyIndoor = current.accuracy !== undefined &&
+        current.accuracy > LocationController.INDOOR_ACCURACY_SKIP_GNSS_M
+      const inRefineCooldown = this.lastAltitudeRefineFailAt > 0 &&
+        (Date.now() - this.lastAltitudeRefineFailAt) < LocationController.ALTITUDE_REFINE_FAIL_COOLDOWN_MS
+      if (this.gpsAltitudeUnavailable && this.locationPort.getQuickCurrentLocation !== undefined &&
+        !likelyIndoor && !inRefineCooldown) {
         const refineId = ++this.altitudeRefineRequestId
         void this.refineGpsAltitudeInBackground(refineId)
+      } else if (this.gpsAltitudeUnavailable && likelyIndoor) {
+        hilog.info(0x0000, 'StellariumArkUI', '[gps] skip GNSS altitude refine indoors (acc=%{public}sm)',
+          Math.round(current.accuracy ?? 0).toString())
       }
     } catch (err) {
       const errMsg: string = err instanceof Error ? err.message : JSON.stringify(err)
@@ -257,7 +272,11 @@ export class LocationController {
       const accurate = await this.locationPort.getCurrentLocation()
       if (requestId !== this.altitudeRefineRequestId) return
       if (!this.isGpsAutoTrackEligible()) return
-      if (accurate.altitudeAccuracy === undefined || accurate.altitudeAccuracy <= 0 || !Number.isFinite(accurate.altitude)) return
+      if (accurate.altitudeAccuracy === undefined || accurate.altitudeAccuracy <= 0 || !Number.isFinite(accurate.altitude)) {
+        this.lastAltitudeRefineFailAt = Date.now()
+        return
+      }
+      this.lastAltitudeRefineFailAt = 0
       const dist = LocationController.distanceMeters(
         this.pickerStore.locationPickerLatitude, this.pickerStore.locationPickerLongitude,
         accurate.latitude, accurate.longitude)
@@ -267,7 +286,8 @@ export class LocationController {
         this.setLocation(I18n.t('m_current_location'), accurate.latitude, accurate.longitude, accurate.altitude, 'Earth', true, 'gps')
       }
     } catch (_err) {
-      // 室内无 GNSS 信号属正常现象，静默保留快速定位结果即可。
+      // 室内无 GNSS 信号属正常现象，记入冷却并静默保留快速定位结果。
+      this.lastAltitudeRefineFailAt = Date.now()
     }
   }
 
@@ -311,6 +331,19 @@ export class LocationController {
     this.silentAutoRefreshInProgress = true
     this.lastSilentRefreshAt = now
     try {
+      // 优先零功耗读取系统最近已知位置缓存：30 分钟内的新鲜缓存直接用于位移判定，省去一次定位唤醒。
+      const lastKnown = this.locationPort.getLastLocation !== undefined
+        ? this.locationPort.getLastLocation()
+        : null
+      if (lastKnown !== null && lastKnown.timeStamp !== undefined && lastKnown.timeStamp > 0) {
+        const ageMs = now - lastKnown.timeStamp
+        if (ageMs >= 0 && ageMs <= LocationController.CACHED_LAST_LOCATION_MAX_AGE_MS) {
+          if (this.isGpsAutoTrackEligible() && !this.sessionToolStore.observerPlanetPending) {
+            this.applyAutoTrackedFixIfMoved(lastKnown, reason + '-cached')
+          }
+          return
+        }
+      }
       const fix = this.locationPort.getQuickCurrentLocation !== undefined
         ? await this.locationPort.getQuickCurrentLocation()
         : await this.locationPort.getCurrentLocation()

@@ -828,6 +828,11 @@ export interface StellariumBridgeResponse {
   starMotionTrailAngleDeg?: number
   twinkleAmount?: number
   bortleScale?: number
+  sunAltitudeDeg?: number
+  moonAltitudeDeg?: number
+  moonIlluminationPct?: number
+  estimatedBortle?: number
+  estimatedBortleCity?: string
   meteorZhr?: number
   meteorZhrMax?: number
   meteorDrawSuppression?: string

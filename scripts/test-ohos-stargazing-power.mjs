@@ -1,0 +1,283 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, existsSync, statSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { dirname, resolve } from 'node:path'
+import { stripTypeScriptTypes } from 'node:module'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+
+async function loadTsModule(relPath) {
+  const src = readFileSync(resolve(root, relPath), 'utf8')
+  const js = stripTypeScriptTypes(src)
+  const url = 'data:text/javascript;base64,' + Buffer.from(js, 'utf8').toString('base64')
+  return await import(url)
+}
+
+const { computeStargazingIndex, bortleBaseNelm } = await loadTsModule(
+  'harmonyos/ets-source/common/derive/stargazingIndex.ets'
+)
+const { sampleViirsBortleFloat, sampleViirsBortleInt } = await loadTsModule(
+  'harmonyos/ets-source/common/derive/viirsBortle.ets'
+)
+const { nwScoreBestTonight, nwWindowFor, nwParseIsoOffsetMin } = await loadTsModule(
+  'harmonyos/ets-source/common/derive/nightWindowScore.ets'
+)
+
+test('stargazing index rates dark moonless night as excellent with high NELM', () => {
+  const s = computeStargazingIndex({
+    onEarth: true,
+    sunAltitudeDeg: -32,
+    moonAltitudeDeg: -20,
+    moonIlluminationPct: 10,
+    bortleScale: 2,
+    estimatedBortle: 2,
+    estimatedBortleCity: '',
+    realisticStarVisibility: false,
+    language: 'zh_CN'
+  })
+  assert.equal(s.available, true)
+  assert.equal(s.grade, 'excellent')
+  assert.ok(s.score >= 85, `expected score >= 85, got ${s.score}`)
+  assert.equal(s.nelm, bortleBaseNelm(2))
+  assert.equal(s.shouldSuggestRealisticMatch, false)
+})
+
+test('stargazing index flags urban light pollution and suggests matching realistic magnitude', () => {
+  const s = computeStargazingIndex({
+    onEarth: true,
+    sunAltitudeDeg: -28,
+    moonAltitudeDeg: -10,
+    moonIlluminationPct: 5,
+    bortleScale: 3,
+    estimatedBortle: 8,
+    estimatedBortleCity: '北京',
+    realisticStarVisibility: false,
+    language: 'zh_CN'
+  })
+  assert.equal(s.effectiveBortle, 8)
+  assert.equal(s.score, 22)
+  assert.equal(s.grade, 'poor')
+  assert.equal(s.shouldSuggestRealisticMatch, true)
+  assert.equal(s.mismatchWithEstimated, true)
+  assert.ok(s.nelm <= 4.1, `expected urban NELM <= 4.1, got ${s.nelm}`)
+})
+
+test('stargazing index penalizes full moon overhead and detects daylight/twilight', () => {
+  const fullMoon = computeStargazingIndex({
+    onEarth: true,
+    sunAltitudeDeg: -30,
+    moonAltitudeDeg: 65,
+    moonIlluminationPct: 98,
+    bortleScale: 3,
+    estimatedBortle: 3,
+    estimatedBortleCity: '',
+    realisticStarVisibility: true,
+    language: 'zh_CN'
+  })
+  assert.ok(fullMoon.nelm < bortleBaseNelm(3) - 0.8)
+  assert.match(fullMoon.moonStatusTag, /强月光/)
+
+  const daytime = computeStargazingIndex({
+    onEarth: true,
+    sunAltitudeDeg: 25,
+    moonAltitudeDeg: -10,
+    moonIlluminationPct: 50,
+    bortleScale: 4,
+    estimatedBortle: 4,
+    estimatedBortleCity: '',
+    realisticStarVisibility: false,
+    language: 'zh_CN'
+  })
+  assert.equal(daytime.grade, 'daylight')
+  assert.equal(daytime.shouldSuggestRealisticMatch, false)
+})
+
+test('stargazing index marks off-Earth locations as unavailable for urban light pollution', () => {
+  const mars = computeStargazingIndex({
+    onEarth: false,
+    sunAltitudeDeg: -40,
+    moonAltitudeDeg: 20,
+    moonIlluminationPct: 50,
+    bortleScale: 4,
+    estimatedBortle: 1,
+    estimatedBortleCity: '',
+    realisticStarVisibility: false,
+    language: 'zh_CN'
+  })
+  assert.equal(mars.available, false)
+  assert.equal(mars.shouldSuggestRealisticMatch, false)
+})
+
+test('gyro power optimizations keep 30Hz non-AR sampling, low-rate aux sensors, stillness deadzone, and native idle cadence', () => {
+  const sensorSrc = readFileSync(resolve(root, 'harmonyos/ets-source/capability/SensorController.ets'), 'utf8')
+  assert.match(sensorSrc, /arLowLatencyMode \? 8333333 : 33333333/)
+  assert.match(sensorSrc, /subscribeGravity\(gravityCallback, 100000000\)/)
+  assert.match(sensorSrc, /subscribeMagneticField\(magneticCallback, 150000000\)/)
+  assert.match(sensorSrc, /fwdDot >= 0\.99999975 && upDot >= 0\.9999985/)
+
+  const cppSrc = readFileSync(resolve(root, 'src/StelMainView.cpp'), 'utf8')
+  assert.match(cppSrc, /OHOS_GYRO_IDLE_HOLD_SECONDS/)
+  assert.match(cppSrc, /ohosUpdateGyroTransition\(double dt\)/)
+  assert.match(cppSrc, /commandName == "getStargazingCondition"/)
+})
+
+test('location power optimizations check getLastLocation cache and skip indoor GNSS altitude refine', () => {
+  const portSrc = readFileSync(resolve(root, 'harmonyos/ets-source/bridge/ohos/HostLocationPort.ets'), 'utf8')
+  assert.match(portSrc, /geoLocationManager\.getLastLocation\(\)/)
+
+  const ctlSrc = readFileSync(resolve(root, 'harmonyos/ets-source/capability/LocationController.ets'), 'utf8')
+  assert.match(ctlSrc, /CACHED_LAST_LOCATION_MAX_AGE_MS/)
+  assert.match(ctlSrc, /INDOOR_ACCURACY_SKIP_GNSS_M/)
+  assert.match(ctlSrc, /ALTITUDE_REFINE_FAIL_COOLDOWN_MS/)
+})
+
+test('VIIRS offline Bortle grid interpolates continuous 1.0-9.0 values and raster asset is bundled', () => {
+  const pngPath = resolve(root, 'harmonyos/resources/rawfile/bortle_global.png')
+  assert.equal(existsSync(pngPath), true, 'bortle_global.png must exist in harmonyos/resources/rawfile/')
+  assert.ok(statSync(pngPath).size > 100000, 'bortle_global.png should be the full global raster')
+
+  // 4x3 synthetic grid: top row 0 (Bortle 1), middle row 128 (~Bortle 5), bottom row 255 (Bortle 9)
+  const grid = {
+    width: 4,
+    height: 3,
+    data: new Uint8Array([
+      0, 0, 0, 0,
+      128, 128, 128, 128,
+      255, 255, 255, 255
+    ])
+  }
+  assert.equal(sampleViirsBortleFloat(grid, 89.9, 0), 1.0)
+  assert.equal(sampleViirsBortleInt(grid, 0, 0), 5)
+  assert.equal(sampleViirsBortleFloat(grid, -89.9, 0), 9.0)
+  assert.equal(sampleViirsBortleFloat(null, 39.9, 116.4), -1)
+
+  const summary = computeStargazingIndex({
+    onEarth: true,
+    sunAltitudeDeg: -30,
+    moonAltitudeDeg: -10,
+    moonIlluminationPct: 0,
+    bortleScale: 3,
+    estimatedBortle: 4,
+    estimatedBortleCity: '北京',
+    viirsBortleFloat: 8.2,
+    realisticStarVisibility: false,
+    language: 'zh_CN'
+  })
+  assert.equal(summary.estimatedBortleSource, 'viirs')
+  assert.equal(summary.estimatedBortle, 8)
+  assert.equal(summary.estimatedBortleFloat, 8.2)
+  // Matches NightWindow skyScore: round((10 - 8.2) / 9 * 100) = 20
+  assert.equal(summary.score, 20)
+  assert.equal(summary.grade, 'poor')
+  assert.equal(summary.shouldSuggestRealisticMatch, true)
+})
+
+test('auxiliary gravity and magnetic sensors are strictly on-demand for calibration panel', () => {
+  const sensorSrc = readFileSync(resolve(root, 'harmonyos/ets-source/capability/SensorController.ets'), 'utf8')
+  assert.match(sensorSrc, /setAuxiliaryCompassActive\(active: boolean\): void/)
+  assert.match(sensorSrc, /if \(this\.auxCompassWanted \|\| this\.gyroStore\.gyroCalibPanelOpen\)/)
+  assert.match(sensorSrc, /if \(this\.gyroGravitySubscribed && this\.gyroMagneticSubscribed\)/)
+
+  const calibSrc = readFileSync(resolve(root, 'harmonyos/ets-source/panels/sensors/GyroCalibPanel.ets'), 'utf8')
+  assert.match(calibSrc, /this\.onCompassNeeded\(true\)/)
+  assert.match(calibSrc, /this\.onCompassNeeded\(false\)/)
+})
+
+test('Option A NightWindow cross-app handoff uses local startAbility without network access', () => {
+  const portSrc = readFileSync(resolve(root, 'harmonyos/ets-source/bridge/ohos/HostPlatformPort.ets'), 'utf8')
+  assert.match(portSrc, /bundleName: 'com\.skyinstrument\.nightwindow'/)
+  assert.match(portSrc, /abilityName: 'EntryAbility'/)
+  assert.match(portSrc, /source: 'skyinstrument'/)
+})
+
+test('nightWindowScore matches NightWindow online formula for clear dark sky vs overcast urban sky', () => {
+  assert.equal(nwParseIsoOffsetMin('2026-12-16T20:00+08:00'), 480)
+  assert.equal(nwParseIsoOffsetMin('2026-12-16T20:00Z'), 0)
+
+  const makeDay = (cloud, precip = 0, aqi = 30) => {
+    const hourly = []
+    for (let i = 0; i < 24; i++) {
+      hourly.push({
+        time: i,
+        cloud,
+        cloudLow: cloud,
+        cloudMid: 0,
+        cloudHigh: 0,
+        humidity: 45,
+        temp: 12,
+        dewPoint: 2,
+        windSpeed: 3,
+        windDir: 90,
+        precip,
+        pressure: 1015
+      })
+    }
+    return {
+      date: '2026-12-16',
+      hourly,
+      tzOffsetMin: 480,
+      transp: 0.9,
+      seeing: 1.4,
+      aod: 0.1,
+      aqi,
+      pm25: 15,
+      airCat: '优'
+    }
+  }
+
+  // Dark clear winter night in western Sichuan (Bortle 2, 0% cloud)
+  const darkClear = nwScoreBestTonight(makeDay(0), 30.5, 100.5, 2)
+  assert.ok(darkClear.weather >= 85, `expected clear weather >= 85, got ${darkClear.weather}`)
+  assert.ok(darkClear.sky >= 75, `expected B2 sky >= 75, got ${darkClear.sky}`)
+  assert.equal(darkClear.total, Math.round(darkClear.weather * darkClear.sky / 100))
+  assert.ok(darkClear.windowText.includes('—') || darkClear.windowText.includes('-'), `expected non-empty best window, got ${darkClear.windowText}`)
+  assert.ok(darkClear.targetNameZh.length > 0)
+
+  // Overcast Chengdu urban night (Bortle 9, 95% cloud): mirrors NightWindow low score (~4)
+  const urbanOvercast = nwScoreBestTonight(makeDay(95, 0, 90), 30.57, 104.07, 9)
+  assert.equal(urbanOvercast.total, Math.round(urbanOvercast.weather * urbanOvercast.sky / 100))
+  assert.ok(urbanOvercast.total <= 12, `expected overcast B9 total <= 12, got ${urbanOvercast.total}`)
+  assert.ok(urbanOvercast.cloudPct >= 85 && urbanOvercast.cloudPct <= 95, `expected high cloudPct, got ${urbanOvercast.cloudPct}`)
+
+  // Heavy rain forces weather = 0 and total = 0
+  const rain = nwScoreBestTonight(makeDay(100, 3.0), 30.57, 104.07, 4)
+  assert.equal(rain.weather, 0)
+  assert.equal(rain.total, 0)
+
+  const win = nwWindowFor(makeDay(0), 30.57, 104.07, { nameZh: '猎户座 M42', nameEn: 'Orion M42', ra: 5.588, dec: -5.39, kind: 'deep' }, [2026, 12, 16])
+  assert.ok(win !== null && win.start >= 5 && win.end > win.start && win.text.length > 0)
+})
+
+test('online weather controller and full-screen map heatmap enforce privacy gates, atomic swap, and resource cleanup', () => {
+  const ctlSrc = readFileSync(resolve(root, 'harmonyos/ets-source/capability/StargazingWeatherController.ets'), 'utf8')
+  assert.match(ctlSrc, /isOnlineAllowed\(\)/)
+  assert.match(ctlSrc, /isEarthObserver\(\)/)
+  assert.match(ctlSrc, /recomputeFromCache\(\)/)
+  assert.match(ctlSrc, /nwScoreBestTonight\(day, lat, lon, bortle\)/)
+
+  const mapSrc = readFileSync(resolve(root, 'harmonyos/ets-source/panels/location/LocationFullScreenMap.ets'), 'utf8')
+  assert.match(mapSrc, /commitHeatmapOverlays/)
+  assert.match(mapSrc, /ctrl\.addImageOverlay\(sp\)/)
+  assert.match(mapSrc, /pm\.release\(\)/)
+  assert.match(mapSrc, /zIndex: 5/)
+  assert.match(mapSrc, /clickable: false/)
+  assert.match(mapSrc, /toggleStargazingHeatmap/)
+  assert.match(mapSrc, /观星图/)
+
+  const invSrc = readFileSync(resolve(root, 'docs/harmonyos/NETWORK-INVENTORY.md'), 'utf8')
+  assert.match(invSrc, /https:\/\/skyinstrument\.cn\/nw\/v1\/wx/)
+  assert.match(invSrc, /https:\/\/skyinstrument\.cn\/nw\/v1\/grid/)
+
+  const wxPortSrc = readFileSync(resolve(root, 'harmonyos/ets-source/bridge/ohos/NightWindowWeatherPort.ets'), 'utf8')
+  assert.match(wxPortSrc, /const NW_APP_ID: string = 'skyinstrument'/)
+  assert.match(wxPortSrc, /headers\['X-NW-App'\] = NW_APP_ID/)
+})
+
+test('cross-repo score parity with NightWindow Score.ets + Astro.ets stays at zero drift', () => {
+  const parityScript = resolve(root, 'scripts/check-ohos-nightwindow-score-parity.mjs')
+  assert.equal(existsSync(parityScript), true)
+  const out = execFileSync(process.execPath, [parityScript], { encoding: 'utf8' })
+  assert.match(out, /^(OK: NightWindow <-> Sky Instrument score parity verified|SKIP: NightWindow sibling repo not found)/m)
+})

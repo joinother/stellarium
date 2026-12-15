@@ -115,6 +115,7 @@ export struct ExpandedShell {
   onFlashHint: (text: string) => void = () => {}
   onCalibrate: () => void = () => {}
   onToggleGyroscope: (enabled: boolean) => void = () => {}
+  onCompassNeeded: (active: boolean) => void = () => {}
   resolve: (key: string) => string = () => ''
   nameOf: (name: string) => string = () => ''
   typeOf: (type: string) => string = () => ''
@@ -222,7 +223,7 @@ export struct ExpandedShell {
       }
       // 陀螺仪校准面板（开启陀螺仪时显示在侧栏右侧）
       if (this.gyroStore.gyroscopeEnabled && this.gyroStore.gyroCalibPanelOpen) {
-        Stack() { GyroCalibPanel({ store: this.gyroStore, onFlashHint: (text: string) => { this.onFlashHint(text) }, onCalibrate: () => { this.onCalibrate() }, onToggle: (enabled: boolean) => { this.onToggleGyroscope(enabled) } }) }
+        Stack() { GyroCalibPanel({ store: this.gyroStore, onFlashHint: (text: string) => { this.onFlashHint(text) }, onCalibrate: () => { this.onCalibrate() }, onToggle: (enabled: boolean) => { this.onToggleGyroscope(enabled) }, onCompassNeeded: (active: boolean) => { this.onCompassNeeded(active) } }) }
           .position({ x: this.gyroPanelLeft, y: this.gyroPanelTop })
           .hitTestBehavior(HitTestMode.Block)
           .zIndex(60)

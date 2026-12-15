@@ -220,10 +220,13 @@ static bool s_ohosZeroCopyActive = false;
 static bool s_ohosZeroCopySupported = true;
 static std::atomic<bool> s_ohosApplicationForeground{true};
 static std::atomic<bool> s_ohosScriptRenderHeartbeat{false};
-// Device-pose tracking remains interactive even without touch events. Keeping
-// this flag beside the render scheduler prevents the pump from dropping back
-// to the 30 FPS idle cadence while the user is physically turning the device.
+// Device-pose tracking remains interactive while the device is moving, then
+// relaxes back to the 30 FPS idle cadence once the hand settles so holding the
+// phone steady does not pin the GPU/CPU at 120 FPS.
 static std::atomic<bool> s_gyroViewActive{false};
+static std::atomic<double> s_gyroLastMotionSec{0.0};
+static std::atomic<bool> s_gyroInterpolatingActive{false};
+constexpr double OHOS_GYRO_IDLE_HOLD_SECONDS = 0.45;
 static std::atomic<quint64> s_ohosSkippedGraphicsPaints{0};
 
 constexpr int OHOS_FPS_WINDOW_FRAMES = 120;
@@ -607,6 +610,12 @@ static double s_ohosSelectedAnchorHoldUntilSec = 0.0;
 static QSet<int> s_ohosKeyboardPanKeys;
 static Vec3d s_gyroPreviousUp(0., 0., 1.);
 static bool s_gyroHasPreviousUp = false;
+static Vec3d s_gyroCurrentAim(1., 0., 0.);
+static Vec3d s_gyroTargetAim(1., 0., 0.);
+static Vec3d s_gyroCurrentUp(0., 0., 1.);
+static Vec3d s_gyroTargetUp(0., 0., 1.);
+static bool s_gyroPoseSeeded = false;
+static bool s_gyroLowLatencyDirect = false;
 
 QString cleanSkyCultureInlineMarkup(QString text)
 {
@@ -861,7 +870,10 @@ int currentOhosRenderIntervalMs()
 {
 	if (!StelApp::isInitialized())
 		return OHOS_IDLE_RENDER_INTERVAL_MS;
-	if (!s_gyroViewActive.load() && !ohosHasActiveGestureMotion() && !StelMainView::getInstance().needsMaxFPS())
+	const bool gyroNeedsHighFps = s_gyroViewActive.load() &&
+		(s_gyroInterpolatingActive.load() ||
+		 (StelApp::getTotalRunTime() - s_gyroLastMotionSec.load()) < OHOS_GYRO_IDLE_HOLD_SECONDS);
+	if (!gyroNeedsHighFps && !ohosHasActiveGestureMotion() && !StelMainView::getInstance().needsMaxFPS())
 		return OHOS_IDLE_RENDER_INTERVAL_MS;
 	return s_ohosZeroCopyActive
 		? OHOS_ZERO_COPY_INTERACTIVE_RENDER_INTERVAL_MS
@@ -3492,28 +3504,70 @@ static void ohosUpdatePointTracking()
 	mvmgr->setViewDirectionJ2000(next);
 }
 
-static void ohosUpdateGyroTransition()
+static void ohosUpdateGyroTransition(double dt)
 {
-	if (!s_gyroTransitionActive)
-		return;
 	StelApp* app = &StelApp::getInstance();
 	if (!app || !app->isInitialized())
 		return;
 	StelCore* core = app->getCore();
 	StelMovementMgr* mvmgr = core ? core->getMovementMgr() : nullptr;
-	if (!mvmgr)
+	if (!core || !mvmgr)
 		return;
-	const double elapsed = StelApp::getTotalRunTime() - s_gyroTransitionStartSec;
-	const double progress = qBound(0.0, elapsed / OHOS_GYRO_HANDOFF_SECONDS, 1.0);
-	const double eased = progress * progress * (3.0 - 2.0 * progress);
-	Vec3d next = s_gyroTransitionStartJ2000 * (1.0 - eased) + s_gyroTransitionTargetJ2000 * eased;
-	if (next.normSquared() > 1e-9)
+	if (s_gyroTransitionActive)
 	{
-		next.normalize();
-		mvmgr->setViewDirectionJ2000(next);
+		s_gyroLastMotionSec.store(StelApp::getTotalRunTime());
+		const double elapsed = StelApp::getTotalRunTime() - s_gyroTransitionStartSec;
+		const double progress = qBound(0.0, elapsed / OHOS_GYRO_HANDOFF_SECONDS, 1.0);
+		const double eased = progress * progress * (3.0 - 2.0 * progress);
+		Vec3d next = s_gyroTransitionStartJ2000 * (1.0 - eased) + s_gyroTransitionTargetJ2000 * eased;
+		if (next.normSquared() > 1e-9)
+		{
+			next.normalize();
+			mvmgr->setViewDirectionJ2000(next);
+		}
+		if (progress >= 1.0)
+		{
+			s_gyroTransitionActive = false;
+			s_gyroPoseSeeded = false;
+		}
+		return;
 	}
-	if (progress >= 1.0)
-		s_gyroTransitionActive = false;
+	if (!s_gyroViewActive.load() || !s_gyroInterpolatingActive.load() || !s_gyroPoseSeeded)
+		return;
+	const double aimDot = qBound(-1.0, s_gyroCurrentAim.dot(s_gyroTargetAim), 1.0);
+	const double upDot = qBound(-1.0, s_gyroCurrentUp.dot(s_gyroTargetUp), 1.0);
+	// ~0.016 deg aim / ~0.05 deg roll convergence -> snap and allow idle cadence.
+	if (s_gyroLowLatencyDirect || (aimDot >= 0.99999996 && upDot >= 0.9999996))
+	{
+		s_gyroCurrentAim = s_gyroTargetAim;
+		s_gyroCurrentUp = s_gyroTargetUp;
+		s_gyroInterpolatingActive.store(false);
+	}
+	else
+	{
+		const double clampedDt = qBound(0.001, dt, 0.1);
+		constexpr double tauSec = 0.032;
+		const double alpha = 1.0 - std::exp(-clampedDt / tauSec);
+		Vec3d nextAim = s_gyroCurrentAim * (1.0 - alpha) + s_gyroTargetAim * alpha;
+		if (nextAim.normSquared() > 1e-9)
+			nextAim.normalize();
+		else
+			nextAim = s_gyroTargetAim;
+		Vec3d targetUp = s_gyroTargetUp;
+		if (s_gyroCurrentUp.dot(targetUp) < 0.0)
+			targetUp *= -1.0;
+		Vec3d nextUp = s_gyroCurrentUp * (1.0 - alpha) + targetUp * alpha;
+		nextUp -= nextAim * nextUp.dot(nextAim);
+		if (nextUp.normSquared() > 1e-8)
+			nextUp.normalize();
+		else
+			nextUp = s_gyroTargetUp;
+		s_gyroCurrentAim = nextAim;
+		s_gyroCurrentUp = nextUp;
+	}
+	const Vec3d nextJ2000 = core->altAzToJ2000(s_gyroCurrentAim, StelCore::RefractionOff);
+	mvmgr->setViewUpVector(s_gyroCurrentUp);
+	mvmgr->setViewDirectionJ2000(nextJ2000);
 }
 
 static void ohosInvalidateSelectedScreenProjection()
@@ -5500,6 +5554,119 @@ QJsonObject timeSettingsJson()
 	return result;
 }
 
+static int estimateOhosBortleFromNearbyCities(const StelLocation& location, QString* outCityName = nullptr)
+{
+	if (outCityName)
+		outCityName->clear();
+	if (location.planetName != QLatin1String("Earth"))
+		return 1;
+
+	auto cityInfluenceBortle = [](const StelLocation& cand, double distKm) -> int {
+		int baseBortle = 0;
+		if (cand.lightPollutionLuminance.isValid() && cand.lightPollutionLuminance.toDouble() > 0.0)
+			baseBortle = qBound(1, StelCore::luminanceToBortleScaleIndex(cand.lightPollutionLuminance.toFloat()), 9);
+		const int popK = qMax(0, cand.population);
+		int popBortle = 2;
+		if (popK >= 5000) popBortle = 9;
+		else if (popK >= 1000) popBortle = 8;
+		else if (popK >= 250) popBortle = 7;
+		else if (popK >= 50) popBortle = 6;
+		else if (popK >= 10) popBortle = 5;
+		else if (popK > 0) popBortle = 4;
+		else popBortle = 3;
+		const int peak = qMax(baseBortle, popBortle);
+		// Distance decay: bright urban sky domes remain noticeable 20-40 km out.
+		int decay = 0;
+		if (distKm > 32.0) decay = 3;
+		else if (distKm > 20.0) decay = 2;
+		else if (distKm > 10.0) decay = 1;
+		return qBound(2, peak - decay, 9);
+	};
+
+	int bestBortle = 2;
+	QString bestCity;
+	double bestDistKm = 1e9;
+	if (location.lightPollutionLuminance.isValid() && location.lightPollutionLuminance.toDouble() > 0.0)
+	{
+		bestBortle = qBound(1, StelCore::luminanceToBortleScaleIndex(location.lightPollutionLuminance.toFloat()), 9);
+		bestCity = location.name;
+		bestDistKm = 0.0;
+	}
+	else if (location.population > 0)
+	{
+		bestBortle = cityInfluenceBortle(location, 0.0);
+		bestCity = location.name;
+		bestDistKm = 0.0;
+	}
+
+	StelLocationMgr& locationMgr = StelApp::getInstance().getLocationMgr();
+	const LocationMap nearby = locationMgr.pickLocationsNearby(
+		QStringLiteral("Earth"), location.getLongitude(true), location.getLatitude(true), 0.40f);
+	for (const StelLocation& cand : nearby)
+	{
+		const double distKm = StelLocation::distanceDegrees(
+			location.getLongitude(true), location.getLatitude(true),
+			cand.getLongitude(true), cand.getLatitude(true)) * 111.32;
+		if (distKm > 45.0)
+			continue;
+		const int b = cityInfluenceBortle(cand, distKm);
+		if (b > bestBortle || (b == bestBortle && distKm < bestDistKm))
+		{
+			bestBortle = b;
+			bestCity = cand.name;
+			bestDistKm = distKm;
+		}
+	}
+	if (outCityName)
+		*outCityName = bestCity;
+	return qBound(1, bestBortle, 9);
+}
+
+static QJsonObject buildOhosStargazingCondition(StelCore* core)
+{
+	QJsonObject cond;
+	if (!core)
+		return cond;
+	const StelLocation& location = core->getCurrentLocation();
+	const bool onEarth = (location.planetName == QLatin1String("Earth"));
+	cond["onEarth"] = onEarth;
+	QString sourceCity;
+	const int estBortle = estimateOhosBortleFromNearbyCities(location, &sourceCity);
+	cond["estimatedBortle"] = estBortle;
+	cond["estimatedBortleCity"] = sourceCity;
+
+	if (StelSkyDrawer* drawer = core->getSkyDrawer())
+	{
+		cond["bortleScale"] = StelCore::luminanceToBortleScaleIndex(
+			static_cast<float>(drawer->getLightPollutionLuminance()));
+		cond["realisticStarVisibility"] = drawer->getFlagRealisticStarVisibility();
+	}
+
+	double sunAltDeg = -90.0;
+	double moonAltDeg = -90.0;
+	double moonIllumPct = 0.0;
+	if (SolarSystem* ssys = GETSTELMODULE(SolarSystem))
+	{
+		if (const PlanetP sun = ssys->getSun())
+		{
+			Vec3d altAz = core->j2000ToAltAz(sun->getJ2000EquatorialPos(core), StelCore::RefractionAuto);
+			altAz.normalize();
+			sunAltDeg = std::asin(qBound(-1.0, altAz[2], 1.0)) * 180.0 / M_PI;
+		}
+		if (const PlanetP moon = ssys->getMoon())
+		{
+			Vec3d altAz = core->j2000ToAltAz(moon->getJ2000EquatorialPos(core), StelCore::RefractionAuto);
+			altAz.normalize();
+			moonAltDeg = std::asin(qBound(-1.0, altAz[2], 1.0)) * 180.0 / M_PI;
+			moonIllumPct = qBound(0.0, static_cast<double>(moon->getPhase(core->getObserverHeliocentricEclipticPos())) * 100.0, 100.0);
+		}
+	}
+	cond["sunAltitudeDeg"] = std::round(sunAltDeg * 10.0) / 10.0;
+	cond["moonAltitudeDeg"] = std::round(moonAltDeg * 10.0) / 10.0;
+	cond["moonIlluminationPct"] = std::round(moonIllumPct);
+	return cond;
+}
+
 QJsonObject currentStateJson()
 {
 	QJsonObject result;
@@ -5560,6 +5727,12 @@ QJsonObject currentStateJson()
 			result["toneDisplayGamma"] = static_cast<double>(tone->getDisplayGamma());
 			result["toneUseTmGamma"] = tone->getFlagUseTmGamma();
 		}
+		const QJsonObject sg = buildOhosStargazingCondition(core);
+		result["sunAltitudeDeg"] = sg.value(QStringLiteral("sunAltitudeDeg"));
+		result["moonAltitudeDeg"] = sg.value(QStringLiteral("moonAltitudeDeg"));
+		result["moonIlluminationPct"] = sg.value(QStringLiteral("moonIlluminationPct"));
+		result["estimatedBortle"] = sg.value(QStringLiteral("estimatedBortle"));
+		result["estimatedBortleCity"] = sg.value(QStringLiteral("estimatedBortleCity"));
 	}
 	if (SolarSystem* ssystem = GETSTELMODULE(SolarSystem))
 	{
@@ -16748,6 +16921,12 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			return result;
 		}
 
+		if (commandName == "getStargazingCondition")
+		{
+			QJsonObject cond = buildOhosStargazingCondition(StelApp::getInstance().getCore());
+			cond["ok"] = true;
+			return cond;
+		}
 		// getLightPollution / setLightPollution — sky brightness / light pollution
 		if (commandName == "getLightPollution")
 		{
@@ -17335,6 +17514,9 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				core->getMovementMgr()->cancelAutoMove();
 			s_gyroViewActive = true;
 			s_gyroHasPreviousUp = false;
+			s_gyroPoseSeeded = false;
+			s_gyroInterpolatingActive.store(true);
+			s_gyroLastMotionSec.store(StelApp::getTotalRunTime());
 			result["ok"] = true;
 			return result;
 		}
@@ -17349,6 +17531,9 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			s_gyroTransitionActive = false;
 			s_gyroViewActive = false;
 			s_gyroHasPreviousUp = false;
+			s_gyroPoseSeeded = false;
+			s_gyroLowLatencyDirect = false;
+			s_gyroInterpolatingActive.store(false);
 			s_ohosPinchRollHeld = false;
 			// Exiting gyro leaves the mount up-vector tilted at the device's last roll angle.
 			// Arm smooth horizon leveling so the sky glides back to horizontal automatically.
@@ -17482,11 +17667,35 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				up *= -1.;
 			s_gyroPreviousUp = up;
 			s_gyroHasPreviousUp = true;
+			const bool lowLatencyDirect = (parts.size() >= 6 && parts[5].trimmed() == QLatin1String("1"));
+			s_gyroLowLatencyDirect = lowLatencyDirect;
 
-			// Order matters: setViewDirectionJ2000() re-reads the *current* up
-			// vector when it calls core->lookAtJ2000().
-			mvmgr->setViewUpVector(up); // mount frame == alt-az here
-			mvmgr->setViewDirectionJ2000(targetJ2000);
+			// Only refresh high-FPS motion hold when orientation actually moved beyond
+			// micro-jitter (> ~0.04 deg aim or > ~0.10 deg roll) or in AR direct mode.
+			const bool poseMoved = !s_gyroPoseSeeded
+				|| lowLatencyDirect
+				|| aim.dot(s_gyroTargetAim) < 0.99999975
+				|| up.dot(s_gyroTargetUp) < 0.9999985;
+			if (poseMoved)
+				s_gyroLastMotionSec.store(StelApp::getTotalRunTime());
+
+			s_gyroTargetAim = aim;
+			s_gyroTargetUp = up;
+			if (lowLatencyDirect || !s_gyroPoseSeeded)
+			{
+				s_gyroCurrentAim = aim;
+				s_gyroCurrentUp = up;
+				s_gyroPoseSeeded = true;
+				s_gyroInterpolatingActive.store(false);
+				// Order matters: setViewDirectionJ2000() re-reads the *current* up
+				// vector when it calls core->lookAtJ2000().
+				mvmgr->setViewUpVector(up); // mount frame == alt-az here
+				mvmgr->setViewDirectionJ2000(targetJ2000);
+			}
+			else if (poseMoved)
+			{
+				s_gyroInterpolatingActive.store(true);
+			}
 			result["ok"] = true;
 			return result;
 		}
@@ -28679,7 +28888,7 @@ void main()
 	else
 	{
 		ohosUpdatePointTracking();
-		ohosUpdateGyroTransition();
+		ohosUpdateGyroTransition(dt);
 		ohosUpdatePanInertia(dt);
 		ohosUpdateHorizonLeveling(dt);
 		if (s_ohosCaptureSelectedAnchorAfterPan)

@@ -1,5 +1,17 @@
 # HarmonyOS 联网功能台账
 
+## 2026-12-16 在线观星指数与全屏地图观星热力图（同源「今夜星」天气代理）
+
+- **服务端点：**
+  - `GET https://skyinstrument.cn/nw/v1/wx?lat=<lat>&lon=<lon>&air=1`：单点 24 小时云量/湿度/露点/风速/降水与空气质量，用于按「今夜星」完全一致公式（`天气分 × 暗空分 ÷ 100`）计算今夜观星总分、最佳窗口与推荐目标。
+  - `GET https://skyinstrument.cn/nw/v1/grid?lat=<lat>&lon=<lon>&span=<km>&n=4`：全屏地球地图区域 4×4 气象网格，叠合端侧离线 NASA VIIRS 3km 光污染栅格生成 Web Mercator 观星指数连续热力图。
+- **触发方式与频率：**
+  - 单点 `/v1/wx`：仅在隐私同意、地球观测且当前坐标移动 ≥ ~9 km 或距上次查询 ≥ 10 分钟（或用户手动点击「刷新」）时发起；服务端按 0.5° 格点共享 30 分钟缓存，客户端额外 10 分钟去重缓存。
+  - 区域 `/v1/grid`：仅在用户打开全屏地球地图、开启「观星图」且处于区域缩放尺度（`zoom > 4.3`）、视口移出 +35% 已缓存网格且防抖 450 ms 后发起；全球尺度（`zoom <= 4.3`）完全离线绘制双半球 VIIRS 暗夜图，零网络请求。
+- **鉴权与外发字段：** 仅发送观测点/地图中心经纬度（小数点后 3 位）、跨度/格点数及分应用双向签名头（`X-NW-App: skyinstrument`、`X-NW-Ts`、`X-NW-Nonce`、`X-NW-Req-Sig` 独立 HMAC-SHA256，响应验签 `X-NW-Res-Ts`/`X-NW-Res-Sig` ECDSA P-256）；不发送 SN、UDID、账号、Push token 或设备标识。星象仪使用与「今夜星」隔离的独立客户端密钥、独立 IP 限流桶（60 次/小时）与优先保今夜星配额策略（上游配额达 60% 先降级星象仪 `/v1/grid`、达 85% 仅返缓存，且仅允许访问 `/v1/wx` 与 `/v1/grid`）。本地签名密钥置于 `.gitignore` 忽略的 `NightWindowSecret.local.ets`，公开仓库仅保留空模板 `NightWindowSecret.example.ets`。
+- **门禁与离线回退：** 严格受 `privacyNativeStartupAllowed && cachedPrivacyConsent`（以及全屏地图 `mapAllowed && !localGlobe`）与地球观测门禁约束；连接超时 8 秒、读取超时 12 秒。离线、无凭证、未同意隐私、签名不通过或非地球观测时，卡片自动回落 NASA VIIRS 离线暗空评分，全屏地图自动回落纯离线 VIIRS 光害分布图，不新增系统权限。
+- **实现入口：** `harmonyos/ets-source/bridge/ohos/NightWindowWeatherPort.ets`、`harmonyos/ets-source/capability/StargazingWeatherController.ets`、`harmonyos/ets-source/common/derive/nightWindowScore.ets`、`harmonyos/ets-source/panels/layers/StargazingIndexCard.ets`、`harmonyos/ets-source/panels/location/LocationFullScreenMap.ets`。
+
 ## 2026-12-10 观测记录分享图：按主记录坐标逆地理编码
 
 - **触发方式：** 用户在观测记录页主动分享/保存分享图，或执行 `exportObservingShareCard` 时触发一次。仅使用主图所属观测记录（该列表内最新一条）的 `location` 字段经纬度，不复用当前观测点；分享记录本身、聚合、二维码和 PNG 编码仍全部在端侧完成。

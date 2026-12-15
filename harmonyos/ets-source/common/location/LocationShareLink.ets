@@ -242,6 +242,10 @@ export function wgs84ToGcj02Point(latitude: number, longitude: number): number[]
   return wgs84ToGcj02(latitude, longitude)
 }
 
+export function gcj02ToWgs84Point(latitude: number, longitude: number): number[] {
+  return gcj02ToWgs84(latitude, longitude)
+}
+
 function gcj02ToWgs84(latitude: number, longitude: number): number[] {
   if (outOfChinaGcj(latitude, longitude)) return [latitude, longitude]
   let wgsLat = latitude

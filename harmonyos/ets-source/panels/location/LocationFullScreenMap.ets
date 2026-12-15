@@ -16,6 +16,8 @@ import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/Stellariu
 import { METERED_MAP_APIS_ENABLED } from '../../common/config/OhosFeatureFlags'
 import { tintMatrixFor } from '../../common/ui/IconTint'
 import { UI_RADIUS_CONTROL, UI_RADIUS_PANEL, UI_RADIUS_PILL } from '../../common/ui/UiTokens'
+import { HostViirsBortlePort } from '../../bridge/ohos/ViirsBortlePort'
+import { HostNightWindowWeatherPort, NwGridFetchOutcome } from '../../bridge/ohos/NightWindowWeatherPort'
 
 // 外星观测点标签：白字黑描边，任何底色上都可读。
 const PLACE_LABEL_COLOR: number = 0xFFFFFFFF
@@ -108,6 +110,8 @@ export struct LocationFullScreenMap {
   @Prop altitudeSource: string = ''
   @Prop @Watch('onAppliedLocationNameChanged') locationName: string = ''
   locationPort?: LocationPort
+  viirsBortlePort?: HostViirsBortlePort
+  nightWindowWeatherPort?: HostNightWindowWeatherPort
   // 外星观测点：Moon 任务地点、Mars/Venus/Titan/Bennu 着陆点等离线地点。
   // 用普通字段而非 @Prop：全屏地图按星球挂载/卸载，切星球时组件会重建，
   // 避免每次宿主 build 深拷贝整份地点数组。
@@ -140,6 +144,10 @@ export struct LocationFullScreenMap {
   @State private gpsMessage: string = ''
   @State private layerMenuOpen: boolean = false
   @State private mapLayerType: string = 'standard'
+  // 地球模式观星指数热力图（与「今夜星」同源：VIIRS 离线光害 × 实时 4×4 云量/天气网格）。
+  @State private stargazingHeatmapOn: boolean = true
+  @State private heatmapBusy: boolean = false
+  @State private heatmapModeLabel: string = ''
   @State private searchQuery: string = ''
   // 经纬度直接定位（WGS84）：支持十进制度与度分秒两种输入。
   @State private coordOpen: boolean = false
@@ -184,6 +192,18 @@ export struct LocationFullScreenMap {
   // onMapLoad 与 local-globe fallback 都可能触发标记同步；用序号取消旧的一轮。
   private placeMarkerSyncId: number = 0
   private planetSurfaceOverlay?: map.ImageOverlay
+  private heatmapOverlays: Array<map.ImageOverlay> = []
+  private heatmapPixelMaps: Array<image.PixelMap> = []
+  private heatmapSeq: number = 0
+  private heatmapFetchTimer: number = -1
+  private heatmapWorldActive: boolean = false
+  private heatmapSwLat: number = 0
+  private heatmapNeLat: number = 0
+  private heatmapSwLon: number = 0
+  private heatmapNeLon: number = 0
+  private cachedGrid: NwGridFetchOutcome | null = null
+  private cachedGridAt: number = 0
+  private lastAvgDark: number = 82
   private timeoutId: number = -1
   private options: mapCommon.MapOptions = {
     position: { target: { latitude: 0, longitude: 0 }, zoom: 2 },
@@ -209,6 +229,7 @@ export struct LocationFullScreenMap {
     events.on('cameraIdle', () => {
       this.syncPlanet2DOverlay()
       this.refreshPlaceLabelVisibility()
+      void this.refreshStargazingHeatmap(false)
     })
     events.on('mapClick', (position: mapCommon.LatLng) => { this.handleMapClick(position) })
     events.on('myLocationClick', (position: mapCommon.LatLng) => { this.onGpsDotClick(position) })
@@ -320,7 +341,9 @@ export struct LocationFullScreenMap {
     // Map Kit switches to 2D at zoom >= 4. Minor bodies without a reliable
     // global map stay on the 3D globe; they never enter the 2D renderer.
     this.options.maxZoom = this.maxZoom()
-    this.initialZoomValue = supports2DMap(this.observerPlanet) ? 4 : 3
+    // 地球在线模式以区域尺度（zoom 6）开启，直接叠加含实时云量的观星指数热力图；仍可随时缩小至 3D 球面。
+    this.initialZoomValue = (this.observerPlanet === 'Earth' && online)
+      ? 6 : (supports2DMap(this.observerPlanet) ? 4 : 3)
     this.options.position = {
       target: { latitude: this.latitude, longitude: this.longitude },
       zoom: this.initialZoomValue
@@ -364,6 +387,7 @@ export struct LocationFullScreenMap {
       // The controller may already be torn down with the MapComponent.
     }
     this.cancelNamedPlaceMarkers()
+    this.clearStargazingHeatmap()
     this.planetSurfaceOverlay = undefined
     this.gpsHitMarker = undefined
     this.controller = undefined
@@ -399,6 +423,7 @@ export struct LocationFullScreenMap {
       // The controller may already be torn down with the MapComponent.
     }
     this.cancelNamedPlaceMarkers()
+    this.clearStargazingHeatmap()
     this.planetSurfaceOverlay = undefined
     this.gpsHitMarker = undefined
     this.controller = undefined
@@ -440,6 +465,9 @@ export struct LocationFullScreenMap {
     await this.syncNamedPlaceMarkers()
     if (this.observerPlanet === 'Earth' && !this.localGlobe) {
       void this.autoShowMyLocationBlueDot()
+    }
+    if (this.observerPlanet === 'Earth') {
+      void this.refreshStargazingHeatmap(false)
     }
   }
 
@@ -545,6 +573,9 @@ export struct LocationFullScreenMap {
     this.applyMapPadding()
     await this.placeInitialPoint()
     await this.syncNamedPlaceMarkers()
+    if (this.observerPlanet === 'Earth') {
+      void this.refreshStargazingHeatmap(false)
+    }
   }
 
   // Returns an I18n key describing why the globe texture could not be applied,
@@ -642,6 +673,346 @@ export struct LocationFullScreenMap {
       }
     } catch (_error) {
       // Keep the globe surface; the user can still pick on the visible globe.
+    }
+  }
+
+  private clearStargazingHeatmap(): void {
+    this.heatmapSeq += 1
+    if (this.heatmapFetchTimer >= 0) {
+      clearTimeout(this.heatmapFetchTimer)
+      this.heatmapFetchTimer = -1
+    }
+    for (const ov of this.heatmapOverlays) {
+      try { ov.remove() } catch (_e) {}
+    }
+    this.heatmapOverlays = []
+    for (const pm of this.heatmapPixelMaps) {
+      try { pm.release() } catch (_e) {}
+    }
+    this.heatmapPixelMaps = []
+    this.heatmapWorldActive = false
+    this.heatmapSwLat = 0
+    this.heatmapNeLat = 0
+    this.heatmapSwLon = 0
+    this.heatmapNeLon = 0
+    this.heatmapBusy = false
+  }
+
+  private toggleStargazingHeatmap(): void {
+    this.layerMenuOpen = false
+    this.stargazingHeatmapOn = !this.stargazingHeatmapOn
+    if (!this.stargazingHeatmapOn) {
+      this.clearStargazingHeatmap()
+      this.heatmapModeLabel = ''
+    } else {
+      void this.refreshStargazingHeatmap(false)
+    }
+  }
+
+  private heatmapBoundsContain(
+    bSwLat: number, bNeLat: number, bSwLon: number, bNeLon: number,
+    vLatMin: number, vLatMax: number, vLonMin: number, vLonMax: number
+  ): boolean {
+    if (bNeLat <= bSwLat || bNeLon <= bSwLon) return false
+    const mLat = (bNeLat - bSwLat) * 0.08
+    const mLon = (bNeLon - bSwLon) * 0.08
+    return vLatMin >= (bSwLat + mLat) && vLatMax <= (bNeLat - mLat)
+      && vLonMin >= (bSwLon + mLon) && vLonMax <= (bNeLon - mLon)
+  }
+
+  // 原子替换热力图贴图（先贴新图再删旧图并释放旧 PixelMap，避免缩放/平移闪烁和显存泄漏）。
+  private async commitHeatmapOverlays(
+    ctrl: map.MapComponentController,
+    specs: Array<mapCommon.ImageOverlayParams>,
+    pms: Array<image.PixelMap>,
+    isWorld: boolean,
+    swLat: number, neLat: number, swLon: number, neLon: number
+  ): Promise<void> {
+    if (!this.mapReady || this.controller !== ctrl || !this.stargazingHeatmapOn) {
+      for (const pm of pms) {
+        try { pm.release() } catch (_e) {}
+      }
+      return
+    }
+    const added: Array<map.ImageOverlay> = []
+    try {
+      for (const sp of specs) {
+        added.push(await ctrl.addImageOverlay(sp))
+      }
+    } catch (_err) {
+      for (const ov of added) {
+        try { ov.remove() } catch (_e) {}
+      }
+      for (const pm of pms) {
+        try { pm.release() } catch (_e) {}
+      }
+      return
+    }
+    const oldOvs = this.heatmapOverlays
+    const oldPms = this.heatmapPixelMaps
+    this.heatmapOverlays = added
+    this.heatmapPixelMaps = pms
+    this.heatmapWorldActive = isWorld
+    this.heatmapSwLat = swLat
+    this.heatmapNeLat = neLat
+    this.heatmapSwLon = swLon
+    this.heatmapNeLon = neLon
+    for (const ov of oldOvs) {
+      try { ov.remove() } catch (_e) {}
+    }
+    for (const pm of oldPms) {
+      try { pm.release() } catch (_e) {}
+    }
+  }
+
+  private async refreshStargazingHeatmap(forceWeather: boolean): Promise<void> {
+    const ctrl = this.controller
+    const weatherPort = this.nightWindowWeatherPort
+    if (this.observerPlanet !== 'Earth' || !this.mapReady || !ctrl || !weatherPort) return
+    if (!this.stargazingHeatmapOn) {
+      this.clearStargazingHeatmap()
+      return
+    }
+    const viirsPort = this.viirsBortlePort ?? null
+    try {
+      const cam = ctrl.getCameraPosition()
+      if (!Number.isFinite(cam.zoom) || cam.zoom < 3.95) {
+        // 3D 球面阶段清除 2D 热力贴图，避免在球面上产生投影错位。
+        if (this.heatmapOverlays.length > 0 || this.heatmapBusy) {
+          this.clearStargazingHeatmap()
+        }
+        this.heatmapModeLabel = '放大显示热力图'
+        return
+      }
+      const proj = ctrl.getProjection()
+      const region = proj.getVisibleRegion()
+      const lats: Array<number> = [
+        region.farLeft.latitude, region.farRight.latitude,
+        region.nearLeft.latitude, region.nearRight.latitude
+      ]
+      const lons: Array<number> = [
+        region.farLeft.longitude, region.farRight.longitude,
+        region.nearLeft.longitude, region.nearRight.longitude
+      ]
+      let visLatMin = lats[0]
+      let visLatMax = lats[0]
+      let visLonMin = lons[0]
+      let visLonMax = lons[0]
+      for (let i = 1; i < 4; i++) {
+        visLatMin = Math.min(visLatMin, lats[i])
+        visLatMax = Math.max(visLatMax, lats[i])
+        visLonMin = Math.min(visLonMin, lons[i])
+        visLonMax = Math.max(visLonMax, lons[i])
+      }
+      const visLatSpan = Math.max(0.05, visLatMax - visLatMin)
+      const visSpanKm = visLatSpan * 111
+      const isGlobalScale = (cam.zoom <= 4.3) || (visSpanKm > 4200)
+        || (visLonMax - visLonMin > 130) || (visLonMax <= visLonMin)
+
+      if (isGlobalScale) {
+        if (this.heatmapWorldActive && this.heatmapOverlays.length === 2) {
+          this.heatmapModeLabel = '全球暗夜 · 放大看云量'
+          return
+        }
+        const seq = ++this.heatmapSeq
+        if (this.heatmapFetchTimer >= 0) {
+          clearTimeout(this.heatmapFetchTimer)
+          this.heatmapFetchTimer = -1
+        }
+        this.heatmapBusy = true
+        const westPm = await weatherPort.renderHeatmapPixelMap(
+          null, -85.05, 85.05, -180, 0, viirsPort, 256, 256, this.lastAvgDark, 0)
+        const eastPm = await weatherPort.renderHeatmapPixelMap(
+          null, -85.05, 85.05, 0, 180, viirsPort, 256, 256, this.lastAvgDark, 0)
+        if (seq !== this.heatmapSeq || !this.mapReady || this.controller !== ctrl || !this.stargazingHeatmapOn) {
+          try { westPm.release() } catch (_e) {}
+          try { eastPm.release() } catch (_e) {}
+          return
+        }
+        const westSpec: mapCommon.ImageOverlayParams = {
+          bounds: {
+            southwest: { latitude: -85.05, longitude: -180 },
+            northeast: { latitude: 85.05, longitude: 0 }
+          },
+          image: westPm,
+          zIndex: 5,
+          clickable: false
+        }
+        const eastSpec: mapCommon.ImageOverlayParams = {
+          bounds: {
+            southwest: { latitude: -85.05, longitude: 0 },
+            northeast: { latitude: 85.05, longitude: 180 }
+          },
+          image: eastPm,
+          zIndex: 5,
+          clickable: false
+        }
+        await this.commitHeatmapOverlays(ctrl, [westSpec, eastSpec], [westPm, eastPm],
+          true, -85.05, 85.05, -180, 180)
+        this.heatmapBusy = false
+        this.heatmapModeLabel = '全球暗夜 · 放大看云量'
+        return
+      }
+
+      // 区域模式 1：当前贴图已完整覆盖视口且清晰度足够，零重载。
+      const ovLatSpan = this.heatmapNeLat - this.heatmapSwLat
+      if (!forceWeather && !this.heatmapWorldActive && this.heatmapOverlays.length > 0
+        && this.heatmapBoundsContain(this.heatmapSwLat, this.heatmapNeLat, this.heatmapSwLon, this.heatmapNeLon,
+          visLatMin, visLatMax, visLonMin, visLonMax)
+        && ovLatSpan <= visLatSpan * 3.2) {
+        return
+      }
+
+      // 区域模式 2：视口仍在 10 分钟缓存气象网格内，端侧毫秒重绘高清子图（0 网络请求）。
+      const cacheFresh = this.cachedGrid !== null && this.cachedGrid.ok
+        && (Date.now() - this.cachedGridAt < 10 * 60 * 1000)
+      if (!forceWeather && cacheFresh && this.cachedGrid !== null
+        && this.heatmapBoundsContain(
+          this.cachedGrid.swLat, this.cachedGrid.neLat, this.cachedGrid.swLon, this.cachedGrid.neLon,
+          visLatMin, visLatMax, visLonMin, visLonMax)) {
+        const seq = ++this.heatmapSeq
+        if (this.heatmapFetchTimer >= 0) {
+          clearTimeout(this.heatmapFetchTimer)
+          this.heatmapFetchTimer = -1
+        }
+        const subPadLat = visLatSpan * 0.25
+        const subPadLon = Math.max(0.05, visLonMax - visLonMin) * 0.25
+        const subSwLat = Math.max(this.cachedGrid.swLat, visLatMin - subPadLat)
+        const subNeLat = Math.min(this.cachedGrid.neLat, visLatMax + subPadLat)
+        const subSwLon = Math.max(this.cachedGrid.swLon, visLonMin - subPadLon)
+        const subNeLon = Math.min(this.cachedGrid.neLon, visLonMax + subPadLon)
+        const pmLocal = await weatherPort.renderHeatmapPixelMap(
+          this.cachedGrid, subSwLat, subNeLat, subSwLon, subNeLon,
+          viirsPort, 128, 128, this.lastAvgDark, 0.08)
+        if (seq !== this.heatmapSeq || !this.mapReady || this.controller !== ctrl || !this.stargazingHeatmapOn) {
+          try { pmLocal.release() } catch (_e) {}
+          return
+        }
+        const spec: mapCommon.ImageOverlayParams = {
+          bounds: {
+            southwest: { latitude: subSwLat, longitude: subSwLon },
+            northeast: { latitude: subNeLat, longitude: subNeLon }
+          },
+          image: pmLocal,
+          zIndex: 5,
+          clickable: false
+        }
+        await this.commitHeatmapOverlays(ctrl, [spec], [pmLocal], false, subSwLat, subNeLat, subSwLon, subNeLon)
+        this.heatmapModeLabel = this.cachedGrid.stale ? '含实时云量（缓存）' : '含实时云量'
+        return
+      }
+
+      // 区域模式 3：外扩 +35% 先立即出 VIIRS 暗夜预览，再防抖拉取 4×4 实时气象网格并热替换。
+      const seq = ++this.heatmapSeq
+      const padLat = visLatSpan * 0.35
+      const padLon = Math.max(0.05, visLonMax - visLonMin) * 0.35
+      const reqLatMin = Math.max(-82, visLatMin - padLat)
+      const reqLatMax = Math.min(82, visLatMax + padLat)
+      const reqLonMin = Math.max(-179.5, visLonMin - padLon)
+      const reqLonMax = Math.min(179.5, visLonMax + padLon)
+
+      const previewPm = await weatherPort.renderHeatmapPixelMap(
+        null, reqLatMin, reqLatMax, reqLonMin, reqLonMax,
+        viirsPort, 128, 128, this.lastAvgDark, 0.08)
+      if (seq !== this.heatmapSeq || !this.mapReady || this.controller !== ctrl || !this.stargazingHeatmapOn) {
+        try { previewPm.release() } catch (_e) {}
+        return
+      }
+      const previewSpec: mapCommon.ImageOverlayParams = {
+        bounds: {
+          southwest: { latitude: reqLatMin, longitude: reqLonMin },
+          northeast: { latitude: reqLatMax, longitude: reqLonMax }
+        },
+        image: previewPm,
+        zIndex: 5,
+        clickable: false
+      }
+      await this.commitHeatmapOverlays(ctrl, [previewSpec], [previewPm], false, reqLatMin, reqLatMax, reqLonMin, reqLonMax)
+
+      const canFetchOnline = this.mapAllowed && !this.localGlobe && this.hasOnlineNetwork() && weatherPort.isConfigured()
+      if (!canFetchOnline) {
+        this.heatmapBusy = false
+        this.heatmapModeLabel = '离线光害'
+        return
+      }
+
+      if (this.heatmapFetchTimer >= 0) {
+        clearTimeout(this.heatmapFetchTimer)
+        this.heatmapFetchTimer = -1
+      }
+      this.heatmapBusy = true
+      this.heatmapModeLabel = '同步实时云量…'
+      const centerLat = (reqLatMin + reqLatMax) * 0.5
+      const centerLon = (reqLonMin + reqLonMax) * 0.5
+      const cosLat = Math.max(0.25, Math.cos(centerLat * Math.PI / 180))
+      const spanKm = Math.max(120, Math.min(4800,
+        Math.max((reqLatMax - reqLatMin) * 111, (reqLonMax - reqLonMin) * 111 * cosLat)))
+
+      this.heatmapFetchTimer = setTimeout(() => {
+        this.heatmapFetchTimer = -1
+        void this.fetchAndPaintWeatherGrid(ctrl, weatherPort, viirsPort, centerLat, centerLon, spanKm, seq)
+      }, 450)
+    } catch (err) {
+      this.heatmapBusy = false
+      hilog.warn(0x0000, 'StellariumArkUI', '[full-map] heatmap error: %{public}s', String(err))
+    }
+  }
+
+  private async fetchAndPaintWeatherGrid(
+    ctrl: map.MapComponentController,
+    weatherPort: HostNightWindowWeatherPort,
+    viirsPort: HostViirsBortlePort | null,
+    centerLat: number,
+    centerLon: number,
+    spanKm: number,
+    seq: number
+  ): Promise<void> {
+    try {
+      const grid = await weatherPort.fetchGrid(centerLat, centerLon, spanKm, 4, viirsPort)
+      if (seq !== this.heatmapSeq || !this.mapReady || this.controller !== ctrl || !this.stargazingHeatmapOn) return
+      if (!grid.ok || grid.points.length < grid.n * grid.n) {
+        this.heatmapBusy = false
+        this.heatmapModeLabel = '离线光害'
+        return
+      }
+      let darkSum = 0
+      let darkCnt = 0
+      for (const pt of grid.points) {
+        if (pt.ok) {
+          darkSum += pt.darkScore
+          darkCnt++
+        }
+      }
+      if (darkCnt > 0) this.lastAvgDark = Math.max(10, Math.min(95, darkSum / darkCnt))
+      this.cachedGrid = grid
+      this.cachedGridAt = Date.now()
+      const pm = await weatherPort.renderHeatmapPixelMap(
+        grid, grid.swLat, grid.neLat, grid.swLon, grid.neLon,
+        viirsPort, 144, 144, this.lastAvgDark, 0.08)
+      if (seq !== this.heatmapSeq || !this.mapReady || this.controller !== ctrl || !this.stargazingHeatmapOn) {
+        try { pm.release() } catch (_e) {}
+        return
+      }
+      const spec: mapCommon.ImageOverlayParams = {
+        bounds: {
+          southwest: { latitude: grid.swLat, longitude: grid.swLon },
+          northeast: { latitude: grid.neLat, longitude: grid.neLon }
+        },
+        image: pm,
+        zIndex: 5,
+        clickable: false
+      }
+      await this.commitHeatmapOverlays(ctrl, [spec], [pm], false, grid.swLat, grid.neLat, grid.swLon, grid.neLon)
+      this.heatmapBusy = false
+      this.heatmapModeLabel = grid.stale ? '含实时云量（缓存）' : '含实时云量'
+      hilog.info(0x0000, 'StellariumArkUI',
+        '[full-map] heatmap live grid ready n=%{public}d span=%{public}dkm avgDark=%{public}d',
+        grid.n, Math.round(spanKm), Math.round(this.lastAvgDark))
+    } catch (_err) {
+      if (seq === this.heatmapSeq) {
+        this.heatmapBusy = false
+        this.heatmapModeLabel = '离线光害'
+      }
     }
   }
 
@@ -2270,7 +2641,32 @@ export struct LocationFullScreenMap {
   // the selected-place card header so the corner never shows two location icons.
   @Builder
   mapSideTools() {
-    Row() {
+    Row({ space: 8 }) {
+      if (this.observerPlanet === 'Earth' && this.stargazingHeatmapOn && this.nightWindowWeatherPort !== undefined) {
+        Row({ space: 6 }) {
+          Text('差').fontSize(9.5).fontColor('#FF7A59').fontWeight(FontWeight.Medium)
+          Row()
+            .width(46).height(6).borderRadius(3)
+            .linearGradient({
+              direction: GradientDirection.Right,
+              colors: [['#D8432E', 0.0], ['#E8892B', 0.25], ['#D9B62B', 0.5], ['#A8C256', 0.75], ['#4CAF50', 1.0]]
+            })
+          Text('极佳').fontSize(9.5).fontColor('#4CD995').fontWeight(FontWeight.Medium)
+          if (this.heatmapModeLabel.length > 0) {
+            Text('· ' + this.heatmapModeLabel)
+              .fontSize(9.5)
+              .fontColor(this.c.sub)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+        }
+          .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+          .backgroundColor(this.c.panelGlassStrong)
+          .backdropBlur(22)
+          .border({ width: 0.5, color: this.c.border })
+          .borderRadius(UI_RADIUS_PILL)
+          .shadow({ radius: 14, color: this.c.shadowSoft, offsetX: 0, offsetY: 6 })
+      }
       Blank().hitTestBehavior(HitTestMode.None)
       Column({ space: 8 }) {
         if (this.layerMenuOpen && this.mapLayerAvailable()) {
@@ -2287,6 +2683,32 @@ export struct LocationFullScreenMap {
             .border({ width: 0.5, color: this.c.border })
             .borderRadius(UI_RADIUS_CONTROL)
             .shadow({ radius: 20, color: this.c.shadowSoft, offsetX: 0, offsetY: 8 })
+        }
+        if (this.observerPlanet === 'Earth' && this.nightWindowWeatherPort !== undefined) {
+          Row({ space: 5 }) {
+            if (this.heatmapBusy) {
+              LoadingProgress().width(13).height(13).color(this.c.accent)
+            } else {
+              Row()
+                .width(8).height(8).borderRadius(4)
+                .backgroundColor(this.stargazingHeatmapOn ? '#4CD995' : this.c.tertiary)
+            }
+            Text('观星图')
+              .fontSize(11)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.stargazingHeatmapOn ? this.c.accent : this.c.text)
+          }
+            .height(34)
+            .padding({ left: 10, right: 10 })
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor(this.c.panelGlassStrong)
+            .backdropBlur(22)
+            .border({ width: this.stargazingHeatmapOn ? 1 : 0.5, color: this.stargazingHeatmapOn ? this.c.accent : this.c.border })
+            .borderRadius(UI_RADIUS_PILL)
+            .shadow({ radius: 14, color: this.c.shadowSoft, offsetX: 0, offsetY: 6 })
+            .clickEffect({ level: ClickEffectLevel.LIGHT })
+            .onClick(() => { this.toggleStargazingHeatmap() })
+            .accessibilityText('观星指数热力图')
         }
         if (this.observerPlanet === 'Earth') {
           Row() {
@@ -2337,6 +2759,7 @@ export struct LocationFullScreenMap {
         .alignItems(HorizontalAlign.End)
     }
       .width('100%').margin({ bottom: 14 })
+      .alignItems(VerticalAlign.Bottom)
       .hitTestBehavior(HitTestMode.Transparent)
   }
 
