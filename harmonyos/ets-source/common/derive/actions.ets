@@ -23,8 +23,10 @@ export function moreActions(): ShellAction[] {
     { label: I18n.t('more_workspace_observing'), icon: 'observe', panel: 'observeHub', section: I18n.t('more_section_workspace') },
     // 「位置」自从 Dock 中间让位给快捷操作面板后，入口落在工作区组第 2 行（正值天体数据组标题之前）。
     { label: I18n.t('dock_place'), icon: 'location', panel: 'place', section: I18n.t('more_section_workspace') },
-    { label: I18n.t('more_sky_data'), icon: 'satellite', panel: 'dataHub', section: I18n.t('more_section_data') },
-    { label: I18n.t('more_automation'), icon: 'script', panel: 'automationHub', section: I18n.t('more_section_automation') }
+    // 天文历算 / 天体数据 / 脚本与自动化共用「天文与扩展」分区，避免三个单项分区重复标题。
+    { label: I18n.t('more_astronomy'), icon: 'clock', panel: 'astronomyHub', section: I18n.t('more_section_astronomy_extensions') },
+    { label: I18n.t('more_sky_data'), icon: 'satellite', panel: 'dataHub', section: I18n.t('more_section_astronomy_extensions') },
+    { label: I18n.t('more_automation'), icon: 'script', panel: 'automationHub', section: I18n.t('more_section_astronomy_extensions') }
   ]
   if (WIDGETS_FEATURE_ENABLED) {
     actions.push({ label: I18n.getLanguage().startsWith('zh') ? '桌面小组件' : 'Desktop widgets', icon: 'layers', panel: 'widgets', section: I18n.t('more_section_system') })
@@ -60,26 +62,26 @@ export function observingHubActions(): ShellAction[] {
   ]
 }
 
-export function skyDataHubActions(): ShellAction[] {
-  const actions: ShellAction[] = [
-    { label: I18n.getLanguage().startsWith('zh') ? '天象日历' : 'Astronomy calendar', icon: 'clock', panel: 'calendar' }
-  ]
-  if (WIDGETS_FEATURE_ENABLED) {
-    actions.push({ label: I18n.getLanguage().startsWith('zh') ? '桌面小组件' : 'Desktop widgets', icon: 'layers', panel: 'widgets' })
-  }
-  actions.push(
+export function astronomyHubActions(): ShellAction[] {
+  return [
+    { label: I18n.getLanguage().startsWith('zh') ? '天象日历' : 'Astronomy calendar', icon: 'clock', panel: 'calendar' },
     { label: I18n.t('i0274'), icon: 'orbit', panel: 'astro' },
-    { label: I18n.getLanguage().startsWith('zh') ? '世界多历法' : 'World calendars', icon: 'clock', panel: 'calendars' },
+    { label: I18n.getLanguage().startsWith('zh') ? '世界多历法' : 'World calendars', icon: 'clock', panel: 'calendars' }
+  ]
+}
+
+export function skyDataHubActions(): ShellAction[] {
+  // 星表下载是其余数据页面的基础，放在数据分组首位；
+  // 管理扩展统一收口到设置页，桌面小组件在系统分区已有入口，不再在数据页重复。
+  return [
+    { label: I18n.t('panel_catalogs'), icon: 'catalogs', panel: 'catalogs' },
     { label: I18n.getLanguage().startsWith('zh') ? '小天体目录' : 'Minor bodies', icon: 'orbit', panel: 'minorBodies' },
     { label: I18n.getLanguage().startsWith('zh') ? '行星地貌图集' : 'Planetary nomenclature', icon: 'location', panel: 'nomenclature' },
     { label: I18n.t('panel_satellites'), icon: 'satellite', panel: 'satellites' },
     { label: I18n.t('panel_meteorshowers'), icon: 'meteor', panel: 'meteorshowers' },
-    { label: I18n.pluginName('Scenery3d'), icon: 'scenery3d', panel: 'scenery3d' },
     { label: I18n.t('nebula_texture_title'), icon: 'catalog_nebula', panel: 'nebulaTextures' },
-    { label: I18n.t('panel_catalogs'), icon: 'catalogs', panel: 'catalogs' },
-    { label: I18n.t('more_plugins_manage'), icon: 'settings', panel: 'pluginManager' }
-  )
-  return actions
+    { label: I18n.pluginName('Scenery3d'), icon: 'scenery3d', panel: 'scenery3d' }
+  ]
 }
 
 export function automationHubActions(): ShellAction[] {
@@ -232,9 +234,10 @@ export function panelRouteRoot(panel: string): string {
 }
 
 export function panelRouteParent(panel: string): string {
-  if (panel === 'observeHub' || panel === 'dataHub' || panel === 'automationHub') return 'more'
+  if (panel === 'observeHub' || panel === 'astronomyHub' || panel === 'dataHub' || panel === 'automationHub') return 'more'
   if (panel === 'pluginManager') return 'dataHub'
   if (observingHubActions().some((item: ShellAction) => item.panel === panel)) return 'observeHub'
+  if (astronomyHubActions().some((item: ShellAction) => item.panel === panel)) return 'astronomyHub'
   if (skyDataHubActions().some((item: ShellAction) => item.panel === panel)) return 'dataHub'
   if (automationHubActions().some((item: ShellAction) => item.panel === panel)) return 'automationHub'
   if (moreActions().some((item: ShellAction) => item.panel === panel)) return 'more'

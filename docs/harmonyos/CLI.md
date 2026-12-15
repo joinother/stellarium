@@ -433,6 +433,7 @@ ArkUI 菜单也使用同一个本地 Want 通道，可直接打开、返回或�
 
 ```bash
 node scripts/stellarium-cli.mjs --command openUiPanel --payload time
+node scripts/stellarium-cli.mjs --command openUiPanel --payload astronomyHub
 node scripts/stellarium-cli.mjs --command openUiPanel --payload dataHub
 node scripts/stellarium-cli.mjs --command openUiPanel --payload settingsInformation
 node scripts/stellarium-cli.mjs --command openUiPanel --payload settingsTime

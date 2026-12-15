@@ -14,7 +14,7 @@ export function isCliPanelName(panel: string): boolean {
   if (panel === 'ar') return AR_FEATURE_ENABLED
   if (panel === 'widgets') return WIDGETS_FEATURE_ENABLED
   return [
-    'search', 'time', 'quick', 'place', 'layers', 'more', 'observeHub', 'dataHub', 'automationHub',
+    'search', 'time', 'quick', 'place', 'layers', 'more', 'observeHub', 'astronomyHub', 'dataHub', 'automationHub',
     'observing', 'oculars', 'angleMeasure', 'navStars', 'polarScope', 'telescope',
     'astro', 'calendar', 'widgets', 'satellites', 'meteorshowers', 'scenery3d', 'catalogs', 'settings', 'tools',
     'scripts', 'commands', 'audio', 'skyCultureMaker', 'mosaicCamera', 'nebulaTextures', 'help',

@@ -46,6 +46,29 @@
   2. **定位省电与室内降频：** `HostLocationPort` 新增零功耗 `getLastLocation()` 同步缓存读，`LocationController.refreshLocationSilentlyIfMoved()` 优先使用 30 分钟内的新鲜系统缓存判定大位移；手动定位若返回室内弱精度（`accuracy > 35m`）或 5 分钟内 GNSS 海拔精修失败过，跳过后台 10 秒 `PRIORITY_ACCURACY` GNSS 搜星。
   3. **NASA VIIRS 离线实测光害 + 「今夜观星指数」+ 方案 A 联动「今夜星」：** 集成来自今夜星的 `rawfile/bortle_global.png`（266 KB，NASA Black Marble 3km 衍生 0.125° 全球网格）与双线性插值引擎 `ViirsBortlePort`，优先给出连续 `VIIRS 实测 B1.0–9.0`（解码前自动回退 C++ `StelLocationMgr` 城市人口估算）；C++ 新增 `getStargazingCondition` 并在 `currentStateJson()` 同步太阳/月亮高度、月面照度与估算 Bortle；`StargazingIndexCard` 呈现在「快捷开关」底部 42vp 轻提示条与「图层 → 天空」详卡中，支持一键按 VIIRS Bortle 匹配「现实星等」，并通过 `HostPlatformPort.openNightWindow()` 本机 `startAbility` 拉起「今夜星」（`com.skyinstrument.nightwindow/EntryAbility`）查看实时云量与 7 天晴空窗口（零联网，未安装时友好提示）。
 - **验证结果：** `test-ohos-stargazing-power.mjs` 9/9、`test-ohos-quick-panel-interaction.mjs` 4/4、`test-ohos-panel-builders.mjs` 3/3、`test-ohos-place-atmosphere.mjs` 14/14；`check-ohos-ui-contract.mjs`（40 面板 / 145 静态 id / 53 动态前缀 / 207 锚点 / 420 文件）、`check-ohos-command-catalog.mjs`（493 命令）、`check-ohos-i18n.mjs`、`check-ohos-privacy-artifact.mjs`（`skipped: []`）全部通过；完整 C++ `stellarium` 交叉编译与 `hvigorw assembleHap` 均 `BUILD SUCCESSFUL`，`build-profile.json5` 保持 `release` 签名。MatePad Mini（`192.168.31.234:42713`）真机实测通过：`[viirs] bortle_global ready 2880x1440 in 868ms`、西航港街道实测 `VIIRS 实测 B8.6`、一键匹配 `Bortle 9 + realisticStarVisibility=true` 生效、点击「打开今夜星 ↗」正常弹出系统授权并拉起 `com.skyinstrument.nightwindow`、开启陀螺仪日志确认 `intervalNs=33333333` 且 `gravity=false magnetic=false`，全程零崩溃。
+## [2026-12-16] 更多功能：合并分区并精简「天体数据」入口
+
+- **修改文件：** `harmonyos/ets-source/common/derive/actions.ets`、`harmonyos/ets-source/capability/I18n.ets`、`scripts/test-ohos-more-hubs.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. **合并单项小分区：** `moreActions()` 中 `astronomyHub`（天文历算）、`dataHub`（天体数据）、`automationHub`（脚本与自动化）共用新的「天文与扩展」分节（`more_section_astronomy_extensions`，英文 Astronomy & extensions），移除原来的三个单项分区标题；`MorePanel` 继续按相邻 `section` 自动去重标题，列表顺序为 天文历算 → 天体数据 → 脚本与自动化。
+  2. **重命名数据入口：** `more_sky_data` 由「天体数据与扩展 / Sky data and extensions」改为「天体数据 / Sky data」；说明改为「星表、小天体、卫星、流星雨与地景 / Star catalogs, minor bodies, satellites, meteor showers and scenes」。移除管理扩展入口后数据页不再需要「与扩展」后缀。
+  3. **精简重复入口：** 从 `skyDataHubActions()` 移除 `pluginManager`（管理扩展），设置页 `configTab = 6` 保留为唯一管理入口，保留 `setPanel('pluginManager')`/`panelRouteParent('pluginManager')` 兼容映射；同时移除条件性的 `widgets`（桌面小组件），`WIDGETS_FEATURE_ENABLED` 开启时仅保留系统分区入口。
+  4. **数据入口排序：** 星表下载提到首位，最终顺序为 `catalogs`（星表下载）→ `minorBodies`（小天体目录）→ `nomenclature`（行星地貌图集）→ `satellites`（卫星）→ `meteorshowers`（流星雨）→ `nebulaTextures`（星云纹理）→ `scenery3d`（Scenery3d）。
+- **修改原因：** 用户确认合并「天文历算 / 天体数据与扩展 / 脚本与自动化」三个单项分区的方案，并移除「管理扩展」重复入口、同步调整「天体数据」名称与星表下载排序。
+- **验证结果：** `test-ohos-more-hubs.mjs`（分节合并、管理扩展/桌面小组件移除、星表下载前置与完整顺序断言）、`test-ohos-panel-builders.mjs`、`test-ohos-compact-panel-geometry.mjs`、`test-ohos-notification-integration.mjs`、`test-ohos-dock-hit-regression.mjs` 共 31/31 通过；`check-ohos-ui-contract.mjs`（41 panels / 146 静态 id / 53 动态前缀 / 208 anchors / 430+ 文件）、`check-ohos-i18n.mjs` 通过；ArkTS HAP 构建 `BUILD SUCCESSFUL`（45.9 s，签名 HAP 821.1 MB，`build/libstellarium-harmonyos/entry/build/default/outputs/default/entry-default-signed.hap`，2026-12-16 00:03）；随后通过 `build-ohos-hap-windows.ps1 -SkipEngine -SkipResources -Install -Device 192.168.1.5:36717` 安装真机（传输 26s），控件树确认「更多功能」显示「工作区 / 天文与扩展 / 系统」，其中「天文与扩展」仅一个标题并包含天文历算、天体数据、脚本与自动化；进入「天体数据」后说明为「星表、小天体、卫星、流星雨与地景」，首项为「星表下载」，随后小天体目录、行星地貌图集、卫星、流星雨、星云纹理，且无「管理扩展」「桌面小组件」。
+- **备注：** 已提交于 `ohos-dev`，未推送。
+
+## [2026-12-15] 更多功能：拆分「天文历算」一级菜单
+
+- **修改文件：** `harmonyos/ets-source/common/derive/actions.ets`、`harmonyos/ets-source/capability/I18n.ets`、`harmonyos/ets-source/common/derive/labels.ets`、`harmonyos/ets-source/common/derive/skycult.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-more-hubs.mjs`（新）、`scripts/test-ohos-panel-builders.mjs`、`docs/harmonyos/json/ui-contract-baseline.json`、`docs/harmonyos/CLI.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. **新增一级菜单「天文历算」：** 建议名称为「天文历算」（英文 Astronomy & calendars），面板路由 `astronomyHub`。`moreActions()` 在「工作区」之后新增独立分节入口 `more_astronomy` / `more_section_astronomy`，点击后通过 `HubActionList` 展示 `astronomyHubActions()` 的三项工具与说明 `more_astronomy_desc`（「天象日历、天文计算与世界历法」）。I18n 增加中英日韩法德西俄与简繁中文文案。
+  2. **拆分工具项：** 从 `skyDataHubActions()` 移除 `calendar`（天象日历）、`astro`（天文计算）、`calendars`（世界多历法），移入新的 `astronomyHubActions()`；原 `dataHub`「天体数据与扩展」保留桌面小组件、小天体目录、行星地貌图集、卫星、流星雨、Scenery3d、星云纹理、星表下载、插件管理等剩余入口（后续入口精简见上方 2026-12-16 条目）。
+  3. **路由与契约：** `astronomyHub` 加入 `isCliPanelName` / `isPanelContentHandled` 白名单，`panelRouteParent` 将 `astronomyHub` 挂到 `more`，并将 `calendar`/`astro`/`calendars` 的父级改为 `astronomyHub`（原先 `dataHub`）；`panelTitleFor` 返回「天文历算」。`HubActionList` 复用既有 `hub-action-<panel>` 动态 id 前缀；UI contract 基线更新为 41 panels（仅新增 `astronomyHub`），`CLI.md` 补充 `openUiPanel astronomyHub` 示例。
+- **修改原因：** 用户要求将「天体数据与扩展」拆成两个一级菜单，把天象日历、天文计算、世界历法拆分为独立模块并让其余部分保留在原入口；模块名称采用建议的「天文历算」。
+- **验证结果：** 新增 `scripts/test-ohos-more-hubs.mjs` 2/2（功能验证三入口拆分、`dataHub` 剩余项、`moreActions` 新分节与父级路由，以及标题/白名单/宿主挂载断言）；`test-ohos-more-hubs.mjs`、`test-ohos-panel-builders.mjs`、`test-ohos-compact-panel-geometry.mjs`、`test-ohos-notification-integration.mjs`、`test-ohos-dock-hit-regression.mjs` 共 31/31 通过；UI contract（41 panels / 146 静态 id / 53 动态前缀 / 208 anchors / 430+ 文件）、`check-ohos-i18n.mjs` 通过；ArkTS HAP 构建 `BUILD SUCCESSFUL`（55.7 s，签名 HAP 821.1 MB，`build/libstellarium-harmonyos/entry/build/default/outputs/default/entry-default-signed.hap`，2026-12-15 23:32）；随后安装至真机 `192.168.1.5:36717`，确认「更多功能」出现天文历算/天体数据与扩展/自动化三个一级入口，`astronomyHub` 显示天象日历、天文计算、世界多历法，`dataHub` 剩余入口正常渲染。
+- **备注：** 已提交于 `ohos-dev`，未推送。
+
 ## [2026-12-15] 性能：近场分享同步移出 180ms 隐私 IPC 热路径
 
 - **修改文件：** `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`harmonyos/ets-source/qability/PrivacyConsent.ets`、`scripts/test-ohos-proximity-share.mjs`（新）、`docs/harmonyos/CHANGELOG.md`。
