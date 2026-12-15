@@ -3231,7 +3231,8 @@ export struct WindowNativeNode {
           this.layerStore.hipsSurveys = hipsEnabled
           this.layerStore.toastSurvey = toastEnabled
         },
-        flashHint: (text: ResourceStr): void => this.flashHint(text)
+        flashHint: (text: ResourceStr): void => this.flashHint(text),
+        isOnlineAllowed: (): boolean => this.privacyNativeStartupAllowed && this.cachedPrivacyConsent
       }
       this.surveyControllerImpl = new SurveyController(this.surveyStore, this.commandPort(), hooks)
     }
@@ -12807,6 +12808,12 @@ export struct WindowNativeNode {
         onRefreshSurvey: () => { this.surveyCtl().loadSurveyState() },
         onSelectSpectral: (id: string) => { this.surveyCtl().setSpectralDataset(id) },
         onCloseSpectral: () => { this.surveyCtl().closeSpectralView() },
+        onToggleHipsCatalog: () => { this.surveyCtl().toggleHipsCatalogExpanded() },
+        onLoadHipsCatalog: (source: string, force: boolean) => { this.surveyCtl().loadHipsCatalog(source, force) },
+        onSearchHipsCatalog: (query: string) => { this.surveyCtl().searchHipsCatalog(query) },
+        onSelectOnlineHips: (url: string) => { this.surveyCtl().selectOnlineHipsSurvey(url) },
+        onAddCustomHips: (url: string, title: string) => { this.surveyCtl().addCustomHipsSource(url, title) },
+        onRemoveCustomHips: (url: string) => { this.surveyCtl().removeCustomHipsSource(url) },
         onSetSkyDisplay: (setting: string, value: boolean | number) => {
           // 开启现实星等时立即收起星点亮度 HUD；亮度随后固定为 1.0×。
           if (setting === 'realisticStarVisibility' && value === true) {

@@ -57,6 +57,12 @@ export struct LayersPanel {
   onRefreshSurvey: () => void = () => {}
   onSelectSpectral: (id: string) => void = () => {}
   onCloseSpectral: () => void = () => {}
+  onToggleHipsCatalog: () => void = () => {}
+  onLoadHipsCatalog: (source: string, force: boolean) => void = () => {}
+  onSearchHipsCatalog: (query: string) => void = () => {}
+  onSelectOnlineHips: (url: string) => void = () => {}
+  onAddCustomHips: (url: string, title: string) => void = () => {}
+  onRemoveCustomHips: (url: string) => void = () => {}
   onSetSkyDisplay: (setting: string, value: boolean | number) => void = () => {}
   // 进入图层面板时从引擎回读已持久化的大气参数。
   onLoadAtmosphere: () => void = () => {}
@@ -244,6 +250,21 @@ export struct LayersPanel {
               onCloseSpectral: () => {
                 this.presetStore.noteManualChange()
                 this.onCloseSpectral()
+              },
+              onToggleHipsCatalog: () => { this.onToggleHipsCatalog() },
+              onLoadHipsCatalog: (source: string, force: boolean) => { this.onLoadHipsCatalog(source, force) },
+              onSearchHipsCatalog: (query: string) => { this.onSearchHipsCatalog(query) },
+              onSelectOnlineHips: (url: string) => {
+                this.presetStore.noteManualChange()
+                this.onSelectOnlineHips(url)
+              },
+              onAddCustomHips: (url: string, title: string) => {
+                this.presetStore.noteManualChange()
+                this.onAddCustomHips(url, title)
+              },
+              onRemoveCustomHips: (url: string) => {
+                this.presetStore.noteManualChange()
+                this.onRemoveCustomHips(url)
               }
             })
           } else if (this.viewTab === 7) {

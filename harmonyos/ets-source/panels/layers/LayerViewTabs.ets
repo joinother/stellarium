@@ -1542,6 +1542,12 @@ export struct LayerSurveysTab {
   onRefreshSurvey: () => void = () => {}
   onSelectSpectral: (id: string) => void = () => {}
   onCloseSpectral: () => void = () => {}
+  onToggleHipsCatalog: () => void = () => {}
+  onLoadHipsCatalog: (source: string, force: boolean) => void = () => {}
+  onSearchHipsCatalog: (query: string) => void = () => {}
+  onSelectOnlineHips: (url: string) => void = () => {}
+  onAddCustomHips: (url: string, title: string) => void = () => {}
+  onRemoveCustomHips: (url: string) => void = () => {}
 
   onWillApplyTheme(theme: Theme) { this.c = slotsFromTheme(theme) }
 
@@ -1554,7 +1560,13 @@ export struct LayerSurveysTab {
         hipsEnabled: this.layerStore.hipsSurveys,
         onRefreshSurvey: () => { this.onRefreshSurvey() },
         onSelectSpectral: (id: string) => { this.onSelectSpectral(id) },
-        onCloseSpectral: () => { this.onCloseSpectral() }
+        onCloseSpectral: () => { this.onCloseSpectral() },
+        onToggleHipsCatalog: () => { this.onToggleHipsCatalog() },
+        onLoadHipsCatalog: (source: string, force: boolean) => { this.onLoadHipsCatalog(source, force) },
+        onSearchHipsCatalog: (query: string) => { this.onSearchHipsCatalog(query) },
+        onSelectOnlineHips: (url: string) => { this.onSelectOnlineHips(url) },
+        onAddCustomHips: (url: string, title: string) => { this.onAddCustomHips(url, title) },
+        onRemoveCustomHips: (url: string) => { this.onRemoveCustomHips(url) }
       })
     }.width('100%')
   }

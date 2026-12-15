@@ -19841,6 +19841,86 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			return result;
 		}
 
+		if (commandName == "loadHipsCatalog")
+		{
+			HipsMgr* hips = GETSTELMODULE(HipsMgr);
+			result["ok"] = hips != nullptr;
+			if (hips)
+			{
+				const QJsonDocument payload = QJsonDocument::fromJson(arg.toUtf8());
+				const QJsonObject options = payload.isObject() ? payload.object() : QJsonObject();
+				const QString source = options.value("source").toString(
+					payload.isObject() ? QStringLiteral("china-vo") : (arg.trimmed().isEmpty() ? QStringLiteral("china-vo") : arg.trimmed()));
+				const bool force = options.value("force").toBool(false);
+				hips->loadOnlineHipsCatalog(source, force);
+				result["catalog"] = hips->getOnlineHipsCatalog();
+			}
+			return result;
+		}
+
+		if (commandName == "getHipsCatalog")
+		{
+			const auto* hips = GETSTELMODULE(HipsMgr);
+			result["ok"] = hips != nullptr;
+			if (hips)
+			{
+				const QJsonDocument payload = QJsonDocument::fromJson(arg.toUtf8());
+				const QJsonObject options = payload.isObject() ? payload.object() : QJsonObject();
+				const QString query = options.value("query").toString(payload.isObject() ? QString() : arg.trimmed());
+				const int limit = options.value("limit").toInt(60);
+				result["catalog"] = hips->getOnlineHipsCatalog(query, limit);
+			}
+			return result;
+		}
+
+		if (commandName == "setHipsSurvey")
+		{
+			HipsMgr* hips = GETSTELMODULE(HipsMgr);
+			const QJsonDocument payload = QJsonDocument::fromJson(arg.toUtf8());
+			const QJsonObject options = payload.isObject() ? payload.object() : QJsonObject();
+			const QString url = options.value("url").toString(payload.isObject() ? QString() : arg.section('|', 0, 0));
+			const bool enabled = options.contains("enabled")
+				? options.value("enabled").toBool()
+				: (arg.section('|', 1, 1).isEmpty() || arg.section('|', 1, 1) == "1" || arg.section('|', 1, 1) == "true");
+			QString error;
+			result["ok"] = hips && hips->setOnlineHipsSurvey(url, enabled, &error);
+			if (!error.isEmpty()) result["error"] = error;
+			if (hips)
+			{
+				result["catalog"] = hips->getOnlineHipsCatalog();
+				result["spectral"] = hips->getSpectralState();
+			}
+			return result;
+		}
+
+		if (commandName == "manageCustomHipsSource")
+		{
+			HipsMgr* hips = GETSTELMODULE(HipsMgr);
+			const QJsonDocument payload = QJsonDocument::fromJson(arg.toUtf8());
+			const QJsonObject options = payload.isObject() ? payload.object() : QJsonObject();
+			const QString action = options.value("action").toString(QStringLiteral("add")).trimmed().toLower();
+			const QString url = options.value("url").toString();
+			const QString title = options.value("title").toString();
+			const bool activate = options.value("activate").toBool(true);
+			QString error;
+			bool ok = false;
+			if (hips)
+			{
+				if (action == QLatin1String("remove") || action == QLatin1String("delete"))
+					ok = hips->removeCustomHipsSource(url, &error);
+				else
+					ok = hips->addCustomHipsSource(url, title, activate, &error);
+			}
+			result["ok"] = ok;
+			if (!error.isEmpty()) result["error"] = error;
+			if (hips)
+			{
+				result["catalog"] = hips->getOnlineHipsCatalog();
+				result["spectral"] = hips->getSpectralState();
+			}
+			return result;
+		}
+
 		if (commandName == "setSpectralLens")
 		{
 			HipsMgr* hips = GETSTELMODULE(HipsMgr);

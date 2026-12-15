@@ -973,6 +973,7 @@ export interface StellariumBridgeResponse {
   tonight?: TonightEvents
   datasets?: SpectralDataset[]
   spectral?: SpectralState
+  catalog?: OnlineHipsCatalogState
   session?: Object
   preview?: Object
   accepted?: boolean
@@ -1053,6 +1054,33 @@ export interface MinorBodyItem {
 }
 
 // 多波段 HiPS 数据集（getSpectralDatasets 返回）
+export interface OnlineHipsSurveyItem {
+  url: string
+  title: string
+  subtitle?: string
+  creatorDid?: string
+  sourceHost?: string
+  custom?: boolean
+  visible?: boolean
+  loading?: boolean
+  ready?: boolean
+  error?: string
+}
+
+export interface OnlineHipsCatalogState {
+  ok?: boolean
+  loading?: boolean
+  loaded?: boolean
+  source?: string
+  error?: string
+  activeUrl?: string
+  activeTitle?: string
+  totalCount?: number
+  matchedCount?: number
+  customCount?: number
+  items?: OnlineHipsSurveyItem[]
+}
+
 export interface SpectralDataset {
   id: string
   title: string

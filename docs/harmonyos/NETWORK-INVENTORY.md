@@ -1,5 +1,15 @@
 # HarmonyOS 联网功能台账
 
+## 2026-12-16 更多在线 HiPS 巡天目录与自定义源（按需展开）
+
+- **服务端点：**
+  - 默认国内节点：`GET https://hips.china-vo.org/hipslist`（中国虚拟天文台 China-VO 公开 HiPS 目录）；
+  - 用户主动切换「全部国际源」时追加：`GET https://skies.esac.esa.int/hipslist` 与 `GET https://data.stellarium.org/surveys/hipslist`；
+  - 用户点选某一在线巡天或手动粘贴 `http://`/`https://` 自定义 HiPS 链接后，按需拉取该节点的 `properties` 与可见视场瓦片。
+- **触发方式与冷启动边界：** 「图层 → 巡天」底部「更多在线 HiPS 巡天」默认收起；应用冷启动与平时使用零后台请求（`HipsMgr::init()` 在 HarmonyOS 下禁用启动期自动 `loadSources()`）。仅在用户已同意隐私且主动展开/点击拉取目录或手动添加自定义源时发起，单节点 12 秒超时中止。
+- **外发字段与隔离：** 仅标准 HTTP GET（`User-Agent`），不发送经纬度、SN、UDID、账号或设备标识；移动端与内置 9 波段单选互斥，避免多源重叠消耗显存。
+- **实现入口：** `src/core/modules/HipsMgr.{hpp,cpp}`（`loadOnlineHipsCatalog`/`getOnlineHipsCatalog`/`setOnlineHipsSurvey`/`addCustomHipsSource`/`removeCustomHipsSource`）、`harmonyos/ets-source/capability/SurveyController.ets`、`harmonyos/ets-source/panels/layers/LayerSpectralSection.ets`。
+
 ## 2026-12-16 在线观星指数与全屏地图观星热力图（同源「今夜星」天气代理）
 
 - **服务端点：**

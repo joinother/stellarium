@@ -34,7 +34,7 @@ inline QStringList names()
 		"getSelectedObjectInfo,getSelectedObjects,getSelectedType,getObjectDetailModel,getCollaborationState,getSessionState,getSiderealTime,getSimulationTime,"
 		"getSkyCultureDetails,getSkyCultureInfo,getSkyCultureList,getSkyCultureMakerDraft,getSkyCultureState,getSkyCultureTerritoryGeometry,getSkyCultureVisualSettings,getLocationMapState,"
 		"getSkyCultures,getSolarElongation,getSolarSystemFlags,getStarCatalogStatus,getStarCatalogs,getStarCount,"
-		"getStarCountFull,getStarFlags,getStarScale,getState,getSurveyState,getSpectralDatasets,listSpectralDatasets,getSpectralState,getTimeFormat,getTimeInfo,getTimeNavigationTarget,getTonightEvents,"
+		"getStarCountFull,getStarFlags,getStarScale,getState,getSurveyState,getSpectralDatasets,listSpectralDatasets,getSpectralState,loadHipsCatalog,getHipsCatalog,setHipsSurvey,manageCustomHipsSource,getTimeFormat,getTimeInfo,getTimeNavigationTarget,getTonightEvents,"
 		"getTracking,getTrailDisplaySettings,getVMagnitude,getVideoRecordingState,getViewCenterCoordinates,getViewDirection,getViewportOffset,getNavigationSettings,getKeyboardShortcuts,getInformationSettings,getTimeSettings,getEphemerisSettings,getVividRenderingState,getCometAnalyticalTail,"
 		"getViewportSize,getUiLayout,getWutTargets,gotoNebulaTexture,gotoRADec,gyroDiagnostic,importCollaborationSession,importConfig,importNebulaTexture,importScript,readScript,saveScript,deleteScript,importStarCatalog,listMatchingObjects,listNebulaTextures,listObjects,"
 		"getObservingPlannerState,observingPlannerSelftest,getObservationPlans,createObservationPlan,updateObservationPlan,deleteObservationPlan,setActiveObservationPlan,addPlanTarget,removePlanTarget,updatePlanTarget,getObservationLists,createObservationList,renameObservationList,deleteObservationList,getObservationEntries,appendObservationEntry,updateObservationEntry,deleteObservationEntry,getTargetObservationHistory,importObservations,exportObservationList,migrateLegacyObservingRecords,replayObservation,clearReplayObservation,getReplayObservationState,"
@@ -326,6 +326,26 @@ inline QJsonObject item(const QString& name)
 	{
 		value["description"] = QStringLiteral("用户主动打开或关闭一个真实多波段 HiPS 图层；首次打开才请求对应 properties 和可见瓦片");
 		value["examplePayload"] = "{\"id\":\"rass-xray\",\"enabled\":true}";
+	}
+	else if (name == "loadHipsCatalog")
+	{
+		value["description"] = QStringLiteral("用户主动拉取在线 HiPS 巡天目录（默认优先 China-VO 国内节点，可选 ESA/全源）");
+		value["examplePayload"] = "{\"source\":\"china-vo\",\"force\":false}";
+	}
+	else if (name == "getHipsCatalog")
+	{
+		value["description"] = QStringLiteral("读取已拉取的在线 HiPS 巡天列表与自定义源（支持关键词检索，不主动联网）");
+		value["examplePayload"] = "{\"query\":\"sdss\",\"limit\":60}";
+	}
+	else if (name == "setHipsSurvey")
+	{
+		value["description"] = QStringLiteral("按 URL 打开或关闭指定在线/自定义 HiPS 巡天（与内置 9 波段单选互斥）");
+		value["examplePayload"] = "{\"url\":\"https://hips.china-vo.org/m/CDS_P_SDSS9_color\",\"enabled\":true}";
+	}
+	else if (name == "manageCustomHipsSource")
+	{
+		value["description"] = QStringLiteral("添加或移除用户自定义在线 HiPS 巡天 URL 并持久化到本地配置");
+		value["examplePayload"] = "{\"action\":\"add\",\"url\":\"https://hips.china-vo.org/bass-dr3-image\",\"title\":\"BASS DR3\"}";
 	}
 	else if (name == "closeSpectralView")
 		value["description"] = QStringLiteral("关闭多波段图层并取消其可见瓦片绘制，不删除缓存");

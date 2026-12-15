@@ -41,8 +41,10 @@
 #include <QOpenGLFunctions>
 #include <QOpenGLShaderProgram>
 #include <QOpenGLVertexArrayObject>
+#include <QPointer>
 #include <QSettings>
 #include <QSignalBlocker>
+#include <algorithm>
 #include <QTimer>
 
 Q_LOGGING_CATEGORY(HiPS,"stel.HiPS", QtInfoMsg)
@@ -381,8 +383,13 @@ void HipsMgr::init()
 	// We only do it if we actually have a visible survey.  Otherwise it's
 	// better not to do it until the user open the survey ui so that we
 	// don't make a systematic request to the hipslist files!
+	loadCustomHipsUrlsFromSettings();
+#ifndef Q_OS_OHOS
 	if (hasVisibleSurvey)
 		QTimer::singleShot(0, this, &HipsMgr::loadSources);
+#else
+	Q_UNUSED(hasVisibleSurvey);
+#endif
 	initialized = true;
 }
 
@@ -1668,6 +1675,11 @@ bool HipsMgr::setSpectralView(const QString& datasetId, const bool enabled, QStr
 
 	for (auto it = spectralSurveys.cbegin(); it != spectralSurveys.cend(); ++it)
 		if (it.key() != datasetId && it.value()) it.value()->setVisible(false);
+	for (auto& other : surveys)
+	{
+		if (other && other->isVisible() && !other->isPlanetarySurvey() && !isSpectralSurveyUrl(other->getUrl()))
+			other->setVisible(false);
+	}
 
 	if (HipsSurveyP survey = ensureSpectralSurvey(datasetId))
 		survey->setVisible(true);
@@ -1705,6 +1717,480 @@ void HipsMgr::closeSpectralView()
 		emit showChanged(false);
 	}
 	emit surveysChanged();
+}
+
+namespace
+{
+QString normalizeHipsUrl(const QString& rawUrl)
+{
+	QString u = rawUrl.trimmed();
+	while (u.endsWith('/'))
+		u.chop(1);
+	return u;
+}
+
+bool isValidOnlineHipsUrl(const QString& url, QString* error = nullptr)
+{
+	if (url.isEmpty() || url.size() > 512)
+	{
+		if (error) *error = QStringLiteral("请输入有效的 HiPS 链接（http:// 或 https://）");
+		return false;
+	}
+	const QUrl parsed(url);
+	const QString scheme = parsed.scheme().toLower();
+	if (!parsed.isValid() || (scheme != QLatin1String("https") && scheme != QLatin1String("http")) || parsed.host().isEmpty())
+	{
+		if (error) *error = QStringLiteral("仅支持 http:// 或 https:// 开头的在线 HiPS 地址");
+		return false;
+	}
+	return true;
+}
+
+bool isNonImageHipsEntry(const HipsSurveyP& survey)
+{
+	if (!survey) return true;
+	const QString urlLower = survey->getUrl().toLower();
+	const QString typeLower = survey->getType().toLower();
+	if (typeLower == QLatin1String("catalog") || typeLower == QLatin1String("cube"))
+		return true;
+	if (urlLower.contains(QLatin1String("catalog")) || urlLower.contains(QLatin1String("detection_more")))
+		return true;
+	return false;
+}
+
+QString deriveReadableHipsTitle(const QString& url, const QString& obsTitle, const QString& creatorDid, const QString& customTitle)
+{
+	if (!customTitle.trimmed().isEmpty()) return customTitle.trimmed();
+	if (!obsTitle.trimmed().isEmpty()) return obsTitle.trimmed();
+	if (!creatorDid.trimmed().isEmpty())
+	{
+		QString s = creatorDid.trimmed();
+		if (s.startsWith(QLatin1String("ivo://"), Qt::CaseInsensitive))
+			s = s.mid(6);
+		const int pIdx = s.indexOf(QLatin1String("/P/"));
+		if (pIdx >= 0) s = s.mid(pIdx + 3);
+		s.replace('/', ' ');
+		s.replace('_', ' ');
+		if (!s.trimmed().isEmpty()) return s.trimmed();
+	}
+	const QUrl parsed(url);
+	QString tail = parsed.path();
+	while (tail.endsWith('/')) tail.chop(1);
+	const int slash = tail.lastIndexOf('/');
+	if (slash >= 0) tail = tail.mid(slash + 1);
+	tail.replace('_', ' ');
+	return tail.isEmpty() ? url : tail;
+}
+
+QString curatedHipsSubtitleZh(const QString& title, const QString& creatorDid, const QString& url, int* priorityOut)
+{
+	const QString hay = (title + QLatin1Char(' ') + creatorDid + QLatin1Char(' ') + url).toLower();
+	int prio = 50;
+	QString zh;
+	if (hay.contains(QLatin1String("sdss9")) || hay.contains(QLatin1String("sdss"))) { prio = 10; zh = QStringLiteral("斯隆数字巡天全彩光学（高分辨率深空）"); }
+	else if (hay.contains(QLatin1String("bass")) && hay.contains(QLatin1String("dr3"))) { prio = 11; zh = QStringLiteral("国家天文台 BASS DR3 北天深空光学"); }
+	else if (hay.contains(QLatin1String("bass"))) { prio = 22; zh = QStringLiteral("国家天文台 BASS 北天光学巡天"); }
+	else if (hay.contains(QLatin1String("gaia"))) { prio = 12; zh = QStringLiteral("盖亚卫星全天恒星通量彩色图"); }
+	else if (hay.contains(QLatin1String("panstarrs")) || hay.contains(QLatin1String("pan-starrs"))) { prio = 13; zh = QStringLiteral("泛星计划高精度广域光学巡天"); }
+	else if (hay.contains(QLatin1String("desi")) || hay.contains(QLatin1String("legacy"))) { prio = 14; zh = QStringLiteral("DESI 遗产深空高分辨率成像"); }
+	else if (hay.contains(QLatin1String("decaps"))) { prio = 15; zh = QStringLiteral("DECaPS 南天银道面深空光学"); }
+	else if (hay.contains(QLatin1String("herschel")) || hay.contains(QLatin1String("pacs"))) { prio = 16; zh = QStringLiteral("赫歇尔空间望远镜远红外尘埃图"); }
+	else if (hay.contains(QLatin1String("nvss"))) { prio = 17; zh = QStringLiteral("NRAO VLA 1.4 GHz 射电巡天"); }
+	else if (hay.contains(QLatin1String("shs"))) { prio = 18; zh = QStringLiteral("SuperCOSMOS 南天 Hα 发射线巡天"); }
+	else if (hay.contains(QLatin1String("ukidss"))) { prio = 24; zh = QStringLiteral("UKIDSS 英国深空近红外巡天"); }
+	else if (hay.contains(QLatin1String("dss2")) && hay.contains(QLatin1String("red"))) { prio = 20; zh = QStringLiteral("DSS2 红光高对比底片巡天"); }
+	else if (hay.contains(QLatin1String("hubble")) || hay.contains(QLatin1String("hst"))) { prio = 19; zh = QStringLiteral("哈勃空间望远镜深空局部拼接"); }
+	else if (hay.contains(QLatin1String("jwst"))) { prio = 14; zh = QStringLiteral("詹姆斯·韦布红外高分拼接"); }
+	if (priorityOut) *priorityOut = prio;
+	return zh;
+}
+} // namespace
+
+void HipsMgr::loadCustomHipsUrlsFromSettings()
+{
+	QSettings* conf = StelApp::getInstance().getSettings();
+	conf->beginGroup("hips");
+	const int size = conf->beginReadArray("customUrls");
+	for (int i = 0; i < size; ++i)
+	{
+		conf->setArrayIndex(i);
+		const QString url = normalizeHipsUrl(conf->value("url").toString());
+		const QString title = conf->value("title").toString().trimmed();
+		if (!isValidOnlineHipsUrl(url)) continue;
+		customHipsTitles.insert(url, title);
+		if (!getSurveyByUrl(url))
+		{
+			QMap<QString, QString> initProps;
+			if (!title.isEmpty()) initProps.insert(QStringLiteral("obs_title"), title);
+			initProps.insert(QStringLiteral("hips_status"), QStringLiteral("public master"));
+			HipsSurveyP survey(new HipsSurvey(url, QStringLiteral("custom"), QStringLiteral("equatorial"), QStringLiteral("image"), initProps));
+			connect(survey.data(), &HipsSurvey::propertiesChanged, this, &HipsMgr::surveysChanged);
+			connect(survey.data(), &HipsSurvey::visibleChanged, this, &HipsMgr::updateActiveSurveys);
+			connect(survey.data(), &HipsSurvey::displaySettingsChanged, this, &HipsMgr::saveSurveySettings);
+			surveys.append(survey);
+		}
+	}
+	conf->endArray();
+	conf->endGroup();
+}
+
+void HipsMgr::saveCustomHipsUrlsToSettings() const
+{
+	QSettings* conf = StelApp::getInstance().getSettings();
+	conf->beginGroup("hips");
+	conf->remove("customUrls");
+	conf->beginWriteArray("customUrls");
+	int idx = 0;
+	for (auto it = customHipsTitles.cbegin(); it != customHipsTitles.cend(); ++it)
+	{
+		conf->setArrayIndex(idx++);
+		conf->setValue("url", it.key());
+		conf->setValue("title", it.value());
+	}
+	conf->endArray();
+	conf->endGroup();
+	conf->sync();
+}
+
+void HipsMgr::loadOnlineHipsCatalog(const QString& registry, const bool force)
+{
+	loadCustomHipsUrlsFromSettings();
+	const QString regKey = registry.trimmed().isEmpty() ? QStringLiteral("china-vo") : registry.trimmed().toLower();
+	if (onlineCatalogLoading && !force)
+		return;
+	if (onlineCatalogLoaded && !force && onlineCatalogSource == regKey)
+		return;
+
+	QStringList sourceUrls;
+	if (regKey == QLatin1String("all"))
+	{
+		sourceUrls << QStringLiteral("https://hips.china-vo.org/hipslist")
+		           << QStringLiteral("https://skies.esac.esa.int/hipslist")
+		           << QStringLiteral("https://data.stellarium.org/surveys/hipslist");
+	}
+	else if (regKey == QLatin1String("esa"))
+	{
+		sourceUrls << QStringLiteral("https://skies.esac.esa.int/hipslist");
+	}
+	else if (regKey == QLatin1String("stellarium"))
+	{
+		sourceUrls << QStringLiteral("https://data.stellarium.org/surveys/hipslist");
+	}
+	else
+	{
+		sourceUrls << QStringLiteral("https://hips.china-vo.org/hipslist");
+	}
+
+	onlineCatalogGeneration += 1;
+	const int gen = onlineCatalogGeneration;
+	onlineCatalogLoading = true;
+	onlineCatalogSource = regKey;
+	onlineCatalogError.clear();
+	onlineCatalogPending = sourceUrls.size();
+
+	for (const QString& srcStr : sourceUrls)
+	{
+		const QUrl srcUrl(srcStr);
+		QNetworkRequest req(srcUrl);
+		req.setRawHeader("User-Agent", StelUtils::getUserAgentString().toLatin1());
+		QNetworkReply* reply = StelApp::getInstance().getNetworkAccessManager()->get(req);
+		QPointer<QNetworkReply> replyPtr(reply);
+		QTimer::singleShot(12000, reply, [replyPtr]() {
+			if (replyPtr && replyPtr->isRunning())
+				replyPtr->abort();
+		});
+		connect(reply, &QNetworkReply::finished, this, [this, reply, srcStr, gen]() {
+			reply->deleteLater();
+			if (gen != onlineCatalogGeneration) return;
+			if (reply->error() != QNetworkReply::NoError)
+			{
+				if (onlineCatalogError.isEmpty())
+					onlineCatalogError = reply->errorString();
+			}
+			else
+			{
+				const QByteArray data = reply->readAll();
+				const QList<HipsSurveyP> parsed = HipsSurvey::parseHipslist(srcStr, data);
+				for (const HipsSurveyP& candidate : parsed)
+				{
+					if (!candidate || isNonImageHipsEntry(candidate) || candidate->isPlanetarySurvey())
+						continue;
+					const QString normUrl = normalizeHipsUrl(candidate->getUrl());
+					if (!isValidOnlineHipsUrl(normUrl) || isSpectralSurveyUrl(normUrl))
+						continue;
+					bool exists = false;
+					for (const auto& existing : surveys)
+					{
+						if (existing && normalizeHipsUrl(existing->getUrl()) == normUrl)
+						{
+							exists = true;
+							break;
+						}
+					}
+					if (exists) continue;
+					connect(candidate.data(), &HipsSurvey::propertiesChanged, this, &HipsMgr::surveysChanged);
+					connect(candidate.data(), &HipsSurvey::visibleChanged, this, &HipsMgr::updateActiveSurveys);
+					connect(candidate.data(), &HipsSurvey::displaySettingsChanged, this, &HipsMgr::saveSurveySettings);
+					surveys.append(candidate);
+					emit gotNewSurvey(candidate);
+				}
+				emit surveysChanged();
+			}
+			onlineCatalogPending = qMax(0, onlineCatalogPending - 1);
+			if (onlineCatalogPending == 0)
+			{
+				onlineCatalogLoading = false;
+				onlineCatalogLoaded = true;
+				if (state != Loaded)
+				{
+					state = Loaded;
+					emit stateChanged(state);
+				}
+			}
+		});
+	}
+}
+
+QJsonObject HipsMgr::getOnlineHipsCatalog(const QString& query, const int limit) const
+{
+	struct CatalogRow
+	{
+		int sortRank = 100;
+		QString title;
+		QJsonObject json;
+	};
+
+	const QString q = query.trimmed().toLower();
+	const int maxItems = qBound(1, limit, 200);
+	QVector<CatalogRow> rows;
+	QString activeUrl;
+	QString activeTitle;
+	int totalNonSpectral = 0;
+
+	for (const auto& survey : surveys)
+	{
+		if (!survey || survey->isPlanetarySurvey() || isNonImageHipsEntry(survey))
+			continue;
+		const QString rawUrl = survey->getUrl();
+		const QString normUrl = normalizeHipsUrl(rawUrl);
+		if (isSpectralSurveyUrl(normUrl) || !isValidOnlineHipsUrl(normUrl))
+			continue;
+		totalNonSpectral++;
+
+		const QString obsTitle = survey->properties.value(QStringLiteral("obs_title")).toString();
+		const QString creatorDid = survey->properties.value(QStringLiteral("creator_did")).toString();
+		const bool isCustom = customHipsTitles.contains(normUrl);
+		const QString customTitle = isCustom ? customHipsTitles.value(normUrl) : QString();
+		const QString title = deriveReadableHipsTitle(normUrl, obsTitle, creatorDid, customTitle);
+		int curatedPrio = 50;
+		const QString subtitleZh = curatedHipsSubtitleZh(title, creatorDid, normUrl, &curatedPrio);
+		const QString host = QUrl(normUrl).host();
+		const bool isActive = visible && survey->isVisible();
+		if (isActive)
+		{
+			activeUrl = normUrl;
+			activeTitle = title;
+		}
+
+		if (!q.isEmpty())
+		{
+			const QString searchable = (title + QLatin1Char(' ') + subtitleZh + QLatin1Char(' ')
+			                            + creatorDid + QLatin1Char(' ') + normUrl).toLower();
+			if (!searchable.contains(q))
+				continue;
+		}
+
+		QJsonObject item;
+		item["url"] = normUrl;
+		item["title"] = title;
+		item["subtitle"] = subtitleZh.isEmpty() ? (creatorDid.isEmpty() ? host : creatorDid) : subtitleZh;
+		item["creatorDid"] = creatorDid;
+		item["sourceHost"] = host;
+		item["custom"] = isCustom;
+		item["visible"] = isActive;
+		item["loading"] = survey->isLoading();
+		item["ready"] = survey->isRemotePropertiesLoaded() && survey->hasValidProperties();
+		item["error"] = survey->getLastError();
+
+		CatalogRow row;
+		row.sortRank = isActive ? 0 : (isCustom ? 5 : curatedPrio);
+		row.title = title;
+		row.json = item;
+		rows.append(row);
+	}
+
+	std::sort(rows.begin(), rows.end(), [](const CatalogRow& a, const CatalogRow& b) {
+		if (a.sortRank != b.sortRank) return a.sortRank < b.sortRank;
+		return a.title.compare(b.title, Qt::CaseInsensitive) < 0;
+	});
+
+	QJsonArray items;
+	const int emitCount = qMin(rows.size(), maxItems);
+	for (int i = 0; i < emitCount; ++i)
+		items.append(rows[i].json);
+
+	QJsonObject out;
+	out["ok"] = true;
+	out["loading"] = onlineCatalogLoading;
+	out["loaded"] = onlineCatalogLoaded;
+	out["source"] = onlineCatalogSource.isEmpty() ? QStringLiteral("china-vo") : onlineCatalogSource;
+	out["error"] = onlineCatalogError;
+	out["activeUrl"] = activeUrl;
+	out["activeTitle"] = activeTitle;
+	out["totalCount"] = totalNonSpectral;
+	out["matchedCount"] = rows.size();
+	out["customCount"] = customHipsTitles.size();
+	out["items"] = items;
+	return out;
+}
+
+bool HipsMgr::setOnlineHipsSurvey(const QString& url, const bool enabled, QString* error)
+{
+	const QString normUrl = normalizeHipsUrl(url);
+	if (!enabled)
+	{
+		for (auto& s : surveys)
+		{
+			if (!s || s->isPlanetarySurvey() || isSpectralSurveyUrl(s->getUrl()))
+				continue;
+			if (normUrl.isEmpty() || normalizeHipsUrl(s->getUrl()) == normUrl)
+				s->setVisible(false);
+		}
+		updateActiveSurveys();
+		if (getVisibleSurveyCount() == 0 && visible)
+		{
+			visible = false;
+			emit showChanged(false);
+		}
+		emit surveysChanged();
+		return true;
+	}
+
+	if (!isValidOnlineHipsUrl(normUrl, error))
+		return false;
+
+	// Single-active mutual exclusion on mobile: close built-in spectral view/lens and other sky HiPS surveys.
+	spectralFader = false;
+	if (lensEnabled)
+	{
+		lensEnabled = false;
+		lensFader = false;
+		s_atomicLensFlags.store(0, std::memory_order_relaxed);
+	}
+	for (auto it = spectralSurveys.cbegin(); it != spectralSurveys.cend(); ++it)
+		if (it.value()) it.value()->setVisible(false);
+
+	HipsSurveyP target;
+	for (auto& s : surveys)
+	{
+		if (!s || s->isPlanetarySurvey() || isSpectralSurveyUrl(s->getUrl()))
+			continue;
+		if (normalizeHipsUrl(s->getUrl()) == normUrl)
+		{
+			target = s;
+		}
+		else if (s->isVisible())
+		{
+			s->setVisible(false);
+		}
+	}
+
+	if (!target)
+	{
+		QMap<QString, QString> initProps;
+		const QString customTitle = customHipsTitles.value(normUrl);
+		if (!customTitle.isEmpty()) initProps.insert(QStringLiteral("obs_title"), customTitle);
+		initProps.insert(QStringLiteral("hips_status"), QStringLiteral("public master"));
+		target = HipsSurveyP(new HipsSurvey(normUrl, QStringLiteral("custom"), QStringLiteral("equatorial"), QStringLiteral("image"), initProps));
+		connect(target.data(), &HipsSurvey::propertiesChanged, this, &HipsMgr::surveysChanged);
+		connect(target.data(), &HipsSurvey::visibleChanged, this, &HipsMgr::updateActiveSurveys);
+		connect(target.data(), &HipsSurvey::displaySettingsChanged, this, &HipsMgr::saveSurveySettings);
+		surveys.append(target);
+		emit gotNewSurvey(target);
+	}
+
+	target->setOpacity(spectralOpacity);
+	target->setVisible(true);
+	if (!target->isRemotePropertiesLoaded() && !target->isLoading())
+		target->retryProperties();
+
+	visible = true;
+	emit showChanged(true);
+	if (auto* toast = GETSTELMODULE(ToastMgr))
+	{
+		if (toast->getFlagShow())
+			toast->setFlagShow(false);
+	}
+	updateActiveSurveys();
+	emit surveysChanged();
+	return true;
+}
+
+bool HipsMgr::addCustomHipsSource(const QString& url, const QString& title, const bool activate, QString* error)
+{
+	const QString normUrl = normalizeHipsUrl(url);
+	if (!isValidOnlineHipsUrl(normUrl, error))
+		return false;
+	if (isSpectralSurveyUrl(normUrl))
+	{
+		if (error) *error = QStringLiteral("该地址已内置在上方 9 波段全电磁波谱中，可直接打开");
+		return false;
+	}
+	const QString cleanTitle = title.trimmed().left(80);
+	customHipsTitles.insert(normUrl, cleanTitle);
+	saveCustomHipsUrlsToSettings();
+
+	HipsSurveyP existing;
+	for (auto& s : surveys)
+	{
+		if (s && normalizeHipsUrl(s->getUrl()) == normUrl)
+		{
+			existing = s;
+			break;
+		}
+	}
+	if (!existing)
+	{
+		QMap<QString, QString> initProps;
+		if (!cleanTitle.isEmpty()) initProps.insert(QStringLiteral("obs_title"), cleanTitle);
+		initProps.insert(QStringLiteral("hips_status"), QStringLiteral("public master"));
+		HipsSurveyP created(new HipsSurvey(normUrl, QStringLiteral("custom"), QStringLiteral("equatorial"), QStringLiteral("image"), initProps));
+		connect(created.data(), &HipsSurvey::propertiesChanged, this, &HipsMgr::surveysChanged);
+		connect(created.data(), &HipsSurvey::visibleChanged, this, &HipsMgr::updateActiveSurveys);
+		connect(created.data(), &HipsSurvey::displaySettingsChanged, this, &HipsMgr::saveSurveySettings);
+		surveys.append(created);
+		emit gotNewSurvey(created);
+	}
+
+	if (activate)
+		return setOnlineHipsSurvey(normUrl, true, error);
+	emit surveysChanged();
+	return true;
+}
+
+bool HipsMgr::removeCustomHipsSource(const QString& url, QString* error)
+{
+	const QString normUrl = normalizeHipsUrl(url);
+	if (normUrl.isEmpty() || !customHipsTitles.contains(normUrl))
+	{
+		if (error) *error = QStringLiteral("未找到该自定义 HiPS 源");
+		return false;
+	}
+	setOnlineHipsSurvey(normUrl, false);
+	customHipsTitles.remove(normUrl);
+	saveCustomHipsUrlsToSettings();
+
+	for (int i = surveys.size() - 1; i >= 0; --i)
+	{
+		const auto& s = surveys.at(i);
+		if (s && normalizeHipsUrl(s->getUrl()) == normUrl && s->getGroup() == QLatin1String("custom"))
+		{
+			surveys.removeAt(i);
+		}
+	}
+	updateActiveSurveys();
+	emit surveysChanged();
+	return true;
 }
 
 bool HipsMgr::setSpectralLens(const bool enabled, const QString& datasetId,

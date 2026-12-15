@@ -96,6 +96,11 @@ public:
 	void setSpectralOpacity(float opacity);
 	float getSpectralOpacity() const { return spectralOpacity; }
 	void closeSpectralView();
+	void loadOnlineHipsCatalog(const QString& registry = QStringLiteral("china-vo"), bool force = false);
+	QJsonObject getOnlineHipsCatalog(const QString& query = QString(), int limit = 60) const;
+	bool setOnlineHipsSurvey(const QString& url, bool enabled, QString* error = nullptr);
+	bool addCustomHipsSource(const QString& url, const QString& title = QString(), bool activate = true, QString* error = nullptr);
+	bool removeCustomHipsSource(const QString& url, QString* error = nullptr);
 	bool setSpectralLens(bool enabled, const QString& datasetId, float normX, float normY, float radiusNorm, float zoom, QString* error = nullptr);
 	//! Pure lock-free static geometry update safe to call from any thread (ArkUI touch thread).
 	static void updateSpectralLensGeometryFast(float normX, float normY, float radiusNorm, float handleAngleDeg = -999.f, int flags = -1);
@@ -154,9 +159,18 @@ private:
 	StelTextureSP getSpectralPanoramaTexture(const QString& datasetId);
 	HipsSurveyP ensureSpectralSurvey(const QString& datasetId);
 	void drawSpectralPanorama(StelCore* core);
+	void loadCustomHipsUrlsFromSettings();
+	void saveCustomHipsUrlsToSettings() const;
 
 	QList<HipsSurveyP> surveys;
 	QList<HipsSurveyP> activeSurveys;
+	QMap<QString, QString> customHipsTitles;
+	bool onlineCatalogLoading = false;
+	bool onlineCatalogLoaded = false;
+	int onlineCatalogPending = 0;
+	int onlineCatalogGeneration = 0;
+	QString onlineCatalogSource;
+	QString onlineCatalogError;
 	bool visible = true;
 	bool initialized = false;
 	bool flagShowAtmosphericExtinction = false;

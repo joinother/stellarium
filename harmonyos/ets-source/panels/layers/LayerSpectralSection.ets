@@ -4,7 +4,7 @@ import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/Stellariu
 import { I18n } from '../../pages/I18n'
 import { UI_RADIUS_CONTROL, UI_RADIUS_TAG } from '../../common/ui/UiTokens'
 import { SurveyStore } from '../../state/SurveyStore'
-import { SpectralDataset } from '../../common/types/StellariumTypes'
+import { OnlineHipsSurveyItem, SpectralDataset } from '../../common/types/StellariumTypes'
 import { BridgeClient } from '../../bridge/BridgeClient'
 
 // 「巡天」标签页内的多波段图层区块：巡天状态文案 + 刷新、全电磁波谱数据集列表（点击切换/关闭）、
@@ -16,9 +16,18 @@ export struct LayerSpectralSection {
   @Prop @Watch('onHipsEnabledChanged') hipsEnabled: boolean = false
   @StorageLink('stellariumSpectralLensActive') spectralLensActive: boolean = false
   @State private c: ThemeSlots = DEFAULT_SLOTS
+  @State private customUrlInput: string = ''
+  @State private customTitleInput: string = ''
+  @State private customFormOpen: boolean = false
   onRefreshSurvey: () => void = () => {}
   onSelectSpectral: (id: string) => void = () => {}
   onCloseSpectral: () => void = () => {}
+  onToggleHipsCatalog: () => void = () => {}
+  onLoadHipsCatalog: (source: string, force: boolean) => void = () => {}
+  onSearchHipsCatalog: (query: string) => void = () => {}
+  onSelectOnlineHips: (url: string) => void = () => {}
+  onAddCustomHips: (url: string, title: string) => void = () => {}
+  onRemoveCustomHips: (url: string) => void = () => {}
 
   onWillApplyTheme(theme: Theme) { this.c = slotsFromTheme(theme) }
 
@@ -166,6 +175,268 @@ export struct LayerSpectralSection {
           .borderRadius(UI_RADIUS_CONTROL).height(this.readableUi ? 34 : 30).padding({ left: 12, right: 12 }).margin({ top: 8 })
           .onClick(() => { this.onCloseSpectral() })
       }
+
+      // ── 进阶：更多在线 HiPS 巡天（China-VO 国内快节点 + 国际源 + 自定义 URL，默认收起、按需联网）──
+      Column({ space: 6 }) {
+        Row({ space: 6 }) {
+          Column({ space: 2 }) {
+            Row({ space: 6 }) {
+              Text('更多在线 HiPS 巡天')
+                .fontSize(panelFontSize(12, this.readableUi))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.surveyStore.hipsCatalogActiveUrl.length > 0 ? this.c.accent : this.c.text)
+              if (this.surveyStore.hipsCatalogActiveUrl.length > 0) {
+                Text('已开启')
+                  .fontSize(9.5)
+                  .fontColor(this.c.accent)
+                  .backgroundColor(this.c.accentSoft)
+                  .borderRadius(UI_RADIUS_TAG)
+                  .padding({ left: 5, right: 5, top: 1, bottom: 1 })
+              } else if (this.surveyStore.hipsCatalogTotalCount > 0) {
+                Text(this.surveyStore.hipsCatalogTotalCount.toString() + ' 项')
+                  .fontSize(9.5)
+                  .fontColor(this.c.sub)
+                  .backgroundColor(this.c.bg)
+                  .borderRadius(UI_RADIUS_TAG)
+                  .padding({ left: 5, right: 5, top: 1, bottom: 1 })
+              }
+            }
+            Text(this.surveyStore.hipsCatalogActiveTitle.length > 0
+              ? '当前：' + this.surveyStore.hipsCatalogActiveTitle
+              : 'China-VO 国内源（SDSS9 / BASS / Gaia / 射电）与自定义 URL')
+              .fontSize(panelFontSize(10, this.readableUi))
+              .fontColor(this.c.sub)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+          }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+          Text(this.surveyStore.hipsCatalogExpanded ? '收起 ▴' : '展开 ▾')
+            .fontSize(10.5)
+            .fontColor(this.c.accent)
+            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+            .borderRadius(UI_RADIUS_CONTROL)
+            .backgroundColor(this.c.bg)
+        }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .onClick(() => { this.onToggleHipsCatalog() })
+
+        if (this.surveyStore.hipsCatalogExpanded) {
+          Row({ space: 6 }) {
+            Text('China-VO（国内快）')
+              .fontSize(10.5)
+              .fontColor(this.surveyStore.hipsCatalogSource === 'china-vo' ? this.c.onAccent : this.c.text)
+              .backgroundColor(this.surveyStore.hipsCatalogSource === 'china-vo' ? this.c.accent : this.c.bg)
+              .borderRadius(UI_RADIUS_CONTROL)
+              .padding({ left: 8, right: 8, top: 5, bottom: 5 })
+              .onClick(() => { this.onLoadHipsCatalog('china-vo', false) })
+            Text('全部国际源')
+              .fontSize(10.5)
+              .fontColor(this.surveyStore.hipsCatalogSource === 'all' ? this.c.onAccent : this.c.text)
+              .backgroundColor(this.surveyStore.hipsCatalogSource === 'all' ? this.c.accent : this.c.bg)
+              .borderRadius(UI_RADIUS_CONTROL)
+              .padding({ left: 8, right: 8, top: 5, bottom: 5 })
+              .onClick(() => { this.onLoadHipsCatalog('all', false) })
+            Blank()
+            Text(this.surveyStore.hipsCatalogLoading ? '拉取中…' : '刷新')
+              .fontSize(10.5)
+              .fontColor(this.c.sub)
+              .backgroundColor(this.c.bg)
+              .borderRadius(UI_RADIUS_CONTROL)
+              .padding({ left: 8, right: 8, top: 5, bottom: 5 })
+              .onClick(() => {
+                if (!this.surveyStore.hipsCatalogLoading) {
+                  this.onLoadHipsCatalog(this.surveyStore.hipsCatalogSource, true)
+                }
+              })
+          }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+          Row({ space: 6 }) {
+            TextInput({
+              text: this.surveyStore.hipsCatalogQuery,
+              placeholder: '筛选 SDSS / BASS / Gaia / 射电 / 红外…'
+            })
+              .fontSize(11.5)
+              .fontColor(this.c.text)
+              .placeholderColor(this.c.tertiary)
+              .backgroundColor(this.c.bg)
+              .borderRadius(UI_RADIUS_CONTROL)
+              .height(32)
+              .layoutWeight(1)
+              .onChange((val: string) => { this.onSearchHipsCatalog(val) })
+            Text(this.customFormOpen ? '取消' : '+ 自定义源')
+              .fontSize(10.5)
+              .fontColor(this.c.accent)
+              .backgroundColor(this.c.accentSoft)
+              .borderRadius(UI_RADIUS_CONTROL)
+              .padding({ left: 8, right: 8, top: 7, bottom: 7 })
+              .onClick(() => { this.customFormOpen = !this.customFormOpen })
+          }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+          if (this.customFormOpen) {
+            Column({ space: 6 }) {
+              TextInput({
+                text: this.customUrlInput,
+                placeholder: '粘贴 HiPS 目录地址（https://...）'
+              })
+                .fontSize(11)
+                .fontColor(this.c.text)
+                .placeholderColor(this.c.tertiary)
+                .backgroundColor(this.c.bg)
+                .borderRadius(UI_RADIUS_CONTROL)
+                .height(32)
+                .width('100%')
+                .onChange((val: string) => { this.customUrlInput = val })
+              Row({ space: 6 }) {
+                TextInput({
+                  text: this.customTitleInput,
+                  placeholder: '可选自定义名称（留空自动识别）'
+                })
+                  .fontSize(11)
+                  .fontColor(this.c.text)
+                  .placeholderColor(this.c.tertiary)
+                  .backgroundColor(this.c.bg)
+                  .borderRadius(UI_RADIUS_CONTROL)
+                  .height(30)
+                  .layoutWeight(1)
+                  .onChange((val: string) => { this.customTitleInput = val })
+                Button('添加并启用')
+                  .fontSize(10.5)
+                  .fontColor(this.c.onAccent)
+                  .backgroundColor(this.c.accent)
+                  .borderRadius(UI_RADIUS_CONTROL)
+                  .height(30)
+                  .padding({ left: 10, right: 10 })
+                  .onClick(() => {
+                    this.onAddCustomHips(this.customUrlInput, this.customTitleInput)
+                    this.customUrlInput = ''
+                    this.customTitleInput = ''
+                    this.customFormOpen = false
+                  })
+              }
+                .width('100%')
+            }
+              .width('100%')
+              .padding(8)
+              .borderRadius(UI_RADIUS_CONTROL)
+              .backgroundColor(this.c.input)
+              .border({ width: 0.5, color: this.c.border })
+          }
+
+          if (this.surveyStore.hipsCatalogError.length > 0) {
+            Text('提示：' + this.surveyStore.hipsCatalogError)
+              .fontSize(10)
+              .fontColor('#FF7A59')
+              .width('100%')
+          }
+
+          if (this.surveyStore.hipsCatalogActiveUrl.length > 0) {
+            Row({ space: 6 }) {
+              Text('已开启：' + (this.surveyStore.hipsCatalogActiveTitle.length > 0
+                ? this.surveyStore.hipsCatalogActiveTitle
+                : this.surveyStore.hipsCatalogActiveUrl))
+                .fontSize(10.5)
+                .fontColor(this.c.accent)
+                .layoutWeight(1)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text('关闭')
+                .fontSize(10.5)
+                .fontColor(this.c.text)
+                .backgroundColor(this.c.bg)
+                .borderRadius(UI_RADIUS_CONTROL)
+                .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                .onClick(() => { this.onSelectOnlineHips(this.surveyStore.hipsCatalogActiveUrl) })
+            }
+              .width('100%')
+              .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+              .borderRadius(UI_RADIUS_CONTROL)
+              .backgroundColor(this.c.accentSoft)
+          }
+
+          if (this.surveyStore.hipsCatalogItems.length === 0) {
+            Text(this.surveyStore.hipsCatalogLoading
+              ? '正在连接巡天目录节点…'
+              : (this.surveyStore.hipsCatalogQuery.length > 0 ? '未匹配到相关巡天源' : '点击上方「China-VO」拉取在线目录，或添加自定义 HiPS 链接'))
+              .fontSize(10.5)
+              .fontColor(this.c.sub)
+              .width('100%')
+              .padding({ top: 4, bottom: 4 })
+          } else {
+            Column({ space: 5 }) {
+              ForEach(this.surveyStore.hipsCatalogItems, (item: OnlineHipsSurveyItem) => {
+                Row({ space: 6 }) {
+                  Column({ space: 2 }) {
+                    Row({ space: 5 }) {
+                      Text(item.title)
+                        .fontSize(panelFontSize(11.5, this.readableUi))
+                        .fontWeight(item.visible === true ? FontWeight.Medium : FontWeight.Regular)
+                        .fontColor(item.visible === true ? this.c.accent : this.c.text)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .layoutWeight(1)
+                      if (item.custom === true) {
+                        Text('自定义')
+                          .fontSize(9)
+                          .fontColor(this.c.accent)
+                          .backgroundColor(this.c.accentSoft)
+                          .borderRadius(UI_RADIUS_TAG)
+                          .padding({ left: 4, right: 4, top: 1, bottom: 1 })
+                      }
+                    }
+                      .width('100%')
+                    Text((item.subtitle ?? '').length > 0 ? (item.subtitle ?? '') : (item.sourceHost ?? item.url))
+                      .fontSize(9.5)
+                      .fontColor(this.c.sub)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .width('100%')
+                  }
+                    .alignItems(HorizontalAlign.Start)
+                    .layoutWeight(1)
+                  if (item.custom === true) {
+                    Text('删')
+                      .fontSize(10)
+                      .fontColor(this.c.sub)
+                      .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+                      .borderRadius(UI_RADIUS_CONTROL)
+                      .backgroundColor(this.c.bg)
+                      .onClick(() => { this.onRemoveCustomHips(item.url) })
+                  }
+                  Text(item.visible === true
+                    ? (item.loading === true ? '加载中' : (item.ready === true ? '已显示' : '已开启'))
+                    : '打开')
+                    .fontSize(10)
+                    .fontColor(item.visible === true ? this.c.accent : this.c.text)
+                    .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                    .backgroundColor(item.visible === true ? this.c.softStrong : this.c.bg)
+                    .borderRadius(UI_RADIUS_CONTROL)
+                }
+                  .width('100%')
+                  .alignItems(VerticalAlign.Center)
+                  .padding({ left: 9, right: 8, top: 6, bottom: 6 })
+                  .borderRadius(UI_RADIUS_CONTROL)
+                  .backgroundColor(item.visible === true ? this.c.accentSoft : this.c.bg)
+                  .border({ width: item.visible === true ? 1 : 0.5, color: item.visible === true ? this.c.chipActiveBorder : this.c.border })
+                  .onClick(() => { this.onSelectOnlineHips(item.url) })
+              }, (item: OnlineHipsSurveyItem) => item.url + '|' + (item.visible === true ? '1' : '0') + '|' + (item.loading === true ? 'l' : '0') + '|' + (item.ready === true ? 'r' : '0'))
+            }
+              .width('100%')
+          }
+        }
+      }
+        .width('100%')
+        .padding(10)
+        .margin({ top: 10 })
+        .borderRadius(UI_RADIUS_CONTROL)
+        .backgroundColor(this.c.soft)
+        .border({ width: 0.5, color: this.c.border })
     }.width('100%')
   }
 }
