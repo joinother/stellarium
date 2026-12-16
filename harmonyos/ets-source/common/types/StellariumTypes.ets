@@ -1470,6 +1470,243 @@ export interface PlanetaryTransitItem {
   localVisible?: boolean
   sunAltitude?: number
 }
+// —— 掩凌事件（阶段 B/C）：卫星凌日/凌月走廊与月掩/小行星掩星预报 ——
+export interface OccultationGeoJsonPoint {
+  latitude?: number
+  longitude?: number
+}
+
+export interface OccultationBandGeometryRaw {
+  centralPath?: number[][]
+  north?: number[][]
+  south?: number[][]
+  northLimit?: number[][]
+  southLimit?: number[][]
+  grazeNorth?: number[][]
+  grazeSouth?: number[][]
+  uncertaintyPolygon?: number[][]
+  bestPoint?: OccultationGeoJsonPoint
+}
+
+export interface SatelliteTransitLocalResult {
+  ok?: boolean
+  error?: string
+  geometricTransit?: boolean
+  aboveHorizon?: boolean
+  localVisible?: boolean
+  maxJd?: number
+  ingressJd?: number
+  egressJd?: number
+  durationSec?: number
+  separationDeg?: number
+  targetAltitudeDeg?: number
+  targetAzimuthDeg?: number
+  sunAltitudeDeg?: number
+  moonAltitudeDeg?: number
+  satelliteAltitudeDeg?: number
+  satelliteAzimuthDeg?: number
+  satelliteRangeKm?: number
+  skyOffsetPositionAngleDeg?: number
+  skyTrackPositionAngleDeg?: number
+  skyDirectionSource?: string
+  satelliteAngularDiameterArcsec?: number
+  targetAngularDiameterArcsec?: number
+  transitRadiusDeg?: number
+  satelliteLit?: boolean
+  shadowState?: string
+  tleAgeDays?: number
+  confidence?: string
+  localRecompute?: boolean
+  eventId?: string
+  eventKind?: string
+  elapsedMs?: number
+}
+
+export interface SatelliteTransitItem {
+  id?: string
+  kind?: string
+  subtype?: string
+  title?: string
+  jd?: number
+  maxJd?: number
+  observerPlanet?: string
+  target?: string
+  targetName?: string
+  occulter?: string
+  satelliteId?: string
+  satelliteName?: string
+  satelliteEnglishName?: string
+  localVisible?: boolean
+  bestPoint?: OccultationGeoJsonPoint
+  nearestDistanceKm?: number
+  durationSec?: number
+  angularDiameterArcsec?: number
+  separationDeg?: number
+  transitRadiusDeg?: number
+  targetAngularDiameterArcsec?: number
+  targetAltitudeDeg?: number
+  targetAzimuthDeg?: number
+  sunAltitudeDeg?: number
+  satelliteAltitudeDeg?: number
+  satelliteAzimuthDeg?: number
+  satelliteSpeedKmS?: number
+  satelliteRangeKm?: number
+  skyOffsetPositionAngleDeg?: number
+  skyTrackPositionAngleDeg?: number
+  skyDirectionSource?: string
+  satelliteLit?: boolean
+  shadowState?: string
+  tleAgeDays?: number
+  tleEpoch?: string
+  tleEpochJD?: number
+  diameterM?: number
+  sizeKnown?: boolean
+  confidence?: string
+  supportsLocalRecompute?: boolean
+  geometryAvailable?: boolean
+  geometry?: OccultationBandGeometryRaw
+  local?: SatelliteTransitLocalResult
+  source?: Record<string, Object>
+  revision?: string
+}
+
+export interface OccultationForecastItem {
+  id?: string
+  kind?: string
+  title?: string
+  target?: string
+  occulter?: string
+  jd?: number
+  targetRaDeg?: number
+  targetDecDeg?: number
+  targetMag?: number
+  dropMag?: number
+  durationSec?: number
+  rank?: number
+  uncertaintyKm?: number
+  widthKm?: number
+  grazeWidthKm?: number
+  occulterDiameterKm?: number
+  occulterDistanceAu?: number
+  occulterRaDeg?: number
+  occulterDecDeg?: number
+  occulterRaRateDegPerHour?: number
+  occulterDecRateDegPerHour?: number
+  bestPoint?: OccultationGeoJsonPoint
+  centralPath?: number[][]
+  northLimit?: number[][]
+  southLimit?: number[][]
+  grazeNorth?: number[][]
+  grazeSouth?: number[][]
+  uncertaintyPolygon?: number[][]
+  supportsLocalRecompute?: boolean
+  geometryAvailable?: boolean
+  confidence?: string
+  revision?: string
+  note?: string
+}
+
+export interface OccultationForecastLocalResult {
+  ok?: boolean
+  error?: string
+  eventId?: string
+  eventKind?: string
+  localRecompute?: boolean
+  limitedData?: boolean
+  supportsLocalRecompute?: boolean
+  inBand?: boolean
+  bandKnown?: boolean
+  inUncertainty?: boolean
+  uncertaintyKnown?: boolean
+  distanceToCenterKm?: number
+  geometricTransit?: boolean
+  aboveHorizon?: boolean
+  localVisible?: boolean
+  maxJd?: number
+  ingressJd?: number
+  egressJd?: number
+  durationSec?: number
+  separationDeg?: number
+  targetAltitudeDeg?: number
+  moonAltitudeDeg?: number
+  sunAltitudeDeg?: number
+  moonIllumination?: number
+  moonElongationDeg?: number
+  moonAngularRadiusDeg?: number
+  moonLimbModel?: string
+  daylightHint?: string
+  occulterAngularRadiusDeg?: number
+  occulterDiameterKm?: number
+  chordKm?: number
+  dropMag?: number
+  forecastDurationSec?: number
+  forecastDropMag?: number
+  rank?: number
+  note?: string
+  elapsedMs?: number
+}
+
+export interface OccultationImportFailure {
+  index?: number
+  id?: string
+  reason?: string
+}
+
+export interface SatelliteTransitListResponse {
+  ok?: boolean
+  error?: string
+  events?: Array<SatelliteTransitItem>
+  count?: number
+  fromJd?: number
+  toJd?: number
+  elapsedMs?: number
+  warnings?: Array<string>
+  skippedSatellites?: Array<string>
+  skippedNoSizeCount?: number
+}
+
+export interface OccultationForecastListResponse {
+  ok?: boolean
+  error?: string
+  revision?: string
+  provider?: string
+  product?: string
+  license?: string
+  attribution?: string
+  updatedAt?: string
+  lastFileName?: string
+  count?: number
+  total?: number
+  events?: Array<OccultationForecastItem>
+}
+
+export interface OccultationImportResponse {
+  ok?: boolean
+  error?: string
+  added?: number
+  updated?: number
+  removed?: number
+  unchanged?: number
+  failedCount?: number
+  total?: number
+  revision?: string
+  provider?: string
+  product?: string
+  license?: string
+  attribution?: string
+  updatedAt?: string
+  events?: Array<OccultationForecastItem>
+  failed?: Array<OccultationImportFailure>
+}
+
+export interface OccultationGenericProbe {
+  title: string
+  lines: Array<string>
+  visible: boolean
+  eventId?: string
+  kind?: string
+}
+
 // 月相预报：以月球相对太阳的地心黄经差为准。
 export interface MoonPhaseItem {
   phase?: string

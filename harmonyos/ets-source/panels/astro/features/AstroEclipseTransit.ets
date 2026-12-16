@@ -4,7 +4,8 @@
 // 从 AstroPanel 抽出的 feature 组件；只依赖 AstroStore 与窄接口 AstroEclipseTransitHost。
 
 import { Theme } from '@kit.ArkUI'
-import { EclipseItem, PlanetaryTransitItem } from '../../../pages/StellariumTypes'
+import { EclipseItem, PlanetaryTransitItem, SatelliteTransitItem, OccultationForecastItem, OccultationGenericProbe } from '../../../pages/StellariumTypes'
+import { OccultationEventsPanel } from '../OccultationEventsPanel'
 import { AstroStore } from '../../../state/AstroStore'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../../state/StellariumTheme'
 import { UI_RADIUS_CARD, UI_RADIUS_CONTROL, UI_RADIUS_PILL, UI_OPTION_ANIMATION_MS } from '../../../common/ui/UiTokens'
@@ -44,6 +45,25 @@ export interface AstroEclipseTransitHost {
   queryEclipseAtLocation: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number) => Promise<EclipseLocalProbeResult | undefined>
   describePlace: (lat: number, lon: number) => string
   simulateEclipseAtLocation: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean) => void
+  loadSatelliteTransits: () => void
+  loadOccultationForecasts: () => void
+  pickOccultationForecast: () => void
+  computeSatelliteLocal: () => void
+  computeForecastLocal: () => void
+  selectOccultationEvent: (id: string) => void
+  cycleOccultationEvent: (direction: number) => void
+  setOccultationMapFilter: (filter: string) => void
+  toggleOccultationMapLayer: (layer: string) => void
+  jumpToSatelliteTransit: (item: SatelliteTransitItem, localOnly: boolean) => void
+  jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean) => void
+  probeOccultationLocalAt: (lat: number, lon: number) => Promise<OccultationGenericProbe | undefined>
+  applySatelliteSearchOptions: (satellites: Array<string>, targets: Array<string>, customIds: string,
+    radiusKm: number, days: number, minAltitudeDeg: number, localVisibleOnly: boolean) => void
+  setOccultationForecastKindFilter: (filter: string) => void
+  openOccultationDetail: (eventId: string) => void
+  closeOccultationDetail: () => void
+  openOccultationOptions: () => void
+  closeOccultationOptions: () => void
 }
 
 function noopAstroEclipseTransitHost(): AstroEclipseTransitHost {
@@ -62,7 +82,25 @@ function noopAstroEclipseTransitHost(): AstroEclipseTransitHost {
     viewEclipse: () => {},
     queryEclipseAtLocation: () => Promise.resolve(undefined),
     describePlace: () => '',
-    simulateEclipseAtLocation: () => {}
+    simulateEclipseAtLocation: () => {},
+    loadSatelliteTransits: () => {},
+    loadOccultationForecasts: () => {},
+    pickOccultationForecast: () => {},
+    computeSatelliteLocal: () => {},
+    computeForecastLocal: () => {},
+    selectOccultationEvent: () => {},
+    cycleOccultationEvent: () => {},
+    setOccultationMapFilter: () => {},
+    toggleOccultationMapLayer: () => {},
+    jumpToSatelliteTransit: () => {},
+    jumpToForecastEvent: () => {},
+    probeOccultationLocalAt: () => Promise.resolve(undefined),
+    applySatelliteSearchOptions: () => {},
+    setOccultationForecastKindFilter: () => {},
+    openOccultationDetail: () => {},
+    closeOccultationDetail: () => {},
+    openOccultationOptions: () => {},
+    closeOccultationOptions: () => {}
   }
 }
 
@@ -129,7 +167,9 @@ export struct AstroEclipseTransit {
   }
 
   private eclipseModeLabels(): string[] {
-    return this.store.isEarthObserver() ? ['日食', '月食', '行星凌日'] : ['遮日/凌日', '卫食', '内行星凌日']
+    return this.store.isEarthObserver()
+      ? ['日食', '月食', '行星凌日', '卫星凌日', '掩星预报']
+      : ['遮日/凌日', '卫食', '内行星凌日']
   }
 
   private eclipseModeTitle(): string {
@@ -356,7 +396,7 @@ export struct AstroEclipseTransit {
                     })
                 }, (label: string, index: number) => this.store.observerPlanet + ':mode:' + index.toString() + ':' + label)
               }.width('100%').padding(3).backgroundColor(this.c.soft).borderRadius(UI_RADIUS_CONTROL).margin({ bottom: 8 })
-              if (this.store.eclipseMode !== 2) {
+              if (this.store.eclipseMode <= 1) {
               Row({ space: 6 }) {
                 Button(this.store.isEarthObserver() ? ('计算' + this.eclipseKindLabel()) : ('计算' + this.store.observerPlanetZh + '星食'))
                   .fontSize(this.fs(12)).fontWeight(FontWeight.Medium).fontColor(this.c.onAccent).backgroundColor(this.c.accent)
@@ -447,7 +487,7 @@ export struct AstroEclipseTransit {
                   .accessibilityText(this.eclipseRowTitle(e) + ' ' + calendarEventTime(this.calendarEventFor(e)))
                   .onClick(() => { if (e.jd !== undefined) this.host.openEclipseDetail(e.jd) })
               }, (e: EclipseItem, index: number) => (e.jd !== undefined ? e.jd.toFixed(6) : index.toString()) + ':' + (e.occulter ?? '') + ':' + this.language)
-              } else {
+              } else if (this.store.eclipseMode === 2) {
                 Row({ space: 6 }) {
                   Button('计算' + this.store.observerPlanetZh + '视角凌日').fontSize(this.fs(12)).fontWeight(FontWeight.Medium).fontColor(this.c.onAccent).backgroundColor(this.c.accent)
                     .borderRadius(UI_RADIUS_PILL).constraintSize({ minHeight: this.ch(36) }).padding({ left: 14, right: 14 })
@@ -520,6 +560,45 @@ export struct AstroEclipseTransit {
                   .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
                   .onClick(() => { if (transit.jd !== undefined) this.host.jumpToJdSmooth(transit.jd, (transit.planet ?? '行星') + '凌日') })
                 }, (transit: PlanetaryTransitItem, index: number) => transit.jd !== undefined ? transit.jd.toFixed(6) : index.toString())
+              } else {
+                OccultationEventsPanel({
+                  store: this.store,
+                  language: this.language,
+                  observerLat: this.observerLat(),
+                  observerLon: this.observerLon(),
+                  earthMapUri: this.earthMapUri,
+                  onlineMapAllowed: this.onlineMapAllowed,
+                  detailOpen: this.store.occultationExtraDetailOpen,
+                  optionsOpen: this.store.occultationOptionsOpen,
+                  host: {
+                    setOccultationLocalVisibleOnly: (enabled: boolean) => { this.host.setOccultationLocalVisibleOnly(enabled) },
+                    loadSatelliteTransits: () => { this.host.loadSatelliteTransits() },
+                    loadOccultationForecasts: () => { this.host.loadOccultationForecasts() },
+                    pickOccultationForecast: () => { this.host.pickOccultationForecast() },
+                    computeSatelliteLocal: () => { this.host.computeSatelliteLocal() },
+                    computeForecastLocal: () => { this.host.computeForecastLocal() },
+                    selectOccultationEvent: (id: string) => { this.host.selectOccultationEvent(id) },
+                    cycleOccultationEvent: (direction: number) => { this.host.cycleOccultationEvent(direction) },
+                    setOccultationMapFilter: (filter: string) => { this.host.setOccultationMapFilter(filter) },
+                    toggleOccultationMapLayer: (layer: string) => { this.host.toggleOccultationMapLayer(layer) },
+                    jumpToSatelliteTransit: (item: SatelliteTransitItem, localOnly: boolean) => { this.host.jumpToSatelliteTransit(item, localOnly) },
+                    jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean) => { this.host.jumpToForecastEvent(item, localOnly) },
+                    probeOccultationLocalAt: (lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {
+                      return this.host.probeOccultationLocalAt(lat, lon)
+                    },
+                    describePlace: (lat: number, lon: number): string => this.host.describePlace(lat, lon),
+                    applySatelliteSearchOptions: (satellites: Array<string>, targets: Array<string>, customIds: string,
+                      radiusKm: number, days: number, minAltitudeDeg: number, localVisibleOnly: boolean) => {
+                      this.host.applySatelliteSearchOptions(satellites, targets, customIds, radiusKm, days,
+                        minAltitudeDeg, localVisibleOnly)
+                    },
+                    setOccultationForecastKindFilter: (filter: string) => { this.host.setOccultationForecastKindFilter(filter) },
+                    openOccultationDetail: (eventId: string) => { this.host.openOccultationDetail(eventId) },
+                    closeOccultationDetail: () => { this.host.closeOccultationDetail() },
+                    openOccultationOptions: () => { this.host.openOccultationOptions() },
+                    closeOccultationOptions: () => { this.host.closeOccultationOptions() }
+                  }
+                })
               }
       }
     }

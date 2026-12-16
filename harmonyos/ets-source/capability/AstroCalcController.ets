@@ -7,7 +7,7 @@
 // 定时器 astroContextTimer 由控制器自持；纯格式化工具（fmtDateTime/fmtClock/fmtEphemerisDate/fmtNum）
 // 留此供本控制器与 AstroHostHooks.fmtDateTime 复用同一实现。
 import hilog from '@ohos.hilog'
-import { StellariumBridgeResponse, EphemerisRow, RtsCalendarDay, ObservabilityDay, PhenomenonItem, WutTarget, MoonPhaseItem, SeasonEvent, PlanetPosition, TonightEvents, AstroCalcContext, AltAzPoint, AnnualElevationPoint, LunarElongationPoint, PlanetTimeSeriesPoint, PlanetPairDistancePoint, PlanetCalcItem, EclipseItem, PlanetaryTransitItem, HeliocentricPosition, CelestialPosition } from '../pages/StellariumTypes'
+import { StellariumBridgeResponse, EphemerisRow, RtsCalendarDay, ObservabilityDay, PhenomenonItem, WutTarget, MoonPhaseItem, SeasonEvent, PlanetPosition, TonightEvents, AstroCalcContext, AltAzPoint, AnnualElevationPoint, LunarElongationPoint, PlanetTimeSeriesPoint, PlanetPairDistancePoint, PlanetCalcItem, EclipseItem, PlanetaryTransitItem, HeliocentricPosition, CelestialPosition, SatelliteTransitItem, SatelliteTransitListResponse, SatelliteTransitLocalResult, OccultationForecastItem, OccultationForecastListResponse, OccultationImportResponse, OccultationForecastLocalResult, OccultationGenericProbe } from '../pages/StellariumTypes'
 import { CommandPort } from '../bridge/CommandPort'
 import { FileExportPort, MediaSaveResult } from '../bridge/MediaPort'
 import { EphemerisOptions, RtsCalendarOptions, EclipseOptions, PhenomenaOptions, HeliocentricPositionOptions, CelestialPositionOptions } from '../pages/MainWindowModels'
@@ -20,10 +20,42 @@ import { astroPageForTab } from '../common/derive/astroHub'
 import { planetZh } from '../common/derive/labels'
 import { BehaviorHostHooks } from './ControllerHooks'
 import { CalendarEclipseMapData } from '../state/AstronomyCalendarEvent'
-import { occultationJumpPlan } from '../common/derive/occultationEvents'
+import { OccultationEvent, OccultationEventSource, occultationEventFromForecast, occultationEventFromSatelliteTransit, occultationJumpPlan, occultationJumpPlanForEvent } from '../common/derive/occultationEvents'
+import { forecastLocalLines, satelliteLocalLines } from '../common/derive/occultationFormat'
 
 interface SolarEclipseMapResponse extends StellariumBridgeResponse {
   eclipseMap?: CalendarEclipseMapData
+}
+
+interface ContextLatLon {
+  lat: number
+  lon: number
+}
+
+interface SatelliteTransitQueryPayload {
+  fromJd: number
+  toJd: number
+  latitude: number
+  longitude: number
+  travelRadiusKm: number
+  satellites: Array<string>
+  targets: Array<string>
+  minTargetAltitudeDeg: number
+  limit: number
+}
+
+interface SatelliteLocalQueryPayload {
+  satelliteId: string
+  target: string
+  jd: number
+  latitude: number
+  longitude: number
+}
+
+interface ForecastLocalQueryPayload {
+  eventId: string
+  latitude: number
+  longitude: number
 }
 
 // 宿主 → 控制器回注：UI（DatePicker / animateTo / Scroller）、壳层路由与保留宿主方法。
@@ -57,7 +89,7 @@ export interface AstroCalcHostHooks extends BehaviorHostHooks {
   // preRollDays > 0 时宿主先落到目标前一日的星轨过场（日月食查看）。
   animateTimeToJd(targetJd: number, label: string, onFinished?: () => void, preRollDays?: number): void
   // 日月食「查看」：按桌面端逻辑可选移动到最佳观测点，星轨过场到食甚并选中日/月。
-  viewEclipseAtLocation(jd: number, label: string, target: string, isSolar: boolean, moveObserver: boolean, lat: number, lon: number, placeLabel: string): void
+  viewEclipseAtLocation(jd: number, label: string, target: string, isSolar: boolean, moveObserver: boolean, lat: number, lon: number, placeLabel: string, preRollDays?: number): void
   // 年历加载完成后刷新桌面卡片快照（宿主 AstronomyCardService.publishAstronomyCard）。
   persistAlmanacCardSnapshot(): void
 }
@@ -93,6 +125,10 @@ export class AstroCalcController {
   private eclipseMapCache: Map<string, CalendarEclipseMapData> = new Map()
   private eclipseMapLoadSequence: number = 0
   private planetaryTransitRequestSequence: number = 0
+  private satelliteTransitLoadSequence: number = 0
+  private occultationForecastLoadSequence: number = 0
+  private satelliteLocalSequence: number = 0
+  private forecastLocalSequence: number = 0
   private phenomenaRequestSequence: number = 0
   private almanacRequestSequence: number = 0
   private hecPositionsRequestSequence: number = 0
@@ -1310,11 +1346,88 @@ export class AstroCalcController {
     this.hooks.publishAstroPanelState()
   }
 
+  // 阶段 B/C：卫星凌日/掩星预报列表 → 详情页（地图 + 过境/预报详情）与弹窗式筛选器。
+  openOccultationDetail(eventId: string): void {
+    const mode = this.astroStore.eclipseMode
+    if (mode !== 3 && mode !== 4) return
+    const cleanId = eventId.trim()
+    if (mode === 3) {
+      let targetId = cleanId
+      if (targetId.length === 0) {
+        targetId = this.astroStore.satelliteTransitSelectedId
+        if (targetId.length === 0) {
+          const list = this.astroStore.filteredSatelliteTransits()
+          targetId = list.length > 0 ? (list[0].id ?? '') : ''
+        }
+      }
+      this.astroStore.satelliteTransitSelectedId = targetId
+      this.astroStore.satelliteTransitLocalResult = undefined
+      this.astroStore.satelliteTransitLocalError = ''
+    } else {
+      let targetId = cleanId
+      if (targetId.length === 0) {
+        targetId = this.astroStore.occultationForecastSelectedId
+        if (targetId.length === 0) {
+          const list = this.astroStore.filteredOccultationForecasts()
+          targetId = list.length > 0 ? (list[0].id ?? '') : ''
+        }
+      }
+      this.astroStore.occultationForecastSelectedId = targetId
+      this.astroStore.occultationForecastLocalResult = undefined
+      this.astroStore.occultationForecastLocalError = ''
+    }
+    this.astroStore.occultationExtraDetailOpen = true
+    this.astroStore.occultationOptionsOpen = false
+    this.hooks.scrollAstroPanelToTop()
+    this.hooks.publishAstroPanelState()
+  }
+
+  closeOccultationDetail(): void {
+    if (!this.astroStore.occultationExtraDetailOpen) return
+    this.astroStore.occultationExtraDetailOpen = false
+    this.hooks.scrollAstroPanelToTop()
+    this.hooks.publishAstroPanelState()
+  }
+
+  openOccultationOptions(): void {
+    const mode = this.astroStore.eclipseMode
+    if (mode !== 3 && mode !== 4) return
+    if (this.astroStore.occultationOptionsOpen) return
+    this.astroStore.occultationExtraDetailOpen = false
+    this.astroStore.occultationOptionsOpen = true
+    this.hooks.publishAstroPanelState()
+  }
+
+  closeOccultationOptions(): void {
+    if (!this.astroStore.occultationOptionsOpen) return
+    this.astroStore.occultationOptionsOpen = false
+    this.hooks.publishAstroPanelState()
+  }
+
+  applySatelliteSearchOptions(satellites: Array<string>, targets: Array<string>, customIds: string,
+    radiusKm: number, days: number, minAltitudeDeg: number, localVisibleOnly: boolean): void {
+    this.astroStore.satelliteTransitSelectedSats = satellites.slice()
+    this.astroStore.satelliteTransitTargets = targets.slice()
+    this.astroStore.satelliteTransitCustomIds = customIds
+    this.astroStore.satelliteTransitRadiusKm = Number.isFinite(radiusKm) ? Math.max(0, Math.min(2000, radiusKm)) : 50
+    this.astroStore.satelliteTransitDays = Number.isFinite(days) ? Math.max(0.25, Math.min(15, days)) : 15
+    this.astroStore.satelliteTransitMinAltitudeDeg = Number.isFinite(minAltitudeDeg)
+      ? Math.max(0, Math.min(90, minAltitudeDeg)) : 0
+    this.astroStore.occultationLocalVisibleOnly = localVisibleOnly
+    this.astroStore.occultationOptionsOpen = false
+    this.astroStore.occultationExtraDetailOpen = false
+    this.loadSatelliteTransits()
+  }
+
   selectEclipseMode(mode: number): void {
-    if (!Number.isInteger(mode) || mode < 0 || mode > 2) return
+    if (!Number.isInteger(mode) || mode < 0 || mode > 4) return
     if (this.astroStore.eclipseMode === mode) {
       if (mode === 2) {
         if (!this.astroStore.planetaryTransitLoaded && !this.astroStore.planetaryTransitLoading) this.loadPlanetaryTransits()
+      } else if (mode === 3) {
+        if (!this.astroStore.satelliteTransitLoaded && !this.astroStore.satelliteTransitLoading) this.loadSatelliteTransits()
+      } else if (mode === 4) {
+        if (!this.astroStore.occultationForecastLoaded && !this.astroStore.occultationForecastLoading) this.loadOccultationForecasts()
       } else if (this.astroStore.eclipseData.length === 0 && !this.astroStore.eclipseLoading) {
         this.loadEclipses()
       }
@@ -1332,9 +1445,14 @@ export class AstroCalcController {
     this.resetEclipseDetailState()
     this.astroStore.eclipseMode = mode
     this.astroStore.eclipseKindFilter = mode === 0 ? 1 : (mode === 1 ? 2 : 0)
+    this.astroStore.occultationMapFilter = 'all'
+    this.astroStore.occultationExtraDetailOpen = false
+    this.astroStore.occultationOptionsOpen = false
     this.astroStore.updateAstroCalcSnapshot()
     this.hooks.publishAstroPanelState()
     if (mode === 2) this.loadPlanetaryTransits()
+    else if (mode === 3) this.loadSatelliteTransits()
+    else if (mode === 4) this.loadOccultationForecasts()
     else this.loadEclipses()
   }
 
@@ -1950,7 +2068,12 @@ export class AstroCalcController {
     }
     if (id === 5) return this.astroStore.tonightAstro !== null && this.wutStore.wutHasResult
     if (id === 6) return this.astroStore.planetCalcMode === 1 ? this.astroStore.planetPairDistanceData.length > 0 : this.astroStore.planetCalcData.length > 0
-    if (id === 7) return this.astroStore.eclipseMode === 2 ? this.astroStore.planetaryTransitLoaded : this.astroStore.eclipseData.length > 0
+    if (id === 7) {
+      if (this.astroStore.eclipseMode === 2) return this.astroStore.planetaryTransitLoaded
+      if (this.astroStore.eclipseMode === 3) return this.astroStore.satelliteTransitLoaded
+      if (this.astroStore.eclipseMode === 4) return this.astroStore.occultationForecastLoaded
+      return this.astroStore.eclipseData.length > 0
+    }
     if (id === 8) return this.astroStore.almanacData.size > 0
     if (id === 9) return this.astroStore.moonPhaseData.length > 0
     return false
@@ -1991,11 +2114,528 @@ export class AstroCalcController {
     }
     else if (id === 7) {
       if (this.astroStore.eclipseMode === 2) this.loadPlanetaryTransits()
+      else if (this.astroStore.eclipseMode === 3) this.loadSatelliteTransits()
+      else if (this.astroStore.eclipseMode === 4) this.loadOccultationForecasts()
       else this.loadEclipses()
     }
     else if (id === 8) this.loadAlmanac()
     else if (id === 9) {
       this.loadMoonPhases()
     }
+  }
+
+  // ===== 阶段 B：卫星凌日/凌月（SGP4/TEME 走廊与本地重算）=====
+  private currentContextJd(): number {
+    const ctx = this.astroStore.astroContext
+    if (ctx !== undefined && ctx.jd !== undefined && Number.isFinite(ctx.jd) && ctx.jd > 2400000) return ctx.jd
+    return Date.now() / 86400000 + 2440587.5
+  }
+
+  private currentContextLatLon(): ContextLatLon {
+    const ctx = this.astroStore.astroContext
+    const lat = ctx !== undefined && ctx.latitude !== undefined && Number.isFinite(ctx.latitude) ? ctx.latitude : 39.9
+    const lon = ctx !== undefined && ctx.longitude !== undefined && Number.isFinite(ctx.longitude) ? ctx.longitude : 116.4
+    return { lat: lat, lon: lon }
+  }
+
+  private satelliteScanIds(): Array<string> {
+    const ids: Array<string> = []
+    const append = (value: string): void => {
+      const clean = value.trim()
+      if (clean.length > 0 && !ids.includes(clean)) ids.push(clean)
+    }
+    const selected = this.astroStore.satelliteTransitSelectedSats
+    for (let i = 0; i < selected.length; i++) {
+      const key = selected[i].trim()
+      if (key.length === 0) continue
+      if (key === 'custom') {
+        const raw = this.astroStore.satelliteTransitCustomIds
+        const parts = raw.split(/[\s,;，；]+/)
+        for (let j = 0; j < parts.length; j++) append(parts[j])
+      } else {
+        append(key)
+      }
+    }
+    if (ids.length === 0) {
+      ids.push('48274')
+      ids.push('25544')
+    }
+    return ids
+  }
+
+  private satelliteScanTargets(): Array<string> {
+    const allowed = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn']
+    const targets: Array<string> = []
+    const selected = this.astroStore.satelliteTransitTargets
+    for (let i = 0; i < selected.length; i++) {
+      const clean = selected[i].trim().toLowerCase()
+      if (allowed.includes(clean) && !targets.includes(clean)) targets.push(clean)
+    }
+    if (targets.length === 0) {
+      targets.push('sun')
+      targets.push('moon')
+    }
+    return targets
+  }
+
+  private satelliteTransitPayload(fromJd: number, days: number, lat: number, lon: number,
+    satellites: Array<string>, targets: Array<string>): SatelliteTransitQueryPayload {
+    return {
+      fromJd: fromJd,
+      toJd: fromJd + days,
+      latitude: lat,
+      longitude: lon,
+      travelRadiusKm: Math.max(0, Math.min(2000, this.astroStore.satelliteTransitRadiusKm)),
+      satellites: satellites,
+      targets: targets,
+      minTargetAltitudeDeg: Math.max(0, Math.min(90, this.astroStore.satelliteTransitMinAltitudeDeg)),
+      limit: 60
+    }
+  }
+
+  loadSatelliteTransits(): void {
+    this.astroStore.updateAstroCalcSnapshot()
+    const port = this.port
+    if (port === null) return
+    if (!this.astroStore.isEarthObserver()) {
+      this.astroStore.satelliteTransitData = []
+      this.astroStore.satelliteTransitLoaded = true
+      this.astroStore.satelliteTransitLoading = false
+      this.astroStore.satelliteTransitError = '卫星凌日/凌月需要以地球为观测点。'
+      this.hooks.publishAstroPanelState()
+      return
+    }
+    const requestId = ++this.satelliteTransitLoadSequence
+    const site = this.currentContextLatLon()
+    const fromJd = this.currentContextJd()
+    const days = Math.max(0.25, Math.min(15, this.astroStore.satelliteTransitDays))
+    const satelliteIds = this.satelliteScanIds()
+    const targetKinds = this.satelliteScanTargets()
+    const payload = this.satelliteTransitPayload(fromJd, days, site.lat, site.lon, satelliteIds, targetKinds)
+    this.astroStore.satelliteTransitLoading = true
+    this.astroStore.satelliteTransitError = ''
+    this.astroStore.satelliteTransitLocalResult = undefined
+    this.astroStore.satelliteTransitLocalError = ''
+    this.hooks.publishAstroPanelState()
+    port.requestLongRunning('getSatelliteTransits', JSON.stringify(payload), (r: StellariumBridgeResponse) => {
+      if (requestId !== this.satelliteTransitLoadSequence) return
+      this.astroStore.satelliteTransitLoading = false
+      const raw = r as Object as SatelliteTransitListResponse
+      if (raw.ok === true && Array.isArray(raw.events)) {
+        const list = raw.events as Array<SatelliteTransitItem>
+        this.astroStore.satelliteTransitData = list
+        this.astroStore.satelliteTransitLoaded = true
+        this.astroStore.satelliteTransitError = ''
+        const visible = this.astroStore.filteredSatelliteTransits()
+        let stillThere = false
+        for (let i = 0; i < visible.length; i++) {
+          if (visible[i].id === this.astroStore.satelliteTransitSelectedId) { stillThere = true; break }
+        }
+        if (!stillThere) {
+          this.astroStore.satelliteTransitSelectedId = visible.length > 0 ? (visible[0].id ?? '') : ''
+          this.astroStore.satelliteTransitLocalResult = undefined
+          this.astroStore.satelliteTransitLocalError = ''
+        }
+        if (visible.length === 0) this.astroStore.occultationExtraDetailOpen = false
+      } else {
+        this.astroStore.satelliteTransitError = typeof r.error === 'string' ? r.error : '卫星凌日扫描失败'
+      }
+      this.hooks.publishAstroPanelState()
+    }, (failure: StellariumBridgeResponse) => {
+      if (requestId !== this.satelliteTransitLoadSequence) return
+      this.astroStore.satelliteTransitLoading = false
+      this.astroStore.satelliteTransitError = typeof failure.error === 'string' ? failure.error : '卫星凌日扫描超时，请缩短范围或稍后重试。'
+      this.hooks.publishAstroPanelState()
+    }, (progress: StellariumBridgeResponse) => {}, 300, () => requestId !== this.satelliteTransitLoadSequence)
+  }
+
+  private satelliteTargetKey(item: SatelliteTransitItem): string {
+    const target = (item.target ?? item.subtype ?? '').trim().toLowerCase()
+    if (target === 'moon' || target === 'lunar') return 'moon'
+    if (target === 'sun' || target === 'solar') return 'sun'
+    if (target === 'mercury' || target === 'venus' || target === 'mars' ||
+      target === 'jupiter' || target === 'saturn') return target
+    const kind = item.kind ?? ''
+    if (kind.indexOf('lunar') >= 0) return 'moon'
+    return 'sun'
+  }
+
+  computeSatelliteLocalForSelected(): void {
+    const port = this.port
+    if (port === null) return
+    const list = this.astroStore.filteredSatelliteTransits()
+    let item: SatelliteTransitItem | undefined = undefined
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === this.astroStore.satelliteTransitSelectedId) { item = list[i]; break }
+    }
+    if (item === undefined && list.length > 0) item = list[0]
+    if (item === undefined) return
+    const itemId = item.id ?? ''
+    const site = this.currentContextLatLon()
+    const lat = site.lat
+    const lon = site.lon
+    const payload: SatelliteLocalQueryPayload = {
+      satelliteId: item.satelliteId ?? item.occulter ?? '',
+      target: this.satelliteTargetKey(item),
+      jd: item.maxJd ?? item.jd ?? 0,
+      latitude: lat,
+      longitude: lon
+    }
+    const requestId = ++this.satelliteLocalSequence
+    this.astroStore.satelliteTransitLocalLoading = true
+    this.astroStore.satelliteTransitLocalError = ''
+    this.astroStore.satelliteTransitLocalResult = undefined
+    this.astroStore.satelliteTransitSelectedId = itemId
+    this.hooks.publishAstroPanelState()
+    port.requestInteractive('computeSatelliteTransitLocal', JSON.stringify(payload), (r: StellariumBridgeResponse) => {
+      if (requestId !== this.satelliteLocalSequence) return
+      this.astroStore.satelliteTransitLocalLoading = false
+      const raw = r as Object as SatelliteTransitLocalResult
+      if (raw.ok === true) {
+        this.astroStore.satelliteTransitLocalResult = raw
+        this.astroStore.satelliteTransitLocalError = ''
+      } else {
+        this.astroStore.satelliteTransitLocalError = typeof r.error === 'string' ? r.error : '卫星本地重算失败'
+      }
+      this.hooks.publishAstroPanelState()
+    }, (failure: StellariumBridgeResponse) => {
+      if (requestId !== this.satelliteLocalSequence) return
+      this.astroStore.satelliteTransitLocalLoading = false
+      this.astroStore.satelliteTransitLocalError = typeof failure.error === 'string' ? failure.error : '卫星本地重算超时'
+      this.hooks.publishAstroPanelState()
+    })
+  }
+
+  jumpToSatelliteTransit(item: SatelliteTransitItem, localOnly: boolean): void {
+    const event = occultationEventFromSatelliteTransit(item, 'zh')
+    this.jumpToOccultationEventModel(event, localOnly)
+  }
+
+  jumpToOccultationEventModel(event: OccultationEvent, localOnly: boolean): void {
+    const plan = occultationJumpPlanForEvent(event, localOnly, 'zh')
+    if (!plan.valid) return
+    this.hooks.viewEclipseAtLocation(plan.jd, plan.label, plan.target, plan.isSolar,
+      plan.moveObserver, plan.latitude, plan.longitude, plan.placeLabel, plan.preRollDays)
+  }
+
+  // ===== 阶段 C：月掩星/小行星掩星本地预报导入与重算 =====
+  private forecastSource(): OccultationEventSource {
+    return {
+      provider: this.astroStore.occultationForecastProvider || 'local-import',
+      product: this.astroStore.occultationForecastProduct || 'Occultation forecast',
+      version: this.astroStore.occultationForecastRevision || 'ohos',
+      license: this.astroStore.occultationForecastLicense || 'source license not specified',
+      attribution: this.astroStore.occultationForecastAttribution || 'Imported local forecast'
+    }
+  }
+
+  loadOccultationForecasts(): void {
+    this.astroStore.updateAstroCalcSnapshot()
+    const port = this.port
+    if (port === null) return
+    const requestId = ++this.occultationForecastLoadSequence
+    this.astroStore.occultationForecastLoading = true
+    this.astroStore.occultationForecastError = ''
+    this.hooks.publishAstroPanelState()
+    port.requestInteractive('getOccultationForecasts', '{}', (r: StellariumBridgeResponse) => {
+      if (requestId !== this.occultationForecastLoadSequence) return
+      this.astroStore.occultationForecastLoading = false
+      const raw = r as Object as OccultationForecastListResponse
+      if (raw.ok === true) {
+        const list = Array.isArray(raw.events) ? raw.events as Array<OccultationForecastItem> : []
+        this.astroStore.occultationForecastData = list
+        this.astroStore.occultationForecastLoaded = true
+        this.astroStore.occultationForecastError = ''
+        this.astroStore.occultationForecastRevision = raw.revision ?? ''
+        this.astroStore.occultationForecastProvider = raw.provider ?? ''
+        this.astroStore.occultationForecastProduct = raw.product ?? ''
+        this.astroStore.occultationForecastLicense = raw.license ?? ''
+        this.astroStore.occultationForecastAttribution = raw.attribution ?? ''
+        this.astroStore.occultationForecastUpdatedAt = raw.updatedAt ?? ''
+        const visible = this.astroStore.filteredOccultationForecasts()
+        let stillThere = false
+        for (let i = 0; i < visible.length; i++) {
+          if (visible[i].id === this.astroStore.occultationForecastSelectedId) { stillThere = true; break }
+        }
+        if (!stillThere) {
+          this.astroStore.occultationForecastSelectedId = visible.length > 0 ? (visible[0].id ?? '') : ''
+          this.astroStore.occultationForecastLocalResult = undefined
+          this.astroStore.occultationForecastLocalError = ''
+        }
+        if (visible.length === 0) this.astroStore.occultationExtraDetailOpen = false
+      } else {
+        this.astroStore.occultationForecastLoaded = true
+        this.astroStore.occultationForecastError = typeof r.error === 'string' ? r.error : '读取本地掩星预报失败'
+      }
+      this.hooks.publishAstroPanelState()
+    }, (failure: StellariumBridgeResponse) => {
+      if (requestId !== this.occultationForecastLoadSequence) return
+      this.astroStore.occultationForecastLoading = false
+      this.astroStore.occultationForecastError = typeof failure.error === 'string' ? failure.error : '读取本地掩星预报超时'
+      this.hooks.publishAstroPanelState()
+    })
+  }
+
+  importOccultationForecastContent(content: string, fileName: string): void {
+    const port = this.port
+    if (port === null) return
+    this.astroStore.occultationForecastError = ''
+    this.astroStore.occultationForecastImportSummary = ''
+    const requestId = ++this.occultationForecastLoadSequence
+    this.astroStore.occultationForecastLoading = true
+    this.hooks.publishAstroPanelState()
+    port.requestInteractive('importOccultationData', JSON.stringify({ content: content, fileName: fileName }), (r: StellariumBridgeResponse) => {
+      if (requestId !== this.occultationForecastLoadSequence) return
+      this.astroStore.occultationForecastLoading = false
+      const raw = r as Object as OccultationImportResponse
+      if (raw.ok === true) {
+        const list = Array.isArray(raw.events) ? raw.events as Array<OccultationForecastItem> : []
+        this.astroStore.occultationForecastData = list
+        this.astroStore.occultationForecastLoaded = true
+        this.astroStore.occultationForecastError = ''
+        this.astroStore.occultationForecastRevision = raw.revision ?? ''
+        this.astroStore.occultationForecastProvider = raw.provider ?? ''
+        this.astroStore.occultationForecastProduct = raw.product ?? ''
+        this.astroStore.occultationForecastLicense = raw.license ?? ''
+        this.astroStore.occultationForecastAttribution = raw.attribution ?? ''
+        this.astroStore.occultationForecastUpdatedAt = raw.updatedAt ?? ''
+        this.astroStore.occultationForecastImportSummary = '新增 ' + (raw.added ?? 0).toString() +
+          ' · 更新 ' + (raw.updated ?? 0).toString() + ' · 移除 ' + (raw.removed ?? 0).toString() +
+          ' · 未变 ' + (raw.unchanged ?? 0).toString() + ' · 校验失败 ' + (raw.failedCount ?? 0).toString()
+        const visible = this.astroStore.filteredOccultationForecasts()
+        let stillThere = false
+        for (let i = 0; i < visible.length; i++) {
+          if (visible[i].id === this.astroStore.occultationForecastSelectedId) { stillThere = true; break }
+        }
+        if (!stillThere) {
+          this.astroStore.occultationForecastSelectedId = visible.length > 0 ? (visible[0].id ?? '') : ''
+          this.astroStore.occultationForecastLocalResult = undefined
+          this.astroStore.occultationForecastLocalError = ''
+        }
+        if (visible.length === 0) this.astroStore.occultationExtraDetailOpen = false
+      } else {
+        this.astroStore.occultationForecastError = typeof r.error === 'string' ? r.error : '掩星预报导入失败'
+      }
+      this.hooks.publishAstroPanelState()
+    }, (failure: StellariumBridgeResponse) => {
+      if (requestId !== this.occultationForecastLoadSequence) return
+      this.astroStore.occultationForecastLoading = false
+      this.astroStore.occultationForecastError = typeof failure.error === 'string' ? failure.error : '掩星预报导入超时'
+      this.hooks.publishAstroPanelState()
+    })
+  }
+
+  computeForecastLocalForSelected(): void {
+    const port = this.port
+    if (port === null) return
+    let item: OccultationForecastItem | undefined = undefined
+    const list = this.astroStore.occultationForecastData
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === this.astroStore.occultationForecastSelectedId) { item = list[i]; break }
+    }
+    if (item === undefined && list.length > 0) item = list[0]
+    if (item === undefined) return
+    const eventId = item.id ?? ''
+    const site = this.currentContextLatLon()
+    this.astroStore.occultationForecastSelectedId = eventId
+    const requestId = ++this.forecastLocalSequence
+    this.astroStore.occultationForecastLocalLoading = true
+    this.astroStore.occultationForecastLocalError = ''
+    this.astroStore.occultationForecastLocalResult = undefined
+    this.hooks.publishAstroPanelState()
+    port.requestInteractive('computeOccultationForecastLocal', JSON.stringify({
+      eventId: eventId, latitude: site.lat, longitude: site.lon
+    }), (r: StellariumBridgeResponse) => {
+      if (requestId !== this.forecastLocalSequence) return
+      this.astroStore.occultationForecastLocalLoading = false
+      const raw = r as Object as OccultationForecastLocalResult
+      if (raw.ok === true) {
+        this.astroStore.occultationForecastLocalResult = raw
+        this.astroStore.occultationForecastLocalError = ''
+      } else {
+        this.astroStore.occultationForecastLocalError = typeof r.error === 'string' ? r.error : '掩星本地重算失败'
+      }
+      this.hooks.publishAstroPanelState()
+    }, (failure: StellariumBridgeResponse) => {
+      if (requestId !== this.forecastLocalSequence) return
+      this.astroStore.occultationForecastLocalLoading = false
+      this.astroStore.occultationForecastLocalError = typeof failure.error === 'string' ? failure.error : '掩星本地重算超时'
+      this.hooks.publishAstroPanelState()
+    })
+  }
+
+  jumpToForecastEvent(item: OccultationForecastItem, localOnly: boolean): void {
+    const event = occultationEventFromForecast(item, 'zh', this.forecastSource())
+    this.jumpToOccultationEventModel(event, localOnly)
+  }
+
+  // ===== 统一事件地图：选中/筛选/图层/上一事件/任意点重算 =====
+  selectOccultationEvent(eventId: string): void {
+    if (this.astroStore.eclipseMode === 3) {
+      this.astroStore.satelliteTransitSelectedId = eventId
+      this.astroStore.satelliteTransitLocalResult = undefined
+      this.astroStore.satelliteTransitLocalError = ''
+    } else if (this.astroStore.eclipseMode === 4) {
+      this.astroStore.occultationForecastSelectedId = eventId
+      this.astroStore.occultationForecastLocalResult = undefined
+      this.astroStore.occultationForecastLocalError = ''
+    }
+    this.hooks.publishAstroPanelState()
+  }
+
+  setOccultationMapFilter(filter: string): void {
+    const clean = filter.trim().toLowerCase()
+    if (clean !== 'all' && clean !== 'solar' && clean !== 'lunar' && clean !== 'asteroid' && clean !== 'planet' && clean !== 'selected') return
+    this.astroStore.occultationMapFilter = clean
+    this.hooks.publishAstroPanelState()
+  }
+
+  toggleOccultationMapLayer(layer: string): void {
+    const clean = layer.trim().toLowerCase()
+    if (clean === 'centerline' || clean === 'centerlines') {
+      this.astroStore.occultationMapLayerCenterlines = !this.astroStore.occultationMapLayerCenterlines
+    } else if (clean === 'bounds') {
+      this.astroStore.occultationMapLayerBounds = !this.astroStore.occultationMapLayerBounds
+    } else if (clean === 'uncertainty') {
+      this.astroStore.occultationMapLayerUncertainty = !this.astroStore.occultationMapLayerUncertainty
+    } else if (clean === 'daynight' || clean === 'day-night') {
+      this.astroStore.occultationMapLayerDayNight = !this.astroStore.occultationMapLayerDayNight
+    } else {
+      return
+    }
+    this.hooks.publishAstroPanelState()
+  }
+
+  cycleOccultationEvent(direction: number): void {
+    const list = this.astroStore.eclipseMode === 3
+      ? this.occultationMapSatelliteIds()
+      : this.occultationMapForecastIds()
+    if (list.length === 0) return
+    const current = this.astroStore.eclipseMode === 3
+      ? this.astroStore.satelliteTransitSelectedId
+      : this.astroStore.occultationForecastSelectedId
+    let index = 0
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] === current) { index = i; break }
+    }
+    const next = (index + (direction >= 0 ? 1 : -1) + list.length) % list.length
+    this.selectOccultationEvent(list[next])
+  }
+
+  private occultationMapSatelliteIds(): Array<string> {
+    const ids: Array<string> = []
+    const filter = this.astroStore.occultationMapFilter
+    const selected = this.astroStore.satelliteTransitSelectedId
+    const list = this.astroStore.filteredSatelliteTransits()
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i]
+      const id = item.id ?? ''
+      if (id.length === 0) continue
+      const kind = item.kind ?? ''
+      if (filter === 'selected' && id !== selected) continue
+      if (filter === 'solar' && kind !== 'satellite-solar-transit') continue
+      if (filter === 'lunar' && kind !== 'satellite-lunar-transit') continue
+      if (filter === 'planet' && kind !== 'satellite-planet-transit') continue
+      if (filter === 'asteroid') continue
+      ids.push(id)
+    }
+    return ids
+  }
+
+  private occultationMapForecastIds(): Array<string> {
+    const ids: Array<string> = []
+    const filter = this.astroStore.occultationMapFilter
+    const selected = this.astroStore.occultationForecastSelectedId
+    const list = this.astroStore.filteredOccultationForecasts()
+    for (let i = 0; i < list.length; i++) {
+      const id = list[i].id ?? ''
+      if (id.length === 0) continue
+      const kind = list[i].kind ?? ''
+      if (filter === 'selected' && id !== selected) continue
+      if (filter === 'solar') continue
+      if (filter === 'planet') continue
+      if (filter === 'lunar' && kind !== 'lunar-occultation') continue
+      if (filter === 'asteroid' && kind !== 'asteroid-occultation') continue
+      ids.push(id)
+    }
+    return ids
+  }
+
+  setOccultationForecastKindFilter(filter: string): void {
+    const clean = filter.trim().toLowerCase()
+    if (clean !== 'all' && clean !== 'lunar-occultation' && clean !== 'asteroid-occultation') return
+    if (this.astroStore.occultationForecastKindFilter === clean) return
+    this.astroStore.occultationForecastKindFilter = clean
+    const visible = this.astroStore.filteredOccultationForecasts()
+    let stillThere = false
+    for (let i = 0; i < visible.length; i++) {
+      if (visible[i].id === this.astroStore.occultationForecastSelectedId) { stillThere = true; break }
+    }
+    if (!stillThere) {
+      this.astroStore.occultationForecastSelectedId = visible.length > 0 ? (visible[0].id ?? '') : ''
+      this.astroStore.occultationForecastLocalResult = undefined
+      this.astroStore.occultationForecastLocalError = ''
+    }
+    if (visible.length === 0) this.astroStore.occultationExtraDetailOpen = false
+    this.hooks.publishAstroPanelState()
+  }
+
+  // 地图点选/弹窗重算：按当前模式选中事件计算任意站点结果并返回文本摘要。
+  probeOccultationLocalAt(lat: number, lon: number): Promise<OccultationGenericProbe | undefined> {
+    return new Promise<OccultationGenericProbe | undefined>((resolve) => {
+      const port = this.port
+      if (port === null) { resolve(undefined); return }
+      if (this.astroStore.eclipseMode === 3) {
+        let item: SatelliteTransitItem | undefined = undefined
+        const list = this.astroStore.satelliteTransitData
+        for (let i = 0; i < list.length; i++) {
+          if (list[i].id === this.astroStore.satelliteTransitSelectedId) { item = list[i]; break }
+        }
+        if (item === undefined) { resolve(undefined); return }
+        const probeTitle = occultationEventFromSatelliteTransit(item, 'zh').title
+        const payload: SatelliteLocalQueryPayload = {
+          satelliteId: item.satelliteId ?? item.occulter ?? '',
+          target: this.satelliteTargetKey(item),
+          jd: item.maxJd ?? item.jd ?? 0,
+          latitude: lat,
+          longitude: lon
+        }
+        port.requestInteractive('computeSatelliteTransitLocal', JSON.stringify(payload), (r: StellariumBridgeResponse) => {
+          const raw = r as Object as SatelliteTransitLocalResult
+          if (raw.ok !== true) { resolve(undefined); return }
+          resolve({
+            title: probeTitle,
+            lines: satelliteLocalLines(raw, 'zh'),
+            visible: raw.localVisible === true,
+            eventId: item?.id,
+            kind: raw.eventKind
+          })
+        }, () => { resolve(undefined) })
+        return
+      }
+      if (this.astroStore.eclipseMode === 4) {
+        let item: OccultationForecastItem | undefined = undefined
+        const list = this.astroStore.occultationForecastData
+        for (let i = 0; i < list.length; i++) {
+          if (list[i].id === this.astroStore.occultationForecastSelectedId) { item = list[i]; break }
+        }
+        if (item === undefined) { resolve(undefined); return }
+        port.requestInteractive('computeOccultationForecastLocal', JSON.stringify({
+          eventId: item.id ?? '', latitude: lat, longitude: lon
+        }), (r: StellariumBridgeResponse) => {
+          const raw = r as Object as OccultationForecastLocalResult
+          if (raw.ok !== true) { resolve(undefined); return }
+          resolve({
+            title: (item?.kind === 'lunar-occultation' ? '月掩 ' : '小行星掩 ') + (item?.target ?? ''),
+            lines: forecastLocalLines(raw, 'zh'),
+            visible: raw.localVisible === true,
+            eventId: item?.id,
+            kind: raw.eventKind
+          })
+        }, () => { resolve(undefined) })
+        return
+      }
+      resolve(undefined)
+    })
   }
 }

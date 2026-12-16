@@ -192,9 +192,9 @@ test('stage A wiring reuses existing eclipse service, map layers, controller and
   assert.match(feature, /setOccultationLocalVisibleOnly/);
   assert.match(panel, /setOccultationLocalVisibleOnly: \(enabled: boolean\)/);
   assert.match(host, /occultationEventService: OccultationEventService/);
-  assert.match(host, /occultationEventCount: eclipseEvents\.length/);
+  assert.match(host, /occultationEventCount: totalEventCount/);
   assert.match(host, /stellariumOccultationMapState/);
-  assert.match(host, /occultationMapLayers: mapLayers/);
+  assert.match(host, /occultationMapLayers: extraMapLayers/);
   assert.match(host, /private handleGotoOccultationEventCli\(payload: string\)/);
   assert.match(host, /commandName === 'setOccultationFilter'/);
   assert.match(host, /commandName === 'gotoOccultationEvent'/);

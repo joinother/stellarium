@@ -3,13 +3,13 @@
 // 现有日/月食仍由 AstroStore/AstroCalcController 的既有链路计算与缓存；本模块只提供
 // 事件适配、查询过滤、跳转计划与地图图层描述，不读写 store、不发桥、不 import UI/NAPI。
 // 后续卫星凌日/月掩/小行星掩星事件可直接复用同一模型。
-import { EclipseItem, PlanetaryTransitItem } from '../../pages/StellariumTypes'
+import { EclipseItem, PlanetaryTransitItem, SatelliteTransitItem, OccultationForecastItem, OccultationGeoJsonPoint, OccultationBandGeometryRaw } from '../../pages/StellariumTypes'
 import { CalendarEclipseMapData } from '../../state/AstronomyCalendarEvent'
 import { astroEclipseIsEarth, astroEclipseSubtype, astroEclipseTitle } from './astroEclipse'
 
 export type OccultationEventKind =
   'solar-eclipse' | 'lunar-eclipse' | 'planetary-transit' |
-  'satellite-solar-transit' | 'satellite-lunar-transit' |
+  'satellite-solar-transit' | 'satellite-lunar-transit' | 'satellite-planet-transit' |
   'lunar-occultation' | 'asteroid-occultation'
 
 export interface OccultationGeoPoint {
@@ -37,6 +37,15 @@ export interface OccultationEventGeometry {
   subLunarPoints: Array<OccultationGeoPoint>
 }
 
+export interface OccultationBandGeometry {
+  centralPath: Array<OccultationGeoPoint>
+  north: Array<OccultationGeoPoint>
+  south: Array<OccultationGeoPoint>
+  grazeNorth: Array<OccultationGeoPoint>
+  grazeSouth: Array<OccultationGeoPoint>
+  uncertaintyPolygon: Array<OccultationGeoPoint>
+}
+
 export interface OccultationEvent {
   id: string
   kind: OccultationEventKind
@@ -54,6 +63,14 @@ export interface OccultationEvent {
   bestPoint?: OccultationGeoPoint
   geometryAvailable: boolean
   geometry?: OccultationEventGeometry
+  bands?: OccultationBandGeometry
+  angularDiameterArcsec?: number
+  durationSec?: number
+  tleAgeDays?: number
+  rank?: number
+  uncertaintyKm?: number
+  dropMag?: number
+  satelliteId?: string
   supportsLocalRecompute: boolean
   source: OccultationEventSource
   revision: string
@@ -69,6 +86,12 @@ export interface OccultationEventQuery {
   observerPlanet?: string
   localVisibleOnly?: boolean
   limit?: number
+  latitude?: number
+  longitude?: number
+  altKm?: number
+  travelRadiusKm?: number
+  satellites?: Array<string>
+  targets?: Array<string>
 }
 
 export interface OccultationNativeEclipseQuery {
@@ -505,4 +528,279 @@ export function occultationSkipMessage(language: string): string {
     return '该事件无可用本地点或非地球观测点，保持当前地点。'
   }
   return 'No usable local site for this event; keeping the current location.'
+}
+
+
+// —— 阶段 B/C：卫星凌日/凌月与掩星预报适配到统一事件模型 ——
+function rawPointToGeoPoint(raw: OccultationGeoJsonPoint | undefined): OccultationGeoPoint | undefined {
+  if (raw === undefined) return undefined
+  const latitude = Number(raw.latitude)
+  const longitude = Number(raw.longitude)
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return undefined
+  return { latitude: latitude, longitude: longitude }
+}
+
+function rawPathToGeoPoints(path: Array<Array<number>> | undefined): Array<OccultationGeoPoint> {
+  const points: Array<OccultationGeoPoint> = []
+  if (!Array.isArray(path)) return points
+  for (let i = 0; i < path.length; i++) {
+    const pt = path[i]
+    if (!Array.isArray(pt) || pt.length < 2) continue
+    const latitude = Number(pt[0])
+    const longitude = Number(pt[1])
+    if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+      points.push({ latitude: latitude, longitude: longitude })
+    }
+  }
+  return points
+}
+
+export function occultationBandsFromRaw(raw: OccultationBandGeometryRaw | undefined): OccultationBandGeometry {
+  return {
+    centralPath: rawPathToGeoPoints(raw?.centralPath),
+    north: rawPathToGeoPoints(raw?.north ?? raw?.northLimit),
+    south: rawPathToGeoPoints(raw?.south ?? raw?.southLimit),
+    grazeNorth: rawPathToGeoPoints(raw?.grazeNorth),
+    grazeSouth: rawPathToGeoPoints(raw?.grazeSouth),
+    uncertaintyPolygon: rawPathToGeoPoints(raw?.uncertaintyPolygon)
+  }
+}
+
+function rawSourceToSource(raw: Record<string, Object> | undefined, fallbackProvider: string,
+  fallbackProduct: string): OccultationEventSource {
+  return {
+    provider: raw !== undefined && raw['provider'] !== undefined ? String(raw['provider']) : fallbackProvider,
+    product: raw !== undefined && raw['product'] !== undefined ? String(raw['product']) : fallbackProduct,
+    version: raw !== undefined && raw['version'] !== undefined ? String(raw['version']) : 'ohos',
+    license: raw !== undefined && raw['license'] !== undefined ? String(raw['license']) : 'local-calculation',
+    attribution: raw !== undefined && raw['attribution'] !== undefined ? String(raw['attribution']) : 'Stellarium'
+  }
+}
+
+function satelliteTargetZh(key: string): string {
+  if (key === 'sun') return '太阳'
+  if (key === 'moon') return '月亮'
+  if (key === 'mercury') return '水星'
+  if (key === 'venus') return '金星'
+  if (key === 'mars') return '火星'
+  if (key === 'jupiter') return '木星'
+  if (key === 'saturn') return '土星'
+  return key
+}
+
+function satelliteTargetEnglish(key: string): string {
+  if (key === 'sun') return 'Sun'
+  if (key === 'moon') return 'Moon'
+  if (key === 'mercury') return 'Mercury'
+  if (key === 'venus') return 'Venus'
+  if (key === 'mars') return 'Mars'
+  if (key === 'jupiter') return 'Jupiter'
+  if (key === 'saturn') return 'Saturn'
+  return key.length > 0 ? key.charAt(0).toUpperCase() + key.slice(1) : 'Sun'
+}
+
+export function occultationEventFromSatelliteTransit(item: SatelliteTransitItem,
+  language: string = 'zh'): OccultationEvent {
+  const zh = language.toLowerCase().startsWith('zh')
+  let targetRaw = (item.target ?? item.subtype ?? '').trim().toLowerCase()
+  if (targetRaw === 'lunar') targetRaw = 'moon'
+  if (targetRaw === 'solar') targetRaw = 'sun'
+  const explicitKind = (item.kind ?? '').trim()
+  let isLunar = targetRaw === 'moon' || explicitKind === 'satellite-lunar-transit'
+  let isSolar = targetRaw === 'sun' || explicitKind === 'satellite-solar-transit'
+  if (targetRaw.length === 0) {
+    if (explicitKind === 'satellite-lunar-transit') targetRaw = 'moon'
+    else if (explicitKind === 'satellite-solar-transit') targetRaw = 'sun'
+    else targetRaw = 'sun'
+  }
+  const isPlanet = !isLunar && !isSolar
+  const kind: OccultationEventKind = isLunar ? 'satellite-lunar-transit'
+    : (isSolar ? 'satellite-solar-transit' : 'satellite-planet-transit')
+  const targetDisplay = isLunar ? 'Moon' : (isSolar ? 'Sun' : satelliteTargetEnglish(targetRaw))
+  const jd = Number(item.jd ?? item.maxJd ?? NaN)
+  const geometryRaw = item.geometry
+  const bands = occultationBandsFromRaw({
+    centralPath: geometryRaw?.centralPath,
+    north: geometryRaw?.north ?? geometryRaw?.northLimit,
+    south: geometryRaw?.south ?? geometryRaw?.southLimit,
+    uncertaintyPolygon: geometryRaw?.uncertaintyPolygon,
+    bestPoint: geometryRaw?.bestPoint
+  })
+  const satelliteName = (item.satelliteName ?? item.satelliteEnglishName ?? '').trim()
+  const satelliteId = (item.satelliteId ?? item.occulter ?? '').trim()
+  const satLabel = satelliteName.length > 0 ? satelliteName : (satelliteId.length > 0 ? satelliteId : (item.title ?? 'Satellite'))
+  let title = ''
+  if (zh) {
+    if (isLunar) title = satLabel + ' 凌月'
+    else if (isSolar) title = satLabel + ' 凌日'
+    else if (isPlanet) title = satLabel + ' 凌' + satelliteTargetZh(targetRaw)
+    else title = satLabel + ' 凌' + satelliteTargetZh(targetRaw)
+  } else {
+    if (isLunar) title = satLabel + ' lunar transit'
+    else if (isSolar) title = satLabel + ' solar transit'
+    else title = satLabel + ' ' + targetDisplay + ' transit'
+  }
+  const bestPoint = rawPointToGeoPoint(item.bestPoint) ?? rawPointToGeoPoint(geometryRaw?.bestPoint)
+  const event: OccultationEvent = {
+    id: (item.id ?? '').trim(),
+    kind: kind,
+    subtype: isLunar ? 'lunar' : 'solar',
+    title: title,
+    jdUtc: Number.isFinite(jd) ? jd : occultationJdFromId(item.id ?? ''),
+    observerPlanet: (item.observerPlanet ?? 'Earth').trim(),
+    target: targetDisplay,
+    occulter: satelliteName.length > 0 ? satelliteName : (satelliteId.length > 0 ? satelliteId : 'Satellite'),
+    localVisible: item.localVisible,
+    bestPoint: bestPoint,
+    geometryAvailable: item.geometryAvailable === true || bands.centralPath.length > 0 || bands.north.length > 0,
+    bands: bands,
+    angularDiameterArcsec: item.angularDiameterArcsec,
+    durationSec: item.durationSec,
+    tleAgeDays: item.tleAgeDays,
+    satelliteId: satelliteId,
+    supportsLocalRecompute: item.supportsLocalRecompute === true,
+    source: rawSourceToSource(item.source, 'local-tle-sgp4', 'Stellarium satellite transit'),
+    revision: item.revision ?? 'tle-geom-1',
+    confidence: item.confidence ?? 'medium',
+    legacyKind: 'satellite',
+    legacyJd: Number.isFinite(jd) ? jd : 0
+  }
+  return event
+}
+
+export function occultationEventsFromSatelliteTransits(items: Array<SatelliteTransitItem>,
+  language: string = 'zh'): Array<OccultationEvent> {
+  const events: Array<OccultationEvent> = []
+  for (let i = 0; i < items.length; i++) {
+    events.push(occultationEventFromSatelliteTransit(items[i], language))
+  }
+  return events
+}
+
+function forecastConfidence(item: OccultationForecastItem, kind: string): string {
+  const explicit = (item.confidence ?? '').trim().toLowerCase()
+  if (explicit.length > 0) return explicit
+  const rank = item.rank
+  if (rank !== undefined && Number.isFinite(rank)) {
+    if (rank >= 80) return 'high'
+    if (rank >= 50) return 'medium'
+    return 'low'
+  }
+  return kind === 'lunar-occultation' ? 'medium' : 'low'
+}
+
+function forecastSupportsLocalRecompute(item: OccultationForecastItem, isLunar: boolean): boolean {
+  const hasStar = item.targetRaDeg !== undefined && Number.isFinite(item.targetRaDeg) &&
+    item.targetDecDeg !== undefined && Number.isFinite(item.targetDecDeg)
+  if (!hasStar) return false
+  if (isLunar) return true
+  return item.occulterRaDeg !== undefined && Number.isFinite(item.occulterRaDeg) &&
+    item.occulterDecDeg !== undefined && Number.isFinite(item.occulterDecDeg) &&
+    item.occulterRaRateDegPerHour !== undefined && Number.isFinite(item.occulterRaRateDegPerHour) &&
+    item.occulterDecRateDegPerHour !== undefined && Number.isFinite(item.occulterDecRateDegPerHour) &&
+    item.occulterDiameterKm !== undefined && Number.isFinite(item.occulterDiameterKm) &&
+    item.occulterDistanceAu !== undefined && Number.isFinite(item.occulterDistanceAu)
+}
+
+export function occultationEventFromForecast(item: OccultationForecastItem, language: string = 'zh',
+  sourceOverride?: OccultationEventSource): OccultationEvent {
+  const zh = language.toLowerCase().startsWith('zh')
+  const isLunar = (item.kind ?? '') === 'lunar-occultation'
+  const kind: OccultationEventKind = isLunar ? 'lunar-occultation' : 'asteroid-occultation'
+  const jd = Number(item.jd ?? NaN)
+  const target = (item.target ?? '').trim()
+  const targetLabel = target.length > 0 ? target : (zh ? '目标星' : 'Target star')
+  const occulter = (item.occulter ?? (isLunar ? 'Moon' : 'Asteroid')).trim()
+  const fallbackTitle = isLunar
+    ? (zh ? ('月掩 ' + targetLabel) : ('Lunar occultation of ' + targetLabel))
+    : (zh ? ('小行星掩 ' + targetLabel) : ('Asteroid occultation of ' + targetLabel))
+  const title = (item.title ?? '').trim().length > 0 ? String(item.title) : fallbackTitle
+  const bands = occultationBandsFromRaw({
+    centralPath: item.centralPath,
+    northLimit: item.northLimit,
+    southLimit: item.southLimit,
+    grazeNorth: item.grazeNorth,
+    grazeSouth: item.grazeSouth,
+    uncertaintyPolygon: item.uncertaintyPolygon,
+    bestPoint: item.bestPoint
+  })
+  const bestPoint = rawPointToGeoPoint(item.bestPoint)
+  const source = sourceOverride !== undefined ? sourceOverride : rawSourceToSource(undefined, 'local-import', 'Occultation forecast')
+  const event: OccultationEvent = {
+    id: (item.id ?? '').trim(),
+    kind: kind,
+    subtype: isLunar ? 'lunar' : 'asteroid',
+    title: title,
+    jdUtc: Number.isFinite(jd) ? jd : occultationJdFromId(item.id ?? ''),
+    observerPlanet: 'Earth',
+    target: targetLabel,
+    occulter: occulter,
+    bestPoint: bestPoint,
+    geometryAvailable: item.geometryAvailable === true || bands.centralPath.length > 0 ||
+      bands.north.length > 0 || bands.uncertaintyPolygon.length > 0,
+    bands: bands,
+    rank: item.rank,
+    uncertaintyKm: item.uncertaintyKm,
+    dropMag: item.dropMag,
+    durationSec: item.durationSec,
+    supportsLocalRecompute: item.supportsLocalRecompute === true || forecastSupportsLocalRecompute(item, isLunar),
+    source: source,
+    revision: (item.revision ?? '').trim().length > 0 ? String(item.revision) : (source.version.length > 0 ? source.version : 'forecast-1'),
+    confidence: forecastConfidence(item, kind),
+    legacyKind: isLunar ? 'lunar-occultation' : 'asteroid-occultation',
+    legacyJd: Number.isFinite(jd) ? jd : 0
+  }
+  return event
+}
+
+export function occultationEventsFromForecasts(items: Array<OccultationForecastItem>,
+  language: string = 'zh', sourceOverride?: OccultationEventSource): Array<OccultationEvent> {
+  const events: Array<OccultationEvent> = []
+  for (let i = 0; i < items.length; i++) {
+    events.push(occultationEventFromForecast(items[i], language, sourceOverride))
+  }
+  return events
+}
+
+export function occultationJumpPlanForEvent(event: OccultationEvent, localOnly: boolean,
+  language: string = 'zh'): OccultationJumpPlan {
+  const zh = language.toLowerCase().startsWith('zh')
+  const jd = event.jdUtc
+  if (!Number.isFinite(jd) || jd <= 0) {
+    return { valid: false, jd: 0, label: '', target: '', isSolar: false, moveObserver: false,
+      latitude: 0, longitude: 0, placeLabel: '', fovDeg: 2.6, preRollDays: 0 }
+  }
+  const isSatellite = event.kind === 'satellite-solar-transit' || event.kind === 'satellite-lunar-transit' ||
+    event.kind === 'satellite-planet-transit'
+  const isLunarOccultation = event.kind === 'lunar-occultation'
+  const isAsteroid = event.kind === 'asteroid-occultation'
+  const best = event.bestPoint
+  const bestValid = best !== undefined && Number.isFinite(best.latitude) && Number.isFinite(best.longitude) &&
+    best.latitude >= -90 && best.latitude <= 90 && best.longitude >= -180 && best.longitude <= 180
+  const target = isSatellite
+    ? (event.kind === 'satellite-solar-transit' ? 'Sun'
+      : (event.kind === 'satellite-lunar-transit' ? 'Moon' : (event.target.length > 0 ? event.target : 'Moon')))
+    : (isLunarOccultation ? 'Moon' : (isAsteroid ? '' : (event.target.length > 0 ? event.target : 'Moon')))
+  const isSolar = target === 'Sun'
+  const moveObserver = !localOnly && bestValid && !isLunarOccultation
+  let placeLabel = ''
+  if (moveObserver) {
+    if (isSatellite) placeLabel = zh ? '最近走廊点' : 'Nearest corridor point'
+    else if (isAsteroid) placeLabel = zh ? '预报中心点' : 'Forecast center'
+    else placeLabel = zh ? '最佳观测点' : 'Best site'
+  }
+  const fovDeg = isSatellite ? (isSolar ? 4.5 : 2.6) : (isLunarOccultation ? 2.6 : (isAsteroid ? 2.6 : 4.5))
+  return {
+    valid: true,
+    jd: jd,
+    label: event.title,
+    target: target,
+    isSolar: isSolar,
+    moveObserver: moveObserver,
+    latitude: bestValid && best !== undefined ? best.latitude : 0,
+    longitude: bestValid && best !== undefined ? best.longitude : 0,
+    placeLabel: placeLabel,
+    fovDeg: fovDeg,
+    preRollDays: isSatellite || isLunarOccultation || isAsteroid ? 0 : 1
+  }
 }

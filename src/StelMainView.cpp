@@ -44,6 +44,7 @@
 #include "StelMovementMgr.hpp"
 #include "StelObject.hpp"
 #include "OhosObjectDistance.hpp"
+#include "StelOhosOccultationEngine.hpp"
 #include "OhosStartupChoreography.hpp"
 #include "MousePicker.hpp"
 #include "TouchPicker.hpp"
@@ -15261,6 +15262,21 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 
 		if (commandName == "getEclipseAtLocation")
 			return ohosEclipseAtLocation(core, arg);
+
+		if (commandName == "getSatelliteTransits")
+			return ohosSatelliteTransitEvents(core, arg);
+		if (commandName == "computeSatelliteTransitLocal")
+			return ohosSatelliteTransitLocal(core, arg);
+		if (commandName == "importOccultationData")
+			return ohosImportOccultationData(arg);
+		if (commandName == "getOccultationForecasts")
+			return ohosGetOccultationForecasts(arg);
+		if (commandName == "getOccultationDataStatus")
+			return ohosGetOccultationDataStatus(core, arg);
+		if (commandName == "computeOccultationForecastLocal")
+			return ohosComputeOccultationForecastLocal(core, arg);
+		if (commandName == "getOccultationBand")
+			return ohosGetOccultationBand(core, arg);
 
 		if (commandName == "getMeteorShowerForecast")
 			return ohosMeteorShowerForecast(core, arg);

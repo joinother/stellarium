@@ -365,6 +365,9 @@ public:
 	const QString& getTleLine2() const {return tleElements.second;}
 	//! Returns the maximum TLE epoch age in days before marking stale.
 	static int getTleEpochAge() {return tleEpochAge;}
+	//! Public sizing/flag accessors for OHOS occultation transit geometry.
+	double getRcs() const {return RCS;}
+	bool isIssPlatform() const {return isISS;}
 	//! Returns locally propagated passes above the requested elevation.
 	//! The result contains local and UTC timestamps, azimuth/elevation at the
 	//! three pass milestones, visibility state and the TLE provenance. It never

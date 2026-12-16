@@ -270,6 +270,8 @@ SET(stellarium_lib_SRCS
      core/modules/SpecificTimeMgr.hpp
      StelMainView.hpp
      StelMainView.cpp
+     StelOhosOccultationEngine.hpp
+     StelOhosOccultationEngine.cpp
      core/TouchPicker.hpp
      core/TouchPicker.cpp
      core/MousePicker.hpp

@@ -168,7 +168,7 @@ test('eclipse View follows desktop best-point / local / lunar rules with one-day
   assert.match(controller, /viewEclipse\(e: EclipseItem, localOnly: boolean, label: string\): void/);
   assert.match(host, /private viewEclipseAtLocation\(jd: number/);
   assert.match(host, /this\.locationCtl\(\)\.applyTransientObserverLocation\(safeLabel, lat, lon, 0, 'Earth', 'named', '', \(\) => \{/);
-  assert.match(host, /this\.timeTransitionCtl\(\)\.animate\(jd, label, \(\) => \{[\s\S]*?\}, 1\.0\)/);
+  assert.match(host, /this\.timeTransitionCtl\(\)\.animate\(jd, label, \(\) => \{[\s\S]*?\}, preRollDays\)/);
   assert.match(host, /setFOV', isSolar \? '4\.5' : '2\.6'/);
   assert.match(host, /commandName === 'viewAstroEclipse'/);
   assert.match(host, /commandName === 'gotoOccultationEvent'/);
