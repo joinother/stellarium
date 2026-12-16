@@ -618,6 +618,24 @@ test('transit diagram model and UI reuse the flyby illustration for list icons a
   assert.match(nativeHeaderCheck, /skyOffsetPositionAngleDeg/);
   assert.match(nativeHeaderCheck, /skyTrackPositionAngleDeg/);
   assert.match(read('harmonyos/ets-source/common/types/StellariumTypes.ets'), /skyTrackPositionAngleDeg\?: number/);
+  // planetary transit list cards reuse the immersive transit-diagram style
+  const featureSrc = read('harmonyos/ets-source/panels/astro/features/AstroEclipseTransit.ets');
+  assert.match(featureSrc, /import \{ OccultationTransitDiagram \} from '\.\.\/OccultationTransitDiagram'/);
+  assert.match(featureSrc, /kind: 'planetary-transit'/);
+  assert.match(featureSrc, /targetKind: 'sun'/);
+  assert.match(featureSrc, /separationDeg: transit\.minimumSeparation \?\? -1/);
+  assert.match(featureSrc, /targetDiameterArcsec: transit\.targetAngularDiameterArcsec \?\? 0/);
+  assert.match(featureSrc, /satelliteDiameterArcsec: transit\.occulterAngularDiameterArcsec \?\? 0/);
+  assert.match(featureSrc, /skyTrackPaDeg: transit\.skyTrackPositionAngleDeg \?\? -1/);
+  assert.match(featureSrc, /skyOffsetPaDeg: transit\.skyOffsetPositionAngleDeg \?\? -1/);
+  assert.match(featureSrc, /private planetaryStatusLabel\(transit: PlanetaryTransitItem\)/);
+  assert.match(featureSrc, /当前位置可见/);
+  assert.match(featureSrc, /当前地点不可见/);
+  assert.match(featureSrc, /bleed: true/);
+  assert.match(featureSrc, /diagramHeight: 132/);
+  assert.match(read('src/StelMainView.cpp'), /ohosPlanetaryTransitSkyDirection/);
+  assert.match(read('src/StelMainView.cpp'), /targetAngularDiameterArcsec/);
+  assert.match(read('src/StelMainView.cpp'), /occulterAngularDiameterArcsec/);
 });
 
 function satLegendCheck(api) {

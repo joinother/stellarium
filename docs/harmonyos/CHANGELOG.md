@@ -48,6 +48,17 @@
 - **验证结果：** `test-ohos-stargazing-power.mjs` 9/9、`test-ohos-quick-panel-interaction.mjs` 4/4、`test-ohos-panel-builders.mjs` 3/3、`test-ohos-place-atmosphere.mjs` 14/14；`check-ohos-ui-contract.mjs`（40 面板 / 145 静态 id / 53 动态前缀 / 207 锚点 / 420 文件）、`check-ohos-command-catalog.mjs`（493 命令）、`check-ohos-i18n.mjs`、`check-ohos-privacy-artifact.mjs`（`skipped: []`）全部通过；完整 C++ `stellarium` 交叉编译与 `hvigorw assembleHap` 均 `BUILD SUCCESSFUL`，`build-profile.json5` 保持 `release` 签名。MatePad Mini（`192.168.31.234:42713`）真机实测通过：`[viirs] bortle_global ready 2880x1440 in 868ms`、西航港街道实测 `VIIRS 实测 B8.6`、一键匹配 `Bortle 9 + realisticStarVisibility=true` 生效、点击「打开今夜星 ↗」正常弹出系统授权并拉起 `com.skyinstrument.nightwindow`、开启陀螺仪日志确认 `intervalNs=33333333` 且 `gravity=false magnetic=false`，全程零崩溃。
 > **参考截图说明（2026-12-16 凌日功能）**：本轮对照使用天文通（2026-12-16 21:32 凌日预测列表、21:33 凌日大地图）与 transit-finder.com（2026-12-16 22:07 凌日列表）的界面截图，仅作本地验证参考，未随仓库提交；其关键内容（三条太阳事件时刻/距离/角距、带形与示意图样式、当前位置可见 vs 近旁经过）已在本文件、`docs/harmonyos/CLI.md` 与 `docs/harmonyos/specs/OCCULTATION-TRANSIT-BAND-SYSTEM.md` 中以文字记录。
 
+## [2026-12-16] 天文计算：行星凌日列表卡改为沉浸式飞掠示意图
+
+- **修改文件：** `src/StelMainView.cpp`、`harmonyos/ets-source/common/types/StellariumTypes.ets`、`harmonyos/ets-source/common/derive/occultationDiagram.ets`、`harmonyos/ets-source/panels/astro/features/AstroEclipseTransit.ets`、`scripts/test-ohos-occultation-bands.mjs`、`docs/harmonyos/CLI.md`、`docs/harmonyos/specs/OCCULTATION-TRANSIT-BAND-SYSTEM.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. **原生行星凌日示意数据：** `src/StelMainView.cpp` 新增 `ohosPlanetaryTransitSkyDirection`（基于 `ohosCalendarDirectionFrom`/`ohosCalendarVsopToEq` 在食甚时刻以太阳为中心的切面东/北基计算偏移与相对视运动位置角，自天球北起向东量），地球与非地球观测点两条 `getPlanetaryTransits` 分支均输出 `targetAngularDiameterArcsec`、`occulterAngularDiameterArcsec`、`skyOffsetPositionAngleDeg`、`skyTrackPositionAngleDeg`；`PlanetaryTransitItem` 类型同步补充可选字段。
+  2. **示意图模型：** `occultationDiagram.ets` 将 `planetary-transit` 视为过凌（`isTransit=true`），角距比超出盘面时按 0.35 处理以保持轨迹贴近盘面；太阳圆盘按实际视直径缩放、行星标记按水星/金星与太阳角直径比缩放，轨迹方向使用原生 PA 统一为天球北向上、东向左。
+  3. **行星凌日列表卡片：** `AstroEclipseTransit.ets` 模式 2 的列表项改为与卫星/预报卡一致的 132vp 沉浸式 `OccultationTransitDiagram`（`kind:'planetary-transit'`、`targetKind:'sun'`）+ 左深右透渐变遮罩 + 左侧文字，内嵌「当前位置可见 / 当前地点不可见」状态徽章，显示完整日期时间、`水星/金星凌日`、食分/距日/时长与 C1·食甚·C4，点击仍执行 `jumpToJdSmooth`。
+- **修改原因：** 用户要求行星凌日列表 item 也更新为同款沉浸式飞掠示意图样式。
+- **验证结果：** `test-ohos-occultation-bands` 8/8 通过（新增行星凌日原生字段/方向函数与卡片传参断言）；UI contract/命令目录/i18n 通过；引擎 + HAP 构建并安装至 `192.168.1.5:36717`。真机 `getPlanetaryTransits {"years":20}` 返回两条水星凌日并带全字段（2032-11-13 太阳 1939.6″ / 水星 9.9″ / 偏移 23.7° / 轨迹 293.4° / 本地可见；2039-11-07 1936.4″ / 10.0″ / 205.3° / 295.6° / 本地可见）；真机切换到行星凌日模式计算并截图确认两张卡片均为沉浸式太阳圆盘 + 轨迹线示意图、状态徽章与食分/距日/分及接触时刻排版正常。
+- **备注：** 未提交；变更留在工作区待用户确认。参考截图未随仓库提交。
+
 ## [2026-12-16] 天文计算：示意图统一天球北向上与真实轨迹方向
 
 - **修改文件：** `src/StelOhosOccultationEngine.cpp`、`harmonyos/ets-source/common/types/StellariumTypes.ets`、`harmonyos/ets-source/common/derive/occultationDiagram.ets`、`harmonyos/ets-source/panels/astro/OccultationTransitDiagram.ets`、`harmonyos/ets-source/panels/astro/OccultationEventsPanel.ets`、`scripts/test-ohos-occultation-bands.mjs`、`docs/harmonyos/CLI.md`、`docs/harmonyos/specs/OCCULTATION-TRANSIT-BAND-SYSTEM.md`、`docs/harmonyos/CHANGELOG.md`。

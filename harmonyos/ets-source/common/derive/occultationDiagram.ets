@@ -110,6 +110,7 @@ export function occultationDiagramModel(input: OccultationDiagramInput): Occulta
   const target = input.targetKind.trim().toLowerCase()
   const seed = positiveMod(input.seed, 997)
   const isAsteroid = kind === 'asteroid-occultation'
+  const isPlanetaryTransit = kind === 'planetary-transit'
   const isLunar = kind === 'lunar-occultation' || target === 'moon' || kind === 'satellite-lunar-transit'
   const isPlanet = kind === 'satellite-planet-transit' || target === 'jupiter' || target === 'saturn' ||
     target === 'venus' || target === 'mars' || target === 'mercury'
@@ -125,7 +126,7 @@ export function occultationDiagramModel(input: OccultationDiagramInput): Occulta
   }
 
   let rawRatio = 0.35
-  let transit = input.localVisible
+  let transit = input.localVisible || isPlanetaryTransit
   if (kind === 'lunar-occultation') {
     rawRatio = 0.42
     transit = true
@@ -138,6 +139,10 @@ export function occultationDiagramModel(input: OccultationDiagramInput): Occulta
     transit = transit || input.separationDeg <= targetRadiusDeg + satRadiusDeg
   } else {
     rawRatio = input.localVisible ? 0.35 : 1.18
+  }
+  if (isPlanetaryTransit) {
+    transit = true
+    if (rawRatio > 1.0) rawRatio = 0.35
   }
 
   // Relative geometry: keep the target radius as the unit and auto-fit the field of

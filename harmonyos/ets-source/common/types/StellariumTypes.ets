@@ -1469,6 +1469,10 @@ export interface PlanetaryTransitItem {
   observableDurationMin?: number
   localVisible?: boolean
   sunAltitude?: number
+  targetAngularDiameterArcsec?: number
+  occulterAngularDiameterArcsec?: number
+  skyOffsetPositionAngleDeg?: number
+  skyTrackPositionAngleDeg?: number
 }
 // —— 掩凌事件（阶段 B/C）：卫星凌日/凌月走廊与月掩/小行星掩星预报 ——
 export interface OccultationGeoJsonPoint {

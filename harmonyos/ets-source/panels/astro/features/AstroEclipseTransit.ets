@@ -6,6 +6,7 @@
 import { Theme } from '@kit.ArkUI'
 import { EclipseItem, PlanetaryTransitItem, SatelliteTransitItem, OccultationForecastItem, OccultationGenericProbe } from '../../../pages/StellariumTypes'
 import { OccultationEventsPanel } from '../OccultationEventsPanel'
+import { OccultationTransitDiagram } from '../OccultationTransitDiagram'
 import { AstroStore } from '../../../state/AstroStore'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../../state/StellariumTheme'
 import { UI_RADIUS_CARD, UI_RADIUS_CONTROL, UI_RADIUS_PILL, UI_OPTION_ANIMATION_MS } from '../../../common/ui/UiTokens'
@@ -130,6 +131,29 @@ export struct AstroEclipseTransit {
 
   private pv(base: number): number {
     return uiChipPaddingV(base, this.controlScale)
+  }
+
+  private planetaryDiagramSeed(transit: PlanetaryTransitItem): number {
+    const key = (transit.planet ?? 'planet') + ':' + (transit.jd ?? 0).toFixed(4)
+    let hash = 17
+    for (let i = 0; i < key.length; i++) {
+      hash = (hash * 31 + key.charCodeAt(i)) % 9973
+    }
+    return hash
+  }
+
+  private planetaryStatusLabel(transit: PlanetaryTransitItem): string {
+    return transit.localVisible === true
+      ? this.t('当前位置可见', 'Visible here')
+      : this.t('当前地点不可见', 'Not visible here')
+  }
+
+  private planetaryStatusColor(transit: PlanetaryTransitItem): string {
+    return transit.localVisible === true ? '#A9E9BC' : '#FFD59A'
+  }
+
+  private planetaryStatusBg(transit: PlanetaryTransitItem): string {
+    return transit.localVisible === true ? 'rgba(123,214,148,0.18)' : 'rgba(255,193,103,0.18)'
   }
 
   private t(zh: string, en: string): string {
@@ -539,26 +563,100 @@ export struct AstroEclipseTransit {
                   Text('当前筛选条件下没有行星凌日事件。').fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
                 }
                 ForEach(this.store.filteredPlanetaryTransits(), (transit: PlanetaryTransitItem) => {
-                  Column({ space: 3 }) {
-                    Row({ space: 6 }) {
-                      Text((transit.planet ?? '行星') + '凌日').fontSize(this.fs(12)).fontWeight(FontWeight.Medium).fontColor(this.c.accent).constraintSize({ minWidth: 64 })
-                      Text(this.host.fmtDateTime(transit.date)).fontSize(this.fs(11.5)).fontColor(this.c.text).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                      Text('食分 ' + (transit.magnitude ?? 0).toFixed(3)).fontSize(this.fs(10.5)).fontColor(this.c.sub)
-                    }.width('100%')
-                    Text('C1 ' + this.host.fmtClock(transit.firstContact) + '   食甚 ' + this.host.fmtClock(transit.middle) + '   C4 ' + this.host.fmtClock(transit.lastContact))
-                      .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%').maxLines(2)
-                    Text('最小距日中心 ' + (transit.minimumSeparation ?? 0).toFixed(3) + '°   全程 ' + (transit.durationMin ?? 0).toFixed(1) + ' 分钟')
-                      .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%')
-                    if (transit.localVisible === true) {
-                      Text('本地可见 ' + (transit.observableDurationMin ?? 0).toFixed(1) + ' 分钟   食甚太阳高度 ' + (transit.sunAltitude ?? 0).toFixed(1) + '°')
-                        .fontSize(this.fs(10.5)).fontColor(this.c.accent).width('100%')
-                    } else {
-                      Text('当前地点不可见（食甚太阳高度 ' + (transit.sunAltitude ?? 0).toFixed(1) + '°）')
-                        .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%')
+                  Stack({ alignContent: Alignment.TopStart }) {
+                    OccultationTransitDiagram({
+                      kind: 'planetary-transit',
+                      targetKind: 'sun',
+                      separationDeg: transit.minimumSeparation ?? -1,
+                      targetDiameterArcsec: transit.targetAngularDiameterArcsec ?? 0,
+                      satelliteDiameterArcsec: transit.occulterAngularDiameterArcsec ?? 0,
+                      localVisible: transit.localVisible === true,
+                      eventJd: transit.jd ?? 0,
+                      skyTrackPaDeg: transit.skyTrackPositionAngleDeg ?? -1,
+                      skyOffsetPaDeg: transit.skyOffsetPositionAngleDeg ?? -1,
+                      seed: this.planetaryDiagramSeed(transit),
+                      diagramHeight: 132,
+                      diagramRadius: 0,
+                      bleed: true,
+                      diagramKey: (transit.planet ?? 'planet') + ':' + (transit.jd ?? 0).toFixed(4) + ':' +
+                        (transit.localVisible === true ? '1' : '0')
+                    }).width('100%')
+                    Row()
+                      .width('100%')
+                      .height(132)
+                      .linearGradient({
+                        angle: 90,
+                        colors: [
+                          ['rgba(16,14,34,0.90)', 0.0],
+                          ['rgba(16,14,34,0.74)', 0.48],
+                          ['rgba(16,14,34,0.08)', 0.80],
+                          ['rgba(16,14,34,0.0)', 1.0]
+                        ]
+                      })
+                      .hitTestBehavior(HitTestMode.None)
+                    Column({ space: 4 }) {
+                      Row({ space: 6 }) {
+                        Text(this.host.fmtDateTime(transit.date))
+                          .fontSize(this.fs(10.5))
+                          .fontColor('rgba(234,242,255,0.88)')
+                          .layoutWeight(1)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        Text(this.planetaryStatusLabel(transit))
+                          .fontSize(this.fs(9))
+                          .fontColor(this.planetaryStatusColor(transit))
+                          .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                          .backgroundColor(this.planetaryStatusBg(transit))
+                          .borderRadius(UI_RADIUS_PILL)
+                          .maxLines(1)
+                      }
+                      .width('100%')
+                      .alignItems(VerticalAlign.Center)
+                      Text((transit.planet ?? '行星') + '凌日')
+                        .fontSize(this.fs(14.5))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor('#F5F8FF')
+                        .width('100%')
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      Row({ space: 8 }) {
+                        Text('食分 ' + (transit.magnitude ?? 0).toFixed(3))
+                          .fontSize(this.fs(10))
+                          .fontColor('rgba(234,242,255,0.80)')
+                        Text('距日 ' + (transit.minimumSeparation ?? 0).toFixed(3) + '°')
+                          .fontSize(this.fs(10))
+                          .fontColor('rgba(234,242,255,0.80)')
+                        Text((transit.durationMin ?? 0).toFixed(1) + ' 分')
+                          .fontSize(this.fs(10))
+                          .fontColor('rgba(234,242,255,0.80)')
+                      }
+                      .width('100%')
+                      Text('C1 ' + this.host.fmtClock(transit.firstContact) +
+                        ' · 食甚 ' + this.host.fmtClock(transit.middle) +
+                        ' · C4 ' + this.host.fmtClock(transit.lastContact))
+                        .fontSize(this.fs(9.5))
+                        .fontColor('rgba(234,242,255,0.72)')
+                        .width('100%')
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
                     }
-                  }.width('100%').padding({ left: 10, right: 10, top: 8, bottom: 8 }).backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).margin({ bottom: 4 })
-                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                  .onClick(() => { if (transit.jd !== undefined) this.host.jumpToJdSmooth(transit.jd, (transit.planet ?? '行星') + '凌日') })
+                    .width('100%')
+                    .height(132)
+                    .justifyContent(FlexAlign.End)
+                    .alignItems(HorizontalAlign.Start)
+                    .padding({ left: 14, right: 118, top: 10, bottom: 10 })
+                  }
+                  .width('100%')
+                  .height(132)
+                  .borderRadius(UI_RADIUS_CARD)
+                  .clip(true)
+                  .border({ width: 0.8, color: this.c.border })
+                  .margin({ bottom: 8 })
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.985 })
+                  .accessibilityText((transit.planet ?? '行星') + '凌日 ' + this.host.fmtDateTime(transit.date))
+                  .onClick(() => {
+                    if (transit.jd !== undefined) this.host.jumpToJdSmooth(transit.jd, (transit.planet ?? '行星') + '凌日')
+                  })
                 }, (transit: PlanetaryTransitItem, index: number) => transit.jd !== undefined ? transit.jd.toFixed(6) : index.toString())
               } else {
                 OccultationEventsPanel({

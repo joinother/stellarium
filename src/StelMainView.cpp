@@ -7576,6 +7576,53 @@ static Mat4d ohosCalendarVsopToEq(const PlanetP& observer, double jde)
 	return observer ? observer->getRotEquatorialToVsop87().transpose() : Mat4d::identity();
 }
 
+// Transit-track orientation on the sky for a planetary transit: PA of the planet
+// offset from the Sun centre and PA of its apparent motion, both from celestial north
+// through east (0..360 deg), in the mean equator of date frame used by the diagram.
+static bool ohosPlanetaryTransitSkyDirection(StelCore* core, const PlanetP& observer,
+	const PlanetP& sun, const PlanetP& body, double jd, double& offsetPaDeg, double& trackPaDeg)
+{
+	if (!core || !observer || !sun || !body) return false;
+	const double jde = jd + core->computeDeltaT(jd) / 86400.0;
+	const Mat4d toEq = ohosCalendarVsopToEq(observer, jde);
+	auto eqUnit = [&](double t, const PlanetP& target, Vec3d& out) -> bool {
+		const Vec3d raw = ohosCalendarDirectionFrom(core, observer, target, t);
+		const double norm = raw.norm();
+		if (!std::isfinite(norm) || norm <= 1e-9) return false;
+		Vec3d converted = toEq * raw;
+		converted.normalize();
+		out = converted;
+		return true;
+	};
+	Vec3d uS, uT;
+	if (!eqUnit(jd, body, uS) || !eqUnit(jd, sun, uT)) return false;
+	const double ra = std::atan2(uT[1], uT[0]);
+	const double dec = std::asin(std::max(-1.0, std::min(1.0, uT[2])));
+	const Vec3d eastBasis(-std::sin(ra), std::cos(ra), 0.0);
+	const Vec3d northBasis(-std::sin(dec) * std::cos(ra), -std::sin(dec) * std::sin(ra), std::cos(dec));
+	const Vec3d delta = uS - uT * uS.dot(uT);
+	const double de = delta.dot(eastBasis);
+	const double dn = delta.dot(northBasis);
+	const double h = 0.5 / 86400.0;
+	Vec3d uSp, uSm, uTp, uTm;
+	if (!eqUnit(jd + h, body, uSp) || !eqUnit(jd - h, body, uSm) ||
+		!eqUnit(jd + h, sun, uTp) || !eqUnit(jd - h, sun, uTm)) return false;
+	const Vec3d relVel = ((uSp - uSm) - (uTp - uTm)) / (2.0 * h);
+	const double ve = relVel.dot(eastBasis);
+	const double vn = relVel.dot(northBasis);
+	auto normPa = [](double deg) -> double {
+		double d = std::fmod(deg, 360.0);
+		if (d < 0.0) d += 360.0;
+		return d;
+	};
+	const double trackPa = (std::abs(ve) + std::abs(vn) > 1e-16) ? std::atan2(ve, vn) * M_180_PI : 0.0;
+	trackPaDeg = normPa(trackPa);
+	offsetPaDeg = (std::hypot(de, dn) > 1e-12)
+		? normPa(std::atan2(de, dn) * M_180_PI)
+		: normPa(trackPaDeg + 90.0);
+	return std::isfinite(offsetPaDeg) && std::isfinite(trackPaDeg);
+}
+
 static double ohosCalendarTopocentricAlt(StelCore* core, const PlanetP& observer,
 	const StelLocation& loc, const PlanetP& target, double jd)
 {
@@ -27015,6 +27062,17 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 									item["observableDurationMin"] = obsMin;
 									item["localVisible"] = obsMin > 0.0 || midVis;
 									item["sunAltitude"] = std::isfinite(sunAltMid) ? sunAltMid : 0.0;
+									item["targetAngularDiameterArcsec"] = 2.0 * std::atan(
+										sun->getEquatorialRadius() / std::max(1e-9, dSun.norm())) * M_180_PI * 3600.0;
+									item["occulterAngularDiameterArcsec"] = 2.0 * std::atan(
+										body->getEquatorialRadius() / std::max(1e-9, dBody.norm())) * M_180_PI * 3600.0;
+									double offPa = 0.0;
+									double trkPa = 0.0;
+									if (ohosPlanetaryTransitSkyDirection(core, observerPlanet, sun, body, midJD, offPa, trkPa))
+									{
+										item["skyOffsetPositionAngleDeg"] = offPa;
+										item["skyTrackPositionAngleDeg"] = trkPa;
+									}
 									item["observerPlanet"] = obsEn;
 									item["observerPlanetZh"] = obsZh;
 									const double innerLimit = rSun - rBody;
@@ -27278,6 +27336,23 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 					item["observableDurationMin"] = visibleMinutes;
 					item["localVisible"] = visibleMinutes > 0.0;
 					item["sunAltitude"] = altitude * M_180_PI;
+					const Vec3d earthSunDir = ohosCalendarDirectionFrom(core, observerPlanet, sun, middle.first);
+					const Vec3d earthBodyDir = ohosCalendarDirectionFrom(core, observerPlanet, object, middle.first);
+					if (std::isfinite(earthSunDir.norm()) && std::isfinite(earthBodyDir.norm()) &&
+						earthSunDir.norm() > 1e-9 && earthBodyDir.norm() > 1e-9)
+					{
+						item["targetAngularDiameterArcsec"] = 2.0 * std::atan(
+							sun->getEquatorialRadius() / earthSunDir.norm()) * M_180_PI * 3600.0;
+						item["occulterAngularDiameterArcsec"] = 2.0 * std::atan(
+							object->getEquatorialRadius() / earthBodyDir.norm()) * M_180_PI * 3600.0;
+					}
+					double earthOffPa = 0.0;
+					double earthTrkPa = 0.0;
+					if (ohosPlanetaryTransitSkyDirection(core, observerPlanet, sun, object, middle.first, earthOffPa, earthTrkPa))
+					{
+						item["skyOffsetPositionAngleDeg"] = earthOffPa;
+						item["skyTrackPositionAngleDeg"] = earthTrkPa;
+					}
 					if (hasInteriorContacts)
 					{
 						item["secondContact"] = formatLocal(std::min(second.first, third.first));
