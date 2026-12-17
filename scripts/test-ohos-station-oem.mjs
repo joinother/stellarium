@@ -200,6 +200,28 @@ test('C++ and ArkTS wiring for StationOemEphemeris is complete and consistent', 
   assert.match(rowsEts, /case 'orbitPrecision': return '轨道精度'/)
   assert.match(rowsEts, /case 'oemSource': return '精密星历来源'/)
   assert.match(rowsEts, /case 'oemValidUntil': return '精密星历有效至'/)
+
+  // Custom client-side OEM importer & manager wiring
+  const oemCpp = fs.readFileSync(path.join(REPO, 'plugins/Satellites/src/StationOemEphemeris.cpp'), 'utf8')
+  assert.match(oemCpp, /parseRawOemBytes/)
+  assert.match(oemCpp, /serializeCatalogJson/)
+  assert.match(oemCpp, /COVARIANCE_START/)
+  assert.match(oemCpp, /QXmlStreamReader/)
+  assert.match(oemCpp, /kOmegaEarthRadS/)
+  assert.match(oemCpp, /taiMinusUtcSeconds/)
+
+  const cmdCat = fs.readFileSync(path.join(REPO, 'src/StelOhosCommandCatalog.hpp'), 'utf8')
+  assert.match(cmdCat, /importSatelliteOem/)
+  assert.match(cmdCat, /listSatelliteOems/)
+  assert.match(cmdCat, /removeSatelliteOem/)
+
+  const satPanel = fs.readFileSync(path.join(REPO, 'harmonyos/ets-source/panels/panels/SatellitesPanel.ets'), 'utf8')
+  assert.match(satPanel, /onPickOemFile/)
+  assert.match(satPanel, /onRemoveOem/)
+  assert.match(satPanel, /CCSDS OEM/)
+
+  const mainNode = fs.readFileSync(path.join(REPO, 'harmonyos/ets-source/pages/MainWindowNativeNode.ets'), 'utf8')
+  assert.match(mainNode, /pickOemDocumentAndImport/)
 })
 
 test('EME2000 -> TEME precession rotation maps J2000 equinox to positive RA/Dec at 2026', () => {

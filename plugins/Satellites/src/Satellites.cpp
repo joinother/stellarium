@@ -5113,21 +5113,298 @@ void Satellites::loadDockingEvents()
 	}
 }
 
+void Satellites::rebuildEffectiveOemTracks()
+{
+	QHash<QString, StationOemTrackP> merged = serverOemTracks;
+	for (auto it = userOemTracks.constBegin(); it != userOemTracks.constEnd(); ++it)
+		merged.insert(it.key(), it.value()); // user-imported OEM always takes precedence over server mirror
+	Satellite::stationOemTracks = std::move(merged);
+	for (const auto& sat : std::as_const(satellites))
+	{
+		if (sat)
+			sat->applyExternalMetadata();
+	}
+	forceFullUpdate = true;
+}
+
+bool Satellites::saveUserOemCatalog() const
+{
+	const QString userPath = dataDir.absoluteFilePath(QStringLiteral("user_oem.json"));
+	if (userOemTracks.isEmpty())
+	{
+		if (QFile::exists(userPath))
+			QFile::remove(userPath);
+		return true;
+	}
+	const QByteArray payload = StationOemEphemeris::serializeCatalogJson(userOemTracks);
+	QSaveFile out(userPath);
+	if (!out.open(QIODevice::WriteOnly))
+		return false;
+	if (out.write(payload) != payload.size())
+		return false;
+	return out.commit();
+}
+
 void Satellites::loadStationOemCatalog()
 {
-	const QString cachedPath = dataDir.absoluteFilePath(QStringLiteral("stations_oem.json"));
-	QFile file(cachedPath);
-	if (!file.open(QIODevice::ReadOnly))
-		return;
-	const QByteArray raw = file.readAll();
-	file.close();
-	auto parsed = StationOemEphemeris::parseCatalogJson(raw);
-	if (!parsed.isEmpty())
+	const QString serverPath = dataDir.absoluteFilePath(QStringLiteral("stations_oem.json"));
+	QFile serverFile(serverPath);
+	if (serverFile.open(QIODevice::ReadOnly))
 	{
-		Satellite::stationOemTracks = std::move(parsed);
-		qInfo().noquote() << "[Satellites] loaded station OEM tracks:" << Satellite::stationOemTracks.size()
-		                  << "keys:" << Satellite::stationOemTracks.keys().join(QLatin1Char(','));
+		auto parsed = StationOemEphemeris::parseCatalogJson(serverFile.readAll());
+		serverFile.close();
+		if (!parsed.isEmpty())
+			serverOemTracks = std::move(parsed);
 	}
+
+	const QString userPath = dataDir.absoluteFilePath(QStringLiteral("user_oem.json"));
+	QFile userFile(userPath);
+	if (userFile.open(QIODevice::ReadOnly))
+	{
+		auto parsedUser = StationOemEphemeris::parseCatalogJson(userFile.readAll());
+		userFile.close();
+		userOemTracks = std::move(parsedUser);
+	}
+
+	rebuildEffectiveOemTracks();
+	if (!Satellite::stationOemTracks.isEmpty())
+	{
+		qInfo().noquote() << "[Satellites] loaded station OEM tracks:" << Satellite::stationOemTracks.size()
+		                  << "keys:" << Satellite::stationOemTracks.keys().join(QLatin1Char(','))
+		                  << "(user:" << userOemTracks.size() << "server:" << serverOemTracks.size() << ")";
+	}
+}
+
+bool Satellites::importOemFromFile(const QString& filePath, const QString& explicitNoradId, QVariantMap& reportOut)
+{
+	reportOut.clear();
+	const QFileInfo fi(filePath);
+	if (!fi.exists() || !fi.isFile() || !fi.isReadable())
+	{
+		reportOut.insert(QStringLiteral("error"), QStringLiteral("无法读取所选 OEM 文件"));
+		return false;
+	}
+	if (fi.size() <= 0 || fi.size() > 16 * 1024 * 1024)
+	{
+		reportOut.insert(QStringLiteral("error"), QStringLiteral("OEM 文件为空或超过 16 MB 上限"));
+		return false;
+	}
+	QFile f(fi.absoluteFilePath());
+	if (!f.open(QIODevice::ReadOnly))
+	{
+		reportOut.insert(QStringLiteral("error"), QStringLiteral("打开 OEM 文件失败"));
+		return false;
+	}
+	const QByteArray rawBytes = f.readAll();
+	f.close();
+
+	StationOemParseResult parsed = StationOemEphemeris::parseRawOemBytes(rawBytes, fi.fileName());
+	if (!parsed.ok || !parsed.track)
+	{
+		reportOut.insert(QStringLiteral("error"), parsed.error.isEmpty() ? QStringLiteral("OEM 文件解析失败") : parsed.error);
+		return false;
+	}
+
+	// Resolve target satellite in catalog
+	SatelliteP matchedSat;
+	const QString cleanExplicit = explicitNoradId.trimmed();
+	if (!cleanExplicit.isEmpty())
+	{
+		for (const auto& sat : std::as_const(satellites))
+		{
+			if (sat && sat->getCatalogNumberString() == cleanExplicit)
+			{
+				matchedSat = sat;
+				break;
+			}
+		}
+		if (!matchedSat)
+		{
+			reportOut.insert(QStringLiteral("error"),
+				QStringLiteral("当前卫星目录中未找到 NORAD 编号 %1，请先导入对应 TLE 或检查编号").arg(cleanExplicit));
+			return false;
+		}
+	}
+	else
+	{
+		const QString objIdNorm = StationOemEphemeris::normalizeCosparId(parsed.track->objectId);
+		const QString objNameUp = parsed.track->name.trimmed().toUpper();
+		const QString fileUp = fi.fileName().toUpper();
+
+		// 1) Known space station aliases
+		QString aliasNorad;
+		if (objIdNorm == QLatin1String("1998-067A") || objIdNorm == QLatin1String("25544")
+		    || objNameUp == QLatin1String("ISS") || objNameUp.startsWith(QLatin1String("ISS ("))
+		    || objNameUp == QLatin1String("ZARYA"))
+		{
+			aliasNorad = QStringLiteral("25544");
+		}
+		else if (objIdNorm == QLatin1String("2021-035A") || objIdNorm == QLatin1String("48274")
+		    || objIdNorm == QLatin1String("CSS") || objNameUp == QLatin1String("KJZ")
+		    || objNameUp == QLatin1String("CSS") || objNameUp.startsWith(QLatin1String("CSS ("))
+		    || objNameUp.contains(QLatin1String("TIANHE")) || objNameUp.contains(QLatin1String("TIANGONG")))
+		{
+			aliasNorad = QStringLiteral("48274");
+		}
+
+		auto findByNorad = [&](const QString& nid) -> SatelliteP {
+			for (const auto& sat : std::as_const(satellites))
+			{
+				if (sat && sat->getCatalogNumberString() == nid)
+					return sat;
+			}
+			return SatelliteP();
+		};
+
+		if (!aliasNorad.isEmpty())
+			matchedSat = findByNorad(aliasNorad);
+
+		// 2) Match OBJECT_ID against NORAD ID or normalized COSPAR international designator
+		if (!matchedSat && !objIdNorm.isEmpty())
+		{
+			matchedSat = findByNorad(objIdNorm);
+			if (!matchedSat)
+			{
+				for (const auto& sat : std::as_const(satellites))
+				{
+					if (sat && StationOemEphemeris::normalizeCosparId(sat->getInternationalDesignator()) == objIdNorm)
+					{
+						matchedSat = sat;
+						break;
+					}
+				}
+			}
+		}
+
+		// 3) Match OBJECT_NAME against satellite English name (exact, then prefix)
+		if (!matchedSat && !objNameUp.isEmpty())
+		{
+			for (const auto& sat : std::as_const(satellites))
+			{
+				if (sat && sat->getEnglishName().trimmed().toUpper() == objNameUp)
+				{
+					matchedSat = sat;
+					break;
+				}
+			}
+			if (!matchedSat && objNameUp.size() >= 3)
+			{
+				for (const auto& sat : std::as_const(satellites))
+				{
+					if (sat && sat->getEnglishName().trimmed().toUpper().startsWith(objNameUp))
+					{
+						matchedSat = sat;
+						break;
+					}
+				}
+			}
+		}
+
+		// 4) Filename NORAD / station hint fallback
+		if (!matchedSat)
+		{
+			if (fileUp.contains(QLatin1String("CSS_OEM")) || fileUp.contains(QLatin1String("TIANHE")))
+				matchedSat = findByNorad(QStringLiteral("48274"));
+			else if (fileUp.contains(QLatin1String("ISS.OEM")) || fileUp.contains(QLatin1String("ISS_OEM")))
+				matchedSat = findByNorad(QStringLiteral("25544"));
+			else
+			{
+				static const QRegularExpression kNoradFileRe(QStringLiteral("(?:^|[^0-9])(\\d{5,6})(?:[^0-9]|$)"));
+				const QRegularExpressionMatch m = kNoradFileRe.match(fi.baseName());
+				if (m.hasMatch())
+					matchedSat = findByNorad(m.captured(1));
+			}
+		}
+
+		if (!matchedSat)
+		{
+			reportOut.insert(QStringLiteral("error"),
+				QStringLiteral("未能自动匹配目录中的卫星（OBJECT_NAME=%1, OBJECT_ID=%2），请在上方填写目标 NORAD 编号后重试")
+					.arg(parsed.track->name.isEmpty() ? QStringLiteral("空") : parsed.track->name,
+					     parsed.track->objectId.isEmpty() ? QStringLiteral("空") : parsed.track->objectId));
+			return false;
+		}
+	}
+
+	parsed.track->noradId = matchedSat->getCatalogNumberString();
+	parsed.track->name = matchedSat->getEnglishName();
+	userOemTracks.insert(parsed.track->noradId, parsed.track);
+	if (!saveUserOemCatalog())
+	{
+		reportOut.insert(QStringLiteral("error"), QStringLiteral("保存本地 OEM 缓存失败"));
+		return false;
+	}
+	rebuildEffectiveOemTracks();
+
+	reportOut.insert(QStringLiteral("noradId"), parsed.track->noradId);
+	reportOut.insert(QStringLiteral("name"), parsed.track->name);
+	reportOut.insert(QStringLiteral("nameI18n"), matchedSat->getNameI18n());
+	reportOut.insert(QStringLiteral("source"), parsed.track->source);
+	reportOut.insert(QStringLiteral("originalFrame"), parsed.track->originalFrame);
+	reportOut.insert(QStringLiteral("originalTimeSystem"), parsed.track->originalTimeSystem);
+	reportOut.insert(QStringLiteral("segments"), parsed.track->segments.size());
+	reportOut.insert(QStringLiteral("points"), parsed.track->totalPoints());
+	reportOut.insert(QStringLiteral("validFromUtc"), StationOemEphemeris::formatUtcTimestamp(parsed.track->validFromJd));
+	reportOut.insert(QStringLiteral("validUntilUtc"), StationOemEphemeris::formatUtcTimestamp(parsed.track->validUntilJd));
+	reportOut.insert(QStringLiteral("warnings"), parsed.warnings);
+	qInfo().noquote() << "[Satellites] imported user OEM for NORAD" << parsed.track->noradId
+	                  << parsed.track->name << "frame:" << parsed.track->originalFrame
+	                  << "ts:" << parsed.track->originalTimeSystem
+	                  << "segs:" << parsed.track->segments.size() << "pts:" << parsed.track->totalPoints();
+	return true;
+}
+
+bool Satellites::removeUserOem(const QString& noradId)
+{
+	const QString key = noradId.trimmed();
+	if (key.isEmpty() || !userOemTracks.contains(key))
+		return false;
+	userOemTracks.remove(key);
+	saveUserOemCatalog();
+	rebuildEffectiveOemTracks();
+	qInfo().noquote() << "[Satellites] removed user OEM for NORAD" << key;
+	return true;
+}
+
+QVariantList Satellites::listActiveOemTracks() const
+{
+	QVariantList out;
+	const StelCore* core = StelApp::getInstance().getCore();
+	const double nowJd = core ? core->getJD() : 0.0;
+	QStringList keys = Satellite::stationOemTracks.keys();
+	keys.sort();
+	for (const QString& nid : keys)
+	{
+		const StationOemTrackP track = Satellite::stationOemTracks.value(nid);
+		if (!track || !track->isValid())
+			continue;
+		QString nameI18n = track->name;
+		for (const auto& sat : std::as_const(satellites))
+		{
+			if (sat && sat->getCatalogNumberString() == nid)
+			{
+				nameI18n = sat->getNameI18n();
+				break;
+			}
+		}
+		QVariantMap item;
+		item.insert(QStringLiteral("noradId"), nid);
+		item.insert(QStringLiteral("name"), track->name);
+		item.insert(QStringLiteral("nameI18n"), nameI18n);
+		item.insert(QStringLiteral("source"), track->source);
+		item.insert(QStringLiteral("originalFrame"), track->originalFrame.isEmpty() ? QStringLiteral("EME2000") : track->originalFrame);
+		item.insert(QStringLiteral("originalTimeSystem"), track->originalTimeSystem.isEmpty() ? QStringLiteral("UTC") : track->originalTimeSystem);
+		item.insert(QStringLiteral("userImported"), track->userImported);
+		item.insert(QStringLiteral("hasServerFallback"), serverOemTracks.contains(nid));
+		item.insert(QStringLiteral("segments"), track->segments.size());
+		item.insert(QStringLiteral("points"), track->totalPoints());
+		item.insert(QStringLiteral("validFromUtc"), StationOemEphemeris::formatUtcTimestamp(track->validFromJd));
+		item.insert(QStringLiteral("validUntilUtc"), StationOemEphemeris::formatUtcTimestamp(track->validUntilJd));
+		item.insert(QStringLiteral("activeNow"), nowJd > 2400000.0 && track->coversJd(nowJd));
+		item.insert(QStringLiteral("warnings"), track->warnings);
+		out.append(item);
+	}
+	return out;
 }
 
 void Satellites::refreshOnlineMetadata(bool force)

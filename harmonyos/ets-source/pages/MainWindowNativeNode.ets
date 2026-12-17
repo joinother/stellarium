@@ -2297,6 +2297,21 @@ export struct WindowNativeNode {
       .catch(() => { this.satelliteStore.satSourceStatus = I18n.t('sat_tle_import_failed') })
   }
 
+  // 选本地 CCSDS OEM（KVN/XML/ZIP/GZ）→ 拷进 filesDir/stellarium_oem → 交给卫星模块解析与绑定。
+  private pickOemDocumentAndImport(): void {
+    if (this.privacyNativeStartupAllowed === false) return
+    this.hostMediaPort.pickDocumentToDir(
+      'stellarium_oem',
+      ['OEM 星历|.oem', '数据文件|.dat', '文本|.txt', 'XML 星历|.xml', '压缩包|.zip', 'GZIP|.gz', '星历|.eph', '星历|.e'],
+      'imported.oem'
+    )
+      .then((result: MediaImportResult) => {
+        if (result.cancelled === true || result.path.length === 0) return
+        this.satelliteCtl().importSatelliteOemFile(result.path)
+      })
+      .catch(() => { this.satelliteStore.satOemStatus = I18n.getLanguage().toLowerCase().startsWith('zh') ? '选择 OEM 文件失败' : 'Failed to select OEM file' })
+  }
+
   private callNative(name: string, payload: string = ''): StellariumBridgeResponse {
     const r = BridgeClient.request(name, payload)
     // 录制：仅在录制开启、非回放、且命令可录制时记录，并对短时重试用去重窗口避免重复。
@@ -13567,6 +13582,10 @@ export struct WindowNativeNode {
         onImportTle: () => { this.satelliteCtl().importSatelliteTleFile() },
         // 平板/手机上没法手输沙箱路径：弹出系统文件选择器，把选中的 TLE/CSV 拷进沙箱再导入。
         onPickTleFile: () => { this.pickTleDocumentAndImport() },
+        onOemNoradInput: (value: string) => { this.satelliteStore.satOemNoradInput = value },
+        onPickOemFile: () => { this.pickOemDocumentAndImport() },
+        onRemoveOem: (noradId: string) => { this.satelliteCtl().removeSatelliteOem(noradId) },
+        onFocusOemSatellite: (noradId: string, name: string) => { this.searchObject(name, '', 'object|Satellite|' + noradId) },
         // 一键开/关全部 TLE 来源（镜像分组多时省事）
         onSetAllSources: (enabled: boolean) => { this.satelliteCtl().setAllSatelliteSourcesEnabled(enabled) },
         onCountdownTarget: (target: string) => { this.satelliteCtl().setCountdownTarget(target) },

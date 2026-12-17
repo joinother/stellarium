@@ -301,6 +301,59 @@ export class SatelliteController {
     }, (failure: StellariumBridgeResponse) => { this.satelliteStore.satSourceStatus = failure.error ?? I18n.t('sat_tle_import_failed') })
   }
 
+  // 导入本地 CCSDS OEM（支持 KVN/XML/ZIP/GZ、多坐标系与多时间系自动换算），绑定并持久化至 user_oem.json。
+  importSatelliteOemFile(path: string, noradIdOverride: string = ''): void {
+    const cleanPath = path.trim()
+    if (cleanPath.length === 0) { return }
+    const targetNorad = (noradIdOverride.length > 0 ? noradIdOverride : this.satelliteStore.satOemNoradInput).trim()
+    const isZh = I18n.getLanguage().toLowerCase().startsWith('zh')
+    this.satelliteStore.satOemImporting = true
+    this.satelliteStore.satOemStatus = isZh ? '正在解析并转换 OEM 星历…' : 'Parsing & converting OEM ephemeris…'
+    const payload: Record<string, string> = { 'path': cleanPath }
+    if (targetNorad.length > 0) { payload['noradId'] = targetNorad }
+    this.port.requestInteractive('importSatelliteOem', JSON.stringify(payload), (r: StellariumBridgeResponse) => {
+      this.satelliteStore.satOemImporting = false
+      if (r.oemTracks !== undefined) { this.satelliteStore.satOemTracks = r.oemTracks }
+      if (r.ok === true && r.oemImport !== undefined) {
+        const info = r.oemImport
+        const display = (info.nameI18n && info.nameI18n.length > 0) ? info.nameI18n : info.name
+        const warnTail = (info.warnings && info.warnings.length > 0) ? (' · ' + info.warnings.join('；')) : ''
+        this.satelliteStore.satOemStatus = isZh
+          ? `已导入 ${display} (${info.noradId}) · ${info.originalFrame}/${info.originalTimeSystem} · ${info.points} 点/${info.segments} 段，有效至 ${info.validUntilUtc}${warnTail}`
+          : `Imported ${display} (${info.noradId}) · ${info.originalFrame}/${info.originalTimeSystem} · ${info.points} pts/${info.segments} segs until ${info.validUntilUtc}${warnTail}`
+        this.satelliteStore.satOemNoradInput = ''
+        this.satelliteStore.loadSatellites(true, true)
+        this.satelliteStore.notifyCatalogUpdated()
+      } else {
+        this.satelliteStore.satOemStatus = r.error ?? (isZh ? 'OEM 导入失败' : 'OEM import failed')
+      }
+    }, (failure: StellariumBridgeResponse) => {
+      this.satelliteStore.satOemImporting = false
+      this.satelliteStore.satOemStatus = failure.error ?? (isZh ? 'OEM 导入失败' : 'OEM import failed')
+    })
+  }
+
+  // 移除用户手动导入的 OEM 星历（若有官方在线镜像自动回退，否则回退 SGP4/TLE）。
+  removeSatelliteOem(noradId: string): void {
+    const cleanId = noradId.trim()
+    if (cleanId.length === 0) { return }
+    const isZh = I18n.getLanguage().toLowerCase().startsWith('zh')
+    this.port.requestInteractive('removeSatelliteOem', JSON.stringify({ 'noradId': cleanId }), (r: StellariumBridgeResponse) => {
+      if (r.oemTracks !== undefined) { this.satelliteStore.satOemTracks = r.oemTracks }
+      if (r.ok === true) {
+        this.satelliteStore.satOemStatus = isZh
+          ? `已移除 NORAD ${cleanId} 的自定义 OEM（已恢复官方轨道/TLE）`
+          : `Removed custom OEM for NORAD ${cleanId}`
+        this.satelliteStore.loadSatellites(true, true)
+        this.satelliteStore.notifyCatalogUpdated()
+      } else {
+        this.satelliteStore.satOemStatus = r.error ?? (isZh ? '移除 OEM 失败' : 'Failed to remove OEM')
+      }
+    }, (failure: StellariumBridgeResponse) => {
+      this.satelliteStore.satOemStatus = failure.error ?? (isZh ? '移除 OEM 失败' : 'Failed to remove OEM')
+    })
+  }
+
   // 刷新目录（离线构建回退提示）。
   refreshSatelliteCatalog(): void {
     this.port.requestInteractive('refreshSatelliteCatalog', '', (r: StellariumBridgeResponse) => {

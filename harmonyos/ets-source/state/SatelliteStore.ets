@@ -7,7 +7,7 @@ import {
   CatalogHealthEntry
 } from '../pages/MainWindowModels'
 import { I18n } from '../pages/I18n'
-import { StellariumBridgeResponse } from '../pages/StellariumTypes'
+import { StellariumBridgeResponse, SatelliteOemTrackInfo } from '../pages/StellariumTypes'
 import { CommandPort } from '../bridge/CommandPort'
 
 // 卫星域 store：持有卫星分组/列表/查询、TLE 源与更新设置、目录健康等状态，
@@ -52,6 +52,10 @@ export class SatelliteStore {
   // 自定义来源的标题覆盖：URL → 用户标题；仅 UI 展示，经 Preferences 持久化。
   satSourceTitles: Record<string, string> = {}
   satTleFileInput: string = ''
+  satOemNoradInput: string = ''
+  satOemStatus: string = ''
+  satOemImporting: boolean = false
+  satOemTracks: SatelliteOemTrackInfo[] = []
   satSourceAddNew: boolean = false
   satSourceStatus: string = ''
   // 来源编辑：-1 表示无；editing 控制保存/新增文案。
@@ -174,6 +178,7 @@ export class SatelliteStore {
     this.panelPollTimer = -1
     if (visible) {
       this.loadSatelliteSources()
+      this.loadSatelliteOems()
       this.panelPollTimer = setInterval(() => {
         this.loadSatelliteSources()
         if (!this.catalogLoaded && !this.satelliteListLoading) this.loadSatellites()
@@ -200,6 +205,18 @@ export class SatelliteStore {
     if (this.onCatalogUpdated !== null) {
       this.onCatalogUpdated()
     }
+  }
+
+  loadSatelliteOems(): void {
+    const port = this.ensurePort()
+    if (port === null) {
+      return
+    }
+    port.requestWhenReady('listSatelliteOems', '', (r: StellariumBridgeResponse) => {
+      if (r.ok === true && r.oemTracks !== undefined) {
+        this.satOemTracks = r.oemTracks
+      }
+    })
   }
 
   loadSatelliteSources(): void {

@@ -1,5 +1,17 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-17] 客户端支持手动导入与管理任意 CCSDS OEM 星历（KVN / XML / ZIP / GZ / 多坐标系与多时间系）
+
+- **修改文件：** `plugins/Satellites/src/CMakeLists.txt`、`plugins/Satellites/src/StationOemEphemeris.hpp`、`plugins/Satellites/src/StationOemEphemeris.cpp`、`plugins/Satellites/src/Satellites.hpp`、`plugins/Satellites/src/Satellites.cpp`、`src/StelOhosCommandCatalog.hpp`、`src/StelMainView.cpp`、`harmonyos/ets-source/common/types/StellariumTypes.ets`、`harmonyos/ets-source/state/SatelliteStore.ets`、`harmonyos/ets-source/capability/SatelliteController.ets`、`harmonyos/ets-source/panels/panels/SatellitesPanel.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-station-oem.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. **原生 C++ 全格式 CCSDS OEM 解析与归一化引擎（`StationOemEphemeris::parseRawOemBytes`）：**
+     - 容器与编码：支持 KVN（1.0/2.0/3.0）与 CCSDS XML（`QXmlStreamReader`），内置 `zlib` 流式解压 `.zip`（Stored/Deflate + 中央目录 Data Descriptor、跳过 `__MACOSX/` 垃圾条目、拦截加密 ZIP 与 > 32 MB ZIP 炸弹）与 `.gz`，自动识别 UTF-8/UTF-16 LE/BE BOM 与 CR/CRLF 换行并拦截二进制杂乱数据。
+     - 坐标系与时间系全自动转换：将 `EME2000/J2000/ICRF/GCRF`、`MOD`、`TOD`、`TEME` 及 `ITRF*/ECEF/PEF/TDR`（含精确地球自转科氏力速度补偿 $\boldsymbol{\omega}_\oplus \times \mathbf{r}$）与 `UTC/UT1/TAI/TT/TDT/GPS/TDB`（内置 IERS 1980–2026+ 闰秒表）统一归一化至 `EME2000 / UTC / km`。
+     - 异常与怪异数据防御：跳过 `COVARIANCE_START..STOP` 与 `<covarianceMatrix>`、支持 9 列含加速度行与 Fortran `D` 指数、支持 `YYYY-DDD` 年积日与 `:60` 闰秒、自动识别 `m` / `m/s` 单位并换算、遵循 `USEABLE_START/STOP`、同时间戳重复行去重与脉冲变轨自动拆段、覆盖 LEO/MEO/GEO/HEO（6,450–600,000 km，GEO 步长最高 7,200 s）与高密采样智能抽稀，拦截非地球中心天体（如 `MARS`）与非法坐标系。
+  2. **本地持久化、自动匹配与覆盖优先级（`Satellites` + 3 个新命令）：** 新增 `importSatelliteOem` / `listSatelliteOems` / `removeSatelliteOem`（命令目录扩至 500 项，100% 离线）。支持可选指定 NORAD 编号或按 COSPAR 国际标识符（含 `1998-067-A` 归一化）/ 英文名 / 空间站别名 / 文件名自动匹配目录卫星；原子持久化至 `user_oem.json`，优先级严格满足「用户导入 OEM > 官方在线 OEM > SGP4/TLE」，移除后即时无损回退。
+  3. **卫星「导入」页管理界面（`SatellitesPanel.ets`）：** 在现有「卫星 → 高级 → 导入」页新增「高精度星历 (CCSDS OEM)」卡片，支持系统文件选择器导入 `.oem/.dat/.txt/.xml/.zip/.gz/.eph/.e`、展示所有生效中的 OEM（区分「用户导入」/「官方在线」、坐标系/时间系、点数/段数、有效期）并提供「定位查看」与「移除」。
+- **验证结果：** 9 组原生 C++ 极端场景压测（22 项含 ZIP 炸弹/Data Descriptor/加密/GZIP/BOM/XML+m/ITRF 科氏力/GEO/6 时间系/脉冲变轨/持久化回环）全部零失败；`test-ohos-station-oem.mjs` 6/6、`check-ohos-ui-contract.mjs`（40 面板 / 145 静态 id / 207 锚点 / 425 文件）、`check-ohos-command-catalog.mjs`（500 命令）、`check-ohos-i18n.mjs`、`check-ohos-privacy-artifact.mjs`（`skipped: []`）全部通过；`libstellarium.so` 交叉编译与 `hvigorw assembleHap` 均 `BUILD SUCCESSFUL`，`build-profile.json5` 保持 `release` 签名。MatePad Mini（`192.168.31.234:42713`）实机验证「卫星 → 高级 → 导入」页正常渲染 OEM 导入卡片与 2 条已加载 OEM 列表，全程零崩溃。
+
 ## [2026-12-17] 空间站官方 CCSDS OEM 高精度轨道支持（ISS 25544 / 天宫 CSS 48274）
 
 - **修改文件：** `scripts/server/build-station-oem.mjs`（新）、`scripts/test-ohos-station-oem.mjs`（新）、`plugins/Satellites/src/StationOemEphemeris.hpp`（新）、`plugins/Satellites/src/StationOemEphemeris.cpp`（新）、`plugins/Satellites/src/CMakeLists.txt`、`plugins/Satellites/src/gSatWrapper.hpp`、`plugins/Satellites/src/gSatWrapper.cpp`、`plugins/Satellites/src/Satellite.hpp`、`plugins/Satellites/src/Satellite.cpp`、`plugins/Satellites/src/Satellites.hpp`、`plugins/Satellites/src/Satellites.cpp`、`src/StelMainView.cpp`、`harmonyos/ets-source/panels/object/StructuredDetailRows.ets`、`docs/harmonyos/NETWORK-INVENTORY.md`、`docs/harmonyos/CHANGELOG.md`。

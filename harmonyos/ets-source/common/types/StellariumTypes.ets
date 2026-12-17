@@ -410,6 +410,23 @@ export interface DsoFlags {
   nebulaMagnitude?: number
 }
 
+export interface SatelliteOemTrackInfo {
+  noradId: string
+  name: string
+  nameI18n?: string
+  source: string
+  originalFrame: string
+  originalTimeSystem: string
+  userImported: boolean
+  hasServerFallback?: boolean
+  segments: number
+  points: number
+  validFromUtc: string
+  validUntilUtc: string
+  activeNow?: boolean
+  warnings?: string[]
+}
+
 export interface StellariumBridgeResponse {
   ok?: boolean
   id?: string
@@ -443,6 +460,8 @@ export interface StellariumBridgeResponse {
   detailMediaLabel?: string
   detailModel?: ObjectDetailModel
   stationComplex?: StationComplexInfo
+  oemTracks?: SatelliteOemTrackInfo[]
+  oemImport?: SatelliteOemTrackInfo
   constellationCultureId?: string
   constellationCultureName?: string
   constellationCultureEnglishName?: string

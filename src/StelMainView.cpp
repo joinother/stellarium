@@ -21928,6 +21928,8 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			if (commandName == "getSatelliteSources" || commandName == "setSatelliteSources" ||
 				commandName == "restoreSatelliteSources" ||
 				commandName == "setSatelliteUpdateSetting" || commandName == "importSatelliteTle" ||
+				commandName == "importSatelliteOem" || commandName == "listSatelliteOems" ||
+				commandName == "removeSatelliteOem" ||
 			commandName == "refreshSatelliteCatalog")
 		{
 			Satellites* sats = static_cast<Satellites*>(StelApp::getInstance().getModuleMgr().getModule(QStringLiteral("Satellites"), true));
@@ -22173,6 +22175,50 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				result["catalogCountAfter"] = after;
 				result["updateState"] = static_cast<int>(sats->getUpdateState());
 				result["offline"] = true;
+				return result;
+			}
+
+			if (commandName == "importSatelliteOem")
+			{
+				const QJsonDocument document = QJsonDocument::fromJson(arg.toUtf8());
+				const QJsonObject options = document.isObject() ? document.object() : QJsonObject();
+				const QString path = options.value(QStringLiteral("path")).toString().trimmed();
+				const QString noradId = options.value(QStringLiteral("noradId")).toString().trimmed();
+				QVariantMap report;
+				const bool ok = !path.isEmpty() && sats->importOemFromFile(path, noradId, report);
+				if (ok)
+					s_ohosSatPassCacheEpoch.fetch_add(1, std::memory_order_relaxed);
+				result["ok"] = ok;
+				result["offline"] = true;
+				if (!ok)
+					result["error"] = report.value(QStringLiteral("error"), QStringLiteral("OEM 导入失败")).toString();
+				else
+					result["oemImport"] = QJsonObject::fromVariantMap(report);
+				result["oemTracks"] = QJsonArray::fromVariantList(sats->listActiveOemTracks());
+				return result;
+			}
+
+			if (commandName == "listSatelliteOems")
+			{
+				result["ok"] = true;
+				result["offline"] = true;
+				result["oemTracks"] = QJsonArray::fromVariantList(sats->listActiveOemTracks());
+				return result;
+			}
+
+			if (commandName == "removeSatelliteOem")
+			{
+				const QJsonDocument document = QJsonDocument::fromJson(arg.toUtf8());
+				const QJsonObject options = document.isObject() ? document.object() : QJsonObject();
+				const QString noradId = options.isEmpty() ? arg.trimmed() : options.value(QStringLiteral("noradId")).toString().trimmed();
+				const bool removed = sats->removeUserOem(noradId);
+				if (removed)
+					s_ohosSatPassCacheEpoch.fetch_add(1, std::memory_order_relaxed);
+				result["ok"] = removed;
+				result["offline"] = true;
+				if (!removed)
+					result["error"] = QStringLiteral("未找到该编号的用户导入 OEM");
+				result["oemTracks"] = QJsonArray::fromVariantList(sats->listActiveOemTracks());
 				return result;
 			}
 

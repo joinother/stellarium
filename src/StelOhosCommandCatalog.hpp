@@ -46,7 +46,7 @@ inline QStringList names()
 		"setFieldOfView,setFlagClearSky,setFlagGravityLabels,setFlatHorizon,setFovMarkerSetting,setGridFlag,setGyroView,"
 		"setJD,setLandscape,setLandscapeAutoSelection,setLandscapeFadeWithZoom,setLandscapeOpacity,setLandscapeTransparency,setLandscapeUseTransparency,"
 		"setLanguage,setLightPollution,setLimitMagnitude,setLocation,setLocationByName,setLocationCoords,setMeteorShowersFlag,setPolarScopeOverlay,centerPolarScope,setScreenSafeArea,"
-		"setSatelliteSources,setSatelliteUpdateSetting,importSatelliteTle,refreshSatelliteCatalog,restoreSatelliteSources,"
+		"setSatelliteSources,setSatelliteUpdateSetting,importSatelliteTle,importSatelliteOem,listSatelliteOems,removeSatelliteOem,refreshSatelliteCatalog,restoreSatelliteSources,"
 		"setMeteors,setMilkyWayFlag,setMilkyWayIntensity,setMountMode,setNebulaFlag,setNebulaTextureConflictAvoidance,setNebulaTexturesVisible,setNightMode,setObserverPlanet,"
 		"selectOcularInstrument,addOcularEquipment,updateOcularEquipment,deleteOcularEquipment,moveOcularEquipment,importOcularEquipment,setTelradFov,setOcularMode,setOcularSetting,rotateOcularReticle,resetOcularInstrument,setMosaicCamera,setEquationOfTime,setArchaeoLineSetting,setNavStarsSetting,setOrbitDisplaySetting,setPluginLoadAtStartup,setPointerCoordinates,setProjectionType,setSatellitesFlag,setScenery3dEnabled,setScenery3dScene,setScriptRate,setSkyCulture,"
 		"setSkyCultureCommonNames,setSkyCultureDefault,setSkyCultureLabelStyle,setSkyCultureScreenLabelStyle,"
@@ -273,6 +273,21 @@ inline QJsonObject item(const QString& name)
 	{
 		value["description"] = QStringLiteral("导入本地 TLE/CSV 文件并更新卫星目录；不访问网络");
 		value["examplePayload"] = "{\"paths\":[\"/data/local/tmp/stations.tle\"]}";
+	}
+	else if (name == "importSatelliteOem")
+	{
+		value["description"] = QStringLiteral("导入本地 CCSDS OEM 高精度星历（支持 KVN/XML/ZIP/GZ、多坐标系与多时间系自动换算），并持久化覆盖指定卫星的轨道递推；不访问网络");
+		value["examplePayload"] = "{\"path\":\"/data/local/tmp/CSS_OEM.zip\",\"noradId\":\"48274\"}";
+	}
+	else if (name == "listSatelliteOems")
+	{
+		value["description"] = QStringLiteral("列出当前生效的所有高精度 OEM 星历（含用户手动导入与官方在线镜像），不访问网络");
+		value["examplePayload"] = "";
+	}
+	else if (name == "removeSatelliteOem")
+	{
+		value["description"] = QStringLiteral("移除指定 NORAD 编号的用户导入 OEM 星历，并自动回退到官方镜像 OEM 或 SGP4/TLE");
+		value["examplePayload"] = "{\"noradId\":\"48274\"}";
 	}
 	else if (name == "refreshSatelliteCatalog")
 	{

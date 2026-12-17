@@ -446,6 +446,9 @@ public:
 	void loadDockingEvents();
 	void loadStationOemCatalog();
 	void refreshOnlineMetadata(bool force = false);
+	bool importOemFromFile(const QString& filePath, const QString& explicitNoradId, QVariantMap& reportOut);
+	bool removeUserOem(const QString& noradId);
+	QVariantList listActiveOemTracks() const;
 
 	QList<CommLink> getCommunicationData(const QString& id);
 	QString getLastSelectedSatelliteID() { return lastSelectedSatellite; }
@@ -1063,6 +1066,11 @@ private:
 	double timeStepIdleSec = 0.0;
 	QVector<Vec3d> satTrailVerts;
 	QVector<Vec4f> satTrailColors;
+
+	QHash<QString, StationOemTrackP> serverOemTracks;
+	QHash<QString, StationOemTrackP> userOemTracks;
+	void rebuildEffectiveOemTracks();
+	bool saveUserOemCatalog() const;
 
 	static QString SatellitesCatalogVersion;
 

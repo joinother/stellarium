@@ -2,7 +2,7 @@
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
 import { I18n } from '../../pages/I18n'
 import { SatelliteListItem, SatelliteSource, CatalogHealthEntry, OFFLINE_APPGALLERY_BUILD } from '../../pages/MainWindowModels'
-import { StationComplexMember } from '../../pages/StellariumTypes'
+import { StationComplexMember, SatelliteOemTrackInfo } from '../../pages/StellariumTypes'
 import { SatelliteGroupSelector } from '../satellite/SatelliteGroupSelector'
 import { UI_OPTION_ANIMATION_MS, UI_RADIUS_CARD, UI_RADIUS_CONTROL, UI_RADIUS_MEDIA, UI_RADIUS_PILL } from '../../common/ui/UiTokens'
 import { InfoTipButton } from '../../common/ui/InfoTipButton'
@@ -49,6 +49,10 @@ export struct SatellitesPanel {
   onTleFileInput: (value: string) => void = () => {}
   onImportTle: () => void = () => {}
   onPickTleFile: () => void = () => {}
+  onOemNoradInput: (value: string) => void = () => {}
+  onPickOemFile: () => void = () => {}
+  onRemoveOem: (noradId: string) => void = () => {}
+  onFocusOemSatellite: (noradId: string, name: string) => void = () => {}
   onSetAllSources: (enabled: boolean) => void = () => {}
   // 卫星倒计时（用户主动设置并开启）
   onCountdownTarget: (target: string) => void = () => {}
@@ -503,6 +507,80 @@ export struct SatellitesPanel {
       if (this.satelliteStore.satSourceStatus.length > 0) {
         Text(this.satelliteStore.satSourceStatus).fontSize(12).fontColor(this.c.fourth).width('100%')
       }
+
+      // ── 高精度星历 (CCSDS OEM) 导入与管理 ──
+      Column({ space: 10 }) {
+        Text(this.isZh() ? '高精度星历 (CCSDS OEM)' : 'High-Precision Ephemeris (CCSDS OEM)')
+          .fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.c.text).width('100%')
+        Text(this.isZh()
+          ? '支持 .oem / .dat / .txt / .xml / .zip / .gz，自动换算 EME2000·GCRF·MOD·TOD·TEME·ITRF/ECEF 与 UTC·TAI·TT·GPS·TDB，自动识别米/千米单位、跳过协方差块与变轨拆段。'
+          : 'Supports .oem/.dat/.txt/.xml/.zip/.gz with automatic frame (EME2000/GCRF/MOD/TOD/TEME/ITRF), time-system (UTC/TAI/TT/GPS/TDB), and unit conversion.')
+          .fontSize(11.5).fontColor(this.c.sub).width('100%').lineHeight(17)
+        TextInput({
+          text: this.satelliteStore.satOemNoradInput,
+          placeholder: this.isZh() ? '可选：指定目标 NORAD 编号（留空自动匹配 OBJECT_ID/名称）' : 'Optional: Target NORAD ID (blank = auto-match)'
+        })
+          .height(38).fontSize(12).fontColor(this.c.text).placeholderColor(this.c.sub)
+          .backgroundColor(this.c.input).border({ width: 1, color: this.c.inputBorder })
+          .borderRadius(UI_RADIUS_CONTROL).width('100%').maxLength(16)
+          .onChange((value: string) => { this.onOemNoradInput(value) })
+        Button(this.satelliteStore.satOemImporting
+          ? (this.isZh() ? '正在解析 OEM…' : 'Parsing OEM…')
+          : (this.isZh() ? '选择 OEM 文件导入' : 'Choose OEM File to Import'),
+          { type: ButtonType.Normal })
+          .fontSize(13.5).fontColor(this.c.onAccent).backgroundColor(this.c.accent)
+          .borderRadius(UI_RADIUS_CONTROL).height(40).width('100%')
+          .enabled(!this.satelliteStore.satOemImporting)
+          .opacity(this.satelliteStore.satOemImporting ? 0.55 : 1)
+          .clickEffect({ level: ClickEffectLevel.LIGHT })
+          .onClick(() => { this.onPickOemFile() })
+
+        if (this.satelliteStore.satOemStatus.length > 0) {
+          Text(this.satelliteStore.satOemStatus)
+            .fontSize(11.5).fontColor(this.c.fourth).width('100%').lineHeight(16)
+        }
+
+        if (this.satelliteStore.satOemTracks.length > 0) {
+          Column({ space: 6 }) {
+            Text((this.isZh() ? '当前已加载的 OEM 星历 (' : 'Active OEM Ephemerides (')
+              + this.satelliteStore.satOemTracks.length.toString() + ')')
+              .fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.c.sub).width('100%').margin({ top: 2 })
+            ForEach(this.satelliteStore.satOemTracks, (oem: SatelliteOemTrackInfo) => {
+              Column({ space: 4 }) {
+                Row({ space: 6 }) {
+                  Text(((oem.nameI18n && oem.nameI18n.length > 0) ? oem.nameI18n : oem.name) + ' (' + oem.noradId + ')')
+                    .fontSize(12.5).fontWeight(FontWeight.Medium).fontColor(this.c.text)
+                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+                  Text(oem.userImported ? (this.isZh() ? '用户导入' : 'User') : (this.isZh() ? '官方在线' : 'Official'))
+                    .fontSize(10).fontColor(oem.userImported ? this.c.accent : this.c.sub)
+                    .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                    .backgroundColor(oem.userImported ? this.c.accentSoft : this.c.softStrong)
+                    .borderRadius(UI_RADIUS_PILL)
+                }.width('100%').alignItems(VerticalAlign.Center)
+                Text(`${oem.originalFrame}/${oem.originalTimeSystem} · ${oem.points} 点 / ${oem.segments} 段 · 有效至 ${oem.validUntilUtc}`)
+                  .fontSize(10.5).fontColor(this.c.sub).width('100%').maxLines(2)
+                Row({ space: 8 }) {
+                  Button(this.isZh() ? '定位查看' : 'Locate', { type: ButtonType.Normal })
+                    .fontSize(11).fontColor(this.c.text).backgroundColor(this.c.softStrong)
+                    .borderRadius(UI_RADIUS_CONTROL).height(28).padding({ left: 10, right: 10 })
+                    .onClick(() => { this.onFocusOemSatellite(oem.noradId, oem.name) })
+                  if (oem.userImported) {
+                    Button(this.isZh() ? '移除' : 'Remove', { type: ButtonType.Normal })
+                      .fontSize(11).fontColor(this.c.warning).backgroundColor(this.c.errorBg)
+                      .borderRadius(UI_RADIUS_CONTROL).height(28).padding({ left: 10, right: 10 })
+                      .onClick(() => { this.onRemoveOem(oem.noradId) })
+                  }
+                }.width('100%').margin({ top: 2 })
+              }
+                .width('100%').padding(10).backgroundColor(this.c.bg)
+                .border({ width: 0.6, color: this.c.dividerSoft }).borderRadius(UI_RADIUS_CONTROL)
+            }, (oem: SatelliteOemTrackInfo) =>
+              oem.noradId + ':' + (oem.userImported ? 'u' : 's') + ':' + oem.validUntilUtc + ':' + oem.points.toString())
+          }.width('100%')
+        }
+      }
+        .width('100%').padding(14).backgroundColor(this.c.soft)
+        .border({ width: 0.6, color: this.c.border }).borderRadius(UI_RADIUS_CARD)
     }.width('100%')
   }
 
