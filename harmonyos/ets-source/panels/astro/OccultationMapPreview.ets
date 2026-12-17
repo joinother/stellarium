@@ -178,12 +178,18 @@ export struct OccultationMapPreview {
         const my = ((90 - occultationPreviewClampLat(marker.point.latitude)) / 180) * h
         ctx.beginPath()
         ctx.arc(mx, my, Math.max(4.2, w * 0.011), 0, Math.PI * 2)
-        ctx.fillStyle = 'rgba(255, 213, 79, 0.36)'
+        ctx.fillStyle = 'rgba(255, 213, 79, 0.26)'
         ctx.fill()
+        ctx.strokeStyle = 'rgba(255, 224, 130, 0.90)'
+        ctx.lineWidth = Math.max(0.9, w * 0.0018)
+        ctx.stroke()
         ctx.beginPath()
         ctx.arc(mx, my, Math.max(2.4, w * 0.007), 0, Math.PI * 2)
-        ctx.fillStyle = '#FFD54F'
+        ctx.fillStyle = 'rgba(255, 213, 79, 0.58)'
         ctx.fill()
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)'
+        ctx.lineWidth = Math.max(1.0, w * 0.0022)
+        ctx.stroke()
       }
     }
 
@@ -248,9 +254,10 @@ export struct OccultationMapPreview {
 
       Text(this.t('轻点打开全屏地图 ↗', 'Tap for full map ↗'))
         .fontSize(10)
-        .fontColor('#EEF3FC')
+        .fontColor(this.c.text)
         .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-        .backgroundColor('rgba(10, 14, 24, 0.72)')
+        .backgroundColor(this.c.isNight ? 'rgba(26, 7, 5, 0.80)' : 'rgba(10, 14, 24, 0.72)')
+        .border({ width: 0.6, color: this.c.border })
         .borderRadius(UI_RADIUS_PILL)
         .margin({ right: 8, bottom: 8 })
         .hitTestBehavior(HitTestMode.None)
@@ -259,6 +266,7 @@ export struct OccultationMapPreview {
     .borderRadius(UI_RADIUS_CARD)
     .clip(true)
     .border({ width: 0.8, color: this.c.border })
+    .id('occultation-map-preview')
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.99 })
     .onClick(() => {
       if (this.onOpen !== undefined) this.onOpen()

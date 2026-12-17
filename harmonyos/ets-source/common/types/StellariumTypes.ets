@@ -1631,6 +1631,7 @@ export interface OccultationForecastItem {
   occulterMag?: number
   occulterName?: string
   occulterAngularDiameterArcsec?: number
+  targetAngularDiameterArcsec?: number
   maxDurationSec?: number
   bandWidthKm?: number
   distanceToCenterKm?: number
@@ -1704,6 +1705,8 @@ export interface OccultationPredictorStatusResponse {
   skyIndex?: OccultationPredictorIndexInfo
   asteroid?: OccultationPredictorIndexInfo
   asteroidPack?: OccultationPredictorIndexInfo
+  lunarPlanets?: OccultationPredictorIndexInfo
+  planetSatellites?: OccultationPredictorIndexInfo
 }
 
 export interface OccultationForecastLocalResult {
@@ -1789,6 +1792,7 @@ export interface OccultationImportResponse {
   unchanged?: number
   failedCount?: number
   total?: number
+  remaining?: number
   revision?: string
   provider?: string
   product?: string

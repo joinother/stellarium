@@ -29,7 +29,8 @@ export interface SatelliteTransitHostHooks {
   currentContext(): SatelliteTransitContext
   isEarthObserver(): boolean
   viewEventAtLocation(jd: number, label: string, target: string, isSolar: boolean, moveObserver: boolean,
-    latitude: number, longitude: number, placeLabel: string, preRollDays: number): void
+    latitude: number, longitude: number, placeLabel: string, preRollDays: number,
+    selectType?: string, selectId?: string): void
 }
 
 interface SatelliteTransitQueryPayload {
@@ -281,7 +282,7 @@ export class SatelliteTransitController {
     const plan = occultationJumpPlanForEvent(event, localOnly, 'zh')
     if (!plan.valid) return
     this.hooks.viewEventAtLocation(plan.jd, plan.label, plan.target, plan.isSolar, plan.moveObserver,
-      plan.latitude, plan.longitude, plan.placeLabel, plan.preRollDays)
+      plan.latitude, plan.longitude, plan.placeLabel, plan.preRollDays, plan.selectType, plan.selectId)
   }
 
   selectEvent(eventId: string): void {

@@ -13,6 +13,7 @@ export interface OccultationDiagramInput {
   skyTrackPaDeg: number
   skyOffsetPaDeg: number
   seed: number
+  nightMode?: boolean
 }
 
 export interface OccultationDiagramModel {
@@ -111,9 +112,11 @@ export function occultationDiagramModel(input: OccultationDiagramInput): Occulta
   const seed = positiveMod(input.seed, 997)
   const isAsteroid = kind === 'asteroid-occultation'
   const isPlanetaryTransit = kind === 'planetary-transit'
-  const isLunar = kind === 'lunar-occultation' || target === 'moon' || kind === 'satellite-lunar-transit'
-  const isPlanet = kind === 'satellite-planet-transit' || target === 'jupiter' || target === 'saturn' ||
-    target === 'venus' || target === 'mars' || target === 'mercury'
+  const isLunar = kind === 'lunar-occultation' || kind === 'lunar-planet-occultation' ||
+    target === 'moon' || kind === 'satellite-lunar-transit'
+  const isPlanet = kind === 'satellite-planet-transit' || kind === 'planet-satellite-occultation' ||
+    target === 'jupiter' || target === 'saturn' || target === 'uranus' || target === 'neptune' ||
+    target === 'pluto' || target === 'venus' || target === 'mars' || target === 'mercury'
   const isStar = isAsteroid || target === 'star'
   const isSolar = !isLunar && !isPlanet && !isStar
 
@@ -127,7 +130,7 @@ export function occultationDiagramModel(input: OccultationDiagramInput): Occulta
 
   let rawRatio = 0.35
   let transit = input.localVisible || isPlanetaryTransit
-  if (kind === 'lunar-occultation') {
+  if (kind === 'lunar-occultation' || kind === 'lunar-planet-occultation') {
     rawRatio = 0.42
     transit = true
   } else if (isAsteroid) {
@@ -211,6 +214,13 @@ export function occultationDiagramModel(input: OccultationDiagramInput): Occulta
     diskShadowColor = '#11142A'
     glowColor = 'rgba(255,230,190,0.16)'
   }
+  if (input.nightMode === true) {
+    skyTop = '#2A0A0A'
+    skyBottom = '#120303'
+    diskShadowColor = '#1A0606'
+    glowColor = 'rgba(255,80,50,0.18)'
+    diskColor = isLunar ? '#D8705E' : (isPlanet ? '#D97858' : (isAsteroid ? '#A85C7E' : '#FF9470'))
+  }
 
   return {
     skyTop: skyTop,
@@ -221,8 +231,8 @@ export function occultationDiagramModel(input: OccultationDiagramInput): Occulta
     diskRadiusRatio: diskRadiusRatio,
     trackOffsetRatio: boundedRatio * side,
     trackAngleDeg: screenTrackAngleDeg,
-    trackColor: 'rgba(232,236,255,0.82)',
-    markerColor: '#F8FAFF',
+    trackColor: input.nightMode === true ? 'rgba(255,130,104,0.86)' : 'rgba(232,236,255,0.82)',
+    markerColor: input.nightMode === true ? '#FF8A70' : '#F8FAFF',
     satelliteMarkerScale: satelliteMarkerScale,
     moonIllumination: isLunar ? phase.illumination : 0.5,
     moonWaxing: isLunar ? phase.waxing : true,

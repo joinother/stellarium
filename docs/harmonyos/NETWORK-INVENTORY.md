@@ -1,5 +1,12 @@
 # HarmonyOS 联网功能台账
 
+## 2026-12-17 掩星全屏地图「外部导航」入口（复用地点出站）
+
+- **触发方式：** 用户在天文计算 → 掩星计算/空间站凌掩全屏地图中点选地图或查看观测点后，主动点击「外部导航」按钮；先关闭应用内全屏地图，再打开既有宿主「地图与导航」选择面板（系统路线规划、花瓣/百度/geo 查看地点）。
+- **外发字段：** 仅用户当前选中/观测点的名称与 WGS84 经纬度；沿用 `HostLocationSharePort` 既有 WGS84→GCJ-02 转换与系统 `startAbilityByType('navigation')` / Petal / `geo:` 出口；不新增网络端点、SDK、AppKey、权限或自建镜像。不发送 SN、UDID、账号、观测历史或设备标识；不经过本应用服务器。
+- **门禁与回退：** 完全由用户点击触发；系统导航/地图不可用或坐标非法时沿用既有地点出站失败提示，不修改观测点；应用内地图离线时仍可用（外部跳转由系统应用自行处理）。
+- **国内镜像评估：** 复用现有系统导航面板与花瓣/百度/geo 国内出口，不新增第三方镜像或配置。
+
 ## 2026-12-17 空间站官方 CCSDS OEM 高精度轨道（ISS / 天宫）
 
 - **服务端点：** `GET https://skyinstrument.cn/v1/catalogs/satellites/stations_oem.json`（gzip 传输约 45 KB；由服务端 `tle-mirror.timer` 定时抓取 NASA JSC TOPO 官方 `ISS.OEM_J2K_EPH.txt` 与中国载人航天工程官网 CMSE/BACC 官方 `CSS_OEM_*.zip`，清洗分段并原子写盘）。

@@ -184,6 +184,8 @@ function argbFromOverlayColor(color: string): number {
   const clean = color.startsWith('#') ? color.slice(1) : color
   const value = parseInt(clean, 16)
   if (Number.isNaN(value)) return 0
+  // MapKit expects ARGB; 6-digit RRGGBB colors must stay opaque instead of gaining alpha 00.
+  if (clean.length === 6) return (0xFF000000 | value) >>> 0
   return value >>> 0
 }
 
@@ -265,6 +267,8 @@ export struct CalendarEclipsePetalModal {
   onSelectGenericEvent?: (direction: number) => void
   onSetGenericFilter?: (filter: string) => void
   onToggleGenericLayer?: (layer: string) => void
+  onOpenExternalMap?: (name: string, latitude: number, longitude: number) => void
+  onSimulateGenericAtLocation?: (lat: number, lon: number, label: string) => void
 
   @State private c: ThemeSlots = DEFAULT_SLOTS
   @State private isWideLayout: boolean = false
@@ -286,6 +290,10 @@ export struct CalendarEclipsePetalModal {
   @State private probeResult: EclipseLocalProbeResult | undefined = undefined
   @State private genericProbe: OccultationGenericProbe | undefined = undefined
   @State private selectedPhaseId: string = 'max'
+  @State private genericDetailExpanded: boolean = false
+  @State private mapLayerType: string = 'standard'
+  @State private mapLayerMenuOpen: boolean = false
+  @State private observerPlaceLabel: string = ''
 
   private offlineSettings: RenderingContextSettings = new RenderingContextSettings(true)
   private offlineCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.offlineSettings)
@@ -309,6 +317,7 @@ export struct CalendarEclipsePetalModal {
   private currentTarget: mapCommon.LatLng = { latitude: 35.0, longitude: 105.0 }
   private lastWheelZoomAt: number = 0
   private lastGenericSelectedId: string = ''
+  private lastGenericRadiusKm: number = -1
 
   private mapOptions: mapCommon.MapOptions = {
     position: { target: { latitude: 35.0, longitude: 105.0 }, zoom: 2.6 },
@@ -406,6 +415,10 @@ export struct CalendarEclipsePetalModal {
     } catch (_e) {
       this.isWideLayout = false
     }
+    if (this.onDescribePlace !== undefined &&
+      Number.isFinite(this.observerLat) && Number.isFinite(this.observerLon)) {
+      this.observerPlaceLabel = this.onDescribePlace(this.observerLat, this.observerLon).trim()
+    }
     const canPetal = this.canUsePetalOnline()
     this.usePetalMode = canPetal
     if (canPetal) {
@@ -427,6 +440,30 @@ export struct CalendarEclipsePetalModal {
 
   private t(zh: string, en: string): string {
     return calendarText(this.language, zh, en)
+  }
+
+  private overlayBg(): string {
+    return this.c.isNight ? 'rgba(26, 7, 5, 0.86)' : 'rgba(10, 15, 26, 0.82)'
+  }
+
+  private overlayBgStrong(): string {
+    return this.c.isNight ? 'rgba(26, 7, 5, 0.92)' : 'rgba(10, 15, 26, 0.88)'
+  }
+
+  private overlayBgSoft(): string {
+    return this.c.isNight ? 'rgba(26, 7, 5, 0.80)' : 'rgba(10, 15, 26, 0.78)'
+  }
+
+  private overlayPageBg(): string {
+    return this.c.isNight ? 'rgba(20, 4, 4, 0.96)' : 'rgba(6, 9, 16, 0.96)'
+  }
+
+  private overlayLoadingBg(): string {
+    return this.c.isNight ? 'rgba(22, 5, 4, 0.90)' : 'rgba(8, 12, 20, 0.88)'
+  }
+
+  private pageBg(): string {
+    return this.c.isNight ? '#120303' : '#060910'
   }
 
   private headerTitleText(): string {
@@ -514,17 +551,31 @@ export struct CalendarEclipsePetalModal {
     return point === undefined ? undefined : [point.latitude, point.longitude]
   }
 
+  private radiusZoom(radiusKm: number): number {
+    const safe = Math.max(0.5, radiusKm)
+    return clamp(Math.log2(24000 / safe), 2, 13.5)
+  }
+
   private computeInitialCamera(): mapCommon.CameraPosition {
     const generic = this.genericOverlay
-    if (generic !== undefined && generic.focus !== undefined) {
+    const obsValid = Number.isFinite(this.observerLat) && Number.isFinite(this.observerLon)
+    if (generic !== undefined) {
       this.lastGenericSelectedId = generic.selectedEventId
+      this.lastGenericRadiusKm = generic.observerRadiusKm
+      if (generic.observerRadiusKm > 0 && obsValid) {
+        return {
+          target: { latitude: clamp(this.observerLat, -84, 84), longitude: this.observerLon },
+          zoom: this.radiusZoom(generic.observerRadiusKm)
+        }
+      }
+    }
+    if (generic !== undefined && generic.focus !== undefined) {
       return {
         target: { latitude: clamp(generic.focus.latitude, -84, 84), longitude: generic.focus.longitude },
         zoom: clamp(generic.zoom, 1, 14)
       }
     }
     const data = this.mapData
-    const obsValid = Number.isFinite(this.observerLat) && Number.isFinite(this.observerLon)
     const greatest = this.greatestPointCoords()
     if (data?.kind === 'lunar') {
       if (this.event?.localVisible === true && obsValid && Math.abs(this.observerLat) < 68) {
@@ -616,6 +667,9 @@ export struct CalendarEclipsePetalModal {
       controller.setDayNightMode(this.c.isNight ? mapCommon.DayNightMode.NIGHT : mapCommon.DayNightMode.AUTO)
     } catch (_e) {}
     await this.renderPetalOverlays()
+    if (this.genericOverlay !== undefined && this.genericOverlay.observerRadiusKm > 0) {
+      await this.fitObserverRadius(controller)
+    }
     if (Number.isFinite(this.probedLat) && Number.isFinite(this.probedLon)) {
       await this.updateProbeMarker(this.probedLat, this.probedLon)
     }
@@ -788,16 +842,27 @@ export struct CalendarEclipsePetalModal {
     } else {
       this.drawOfflineCanvas()
     }
-    if (overlay.selectedEventId !== this.lastGenericSelectedId) {
+    const selectedChanged = overlay.selectedEventId !== this.lastGenericSelectedId
+    const radiusChanged = overlay.observerRadiusKm !== this.lastGenericRadiusKm
+    if (selectedChanged) {
       this.lastGenericSelectedId = overlay.selectedEventId
-      if (overlay.focus !== undefined) {
-        if (this.usePetalMode && this.petalReady) {
-          this.movePetalCamera(overlay.focus.latitude, overlay.focus.longitude, overlay.zoom)
-        } else {
-          this.drawOfflineCanvas()
-        }
-      }
       this.genericProbe = undefined
+      this.genericDetailExpanded = false
+    }
+    this.lastGenericRadiusKm = overlay.observerRadiusKm
+    if (!selectedChanged && !(radiusChanged && overlay.observerRadiusKm > 0)) return
+    if (overlay.observerRadiusKm > 0 && Number.isFinite(this.observerLat) && Number.isFinite(this.observerLon)) {
+      if (this.usePetalMode && this.petalReady && this.controller !== undefined) {
+        void this.fitObserverRadius(this.controller)
+      } else {
+        this.drawOfflineCanvas()
+      }
+    } else if (overlay.focus !== undefined) {
+      if (this.usePetalMode && this.petalReady) {
+        this.movePetalCamera(overlay.focus.latitude, overlay.focus.longitude, overlay.zoom)
+      } else {
+        this.drawOfflineCanvas()
+      }
     }
   }
 
@@ -815,7 +880,7 @@ export struct CalendarEclipsePetalModal {
             fillColor: argbFromOverlayColor(polygon.fillColor),
             strokeColor: argbFromOverlayColor(polygon.strokeColor),
             strokeWidth: polygon.strokeWidth,
-            geodesic: false,
+            geodesic: true,
             clickable: false,
             zIndex: 6
           })
@@ -935,6 +1000,58 @@ export struct CalendarEclipsePetalModal {
     } catch (_err) {}
   }
 
+  private buildObserverRadiusBounds(center: mapCommon.LatLng,
+    radiusKm: number): mapCommon.LatLngBounds | undefined {
+    if (!(radiusKm > 0) || !Number.isFinite(center.latitude) || !Number.isFinite(center.longitude)) return undefined
+    const ring = buildObserverRadiusRing(center.latitude, center.longitude, radiusKm, 48)
+    if (ring.length < 3) return undefined
+    let minLat = 90
+    let maxLat = -90
+    let minLon = 180
+    let maxLon = -180
+    for (let i = 0; i < ring.length; i++) {
+      if (ring[i].latitude < minLat) minLat = ring[i].latitude
+      if (ring[i].latitude > maxLat) maxLat = ring[i].latitude
+      if (ring[i].longitude < minLon) minLon = ring[i].longitude
+      if (ring[i].longitude > maxLon) maxLon = ring[i].longitude
+    }
+    if (maxLon - minLon > 180) return undefined
+    const latPad = Math.max((maxLat - minLat) * 0.12, 0.01)
+    const lonPad = Math.max((maxLon - minLon) * 0.12, 0.01)
+    return {
+      northeast: {
+        latitude: clamp(maxLat + latPad, -84.5, 84.5),
+        longitude: Math.min(180, maxLon + lonPad)
+      },
+      southwest: {
+        latitude: clamp(minLat - latPad, -84.5, 84.5),
+        longitude: Math.max(-180, minLon - lonPad)
+      }
+    }
+  }
+
+  private async fitObserverRadius(controller: map.MapComponentController): Promise<boolean> {
+    const generic = this.genericOverlay
+    if (generic === undefined || !(generic.observerRadiusKm > 0)) return false
+    if (!Number.isFinite(this.observerLat) || !Number.isFinite(this.observerLon)) return false
+    const center = await this.toMapCoordinate(this.observerLat, this.observerLon)
+    if (!this.alive || this.controller !== controller) return true
+    const bounds = this.buildObserverRadiusBounds(center, generic.observerRadiusKm)
+    if (bounds === undefined) {
+      this.movePetalCamera(center.latitude, center.longitude, this.radiusZoom(generic.observerRadiusKm))
+      return true
+    }
+    try {
+      controller.moveCamera(map.newLatLngBounds(bounds, 36))
+      this.currentTarget = center
+      this.currentZoom = this.radiusZoom(generic.observerRadiusKm)
+      return true
+    } catch (_e) {
+      this.movePetalCamera(center.latitude, center.longitude, this.radiusZoom(generic.observerRadiusKm))
+      return true
+    }
+  }
+
   private movePetalCamera(lat: number, lon: number, zoom: number): void {
     const controller = this.controller
     if (!controller || !this.petalReady) return
@@ -1003,6 +1120,8 @@ export struct CalendarEclipsePetalModal {
     this.probedLat = cleanLat
     this.probedLon = cleanLon
     this.selectedPhaseId = 'max'
+    this.mapLayerMenuOpen = false
+    if (this.genericOverlay !== undefined) this.genericDetailExpanded = true
     this.probing = true
     const described = labelOverride.length > 0
       ? labelOverride
@@ -1077,7 +1196,27 @@ export struct CalendarEclipsePetalModal {
 
   private async recenterToObserver(): Promise<void> {
     if (!Number.isFinite(this.observerLat) || !Number.isFinite(this.observerLon)) return
-    await this.probeLocation(this.observerLat, this.observerLon, true, 4.8)
+    const generic = this.genericOverlay
+    const fitRadius = generic !== undefined && generic.observerRadiusKm > 0
+    await this.probeLocation(this.observerLat, this.observerLon, !fitRadius, 4.8)
+    if (!fitRadius) return
+    if (this.usePetalMode && this.petalReady && this.controller !== undefined) {
+      await this.fitObserverRadius(this.controller)
+    } else if (!this.usePetalMode || this.petalFailed) {
+      this.drawOfflineCanvas()
+    }
+  }
+
+  private triggerExternalMap(): void {
+    if (this.onOpenExternalMap === undefined) return
+    const hasProbe = Number.isFinite(this.probedLat) && Number.isFinite(this.probedLon)
+    const lat = hasProbe ? this.probedLat : this.observerLat
+    const lon = hasProbe ? this.probedLon : this.observerLon
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return
+    const label = hasProbe && this.probedLabel.length > 0
+      ? this.probedLabel
+      : this.t('观测点', 'Observing site') + ' ' + formatCoordShort(lat, lon)
+    this.onOpenExternalMap(label, lat, lon)
   }
 
   private phaseChipsForProbe(): PhaseChipItem[] {
@@ -1214,6 +1353,15 @@ export struct CalendarEclipsePetalModal {
   }
 
   private triggerSimulateHere(): void {
+    const overlay = this.genericOverlay
+    if (overlay !== undefined) {
+      if (overlay.empty || this.onSimulateGenericAtLocation === undefined) return
+      const lat = this.activeLat()
+      const lon = this.activeLon()
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return
+      this.onSimulateGenericAtLocation(lat, lon, this.activePlaceLabel())
+      return
+    }
     const res = this.probeResult
     if (res === undefined || !res.visible || !Number.isFinite(this.probedLat) || !Number.isFinite(this.probedLon)) return
     const targetJd = this.selectedSimulateJD()
@@ -1429,12 +1577,18 @@ export struct CalendarEclipsePetalModal {
       const pt = project(overlay.markers[m].point)
       ctx.beginPath()
       ctx.arc(pt[0], pt[1], Math.max(4.4, w * 0.011), 0, Math.PI * 2)
-      ctx.fillStyle = 'rgba(255, 213, 79, 0.36)'
+      ctx.fillStyle = 'rgba(255, 213, 79, 0.26)'
       ctx.fill()
+      ctx.strokeStyle = 'rgba(255, 224, 130, 0.90)'
+      ctx.lineWidth = Math.max(0.9, w * 0.0018)
+      ctx.stroke()
       ctx.beginPath()
       ctx.arc(pt[0], pt[1], Math.max(2.6, w * 0.007), 0, Math.PI * 2)
-      ctx.fillStyle = '#FFD54F'
+      ctx.fillStyle = 'rgba(255, 213, 79, 0.58)'
       ctx.fill()
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)'
+      ctx.lineWidth = Math.max(1.0, w * 0.0022)
+      ctx.stroke()
     }
   }
 
@@ -1524,25 +1678,92 @@ export struct CalendarEclipsePetalModal {
     return true
   }
 
+  private activeLat(): number {
+    return Number.isFinite(this.probedLat) ? this.probedLat : this.observerLat
+  }
+
+  private activeLon(): number {
+    return Number.isFinite(this.probedLon) ? this.probedLon : this.observerLon
+  }
+
+  private activePlaceLabel(): string {
+    if (Number.isFinite(this.probedLat) && Number.isFinite(this.probedLon) && this.probedLabel.length > 0) {
+      return this.probedLabel
+    }
+    if (this.observerPlaceLabel.length > 0) return this.observerPlaceLabel
+    const lat = this.activeLat()
+    const lon = this.activeLon()
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
+      return this.t('当前观测点', 'Current site') + ' ' + formatCoordShort(lat, lon)
+    }
+    return this.t('当前观测点', 'Current site')
+  }
+
+  private activePlaceCoords(): string {
+    const lat = this.activeLat()
+    const lon = this.activeLon()
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return '--'
+    return formatCoordShort(lat, lon)
+  }
+
+  private async recenterActivePlace(): Promise<void> {
+    if (Number.isFinite(this.probedLat) && Number.isFinite(this.probedLon)) {
+      await this.probeLocation(this.probedLat, this.probedLon, true, 4.8)
+    } else {
+      await this.recenterToObserver()
+    }
+  }
+
+  private mapLayerAvailable(): boolean {
+    return this.usePetalMode && this.petalReady
+  }
+
+  private setMapLayerType(type: string): void {
+    if (type !== 'standard' && type !== 'terrain' && type !== 'satellite') return
+    this.mapLayerMenuOpen = false
+    this.mapLayerType = type
+    const controller = this.controller
+    if (!controller || !this.petalReady) return
+    try {
+      const targetType = type === 'satellite'
+        ? mapCommon.MapType.SATELLITE
+        : (type === 'terrain' ? mapCommon.MapType.TERRAIN : mapCommon.MapType.STANDARD)
+      controller.setMapType(targetType)
+      controller.setDayNightMode(this.c.isNight ? mapCommon.DayNightMode.NIGHT : mapCommon.DayNightMode.AUTO)
+      if (type === 'terrain') {
+        const camera = controller.getCameraPosition()
+        if (camera.zoom <= 5) {
+          controller.moveCamera(map.newCameraPosition({ target: camera.target, zoom: 6 }))
+        }
+      }
+    } catch (_err) {}
+  }
+
+  private mapLayerTypeLabel(type: string): string {
+    if (type === 'terrain') return this.t('地形地图', 'Terrain map')
+    if (type === 'satellite') return this.t('卫星地图', 'Satellite map')
+    return this.t('标准地图', 'Standard map')
+  }
+
   @Builder
   genericControlsBar() {
     if (this.genericOverlay !== undefined) {
       Column({ space: 6 }) {
         Row({ space: 8 }) {
           Text(this.genericOverlay.subtitle)
-            .fontSize(11.5).fontColor('#DCE7F8')
+            .fontSize(11.5).fontColor(this.c.text)
           Text(this.t('点选地图重算本地情况', 'Tap the map to recompute locally'))
-            .fontSize(10.5).fontColor('#9FB3CC').layoutWeight(1)
+            .fontSize(10.5).fontColor(this.c.sub).layoutWeight(1)
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           Row({ space: 4 }) {
-            Text('‹').fontSize(18).fontColor('#EEF4FF')
+            Text('‹').fontSize(18).fontColor(this.c.text)
               .width(32).height(32).textAlign(TextAlign.Center)
-              .backgroundColor('rgba(10,15,26,0.84)').borderRadius(UI_RADIUS_PILL)
+              .backgroundColor(this.overlayBgStrong()).borderRadius(UI_RADIUS_PILL)
               .clickEffect({ level: ClickEffectLevel.LIGHT })
               .onClick(() => { if (this.onSelectGenericEvent !== undefined) this.onSelectGenericEvent(-1) })
-            Text('›').fontSize(18).fontColor('#EEF4FF')
+            Text('›').fontSize(18).fontColor(this.c.text)
               .width(32).height(32).textAlign(TextAlign.Center)
-              .backgroundColor('rgba(10,15,26,0.84)').borderRadius(UI_RADIUS_PILL)
+              .backgroundColor(this.overlayBgStrong()).borderRadius(UI_RADIUS_PILL)
               .clickEffect({ level: ClickEffectLevel.LIGHT })
               .onClick(() => { if (this.onSelectGenericEvent !== undefined) this.onSelectGenericEvent(1) })
           }
@@ -1554,9 +1775,9 @@ export struct CalendarEclipsePetalModal {
               Text(this.genericFilterLabel(filter))
                 .id('occultation-map-filter-' + filter)
                 .fontSize(10.5)
-                .fontColor(this.genericFilter === filter ? '#09111E' : '#CBD8EC')
+                .fontColor(this.genericFilter === filter ? this.c.onAccent : this.c.sub)
                 .padding({ left: 9, right: 9, top: 5, bottom: 5 })
-                .backgroundColor(this.genericFilter === filter ? '#EBF2FC' : 'rgba(10,15,26,0.78)')
+                .backgroundColor(this.genericFilter === filter ? this.c.accent : this.overlayBgSoft())
                 .borderRadius(UI_RADIUS_PILL)
                 .clickEffect({ level: ClickEffectLevel.LIGHT })
                 .onClick(() => {
@@ -1565,32 +1786,280 @@ export struct CalendarEclipsePetalModal {
             }, (filter: string) => filter)
           }
         }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
-
-        Scroll() {
-          Row({ space: 5 }) {
-            ForEach(['centerline', 'bounds', 'uncertainty', 'dayNight'], (layer: string) => {
-              Text((this.genericLayerActive(layer) ? '✓ ' : '') + this.genericLayerLabel(layer))
-                .id('occultation-map-layer-' + layer)
-                .fontSize(10.5)
-                .fontColor(this.genericLayerActive(layer) ? '#09111E' : '#9FB3CC')
-                .padding({ left: 9, right: 9, top: 5, bottom: 5 })
-                .backgroundColor(this.genericLayerActive(layer) ? '#EBF2FC' : 'rgba(10,15,26,0.78)')
-                .borderRadius(UI_RADIUS_PILL)
-                .clickEffect({ level: ClickEffectLevel.LIGHT })
-                .onClick(() => {
-                  if (this.onToggleGenericLayer !== undefined) this.onToggleGenericLayer(layer)
-                })
-            }, (layer: string) => layer + (this.genericLayerActive(layer) ? ':1' : ':0'))
-          }
-        }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
       }
         .width('100%')
         .constraintSize({ maxWidth: 520 })
         .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-        .backgroundColor('rgba(10,15,26,0.78)')
+        .backgroundColor(this.overlayBgSoft())
         .backdropBlur(18)
-        .border({ width: 0.6, color: 'rgba(255,255,255,0.12)' })
+        .border({ width: 0.6, color: this.c.border })
         .borderRadius(UI_RADIUS_CARD)
+    }
+  }
+
+  private genericSimulateEnabled(): boolean {
+    const overlay = this.genericOverlay
+    return overlay !== undefined && !overlay.empty && this.onSimulateGenericAtLocation !== undefined
+  }
+
+  @Builder
+  genericLayerMenu() {
+    if (this.genericOverlay !== undefined) {
+      Column({ space: 2 }) {
+        Text(this.t('地图类型', 'Map type'))
+          .fontSize(10).fontColor(this.c.sub).width('100%').padding({ left: 8, top: 2, bottom: 2 })
+        if (this.mapLayerAvailable()) {
+          ForEach(['standard', 'terrain', 'satellite'], (type: string) => {
+            Row({ space: 6 }) {
+              if (this.mapLayerType === type) {
+                Image($r('app.media.ic_check')).width(12).height(12)
+                  .supportSvg2(true).colorFilter(tintMatrixFor(this.c.accent))
+              }
+              Text(this.mapLayerTypeLabel(type)).fontSize(11).fontColor(this.c.text)
+                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+            }
+              .width('100%').height(30).padding({ left: 8, right: 8 })
+              .borderRadius(UI_RADIUS_CONTROL)
+              .backgroundColor(this.mapLayerType === type ? this.c.softStrong : Color.Transparent)
+              .id('occultation-map-layer-type-' + type)
+              .onClick(() => { this.setMapLayerType(type) })
+          }, (type: string) => type + (this.mapLayerType === type ? ':1' : ':0'))
+        } else {
+          Text(this.t('离线平图无需底图切换', 'Offline flat map uses its built-in surface'))
+            .fontSize(10).fontColor(this.c.sub).padding({ left: 8, right: 8, top: 4, bottom: 4 })
+        }
+        Row().width('100%').height(0.5).backgroundColor(this.c.border).margin({ top: 4, bottom: 4 })
+        Text(this.t('掩凌图层', 'Overlay layers'))
+          .fontSize(10).fontColor(this.c.sub).width('100%').padding({ left: 8, top: 2, bottom: 2 })
+        ForEach(['centerline', 'bounds', 'uncertainty', 'dayNight'], (layer: string) => {
+          Row({ space: 6 }) {
+            if (this.genericLayerActive(layer)) {
+              Image($r('app.media.ic_check')).width(12).height(12)
+                .supportSvg2(true).colorFilter(tintMatrixFor(this.c.accent))
+            }
+            Text(this.genericLayerLabel(layer)).fontSize(11).fontColor(this.c.text).layoutWeight(1)
+          }
+            .width('100%').height(30).padding({ left: 8, right: 8 })
+            .borderRadius(UI_RADIUS_CONTROL)
+            .backgroundColor(this.genericLayerActive(layer) ? this.c.softStrong : Color.Transparent)
+            .id('occultation-map-layer-' + layer)
+            .onClick(() => { if (this.onToggleGenericLayer !== undefined) this.onToggleGenericLayer(layer) })
+        }, (layer: string) => layer + (this.genericLayerActive(layer) ? ':1' : ':0'))
+      }
+        .width(156).padding(6)
+        .backgroundColor(this.c.panelGlassStrong)
+        .backdropBlur(26)
+        .border({ width: 0.5, color: this.c.border })
+        .borderRadius(UI_RADIUS_CONTROL)
+        .shadow({ radius: 20, color: this.c.shadowSoft, offsetX: 0, offsetY: 8 })
+    }
+  }
+
+  @Builder
+  genericMapSideTools() {
+    Column({ space: 8 }) {
+      if (this.mapLayerMenuOpen && this.genericOverlay !== undefined) {
+        this.genericLayerMenu()
+      }
+      Row() {
+        Image($r('app.media.ic_recenter')).width(18).height(18)
+          .supportSvg2(true).colorFilter(tintMatrixFor(this.c.text))
+      }
+        .width(40).height(40).justifyContent(FlexAlign.Center)
+        .backgroundColor(this.c.panelGlassStrong)
+        .backdropBlur(22)
+        .border({ width: 0.5, color: this.c.border })
+        .borderRadius(UI_RADIUS_PILL)
+        .shadow({ radius: 14, color: this.c.shadowSoft, offsetX: 0, offsetY: 6 })
+        .id('occultation-map-reset-observer')
+        .accessibilityText(this.t('定位当前地点', 'Locate current site'))
+        .clickEffect({ level: ClickEffectLevel.LIGHT })
+        .onClick(() => { void this.recenterToObserver() })
+      Row() {
+        Image($r('app.media.ic_layers')).width(18).height(18)
+          .supportSvg2(true).colorFilter(tintMatrixFor(this.mapLayerMenuOpen ? this.c.accent : this.c.text))
+      }
+        .width(40).height(40).justifyContent(FlexAlign.Center)
+        .backgroundColor(this.c.panelGlassStrong)
+        .backdropBlur(22)
+        .border({ width: 0.5, color: this.c.border })
+        .borderRadius(UI_RADIUS_PILL)
+        .shadow({ radius: 14, color: this.c.shadowSoft, offsetX: 0, offsetY: 6 })
+        .id('occultation-map-layers')
+        .accessibilityText(this.t('图层', 'Layers'))
+        .clickEffect({ level: ClickEffectLevel.LIGHT })
+        .onClick(() => { this.mapLayerMenuOpen = !this.mapLayerMenuOpen })
+    }.alignItems(HorizontalAlign.End)
+  }
+
+  @Builder
+  genericBottomCard() {
+    if (this.genericOverlay !== undefined) {
+      Column({ space: 10 }) {
+        Row({ space: 8 }) {
+          Column({ space: 3 }) {
+            Text(this.activePlaceLabel())
+              .fontSize(15).fontWeight(FontWeight.Medium)
+              .fontColor(this.c.text).maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+            Text(this.activePlaceCoords())
+              .fontSize(11.5).fontColor(this.c.sub).width('100%').maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+            .layoutWeight(1).alignItems(HorizontalAlign.Start)
+          Row() {
+            Image($r('app.media.ic_location')).width(15).height(15)
+              .supportSvg2(true).colorFilter(tintMatrixFor(this.c.sub))
+          }
+            .width(30).height(30).justifyContent(FlexAlign.Center)
+            .backgroundColor(this.c.soft)
+            .borderRadius(UI_RADIUS_PILL)
+        }
+          .width('100%').alignItems(VerticalAlign.Center)
+          .clickEffect({ level: ClickEffectLevel.LIGHT })
+          .id('occultation-map-view-selected')
+          .accessibilityText(this.t('查看当前选点', 'View selected point'))
+          .onClick(() => { void this.recenterActivePlace() })
+
+        Row().width('100%').height(0.5).backgroundColor(this.c.border)
+
+        Row() {
+          Text(this.t('此地观测', 'At this site'))
+            .fontSize(12.5).fontWeight(FontWeight.Medium).fontColor(this.c.text)
+          Blank()
+          Text(this.activePlaceLabel())
+            .fontSize(10.5).fontColor(this.c.sub).maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .constraintSize({ maxWidth: '62%' })
+          Text(this.genericDetailExpanded ? '▾' : '▸')
+            .fontSize(12).fontColor(this.c.sub).margin({ left: 6 })
+        }
+          .width('100%').alignItems(VerticalAlign.Center)
+          .id('occultation-map-detail-toggle')
+          .clickEffect({ level: ClickEffectLevel.LIGHT })
+          .onClick(() => { this.genericDetailExpanded = !this.genericDetailExpanded })
+        if (this.genericDetailExpanded) {
+          Scroll() {
+            Column({ space: 3 }) {
+              Row({ space: 6 }) {
+                Text(this.activePlaceCoords())
+                  .fontSize(10.5).fontColor(this.c.sub)
+                if (this.genericProbe !== undefined && !this.probing) {
+                  Text(this.genericProbe.visible === true
+                    ? this.t('本地可见', 'Visible here') : this.t('本地不可见', 'Not visible here'))
+                    .fontSize(10).fontWeight(FontWeight.Medium)
+                    .fontColor(this.c.onAccent)
+                    .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+                    .backgroundColor(this.genericProbe.visible === true ? this.c.accent : this.c.softStrong)
+                    .borderRadius(UI_RADIUS_PILL)
+                }
+              }.alignItems(VerticalAlign.Center).width('100%')
+              if (this.probing) {
+                Row({ space: 8 }) {
+                  LoadingProgress().width(16).height(16).color(this.c.accent)
+                  Text(this.t('正在重算该地本地情况…', 'Recomputing local circumstances…'))
+                    .fontSize(12).fontColor(this.c.sub)
+                }.width('100%').alignItems(VerticalAlign.Center)
+              } else if (this.genericProbe !== undefined) {
+                Text(this.genericProbe.title)
+                  .fontSize(12.5).fontWeight(FontWeight.Medium)
+                  .fontColor(this.genericProbe.visible ? this.c.text : this.c.sub)
+                  .width('100%')
+                ForEach(this.genericProbe.lines, (line: string, index: number) => {
+                  Text(line)
+                    .fontSize(11)
+                    .lineHeight(11 * 1.5)
+                    .fontColor(this.c.sub)
+                    .width('100%')
+                }, (line: string, index: number) => 'map-p:' + index.toString() + ':' + line)
+              } else {
+                Text(this.t('轻点地图任意位置，重算该点本地掩凌情况', 'Tap anywhere on the map to recompute local circumstances'))
+                  .fontSize(11).fontColor(this.c.sub).width('100%')
+              }
+            }.width('100%').alignItems(HorizontalAlign.Start)
+          }
+            .width('100%')
+            .constraintSize({ maxHeight: this.isWideLayout ? 220 : 180 })
+            .scrollBar(BarState.Off)
+            .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+            .backgroundColor(this.c.soft)
+            .borderRadius(UI_RADIUS_CONTROL)
+            .border({ width: 0.6, color: this.c.border })
+            .id('occultation-map-detail-card')
+        }
+
+        Row({ space: 8 }) {
+          Button(this.t('模拟此地观测 ↗', 'Simulate here ↗'), { type: ButtonType.Capsule })
+            .id('occultation-map-simulate-here')
+            .layoutWeight(1).height(38).fontSize(12.5).fontWeight(FontWeight.Medium)
+            .fontColor(this.c.isNight ? this.c.onAccent : '#09111E')
+            .backgroundColor(this.c.isNight ? this.c.accent : '#FFD54F')
+            .enabled(this.genericSimulateEnabled())
+            .clickEffect({ level: ClickEffectLevel.LIGHT })
+            .onClick(() => { this.triggerSimulateHere() })
+          Button(this.t('地图与导航', 'Maps & navigation'), { type: ButtonType.Capsule })
+            .id('occultation-map-external-nav')
+            .layoutWeight(1).height(38).fontSize(12.5).fontColor(this.c.text)
+            .backgroundColor(this.c.soft)
+            .border({ width: 0.5, color: this.c.border })
+            .enabled(this.onOpenExternalMap !== undefined)
+            .clickEffect({ level: ClickEffectLevel.LIGHT })
+            .onClick(() => { this.triggerExternalMap() })
+        }
+          .width('100%')
+          .id('occultation-map-external-nav-quick')
+      }
+        .width(this.isWideLayout ? 400 : '100%')
+        .constraintSize({ maxWidth: 460 })
+        .padding(14)
+        .backgroundColor(this.c.panelGlassStrong)
+        .backdropBlur(28)
+        .border({ width: 0.5, color: this.c.border })
+        .borderRadius(UI_RADIUS_CARD)
+        .shadow({ radius: 24, color: this.c.shadowSoft, offsetX: 0, offsetY: 10 })
+    }
+  }
+
+  @Builder
+  genericBottomOverlay() {
+    if (this.genericOverlay !== undefined) {
+      if (this.isWideLayout) {
+        Row() {
+          Column({ space: 8 }) {
+            this.genericBottomCard()
+          }
+            .width(400)
+            .padding({ left: 18, bottom: 16 })
+            .hitTestBehavior(HitTestMode.Transparent)
+          Blank().hitTestBehavior(HitTestMode.None)
+          Column({ space: 8 }) {
+            this.genericMapSideTools()
+          }
+            .padding({ right: 18, bottom: 16 })
+            .hitTestBehavior(HitTestMode.Transparent)
+        }
+          .width('100%').height('100%')
+          .alignItems(VerticalAlign.Bottom)
+          .hitTestBehavior(HitTestMode.Transparent)
+      } else {
+        Column({ space: 8 }) {
+          Blank().layoutWeight(1).hitTestBehavior(HitTestMode.None)
+          Row() {
+            Blank()
+            Column({ space: 8 }) {
+              this.genericMapSideTools()
+            }
+          }
+            .width('100%')
+            .hitTestBehavior(HitTestMode.Transparent)
+          this.genericBottomCard()
+        }
+          .width('100%').height('100%')
+          .padding({ left: 12, right: 12, bottom: 14 })
+          .alignItems(HorizontalAlign.Center)
+          .hitTestBehavior(HitTestMode.Transparent)
+      }
     }
   }
 
@@ -1612,60 +2081,48 @@ export struct CalendarEclipsePetalModal {
 
   @Builder
   legendPill() {
-    if (this.genericOverlay !== undefined) {
-      Text(this.genericOverlay.legend)
-        .fontSize(11)
-        .fontColor('#E4ECF8')
-        .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-        .constraintSize({ maxWidth: this.isWideLayout ? 420 : 330 })
-        .backgroundColor('rgba(10, 15, 26, 0.82)')
-        .backdropBlur(20)
-        .border({ width: 0.6, color: 'rgba(255,255,255,0.14)' })
-        .borderRadius(UI_RADIUS_PILL)
-    } else {
-      Row({ space: 10 }) {
+    Row({ space: 10 }) {
       if (this.mapData?.kind === 'lunar') {
         Row({ space: 4 }) {
           Row().width(9).height(9).borderRadius(2).backgroundColor('#CE4A2E')
-          Text(this.t('全程可见', 'Full')).fontSize(11).fontColor('#E4ECF8')
+          Text(this.t('全程可见', 'Full')).fontSize(11).fontColor(this.c.text)
         }
         Row({ space: 4 }) {
           Row().width(9).height(9).borderRadius(2).backgroundColor('#DE7A52')
-          Text(this.t('带食月出/落', 'Rise/Set')).fontSize(11).fontColor('#E4ECF8')
+          Text(this.t('带食月出/落', 'Rise/Set')).fontSize(11).fontColor(this.c.text)
         }
       } else {
         Row({ space: 4 }) {
           Row().width(11).height(4).borderRadius(2).backgroundColor('#FF4500')
-          Text(this.t('全食/环食带', 'Central')).fontSize(11).fontColor('#E4ECF8')
+          Text(this.t('全食/环食带', 'Central')).fontSize(11).fontColor(this.c.text)
         }
         Row({ space: 4 }) {
           Row().width(9).height(9).borderRadius(2).backgroundColor('rgba(255, 130, 48, 0.72)')
             .border({ width: 0.8, color: '#FFB870' })
-          Text(this.t('≥50% 深偏食', '≥50%')).fontSize(11).fontColor('#E4ECF8')
+          Text(this.t('≥50% 深偏食', '≥50%')).fontSize(11).fontColor(this.c.text)
         }
         Row({ space: 4 }) {
           Row().width(9).height(9).borderRadius(2).backgroundColor('rgba(34, 62, 108, 0.78)')
             .border({ width: 0.8, color: '#7CB8FF' })
-          Text(this.t('偏食区', 'Partial')).fontSize(11).fontColor('#E4ECF8')
+          Text(this.t('偏食区', 'Partial')).fontSize(11).fontColor(this.c.text)
         }
       }
       Row({ space: 4 }) {
         Row().width(8).height(8).borderRadius(4).backgroundColor('#FFD54F')
         Text(this.mapData?.kind === 'lunar' ? this.t('月下中心', 'Zenith') : this.t('最佳点', 'Max'))
-          .fontSize(11).fontColor('#E4ECF8')
+          .fontSize(11).fontColor(this.c.text)
       }
       Row({ space: 4 }) {
         Row().width(8).height(8).borderRadius(4).backgroundColor('#2979FF')
           .border({ width: 1.2, color: '#FFFFFF' })
-        Text(this.t('当前', 'You')).fontSize(11).fontColor('#E4ECF8')
+        Text(this.t('当前', 'You')).fontSize(11).fontColor(this.c.text)
       }
     }
       .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-      .backgroundColor('rgba(10, 15, 26, 0.82)')
+      .backgroundColor(this.overlayBg())
       .backdropBlur(20)
-      .border({ width: 0.6, color: 'rgba(255,255,255,0.14)' })
+      .border({ width: 0.6, color: this.c.border })
       .borderRadius(UI_RADIUS_PILL)
-    }
   }
 
   @Builder
@@ -1675,11 +2132,11 @@ export struct CalendarEclipsePetalModal {
         Row({ space: 5 }) {
           Text('★').fontSize(12).fontColor('#FFD54F')
           Text(this.mapData?.kind === 'lunar' ? this.t('月下中心', 'Sub-lunar') : this.t('最佳观测点', 'Greatest'))
-            .fontSize(12).fontWeight(FontWeight.Medium).fontColor('#EEF4FF')
+            .fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.c.text)
         }
           .height(34)
           .padding({ left: 12, right: 13 })
-          .backgroundColor('rgba(10, 15, 26, 0.84)')
+          .backgroundColor(this.overlayBgStrong())
           .backdropBlur(20)
           .border({ width: 0.7, color: 'rgba(255, 213, 79, 0.34)' })
           .borderRadius(UI_RADIUS_PILL)
@@ -1690,13 +2147,13 @@ export struct CalendarEclipsePetalModal {
       Row({ space: 6 }) {
         Row().width(8).height(8).borderRadius(4).backgroundColor('#4096FF')
           .border({ width: 1.2, color: '#FFFFFF' })
-        Text(this.t('我的位置', 'My Location')).fontSize(12).fontWeight(FontWeight.Medium).fontColor('#EEF4FF')
+        Text(this.t('我的位置', 'My Location')).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.c.text)
       }
         .height(34)
         .padding({ left: 12, right: 13 })
-        .backgroundColor('rgba(10, 15, 26, 0.84)')
+        .backgroundColor(this.overlayBgStrong())
         .backdropBlur(20)
-        .border({ width: 0.7, color: 'rgba(255, 255, 255, 0.16)' })
+        .border({ width: 0.7, color: this.c.border })
         .borderRadius(UI_RADIUS_PILL)
         .clickEffect({ level: ClickEffectLevel.LIGHT })
         .onClick(() => { void this.recenterToObserver() })
@@ -1707,7 +2164,7 @@ export struct CalendarEclipsePetalModal {
             Text('−')
               .fontSize(17)
               .fontWeight(FontWeight.Medium)
-              .fontColor('#EEF4FF')
+              .fontColor(this.c.text)
           }
             .width(36)
             .height(34)
@@ -1716,12 +2173,12 @@ export struct CalendarEclipsePetalModal {
             .borderRadius(UI_RADIUS_PILL)
             .clickEffect({ level: ClickEffectLevel.LIGHT })
             .onClick(() => { this.stepPetalZoom(-1.1) })
-          Row().width(0.6).height(16).backgroundColor('rgba(255,255,255,0.16)')
+          Row().width(0.6).height(16).backgroundColor(this.c.border)
           Row() {
             Text('+')
               .fontSize(17)
               .fontWeight(FontWeight.Medium)
-              .fontColor('#EEF4FF')
+              .fontColor(this.c.text)
           }
             .width(36)
             .height(34)
@@ -1731,9 +2188,9 @@ export struct CalendarEclipsePetalModal {
             .clickEffect({ level: ClickEffectLevel.LIGHT })
             .onClick(() => { this.stepPetalZoom(1.1) })
         }
-          .backgroundColor('rgba(10, 15, 26, 0.84)')
+          .backgroundColor(this.overlayBgStrong())
           .backdropBlur(20)
-          .border({ width: 0.7, color: 'rgba(255, 255, 255, 0.16)' })
+          .border({ width: 0.7, color: this.c.border })
           .borderRadius(UI_RADIUS_PILL)
       }
     }
@@ -1749,7 +2206,7 @@ export struct CalendarEclipsePetalModal {
             Text(this.probedLabel)
               .fontSize(14.5)
               .fontWeight(FontWeight.Medium)
-              .fontColor('#F3F7FF')
+              .fontColor(this.c.text)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .constraintSize({ maxWidth: '66%' })
@@ -1765,7 +2222,7 @@ export struct CalendarEclipsePetalModal {
           }.alignItems(VerticalAlign.Center)
           Text(formatCoordShort(this.probedLat, this.probedLon))
             .fontSize(10.5)
-            .fontColor('#8FA5C4')
+            .fontColor(this.c.sub)
         }
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1)
@@ -1774,8 +2231,8 @@ export struct CalendarEclipsePetalModal {
           .width(28)
           .height(28)
           .fontSize(12)
-          .fontColor('#C6D4EA')
-          .backgroundColor('rgba(255,255,255,0.08)')
+          .fontColor(this.c.sub)
+          .backgroundColor(this.c.soft)
           .onClick(() => {
             this.probedLat = NaN
             this.probedLon = NaN
@@ -1791,45 +2248,24 @@ export struct CalendarEclipsePetalModal {
           })
       }.width('100%').alignItems(VerticalAlign.Center)
 
-      if (this.genericOverlay !== undefined) {
-        if (this.probing) {
-          Row({ space: 8 }) {
-            LoadingProgress().width(16).height(16).color('#64B5F6')
-            Text(this.t('正在重算该地本地情况…', 'Recomputing local circumstances…'))
-              .fontSize(12)
-              .fontColor('#CBD8EC')
-          }.width('100%').alignItems(VerticalAlign.Center)
-        } else if (this.genericProbe !== undefined) {
-          Text(this.genericProbe.title)
-            .fontSize(12.5).fontWeight(FontWeight.Medium)
-            .fontColor(this.genericProbe.visible ? '#E4EEFC' : '#9EB0C8')
-            .width('100%')
-          ForEach(this.genericProbe.lines, (line: string, index: number) => {
-            Text(line)
-              .fontSize(11.5)
-              .lineHeight(11.5 * 1.5)
-              .fontColor('#CBD8EC')
-              .width('100%')
-          }, (line: string, index: number) => index.toString() + ':' + line)
-        }
-      } else if (this.probing) {
+      if (this.probing) {
         Row({ space: 8 }) {
-          LoadingProgress().width(16).height(16).color('#64B5F6')
+          LoadingProgress().width(16).height(16).color(this.c.accent)
           Text(this.t('正在按贝塞尔几何计算该地食况…', 'Computing local Besselian eclipse…'))
             .fontSize(12)
-            .fontColor('#CBD8EC')
+            .fontColor(this.c.sub)
         }.width('100%').alignItems(VerticalAlign.Center)
       } else if (this.probeResult !== undefined) {
         Text(this.probeMetricsSummary(this.probeResult))
           .fontSize(12)
-          .fontColor(this.probeResult.visible ? '#E4EEFC' : '#9EB0C8')
+          .fontColor(this.probeResult.visible ? this.c.text : this.c.sub)
           .width('100%')
 
         if (this.probeResult.visible) {
           Row() {
             Text(this.t(`设备时间 (${deviceTzLabel()})`, `Device time (${deviceTzLabel()})`))
               .fontSize(10)
-              .fontColor('#8CA2C0')
+              .fontColor(this.c.sub)
             Blank()
             if (this.selectedPhaseAtMs() > 0) {
               Text(this.t(
@@ -1837,7 +2273,7 @@ export struct CalendarEclipsePetalModal {
                 `Local ~${formatApproxLocalClock(this.selectedPhaseAtMs(), this.probedLon)}`
               ))
                 .fontSize(10)
-                .fontColor('#B8CAE2')
+                .fontColor(this.c.sub)
             }
           }.width('100%').alignItems(VerticalAlign.Center)
 
@@ -1846,19 +2282,19 @@ export struct CalendarEclipsePetalModal {
               Column({ space: 2 }) {
                 Text(this.isZh() ? chip.labelZh : chip.labelEn)
                   .fontSize(10)
-                  .fontColor(this.selectedPhaseId === chip.id ? '#FFE082' : '#9CB0CC')
+                  .fontColor(this.selectedPhaseId === chip.id ? '#FFE082' : this.c.sub)
                 Text(formatClockHHMM(chip.atMs))
                   .fontSize(11)
                   .fontWeight(FontWeight.Medium)
-                  .fontColor(this.selectedPhaseId === chip.id ? '#FFF3C4' : '#EBF2FF')
+                  .fontColor(this.selectedPhaseId === chip.id ? '#FFF3C4' : this.c.sub)
               }
                 .padding({ left: 6, right: 6, top: 5, bottom: 5 })
                 .backgroundColor(this.selectedPhaseId === chip.id
                   ? 'rgba(255, 213, 79, 0.18)'
-                  : 'rgba(255, 255, 255, 0.06)')
+                  : this.c.soft)
                 .border({
                   width: this.selectedPhaseId === chip.id ? 1.1 : 0.6,
-                  color: this.selectedPhaseId === chip.id ? '#FFD54F' : 'rgba(255, 255, 255, 0.10)'
+                  color: this.selectedPhaseId === chip.id ? '#FFD54F' : this.c.border
                 })
                 .borderRadius(UI_RADIUS_CONTROL)
                 .layoutWeight(1)
@@ -1875,8 +2311,8 @@ export struct CalendarEclipsePetalModal {
               .height(38)
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
-              .fontColor('#09111E')
-              .backgroundColor('#FFD54F')
+              .fontColor(this.c.isNight ? this.c.onAccent : '#09111E')
+              .backgroundColor(this.c.isNight ? this.c.accent : '#FFD54F')
               .clickEffect({ level: ClickEffectLevel.LIGHT })
               .onClick(() => { this.triggerSimulateHere() })
           }
@@ -1886,9 +2322,9 @@ export struct CalendarEclipsePetalModal {
       .width(this.isWideLayout ? 364 : '100%')
       .constraintSize({ maxWidth: 400 })
       .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-      .backgroundColor('rgba(10, 15, 26, 0.88)')
+      .backgroundColor(this.overlayBgStrong())
       .backdropBlur(24)
-      .border({ width: 0.8, color: 'rgba(255,255,255,0.16)' })
+      .border({ width: 0.8, color: this.c.border })
       .borderRadius(UI_RADIUS_CARD)
   }
 
@@ -1899,14 +2335,14 @@ export struct CalendarEclipsePetalModal {
         ? this.t('轻点地球任意位置，重算该点本地掩凌情况', 'Tap anywhere on the globe to recompute local circumstances')
         : this.t('轻点地球任意位置，查询当地食况并模拟观看', 'Tap anywhere on the globe to inspect & simulate'))
         .fontSize(12)
-        .fontColor('#DCE7F8')
+        .fontColor(this.c.text)
         .layoutWeight(1)
     }
       .width(this.isWideLayout ? 320 : 'auto')
       .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-      .backgroundColor('rgba(10, 15, 26, 0.82)')
+      .backgroundColor(this.overlayBg())
       .backdropBlur(20)
-      .border({ width: 0.7, color: 'rgba(255,255,255,0.14)' })
+      .border({ width: 0.7, color: this.c.border })
       .borderRadius(UI_RADIUS_PILL)
   }
 
@@ -1917,6 +2353,7 @@ export struct CalendarEclipsePetalModal {
           MapComponent({ mapOptions: this.mapOptions, mapCallback: this.mapCallback })
             .width('100%')
             .height('100%')
+            .onAxisEvent((event: AxisEvent) => { this.handleWheelZoom(event) })
         }
           .width('100%')
           .height('100%')
@@ -1924,16 +2361,16 @@ export struct CalendarEclipsePetalModal {
 
         if (!this.petalReady) {
           Column({ space: 10 }) {
-            LoadingProgress().width(28).height(28).color('#64B5F6')
+            LoadingProgress().width(28).height(28).color(this.c.accent)
             Text(this.t('正在加载花瓣地图 3D 地球底图…', 'Loading Petal Maps 3D Globe…'))
               .fontSize(12)
-              .fontColor('#D6E0F0')
+              .fontColor(this.c.text)
           }
             .width('100%')
             .height('100%')
             .justifyContent(FlexAlign.Center)
             .alignItems(HorizontalAlign.Center)
-            .backgroundColor('rgba(8, 12, 20, 0.88)')
+            .backgroundColor(this.overlayLoadingBg())
             .hitTestBehavior(HitTestMode.None)
         }
       } else {
@@ -1948,9 +2385,11 @@ export struct CalendarEclipsePetalModal {
               .brightness(this.c.isNight ? 0.45 : 1.18)
               .contrast(0.88)
               .accessibilityLevel('no')
+              .hitTestBehavior(HitTestMode.None)
             Canvas(this.offlineCtx)
               .width('100%')
               .height('100%')
+              .hitTestBehavior(HitTestMode.None)
               .onReady(() => { this.drawOfflineCanvas() })
           }
             .width('100%')
@@ -1958,6 +2397,7 @@ export struct CalendarEclipsePetalModal {
             .clip(true)
             .scale({ x: this.zoomScale, y: this.zoomScale })
             .translate({ x: this.panX, y: this.panY })
+            .onAxisEvent((event: AxisEvent) => { this.handleWheelZoom(event) })
             .gesture(
               GestureGroup(GestureMode.Parallel,
                 PinchGesture({ fingers: 2 })
@@ -1988,14 +2428,23 @@ export struct CalendarEclipsePetalModal {
           Text(this.t('轻点地图任意位置查询当地食况与模拟观看 · 双指或滚轮缩放',
             'Tap anywhere to inspect local eclipse & simulate · Pinch or scroll to zoom'))
             .fontSize(11.5)
-            .fontColor('#B8C4DA')
+            .fontColor(this.c.sub)
           Blank()
         }
           .width('100%')
           .height('100%')
           .padding({ left: 12, right: 12, top: 56, bottom: 110 })
-          .backgroundColor('rgba(6, 9, 16, 0.96)')
+          .backgroundColor(this.overlayPageBg())
           .onAxisEvent((event: AxisEvent) => { this.handleWheelZoom(event) })
+      }
+
+      // 夜间遮罩：覆盖在底图之上、控件之下，保护暗适应（与地点选点地图一致）。
+      if (this.c.isNight) {
+        Row()
+          .width('100%')
+          .height('100%')
+          .backgroundColor(this.c.mapNightTint)
+          .hitTestBehavior(HitTestMode.None)
       }
 
       // 顶部悬浮栏：左上标题 + 模式切换，右上关闭按钮
@@ -2004,35 +2453,35 @@ export struct CalendarEclipsePetalModal {
           Text(this.headerTitleText())
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
-            .fontColor('#F2F6FF')
+            .fontColor(this.c.text)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
           if (this.canUsePetalOnline()) {
-            Row().width(0.6).height(14).backgroundColor('rgba(255,255,255,0.18)')
+            Row().width(0.6).height(14).backgroundColor(this.c.border)
             Row({ space: 3 }) {
               Text(this.t('花瓣地图', 'Petal'))
                 .fontSize(11.5)
                 .fontWeight(this.usePetalMode ? FontWeight.Medium : FontWeight.Normal)
-                .fontColor(this.usePetalMode ? '#09111E' : '#CBD8EC')
+                .fontColor(this.usePetalMode ? this.c.onAccent : this.c.sub)
                 .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-                .backgroundColor(this.usePetalMode ? '#EBF2FC' : Color.Transparent)
+                .backgroundColor(this.usePetalMode ? this.c.accent : Color.Transparent)
                 .borderRadius(UI_RADIUS_PILL)
                 .onClick(() => { this.switchMode(true) })
               Text(this.t('全球平图', 'Flat'))
                 .fontSize(11.5)
                 .fontWeight(!this.usePetalMode ? FontWeight.Medium : FontWeight.Normal)
-                .fontColor(!this.usePetalMode ? '#09111E' : '#CBD8EC')
+                .fontColor(!this.usePetalMode ? this.c.onAccent : this.c.sub)
                 .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-                .backgroundColor(!this.usePetalMode ? '#EBF2FC' : Color.Transparent)
+                .backgroundColor(!this.usePetalMode ? this.c.accent : Color.Transparent)
                 .borderRadius(UI_RADIUS_PILL)
                 .onClick(() => { this.switchMode(false) })
             }
           }
         }
           .padding({ left: 14, right: 8, top: 5, bottom: 5 })
-          .backgroundColor('rgba(10, 15, 26, 0.82)')
+          .backgroundColor(this.overlayBg())
           .backdropBlur(20)
-          .border({ width: 0.7, color: 'rgba(255,255,255,0.15)' })
+          .border({ width: 0.7, color: this.c.border })
           .borderRadius(UI_RADIUS_PILL)
           .alignItems(VerticalAlign.Center)
 
@@ -2042,9 +2491,9 @@ export struct CalendarEclipsePetalModal {
           .width(38)
           .height(38)
           .fontSize(15)
-          .fontColor('#F3F5FA')
-          .backgroundColor('rgba(10, 15, 26, 0.82)')
-          .border({ width: 0.7, color: 'rgba(255,255,255,0.16)' })
+          .fontColor(this.c.text)
+          .backgroundColor(this.overlayBg())
+          .border({ width: 0.7, color: this.c.border })
           .clickEffect({ level: ClickEffectLevel.LIGHT })
           .onClick(() => { this.onClose() })
       }
@@ -2063,7 +2512,9 @@ export struct CalendarEclipsePetalModal {
           .hitTestBehavior(HitTestMode.Transparent)
       }
 
-      if (this.isWideLayout) {
+      if (this.genericOverlay !== undefined) {
+        this.genericBottomOverlay()
+      } else if (this.isWideLayout) {
         // 宽屏左下角：食况模拟卡（或轻提示卡），把画面中央的 3D 地球完整留白
         Column() {
           if (Number.isFinite(this.probedLat) && Number.isFinite(this.probedLon)) {
@@ -2105,6 +2556,6 @@ export struct CalendarEclipsePetalModal {
     }
       .width('100%')
       .height('100%')
-      .backgroundColor('#060910')
+      .backgroundColor(this.pageBg())
   }
 }

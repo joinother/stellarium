@@ -110,6 +110,10 @@ test('event geometry and map layer plan are driven by one generic interface', ()
   const legacySolar = { kind: 'solar', cols: 144, rows: 72, grid: '0123', centralPath: [[20, 100], [21, 101]], greatestLat: 21, greatestLon: 101 };
   assert.deepEqual(api.occultationMapLayers(legacySolar),
     ['partial-fill', 'deep-partial-fill', 'centerline', 'greatest']);
+  const besselSolar = { kind: 'solar', besselSamples: [[0, 0, 1]], centralPath: [[20, 100], [21, 101]], greatestLat: 21, greatestLon: 101 };
+  assert.equal(api.occultationGeometryFromMap(besselSolar).hasGrid, true);
+  assert.deepEqual(api.occultationMapLayers(besselSolar),
+    ['partial-fill', 'deep-partial-fill', 'centerline', 'greatest']);
   const lunar = { kind: 'lunar', subLunarPoints: [[10, 20], [11, 21], [12, 22]] };
   assert.deepEqual(api.occultationMapLayers(lunar),
     ['lunar-visible', 'lunar-full-visible', 'lunar-sublunar']);

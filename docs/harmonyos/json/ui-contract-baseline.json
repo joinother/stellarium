@@ -604,6 +604,7 @@
     "observer-planet-select",
     "observing-share-card",
     "occultation-detail-back",
+    "occultation-forecast-delete",
     "occultation-forecast-import",
     "occultation-forecast-jump",
     "occultation-forecast-local",
@@ -614,6 +615,15 @@
     "occultation-forecast-reload",
     "occultation-forecast-row-source",
     "occultation-forecast-row-version",
+    "occultation-map-detail-card",
+    "occultation-map-detail-toggle",
+    "occultation-map-external-nav",
+    "occultation-map-external-nav-quick",
+    "occultation-map-layers",
+    "occultation-map-preview",
+    "occultation-map-reset-observer",
+    "occultation-map-simulate-here",
+    "occultation-map-view-selected",
     "occultation-options-altitude",
     "occultation-options-cancel",
     "occultation-options-confirm",
@@ -623,6 +633,7 @@
     "occultation-options-row-radius",
     "occultation-options-row-version",
     "occultation-predict-object-query",
+    "occultation-predict-planet-query",
     "occultation-predict-visible-all",
     "occultation-predict-visible-only",
     "occultation-satellite-jump",
@@ -729,6 +740,7 @@
     "occultation-forecast-item-",
     "occultation-map-filter-",
     "occultation-map-layer-",
+    "occultation-map-layer-type-",
     "occultation-options-days-",
     "occultation-options-radius-",
     "occultation-options-sat-",
@@ -757,11 +769,11 @@
     "satellites-",
     "search-category-"
   ],
-  "totalIdAnchors": 267,
+  "totalIdAnchors": 279,
   "count": {
     "panels": 40,
-    "staticIds": 181,
-    "dynamicIdPrefixes": 76,
-    "totalIdAnchors": 267
+    "staticIds": 192,
+    "dynamicIdPrefixes": 77,
+    "totalIdAnchors": 279
   }
 }

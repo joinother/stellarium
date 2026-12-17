@@ -176,6 +176,11 @@ QJsonObject ohosImportOccultationData(const QString& arg)
 	return occultation::importForecastData(arg);
 }
 
+QJsonObject ohosRemoveOccultationData(const QString& arg)
+{
+	return occultation::removeForecastData(arg);
+}
+
 QJsonObject ohosGetOccultationForecasts(const QString& arg)
 {
 	return occultation::getForecasts(arg);

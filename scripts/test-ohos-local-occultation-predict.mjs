@@ -77,12 +77,25 @@ test('bundled lunar and sky star indexes carry valid headers, metadata and sha25
   assert.ok(!indexScript.includes('urllib') && !indexScript.includes('requests'));
 });
 
-test('native predictor implements lunar V1, resumable job protocol and neutral core boundary', () => {
+test('native predictor implements lunar V1, lunar-planet, planet-satellite, resumable job protocol and neutral core boundary', () => {
   for (const symbol of ['predictLocalOccultations', 'getLocalOccultationPredictions',
     'getPredictorDataStatus', 'loadStarIndex', 'buildLunarPredictionEvent',
-    'evaluateLunarStar', 'finalizeLunarGraze', 'buildPredictorResult']) {
+    'evaluateLunarStar', 'finalizeLunarGraze', 'buildPredictorResult',
+    'predictLocalLunarPlanets', 'buildLunarPlanetPredictionEvent', 'evaluateLunarPlanet',
+    'kPlanetLunarSpecs', 'predictLocalPlanetSatellites', 'buildPlanetSatEvent', 'evaluatePlanetSat',
+    'kPlanetSatSpecs']) {
     assert.ok(coreSource.includes(symbol), symbol);
   }
+  for (const kind of ['lunar-planet-occultation', 'planet-satellite-occultation']) {
+    assert.ok(coreSource.includes(kind), kind);
+  }
+  for (const moon of ['Io', 'Europa', 'Ganymede', 'Callisto', 'Titan', 'Triton']) {
+    assert.ok(coreSource.includes('"' + moon + '"'), moon);
+  }
+  assert.ok(coreSource.includes('computePosition(emitJde'));
+  assert.ok(coreSource.includes('lunarPlanets'));
+  assert.ok(coreSource.includes('planetSatellites'));
+  assert.ok(coreSource.includes('ELP2000-82B moon + VSOP87 planets'));
   assert.ok(coreHeader.includes('predictLocalOccultations'));
   assert.ok(coreSource.includes('ELP2000-82B'));
   assert.ok(coreSource.includes('mean-limb'));
@@ -128,12 +141,16 @@ test('controller owns request sequencing, payload filters, cancel and per-site c
   assert.match(controller, /setPredictKind\(kind: string\): void/);
   assert.match(controller, /loadDataStatus\(\): void/);
   assert.match(controller, /getOccultationPredictorDataStatus/);
-  for (const field of ['kind: this.store.predictKind', 'latitude: context.latitude',
+  for (const field of ['kind: this.nativePredictKind(this.store.predictKind)', 'latitude: context.latitude',
     'longitude: context.longitude', 'altitudeM: context.altitudeM', 'fromJd: context.jd',
     'toJd: context.jd + this.store.predictDays', 'magLimit: this.store.predictMagLimit',
     'minAltitudeDeg: this.store.predictMinAltitudeDeg',
     'maxSunAltitudeDeg: this.store.predictMaxSunAltitudeDeg']) {
     assert.ok(controller.includes(field), field);
+  }
+  for (const kind of ["'asteroid'", "'lunar-planet'", "'planet-satellite'", "'lunar-occultation'",
+    "'lunar-planet-occultation'", "'planet-satellite-occultation'"]) {
+    assert.ok(controller.includes(kind), kind);
   }
   assert.match(controller, /predictSequence/);
   assert.match(controller, /requestId !== this.predictSequence/);
@@ -165,7 +182,8 @@ test('store and UI expose local prediction controls, filter sheet and optional e
   assert.ok(listSection.includes("'occultation-predict-cancel'"));
   assert.ok(listSection.includes('this.predictKindRow()'));
   assert.ok(panel.includes("'occultation-predict-kind-'"));
-  assert.ok(panel.includes("['lunar', 'asteroid']"));
+  assert.ok(panel.includes("['lunar', 'lunar-planet', 'asteroid', 'planet-satellite']"));
+  assert.ok(panel.includes("'occultation-predict-planet-query'"));
   assert.match(listSection, /predictOptionsSummary\(\)/);
   assert.match(listSection, /predictDataVersionLine\(\)/);
   assert.doesNotMatch(listSection, /id\('occultation-forecast-import'\)/);
@@ -202,7 +220,7 @@ test('store and UI expose local prediction controls, filter sheet and optional e
 test('UI CLI commands validate predictor options and update the panel state', () => {
   assert.match(ability, /setOccultationPredictKind/);
   assert.match(ability, /setOccultationPredictOptions/);
-  assert.match(ability, /expected lunar or asteroid/);
+  assert.match(ability, /expected lunar, lunar-planet, asteroid or planet-satellite/);
   assert.match(ability, /days\/magLimit\/minAlt\/maxSunAlt/);
   assert.match(host, /commandName === 'setOccultationPredictKind'/);
   assert.match(host, /commandName === 'setOccultationPredictOptions'/);

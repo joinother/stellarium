@@ -172,11 +172,22 @@ export function forecastDetailLines(item: OccultationForecastItem, language: str
   if (item.rank !== undefined) parts.push('Rank ' + item.rank.toFixed(0))
   if (item.uncertaintyKm !== undefined) parts.push(t('不确定度 ±', 'Uncertainty ±', language) + item.uncertaintyKm.toFixed(0) + ' km')
   if (item.occulterDiameterKm !== undefined) parts.push(t('直径 ', 'Diameter ', language) + item.occulterDiameterKm.toFixed(1) + ' km')
+  if (item.separationArcsec !== undefined) parts.push(t('最小角距 ', 'Min separation ', language) + item.separationArcsec.toFixed(2) + '″')
+  if (item.occulterAngularDiameterArcsec !== undefined) {
+    parts.push(t('遮掩体视直径 ', 'Occulter diameter ', language) + item.occulterAngularDiameterArcsec.toFixed(1) + '″')
+  }
+  if (item.targetAngularDiameterArcsec !== undefined) {
+    parts.push(t('目标视直径 ', 'Target diameter ', language) + item.targetAngularDiameterArcsec.toFixed(1) + '″')
+  }
   if (parts.length > 0) lines.push(parts.join('   '))
-  lines.push(item.supportsLocalRecompute === true
-    ? t('支持本地接触重算', 'Local contact recompute supported', language)
-    : t('预报数据不足，仅支持可见性与带内判断（不伪造接触时刻）',
-      'Insufficient forecast data: visibility and band position only (no invented contacts)', language))
+  if (item.sourceKind === 'local') {
+    lines.push(t('本机端侧计算（离线历表/星表）', 'Computed locally on device (offline ephemeris/catalog)', language))
+  } else {
+    lines.push(item.supportsLocalRecompute === true
+      ? t('支持本地接触重算', 'Local contact recompute supported', language)
+      : t('预报数据不足，仅支持可见性与带内判断（不伪造接触时刻）',
+        'Insufficient forecast data: visibility and band position only (no invented contacts)', language))
+  }
   if (item.note !== undefined && item.note.length > 0) lines.push(item.note)
   return lines
 }

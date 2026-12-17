@@ -15305,6 +15305,8 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			return ohosSatelliteTransitLocal(core, arg);
 		if (commandName == "importOccultationData")
 			return ohosImportOccultationData(arg);
+		if (commandName == "removeOccultationData")
+			return ohosRemoveOccultationData(arg);
 		if (commandName == "getOccultationForecasts")
 			return ohosGetOccultationForecasts(arg);
 		if (commandName == "getOccultationDataStatus")

@@ -24,6 +24,7 @@ export struct OccultationTransitDiagram {
   @Prop bleed: boolean = false
   @Prop showNorthBadge: boolean = false
   @Prop @Watch('onDiagramKeyChanged') diagramKey: string = ''
+  @Prop nightMode: boolean = false
   private settings: RenderingContextSettings = new RenderingContextSettings(true)
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings)
 
@@ -37,9 +38,9 @@ export struct OccultationTransitDiagram {
     const cy = r + Math.max(8.0, r * 0.7)
     ctx.beginPath()
     ctx.arc(cx, cy, r, 0, Math.PI * 2)
-    ctx.fillStyle = 'rgba(10, 14, 28, 0.62)'
+    ctx.fillStyle = this.nightMode ? 'rgba(26, 6, 6, 0.72)' : 'rgba(10, 14, 28, 0.62)'
     ctx.fill()
-    ctx.strokeStyle = 'rgba(235, 240, 255, 0.48)'
+    ctx.strokeStyle = this.nightMode ? 'rgba(240, 90, 70, 0.55)' : 'rgba(235, 240, 255, 0.48)'
     ctx.lineWidth = Math.max(0.8, r * 0.075)
     ctx.stroke()
     // Upward arrow (celestial north is always up in the diagram).
@@ -49,12 +50,12 @@ export struct OccultationTransitDiagram {
     ctx.lineTo(cx, cy - r * 0.17)
     ctx.lineTo(cx - r * 0.30, cy - r * 0.02)
     ctx.closePath()
-    ctx.fillStyle = '#F3F7FF'
+    ctx.fillStyle = this.nightMode ? '#FF8A70' : '#F3F7FF'
     ctx.fill()
     ctx.font = 'bold ' + Math.max(8.0, r * 0.72).toFixed(1) + 'vp sans-serif'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillStyle = '#F3F7FF'
+    ctx.fillStyle = this.nightMode ? '#FF8A70' : '#F3F7FF'
     ctx.fillText('N', cx, cy + r * 0.45)
   }
 
@@ -67,7 +68,9 @@ export struct OccultationTransitDiagram {
       const size = 0.55 + 0.75 * (((i * 7 + seed) % 5) / 5.0)
       ctx.beginPath()
       ctx.arc(fx * w, fy * h, size, 0, Math.PI * 2)
-      ctx.fillStyle = i % 3 === 0 ? 'rgba(230,238,255,0.62)' : 'rgba(196,210,245,0.42)'
+      ctx.fillStyle = this.nightMode
+        ? (i % 3 === 0 ? 'rgba(255,150,130,0.62)' : 'rgba(220,110,92,0.42)')
+        : (i % 3 === 0 ? 'rgba(230,238,255,0.62)' : 'rgba(196,210,245,0.42)')
       ctx.fill()
     }
   }
@@ -119,7 +122,8 @@ export struct OccultationTransitDiagram {
       eventJd: this.eventJd,
       skyTrackPaDeg: this.skyTrackPaDeg,
       skyOffsetPaDeg: this.skyOffsetPaDeg,
-      seed: this.seed
+      seed: this.seed,
+      nightMode: this.nightMode
     }
     const model: OccultationDiagramModel = occultationDiagramModel(input)
     const bg = ctx.createLinearGradient(0, 0, 0, h)
@@ -150,7 +154,7 @@ export struct OccultationTransitDiagram {
       }
       ctx.beginPath()
       ctx.arc(cx, cy, radius, 0, Math.PI * 2)
-      ctx.strokeStyle = 'rgba(220,230,255,0.20)'
+      ctx.strokeStyle = this.nightMode ? 'rgba(240,120,100,0.24)' : 'rgba(220,230,255,0.20)'
       ctx.lineWidth = Math.max(0.8, radius * 0.03)
       ctx.stroke()
     } else {

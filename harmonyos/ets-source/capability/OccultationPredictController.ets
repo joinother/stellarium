@@ -59,7 +59,8 @@ export interface OccultationPredictHostHooks {
   scrollAstroPanelToTop(): void
   currentContext(): OccultationPredictContext
   viewEventAtLocation(jd: number, label: string, target: string, isSolar: boolean, moveObserver: boolean,
-    latitude: number, longitude: number, placeLabel: string, preRollDays: number): void
+    latitude: number, longitude: number, placeLabel: string, preRollDays: number,
+    selectType?: string, selectId?: string): void
 }
 
 export class OccultationPredictController {
@@ -161,9 +162,17 @@ export class OccultationPredictController {
     })
   }
 
+  private nativePredictKind(kind: string): string {
+    if (kind === 'asteroid') return 'asteroid-occultation'
+    if (kind === 'lunar-planet') return 'lunar-planet-occultation'
+    if (kind === 'planet-satellite') return 'planet-satellite-occultation'
+    return 'lunar-occultation'
+  }
+
   setPredictKind(kind: string): void {
     const clean = kind.trim().toLowerCase()
-    if (clean !== 'lunar' && clean !== 'asteroid') return
+    if (clean !== 'lunar' && clean !== 'lunar-planet' && clean !== 'asteroid' &&
+      clean !== 'planet-satellite') return
     if (this.store.predictKind === clean) return
     if (this.store.localLoaded) {
       this.localCache.set(this.store.predictKind, {
@@ -221,7 +230,7 @@ export class OccultationPredictController {
     this.invalidateForSiteChange()
     const context = this.hooks.currentContext()
     const payload: LocalPredictRequestPayload = {
-      kind: this.store.predictKind === 'asteroid' ? 'asteroid-occultation' : 'lunar-occultation',
+      kind: this.nativePredictKind(this.store.predictKind),
       latitude: context.latitude,
       longitude: context.longitude,
       altitudeM: context.altitudeM,
@@ -263,9 +272,15 @@ export class OccultationPredictController {
         list[i].sourceKind = 'local'
       }
       const source = raw.source
-      const provider = source !== undefined && source.provider !== undefined ? source.provider : 'local-lunar-ephemeris'
+      const providerFallback = this.store.predictKind === 'asteroid' ? 'local-asteroid-nbody'
+        : (this.store.predictKind === 'lunar-planet' ? 'local-planet-ephemeris'
+          : (this.store.predictKind === 'planet-satellite' ? 'local-planet-satellites' : 'local-lunar-ephemeris'))
+      const versionFallback = this.store.predictKind === 'asteroid' ? 'asteroid-pack-v1|nbody'
+        : (this.store.predictKind === 'lunar-planet' ? 'lunar-planet-v1|elp82|mean-limb'
+          : (this.store.predictKind === 'planet-satellite' ? 'planet-satellite-v1|planet-moons' : 'lunar-stars-v1|elp82|mean-limb'))
+      const provider = source !== undefined && source.provider !== undefined ? source.provider : providerFallback
       const product = source !== undefined && source.product !== undefined ? source.product : 'Stellarium local occultation predictor'
-      const version = source !== undefined && source.version !== undefined ? source.version : 'lunar-stars-v1'
+      const version = source !== undefined && source.version !== undefined ? source.version : versionFallback
       const license = source !== undefined && source.license !== undefined ? source.license : 'bundled catalog terms'
       const attribution = source !== undefined && source.attribution !== undefined
         ? source.attribution : 'ESA/Gaia/DPAC; Hipparcos; ELP2000-82B'
@@ -373,6 +388,7 @@ export class OccultationPredictController {
       if (raw.ok === true) {
         const list = Array.isArray(raw.events) ? raw.events as Array<OccultationForecastItem> : []
         this.store.forecastData = list
+        this.store.externalCount = typeof raw.total === 'number' ? raw.total : list.length
         this.store.forecastLoaded = true
         this.store.useLocalResults = false
         this.store.forecastError = ''
@@ -406,6 +422,7 @@ export class OccultationPredictController {
       if (raw.ok === true) {
         const list = Array.isArray(raw.events) ? raw.events as Array<OccultationForecastItem> : []
         this.store.forecastData = list
+        this.store.externalCount = typeof raw.total === 'number' ? raw.total : list.length
         this.store.forecastLoaded = true
         this.store.useLocalResults = false
         this.store.forecastError = ''
@@ -422,6 +439,45 @@ export class OccultationPredictController {
       if (requestId !== this.loadSequence) return
       this.store.forecastLoading = false
       this.store.forecastError = typeof failure.error === 'string' ? failure.error : '掩星预报导入超时'
+      this.hooks.publishAstroPanelState()
+    })
+  }
+
+  removeImportedData(): void {
+    const port = this.port
+    if (port === null) return
+    const requestId = ++this.loadSequence
+    this.store.forecastLoading = true
+    this.store.forecastError = ''
+    this.hooks.publishAstroPanelState()
+    port.requestInteractive('removeOccultationData', JSON.stringify({ all: true }), (r: StellariumBridgeResponse) => {
+      if (requestId !== this.loadSequence) return
+      this.store.forecastLoading = false
+      const raw = r as Object as OccultationImportResponse
+      if (raw.ok === true) {
+        this.store.forecastData = []
+        this.store.externalCount = 0
+        this.store.forecastLoaded = true
+        this.store.forecastError = ''
+        this.store.importSummary = '已删除导入预报'
+        this.store.useLocalResults = this.store.localLoaded && this.store.localData.length > 0
+        if (!this.store.useLocalResults) {
+          this.store.revision = ''
+          this.store.provider = ''
+          this.store.product = ''
+          this.store.license = ''
+          this.store.attribution = ''
+          this.store.updatedAt = ''
+        }
+        this.reconcileSelection()
+      } else {
+        this.store.forecastError = typeof r.error === 'string' ? r.error : '删除导入预报失败'
+      }
+      this.hooks.publishAstroPanelState()
+    }, (failure: StellariumBridgeResponse) => {
+      if (requestId !== this.loadSequence) return
+      this.store.forecastLoading = false
+      this.store.forecastError = typeof failure.error === 'string' ? failure.error : '删除导入预报超时'
       this.hooks.publishAstroPanelState()
     })
   }
@@ -473,7 +529,7 @@ export class OccultationPredictController {
     const plan = occultationJumpPlanForEvent(event, localOnly, 'zh')
     if (!plan.valid) return
     this.hooks.viewEventAtLocation(plan.jd, plan.label, plan.target, plan.isSolar, plan.moveObserver,
-      plan.latitude, plan.longitude, plan.placeLabel, plan.preRollDays)
+      plan.latitude, plan.longitude, plan.placeLabel, plan.preRollDays, plan.selectType, plan.selectId)
   }
 
   selectEvent(eventId: string): void {
@@ -495,8 +551,9 @@ export class OccultationPredictController {
       if (filter === 'selected' && id !== selected) continue
       if (filter === 'solar') continue
       if (filter === 'planet') continue
-      if (filter === 'lunar' && kind !== 'lunar-occultation') continue
+      if (filter === 'lunar' && kind !== 'lunar-occultation' && kind !== 'lunar-planet-occultation') continue
       if (filter === 'asteroid' && kind !== 'asteroid-occultation') continue
+      if (filter === 'planet' && kind !== 'satellite-planet-transit' && kind !== 'planet-satellite-occultation') continue
       ids.push(id)
     }
     return ids
@@ -515,7 +572,8 @@ export class OccultationPredictController {
 
   setKindFilter(filter: string): void {
     const clean = filter.trim().toLowerCase()
-    if (clean !== 'all' && clean !== 'lunar-occultation' && clean !== 'asteroid-occultation') return
+    if (clean !== 'all' && clean !== 'lunar-occultation' && clean !== 'lunar-planet-occultation' &&
+      clean !== 'asteroid-occultation' && clean !== 'planet-satellite-occultation') return
     if (this.store.kindFilter === clean) return
     this.store.kindFilter = clean
     this.reconcileSelection()
@@ -603,8 +661,11 @@ export class OccultationPredictController {
       }), (r: StellariumBridgeResponse) => {
         const raw = r as Object as OccultationForecastLocalResult
         if (raw.ok !== true) { resolve(undefined); return }
+        const titlePrefix = kind === 'lunar-occultation' ? '月掩 '
+          : (kind === 'lunar-planet-occultation' ? '月掩行星 '
+            : (kind === 'planet-satellite-occultation' ? '行星掩卫星 ' : '小行星掩 '))
         resolve({
-          title: (kind === 'lunar-occultation' ? '月掩 ' : '小行星掩 ') + targetName,
+          title: titlePrefix + targetName,
           lines: forecastLocalLines(raw, 'zh'),
           visible: raw.localVisible === true,
           eventId: eventId,

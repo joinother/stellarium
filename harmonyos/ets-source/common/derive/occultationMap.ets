@@ -66,7 +66,8 @@ export function defaultOccultationMapLayerFlags(): OccultationMapLayerFlags {
 }
 
 export function occultationMapColors(kind: string): OccultationMapColors {
-  if (kind === 'lunar-occultation' || kind === 'lunar-eclipse' || kind === 'satellite-lunar-transit') {
+  if (kind === 'lunar-occultation' || kind === 'lunar-planet-occultation' ||
+    kind === 'lunar-eclipse' || kind === 'satellite-lunar-transit') {
     return {
       fill: '#264FA8FF',
       selectedFill: '#554FA8FF',
@@ -82,7 +83,7 @@ export function occultationMapColors(kind: string): OccultationMapColors {
       line: '#B58CFF'
     }
   }
-  if (kind === 'satellite-planet-transit') {
+  if (kind === 'satellite-planet-transit' || kind === 'planet-satellite-occultation') {
     return {
       fill: '#26FFD166',
       selectedFill: '#55FFD166',
@@ -105,10 +106,13 @@ export function occultationEventFilterMatches(event: OccultationEvent, filter: s
     return event.kind === 'satellite-solar-transit' || event.kind === 'solar-eclipse' || event.kind === 'planetary-transit'
   }
   if (clean === 'lunar') {
-    return event.kind === 'satellite-lunar-transit' || event.kind === 'lunar-occultation' || event.kind === 'lunar-eclipse'
+    return event.kind === 'satellite-lunar-transit' || event.kind === 'lunar-occultation' ||
+      event.kind === 'lunar-planet-occultation' || event.kind === 'lunar-eclipse'
   }
   if (clean === 'asteroid') return event.kind === 'asteroid-occultation'
-  if (clean === 'planet') return event.kind === 'satellite-planet-transit'
+  if (clean === 'planet') {
+    return event.kind === 'satellite-planet-transit' || event.kind === 'planet-satellite-occultation'
+  }
   return true
 }
 
@@ -358,20 +362,14 @@ export function occultationMapOverlay(events: Array<OccultationEvent>, selectedI
           id: 'band-' + event.id + (pi > 0 ? '-' + pi.toString() : ''),
           points: parts[pi],
           fillColor: isSelected ? colors.selectedFill : colors.fill,
-          strokeColor: isSelected ? colors.stroke : '00000000',
-          strokeWidth: isSelected ? 2 : 0,
+          // Bounds are drawn once by the explicit north/south limit polylines;
+          // stroking the fill polygon as well produced two nearly coincident
+          // lines along each limit that only separated at high zoom.
+          strokeColor: '00000000',
+          strokeWidth: 0,
           layer: 'bands'
         })
       }
-    } else if (band.north.length >= 2 && band.south.length === 0) {
-      polylines.push({
-        id: 'north-' + event.id,
-        points: band.north,
-        color: colors.stroke,
-        width: 2,
-        dashed: true,
-        layer: 'bounds'
-      })
     }
     if (flags.uncertainty && band.uncertainty.length >= 3) {
       polygons.push({
@@ -449,7 +447,8 @@ export function occultationMapOverlay(events: Array<OccultationEvent>, selectedI
     }
   }
 
-  if (flags.dayNight && selected !== undefined && selected.kind === 'lunar-occultation' &&
+  if (flags.dayNight && selected !== undefined &&
+    (selected.kind === 'lunar-occultation' || selected.kind === 'lunar-planet-occultation') &&
     selected.subLunarLatDeg !== undefined && selected.subLunarLonDeg !== undefined &&
     Number.isFinite(selected.subLunarLatDeg) && Number.isFinite(selected.subLunarLonDeg)) {
     const hemisphere = occultationVisibleHemisphere(selected.subLunarLatDeg, selected.subLunarLonDeg)
@@ -466,7 +465,7 @@ export function occultationMapOverlay(events: Array<OccultationEvent>, selectedI
   }
   if (flags.dayNight && selected !== undefined &&
     (selected.kind === 'satellite-lunar-transit' || selected.kind === 'lunar-occultation' ||
-      selected.kind === 'lunar-eclipse')) {
+      selected.kind === 'lunar-planet-occultation' || selected.kind === 'lunar-eclipse')) {
     const termPath = occultationDayNightTerminator(selected.jdUtc)
     if (termPath.length >= 2) {
       terminator.push({
@@ -533,6 +532,8 @@ export function occultationKindLabel(kind: string, language: string = 'zh'): str
   if (kind === 'satellite-lunar-transit') return zh ? '卫星凌月' : 'Satellite lunar transit'
   if (kind === 'satellite-planet-transit') return zh ? '卫星凌行星' : 'Satellite planet transit'
   if (kind === 'lunar-occultation') return zh ? '月掩星' : 'Lunar occultation'
+  if (kind === 'lunar-planet-occultation') return zh ? '月掩行星' : 'Lunar planet occultation'
+  if (kind === 'planet-satellite-occultation') return zh ? '行星掩卫星' : 'Planet-satellite occultation'
   if (kind === 'asteroid-occultation') return zh ? '小行星掩星' : 'Asteroid occultation'
   if (kind === 'solar-eclipse') return zh ? '日食' : 'Solar eclipse'
   if (kind === 'lunar-eclipse') return zh ? '月食' : 'Lunar eclipse'

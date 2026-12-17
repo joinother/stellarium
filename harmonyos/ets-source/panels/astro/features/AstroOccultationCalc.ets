@@ -3,6 +3,7 @@
 // 通过窄接口 AstroOccultationCalcHost 与宿主隔离，不依赖旧食凌现象页。
 
 import { OccultationForecastItem, OccultationGenericProbe } from '../../../pages/StellariumTypes'
+import { OccultationSimulateRequest } from '../../../common/derive/occultationEvents'
 import { SatelliteTransitStore } from '../../../state/SatelliteTransitStore'
 import { OccultationPredictStore } from '../../../state/OccultationPredictStore'
 import { OccultationEventsPanel } from '../OccultationEventsPanel'
@@ -11,6 +12,9 @@ export interface AstroOccultationCalcHost {
   setOccultationLocalVisibleOnly: (enabled: boolean) => void
   loadOccultationForecasts: () => void
   pickOccultationForecast: () => void
+  removeImportedForecastData: () => void
+  openExternalMap: (name: string, latitude: number, longitude: number) => void
+  simulateOccultationAtLocation: (request: OccultationSimulateRequest) => void
   computeForecastLocal: () => void
   selectOccultationEvent: (id: string) => void
   cycleOccultationEvent: (direction: number) => void
@@ -37,6 +41,9 @@ function noopAstroOccultationCalcHost(): AstroOccultationCalcHost {
     setOccultationLocalVisibleOnly: () => {},
     loadOccultationForecasts: () => {},
     pickOccultationForecast: () => {},
+    removeImportedForecastData: () => {},
+    openExternalMap: () => {},
+    simulateOccultationAtLocation: () => {},
     computeForecastLocal: () => {},
     selectOccultationEvent: () => {},
     cycleOccultationEvent: () => {},
@@ -85,6 +92,9 @@ export struct AstroOccultationCalc {
         loadSatelliteTransits: () => {},
         loadOccultationForecasts: () => { this.host.loadOccultationForecasts() },
         pickOccultationForecast: () => { this.host.pickOccultationForecast() },
+        removeImportedForecastData: () => { this.host.removeImportedForecastData() },
+        openExternalMap: (name: string, lat: number, lon: number) => { this.host.openExternalMap(name, lat, lon) },
+        simulateOccultationAtLocation: (request: OccultationSimulateRequest) => { this.host.simulateOccultationAtLocation(request) },
         computeSatelliteLocal: () => {},
         computeForecastLocal: () => { this.host.computeForecastLocal() },
         selectOccultationEvent: (id: string) => { this.host.selectOccultationEvent(id) },

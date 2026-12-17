@@ -40,6 +40,7 @@ QJsonObject computeSatelliteTransitLocal(StelCore* core, const QString& arg, con
 
 // Normalized occultation forecast JSON store (import/query/local recomputation).
 QJsonObject importForecastData(const QString& arg);
+QJsonObject removeForecastData(const QString& arg);
 QJsonObject getForecasts(const QString& arg);
 QJsonObject getForecastDataStatus();
 QJsonObject computeForecastLocal(StelCore* core, const QString& arg);

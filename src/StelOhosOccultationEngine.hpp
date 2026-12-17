@@ -13,6 +13,7 @@ class StelCore;
 QJsonObject ohosSatelliteTransitEvents(StelCore* core, const QString& arg);
 QJsonObject ohosSatelliteTransitLocal(StelCore* core, const QString& arg);
 QJsonObject ohosImportOccultationData(const QString& arg);
+QJsonObject ohosRemoveOccultationData(const QString& arg);
 QJsonObject ohosGetOccultationForecasts(const QString& arg);
 QJsonObject ohosGetOccultationDataStatus(StelCore* core, const QString& arg);
 QJsonObject ohosComputeOccultationForecastLocal(StelCore* core, const QString& arg);

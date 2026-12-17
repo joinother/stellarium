@@ -145,20 +145,43 @@ test('jump plans preserve best-site/local/lunar rules for satellite and forecast
   assert.equal(satBest.placeLabel, '最近走廊点');
   assert.equal(satBest.latitude, 39.97);
   assert.equal(satBest.preRollDays, 0);
-  const satLocal = api.occultationJumpPlanForEvent(satellite, true, 'zh');
-  assert.equal(satLocal.moveObserver, false);
-  assert.equal(satLocal.placeLabel, '');
+  assert.equal(satBest.selectType, 'Satellite');
+  assert.equal(satBest.selectId, '25544');
+  assert.equal(satBest.selectName, 'ISS (ZARYA)');
+  assert.ok(Math.abs(satBest.startJd - (satellite.jdUtc - satellite.durationSec / 2 / 86400)) < 1e-9);
+  const satLocalEvent = api.occultationEventFromSatelliteTransit({
+    ...satelliteRaw, local: { ok: true, ingressJd: 2461389.7169, egressJd: 2461389.7171, durationSec: 1.24 }
+  }, 'zh');
+  const satLocalPlan = api.occultationJumpPlanForEvent(satLocalEvent, true, 'zh');
+  assert.equal(satLocalPlan.moveObserver, false);
+  assert.equal(satLocalPlan.placeLabel, '');
+  assert.equal(satLocalPlan.startJd, 2461389.7169);
   const lunarPlan = api.occultationJumpPlanForEvent(lunar, false, 'zh');
   assert.equal(lunarPlan.target, 'Moon');
   assert.equal(lunarPlan.moveObserver, false);
   assert.equal(lunarPlan.preRollDays, 0);
+  assert.equal(lunarPlan.selectType, 'Star');
+  assert.equal(lunarPlan.selectId, 'SAO 12345');
+  assert.equal(lunarPlan.selectName, 'SAO 12345');
+  assert.ok(Math.abs(lunarPlan.startJd - (lunar.jdUtc - 42.0 / 2 / 86400)) < 1e-9);
   const asteroidPlan = api.occultationJumpPlanForEvent(asteroid, false, 'zh');
   assert.equal(asteroidPlan.target, '');
   assert.equal(asteroidPlan.moveObserver, true);
   assert.equal(asteroidPlan.placeLabel, '预报中心点');
   assert.equal(asteroidPlan.latitude, -15);
+  assert.equal(asteroidPlan.selectType, 'Star');
+  assert.equal(asteroidPlan.selectId, 'HIP 54321');
+  assert.equal(asteroidPlan.selectName, 'HIP 54321');
+  const [starIdEvent] = api.occultationEventsFromForecasts([{
+    kind: 'lunar-occultation', jd: 2461395.3, target: 'Zeta Tauri', targetId: 'HIP 26451', durationSec: 30
+  }], 'zh');
+  const starIdPlan = api.occultationJumpPlanForEvent(starIdEvent, false, 'zh');
+  assert.equal(starIdPlan.selectType, 'Star');
+  assert.equal(starIdPlan.selectId, 'HIP 26451');
+  assert.equal(starIdPlan.selectName, 'Zeta Tauri');
   const invalid = api.occultationJumpPlanForEvent({ ...satellite, jdUtc: 0 }, false, 'zh');
   assert.equal(invalid.valid, false);
+  assert.equal(invalid.selectType, '');
 });
 
 test('full-screen map overlay derives bands, selected centerline, layers, filters and terminator', () => {
@@ -175,6 +198,14 @@ test('full-screen map overlay derives bands, selected centerline, layers, filter
   assert.ok(all.polylines.some((l) => l.id === 'center-' + satellite.id && l.layer === 'centerline'));
   assert.ok(!all.polylines.some((l) => l.id === 'center-' + asteroid.id));
   assert.ok(all.polylines.some((l) => l.id === 'north-' + satellite.id && l.dashed));
+  assert.equal(all.polylines.filter((l) => l.id === 'north-' + satellite.id).length, 1);
+  assert.equal(all.polylines.filter((l) => l.id === 'south-' + satellite.id).length, 1);
+  const bandPolygons = all.polygons.filter((p) => p.layer === 'bands');
+  assert.ok(bandPolygons.length > 0);
+  assert.ok(bandPolygons.every((p) => p.strokeWidth === 0 && p.strokeColor === '00000000'));
+  const lunarSelected = api.occultationMapOverlay(events, lunar.id, 'selected', flags, 'zh');
+  assert.equal(lunarSelected.polylines.filter((l) => l.id === 'north-' + lunar.id).length, 1);
+  assert.equal(lunarSelected.polylines.filter((l) => l.id === 'south-' + lunar.id).length, 1);
   assert.ok(all.polygons.some((p) => p.id === 'uncertainty-' + asteroid.id));
   assert.ok(!all.markers.some((m) => m.id === 'best-' + satellite.id));
   assert.equal(all.observerRadiusKm, 0);
@@ -270,8 +301,8 @@ test('detail/local formatters present confidence, contacts, illumination and lim
 
 test('stage B/C native engine, CLI, store, controller, full-screen map and UI modes are wired', () => {
   for (const fn of ['ohosSatelliteTransitEvents', 'ohosSatelliteTransitLocal', 'ohosImportOccultationData',
-    'ohosGetOccultationForecasts', 'ohosGetOccultationDataStatus', 'ohosComputeOccultationForecastLocal',
-    'ohosGetOccultationBand']) {
+    'ohosRemoveOccultationData', 'ohosGetOccultationForecasts', 'ohosGetOccultationDataStatus',
+    'ohosComputeOccultationForecastLocal', 'ohosGetOccultationBand']) {
     assert.ok(nativeHeader.includes(fn), fn);
     assert.ok(nativeSource.includes(fn), fn);
   }
@@ -287,10 +318,25 @@ test('stage B/C native engine, CLI, store, controller, full-screen map and UI mo
   assert.ok(!coreSource.includes('STELLARIUM_OHOS_OFFLINE'));
   assert.ok(!coreSource.includes('gSatTEME') && !coreSource.includes('SatelliteP'));
   for (const command of ['getSatelliteTransits', 'computeSatelliteTransitLocal', 'importOccultationData',
-    'getOccultationForecasts', 'getOccultationDataStatus', 'computeOccultationForecastLocal', 'getOccultationBand',
-    'selectOccultationEvent', 'setOccultationMapFilter', 'setOccultationMapLayer']) {
+    'removeOccultationData', 'getOccultationForecasts', 'getOccultationDataStatus',
+    'computeOccultationForecastLocal', 'getOccultationBand', 'selectOccultationEvent',
+    'setOccultationMapFilter', 'setOccultationMapLayer']) {
     assert.ok(catalog.includes(command), command);
   }
+  assert.ok(coreSource.includes('removeForecastData'));
+  assert.ok(coreHeader.includes('removeForecastData'));
+  assert.ok(nativeSource.includes('occultation::removeForecastData'));
+  assert.ok(read('src/StelMainView.cpp').includes('commandName == "removeOccultationData"'));
+  assert.match(occultationController, /removeImportedData\(\): void/);
+  assert.match(occultationController, /removeOccultationData/);
+  assert.match(panel, /id\('occultation-forecast-delete'\)/);
+  assert.match(panel, /removeImportedForecastData/);
+  assert.match(panel, /externalCount/);
+  assert.match(occultationStoreSource, /externalCount: number = 0/);
+  assert.match(occultationFeature, /removeImportedForecastData/);
+  assert.match(read('harmonyos/ets-source/panels/astro/AstroPanel.ets'), /removeImportedForecastData/);
+  assert.match(host, /removeImportedForecastData/);
+  assert.match(host, /occultationPredictCtl\(\)\.removeImportedData\(\)/);
   assert.match(ability, /commandName === 'getSatelliteTransits'|getSatelliteTransits/);
   assert.match(ability, /computeSatelliteTransitLocal/);
   assert.match(ability, /computeOccultationForecastLocal/);
@@ -477,7 +523,7 @@ test('stage B/C list cards open detail pages and search options use a centered p
   assert.match(modal, /filter === 'planet'/);
   assert.match(panel, /detailTopBar\(/);
   assert.match(panel, /forecastHasBestPoint\(item\)/);
-  assert.ok(ability.includes('kind\\|(all|lunar-occultation|asteroid-occultation)'));
+  assert.ok(ability.includes('kind\\|(all|lunar-occultation|lunar-planet-occultation|asteroid-occultation|planet-satellite-occultation)'));
   assert.match(host, /this\.occultationPredictCtl\(\)\.setKindFilter\(value\.slice\(5\)\)/);
   const store = read('harmonyos/ets-source/state/AstroStore.ets');
   assert.match(satelliteStoreSource, /days: number = 15/);
@@ -653,6 +699,222 @@ test('transit diagram model and UI reuse the flyby illustration for list icons a
   assert.match(read('src/StelMainView.cpp'), /ohosPlanetaryTransitSkyDirection/);
   assert.match(read('src/StelMainView.cpp'), /targetAngularDiameterArcsec/);
   assert.match(read('src/StelMainView.cpp'), /occulterAngularDiameterArcsec/);
+});
+
+test('lunar-planet and planet-satellite events adapt, filter, label and jump correctly', () => {
+  const source = {
+    provider: 'local-planet-ephemeris', product: 'predictor', version: 'v1',
+    license: 'bundled', attribution: 'offline'
+  };
+  const [lunarPlanet] = api.occultationEventsFromForecasts([{
+    id: 'occl:lunar-planet-occultation:jupiter:moon:20261217T000000Z',
+    kind: 'lunar-planet-occultation', sourceKind: 'local', jd: 2461392.5,
+    target: 'Jupiter', occulter: 'Moon', targetMag: -2.2, targetAngularDiameterArcsec: 38.5,
+    occulterAngularDiameterArcsec: 1920, separationArcsec: 420, localVisible: true,
+    targetAltitudeDeg: 35, sunAltitudeDeg: -15, moonIllumination: 0.4, nearGraze: false,
+    durationSec: 1800, confidence: 'high', ingressJd: 2461392.49, egressJd: 2461392.51
+  }], 'zh', source);
+  assert.equal(lunarPlanet.kind, 'lunar-planet-occultation');
+  assert.equal(lunarPlanet.subtype, 'planet');
+  assert.equal(lunarPlanet.title, '月掩 Jupiter');
+  assert.equal(lunarPlanet.supportsLocalRecompute, false);
+  assert.equal(lunarPlanet.bands.north.length, 0);
+  assert.equal(api.occultationEventFilterMatches(lunarPlanet, 'lunar'), true);
+  assert.equal(api.occultationEventFilterMatches(lunarPlanet, 'planet'), false);
+  assert.equal(api.occultationKindLabel('lunar-planet-occultation', 'zh'), '月掩行星');
+  assert.equal(api.occultationKindLabel('lunar-planet-occultation', 'en'), 'Lunar planet occultation');
+  assert.equal(api.occultationMapColors('lunar-planet-occultation').line, '#9ADBFF');
+  const lpJump = api.occultationJumpPlanForEvent(lunarPlanet, false, 'zh');
+  assert.equal(lpJump.valid, true);
+  assert.equal(lpJump.target, 'Moon');
+  assert.equal(lpJump.moveObserver, false);
+  assert.equal(lpJump.fovDeg, 2.6);
+  assert.equal(lpJump.preRollDays, 0);
+  assert.equal(lpJump.startJd, 2461392.49);
+  assert.equal(lpJump.selectType, 'Planet');
+  assert.equal(lpJump.selectId, 'Jupiter');
+  assert.equal(lpJump.selectName, 'Jupiter');
+
+  const [planetSat] = api.occultationEventsFromForecasts([{
+    id: 'occl:planet-satellite-occultation:io:jupiter:20261217T001000Z',
+    kind: 'planet-satellite-occultation', sourceKind: 'local', jd: 2461392.5069,
+    target: 'Io', occulter: 'Jupiter', targetAngularDiameterArcsec: 1.1,
+    occulterAngularDiameterArcsec: 40.2, separationArcsec: 120, localVisible: true,
+    targetAltitudeDeg: 42, sunAltitudeDeg: -20, durationSec: 2400, confidence: 'high'
+  }], 'zh', source);
+  assert.equal(planetSat.kind, 'planet-satellite-occultation');
+  assert.equal(planetSat.subtype, 'planet-satellite');
+  assert.equal(planetSat.title, 'Jupiter 掩 Io');
+  assert.equal(planetSat.target, 'Io');
+  assert.equal(planetSat.occulter, 'Jupiter');
+  assert.equal(planetSat.supportsLocalRecompute, false);
+  assert.equal(api.occultationEventFilterMatches(planetSat, 'planet'), true);
+  assert.equal(api.occultationEventFilterMatches(planetSat, 'lunar'), false);
+  assert.equal(api.occultationKindLabel('planet-satellite-occultation', 'zh'), '行星掩卫星');
+  assert.equal(api.occultationKindLabel('planet-satellite-occultation', 'en'), 'Planet-satellite occultation');
+  assert.equal(api.occultationMapColors('planet-satellite-occultation').line, '#FFD166');
+  const psJump = api.occultationJumpPlanForEvent(planetSat, false, 'zh');
+  assert.equal(psJump.valid, true);
+  assert.equal(psJump.target, 'Jupiter');
+  assert.equal(psJump.moveObserver, false);
+  assert.equal(psJump.fovDeg, 2.6);
+  assert.equal(psJump.preRollDays, 0);
+  assert.equal(psJump.selectType, 'Planet');
+  assert.equal(psJump.selectId, 'Io');
+  assert.equal(psJump.selectName, 'Io');
+
+  const lpLines = api.forecastDetailLines({
+    kind: 'lunar-planet-occultation', sourceKind: 'local', jd: 2461392.5,
+    target: 'Jupiter', occulter: 'Moon', targetAngularDiameterArcsec: 38.5,
+    occulterAngularDiameterArcsec: 1920, separationArcsec: 420, note: 'lunar mean limb'
+  }, 'zh');
+  assert.ok(lpLines.some((l) => l.includes('目标视直径 38.5″')));
+  assert.ok(lpLines.some((l) => l.includes('最小角距 420.00″')));
+  assert.ok(lpLines.some((l) => l.includes('本机端侧计算')));
+  assert.ok(!lpLines.some((l) => l.includes('数据不足')));
+  const psLines = api.forecastDetailLines({
+    kind: 'planet-satellite-occultation', sourceKind: 'local', jd: 2461392.5069,
+    target: 'Io', occulter: 'Jupiter', targetAngularDiameterArcsec: 1.1,
+    occulterAngularDiameterArcsec: 40.2, separationArcsec: 120
+  }, 'en');
+  assert.ok(psLines.some((l) => l.includes('Min separation 120.00″')));
+  assert.ok(psLines.some((l) => l.includes('Computed locally on device')));
+});
+
+test('occultation map modal fixes centerline alpha, night theme, radius framing, reset and external navigation', () => {
+  // 6-digit RRGGBB overlay colors (centerlines / bounds) must stay opaque on MapKit.
+  assert.match(modal, /if \(clean\.length === 6\) return \(0xFF000000 \| value\) >>> 0/);
+  const start = modal.indexOf('function argbFromOverlayColor');
+  const end = modal.indexOf('function rgbaFromOverlayColor', start);
+  assert.ok(start > 0 && end > start);
+  const argb = new Function(stripTypeScriptTypes(modal.slice(start, end)) + '; return argbFromOverlayColor;')();
+  assert.equal(argb('#9ADBFF'), (0xFF000000 | 0x9ADBFF) >>> 0);
+  assert.equal(argb('#FFD166'), (0xFF000000 | 0xFFD166) >>> 0);
+  assert.equal(argb('#264FA8FF'), 0x264FA8FF >>> 0);
+
+  // Night mode: modal chrome uses theme-aware surfaces and text slots.
+  assert.match(modal, /private overlayBg\(\): string/);
+  assert.match(modal, /this\.c\.isNight \? 'rgba\(26, 7, 5, 0\.86\)'/);
+  assert.match(modal, /this\.overlayBgStrong\(\)/);
+  assert.match(modal, /this\.overlayBgSoft\(\)/);
+  assert.match(modal, /private pageBg\(\): string/);
+  assert.match(modal, /this\.c\.text/);
+  assert.match(modal, /this\.c\.onAccent/);
+  assert.match(modal, /this\.c\.mapNightTint/);
+  assert.match(modal, /backgroundColor\(this\.c\.mapNightTint\)/);
+  assert.match(modal, /hitTestBehavior\(HitTestMode\.None\)/);
+  assert.doesNotMatch(modal, /'#F2F6FF'|'#DCE7F8'|'#EEF4FF'|'#9FB3CC'|'#EBF2FC'/);
+  assert.match(modal, /fontColor\(this\.c\.isNight \? this\.c\.onAccent : '#09111E'\)/);
+  assert.match(panel, /nightMode: this\.c\.isNight/);
+  assert.match(read('harmonyos/ets-source/common/derive/occultationDiagram.ets'), /nightMode\?: boolean/);
+  assert.match(diagramComponent, /@Prop nightMode: boolean/);
+  assert.match(diagramComponent, /this\.nightMode \?/);
+  assert.ok(!panel.includes("'#EBF2FC'") && !panel.includes("'#9FB3CC'"));
+  assert.ok(!panel.includes("'#F2F6FF'"));
+  assert.match(diagramComponent, /this\.nightMode \? 'rgba\(26, 6, 6, 0\.72\)'/);
+
+  // Map default range fits the selected observer search radius on load and when radius changes.
+  assert.match(modal, /private radiusZoom\(radiusKm: number\): number/);
+  assert.match(modal, /generic\.observerRadiusKm > 0 && obsValid/);
+  assert.match(modal, /private buildObserverRadiusBounds\(/);
+  assert.match(modal, /private async fitObserverRadius\(/);
+  assert.match(modal, /map\.newLatLngBounds\(bounds, 36\)/);
+  assert.match(modal, /onGenericOverlayChanged[\s\S]{0,1200}fitObserverRadius/);
+  assert.match(modal, /renderPetalOverlays\(\)[\s\S]{0,300}fitObserverRadius/);
+
+  // Reset probed location back to the observer site and hand off to external navigation.
+  assert.match(panel, /onOpenExternalMap: \(name: string, lat: number, lon: number\): void =>/);
+  assert.match(panel, /this\.host\.openExternalMap\(name, lat, lon\)/);
+  assert.match(modal, /onOpenExternalMap\?: \(name: string, latitude: number, longitude: number\) => void/);
+  assert.match(modal, /id\('occultation-map-reset-observer'\)/);
+  assert.match(modal, /定位当前地点/);
+  assert.match(modal, /id\('occultation-map-external-nav'\)/);
+  assert.match(modal, /地图与导航/);
+  assert.match(modal, /id\('occultation-map-external-nav-quick'\)/);
+  assert.match(modal, /triggerExternalMap\(\)/);
+  assert.match(modal, /this\.onOpenExternalMap\(label, lat, lon\)/);
+  assert.match(read('harmonyos/ets-source/panels/astro/features/AstroOccultationCalc.ets'), /openExternalMap/);
+  assert.match(read('harmonyos/ets-source/panels/astro/features/AstroSatelliteTransits.ets'), /openExternalMap/);
+  assert.match(read('harmonyos/ets-source/panels/astro/AstroPanel.ets'), /openExternalMap/);
+  assert.match(host, /openExternalMap: \(name: string, lat: number, lon: number\) => \{ this\.openLocationSharePanel\(name, lat, lon\) \}/);
+
+  // Picker-style bottom info bar, expandable event details, simulate button and map layers.
+  assert.match(modal, /genericBottomOverlay\(\)/);
+  assert.match(modal, /genericBottomCard\(\)/);
+  assert.match(modal, /genericMapSideTools\(\)/);
+  assert.match(modal, /genericLayerMenu\(\)/);
+  assert.match(modal, /private activePlaceLabel\(\): string/);
+  assert.match(modal, /private setMapLayerType\(type: string\): void/);
+  assert.match(modal, /controller\.setMapType\(targetType\)/);
+  assert.match(modal, /@State private genericDetailExpanded: boolean = false/);
+  assert.match(modal, /id\('occultation-map-detail-toggle'\)/);
+  assert.match(modal, /id\('occultation-map-detail-card'\)/);
+  assert.match(modal, /此地观测/);
+  assert.doesNotMatch(modal, /事件详情|genericDetailLines/);
+  assert.match(modal, /id\('occultation-map-simulate-here'\)/);
+  assert.match(modal, /模拟此地观测/);
+  assert.match(modal, /onSimulateGenericAtLocation\?: \(lat: number, lon: number, label: string\) => void/);
+  assert.match(modal, /private triggerSimulateHere\(\): void/);
+  assert.doesNotMatch(modal, /occultation-map-zoom-in|occultation-map-zoom-out|stepMapZoom/);
+  assert.match(modal, /private handleWheelZoom\(event: AxisEvent\): void/);
+  assert.match(modal, /onAxisEvent\(\(event: AxisEvent\) => \{ this\.handleWheelZoom\(event\) \}\)/);
+  assert.match(modal, /zoomGesturesEnabled: true/);
+  assert.match(modal, /id\('occultation-map-layers'\)/);
+  assert.match(modal, /此地观测/);
+  assert.match(modal, /if \(this\.genericOverlay !== undefined\) this\.genericDetailExpanded = true/);
+  assert.match(modal, /geodesic: true,\s*\r?\n\s*clickable: false,\s*\r?\n\s*zIndex: 6/);
+  assert.match(modal, /geodesic: true,\s*\r?\n\s*clickable: false,\s*\r?\n\s*zIndex: zIndex/);
+  assert.match(modal, /id\('occultation-map-view-selected'\)/);
+  assert.match(modal, /id\('occultation-map-layer-type-' \+ type\)/);
+  assert.match(modal, /id\('occultation-map-layer-' \+ layer\)/);
+  // Best-observation point beacon keeps only the centered circular gold marker icon
+  // (no outer halo; MapCircle is not rendered in Petal 3D globe mode) and is clickable.
+  assert.match(modal, /private async addBestPointMarker\(controller: map\.MapComponentController, lat: number, lon: number\): Promise<void>/);
+  assert.match(modal, /addBestPointMarker\(controller, greatest\[0\], greatest\[1\]\)/);
+  assert.match(modal, /addBestPointMarker\(controller, marker\.point\.latitude, marker\.point\.longitude\)/);
+  assert.match(modal, /icon: \$r\('app\.media\.ic_best_point_gold'\)/);
+  assert.match(modal, /anchorU: 0\.5,\s*\r?\n\s*anchorV: 0\.5/);
+  assert.match(modal, /icon: \$r\('app\.media\.ic_best_point_gold'\),[\s\S]*?clickable: true/);
+  assert.match(modal, /events\.on\('markerClick', \(marker: map\.Marker\) => \{/);
+  assert.match(modal, /this\.bestPointMarkerIds\.indexOf\(clickedId\)/);
+  assert.match(modal, /void this\.probeLocation\(coords\[0\], coords\[1\], false, 5\.2, this\.bestPointLabel\(\)\)/);
+  assert.ok(!modal.includes('buildGeodesicCircle'));
+  assert.ok(!modal.includes('haloRadiusKm'));
+  assert.ok(!modal.includes('0x2EFFD54F'));
+  assert.ok(!modal.includes('0x99FFD54F'));
+  assert.ok(!modal.includes('0xFFFFD54F'));
+  assert.ok(!modal.includes("fillStyle = '#FFD54F'"));
+  assert.ok(!preview.includes("fillStyle = '#FFD54F'"));
+  assert.match(modal, /rgba\(255, 213, 79, 0\.58\)/);
+  assert.match(preview, /rgba\(255, 213, 79, 0\.58\)/);
+  assert.match(modal, /this\.c\.panelGlassStrong/);
+  assert.match(modal, /this\.c\.shadowSoft/);
+  assert.doesNotMatch(panel, /genericDetailLines|mapDetailLines/);
+  assert.match(panel, /onSimulateGenericAtLocation: \(lat: number, lon: number, label: string\): void =>/);
+  assert.match(panel, /simulateOccultationAtLocation: \(request: OccultationSimulateRequest\) => void/);
+  assert.match(panel, /private simulateAtLocation\(lat: number, lon: number, label: string\): void/);
+  assert.match(panel, /this\.host\.simulateOccultationAtLocation\(request\)/);
+  assert.match(satelliteFeature, /simulateOccultationAtLocation/);
+  assert.match(occultationFeature, /simulateOccultationAtLocation/);
+  assert.match(read('harmonyos/ets-source/panels/astro/AstroPanel.ets'), /simulateOccultationAtLocation/);
+  assert.match(host, /simulateOccultationAtLocation: \(request: OccultationSimulateRequest\)/);
+  assert.match(host, /private simulateOccultationAtLocation\(request: OccultationSimulateRequest\): void/);
+  assert.match(host, /private objectSelectionArg\(selectType: string, selectId: string, fallbackTarget: string\): string/);
+  assert.match(host, /`object\|\$\{type\}\|\$\{id\}`/);
+  assert.match(host, /request\.fovDeg\.toFixed\(1\)/);
+  assert.match(host, /selectType \?\? '', selectId \?\? ''/);
+  assert.match(satelliteController, /plan\.selectType, plan\.selectId/);
+  assert.match(occultationController, /plan\.selectType, plan\.selectId/);
+});
+
+test('planetary transit cards follow night theme like occultation forecast cards', () => {
+  const transitUi = read('harmonyos/ets-source/panels/astro/features/AstroEclipseTransit.ets');
+  assert.match(transitUi, /nightMode: this\.c\.isNight/);
+  assert.match(transitUi, /this\.c\.isNight \? 'rgba\(30,6,5,0\.92\)' : 'rgba\(16,14,34,0\.90\)'/);
+  assert.match(transitUi, /this\.c\.isNight \? 'rgba\(30,6,5,0\.76\)' : 'rgba\(16,14,34,0\.74\)'/);
+  assert.doesNotMatch(transitUi, /'rgba\(234,242,255,0\.(88|80|72)\)'|'#F5F8FF'/);
+  assert.match(transitUi, /fontColor\(this\.c\.sub\)/);
+  assert.match(transitUi, /fontColor\(this\.c\.textStrong\)/);
 });
 
 function satLegendCheck(api) {

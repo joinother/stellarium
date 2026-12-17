@@ -17,6 +17,7 @@ export class OccultationPredictStore {
   attribution: string = ''
   updatedAt: string = ''
   importSummary: string = ''
+  externalCount: number = 0
   selectedId: string = ''
   kindFilter: string = 'all'
   localResult: OccultationForecastLocalResult | undefined = undefined

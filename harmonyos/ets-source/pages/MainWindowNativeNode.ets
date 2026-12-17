@@ -181,7 +181,7 @@ import { AstroCalcController, AstroCalcHostHooks } from '../capability/AstroCalc
 import { SatelliteTransitController, SatelliteTransitContext, SatelliteTransitHostHooks } from '../capability/SatelliteTransitController'
 import { OccultationPredictController, OccultationPredictContext, OccultationPredictHostHooks } from '../capability/OccultationPredictController'
 import { OccultationEventService } from '../capability/OccultationEventService'
-import { OccultationEvent, occultationEventFromEclipse, occultationJdFromId } from '../common/derive/occultationEvents'
+import { OccultationEvent, OccultationSimulateRequest, occultationEventFromEclipse, occultationJdFromId } from '../common/derive/occultationEvents'
 import { ObservingPlannerController } from '../capability/ObservingPlannerController'
 import { ObservationReplayController, ObservationReplayHostHooks } from '../capability/ObservationReplayController'
 import { ObservingShareController, ObservingShareHostHooks } from '../capability/ObservingShareController'
@@ -1780,7 +1780,7 @@ export struct WindowNativeNode {
       }
       if (commandName === 'setOccultationPredictKind') {
         const value = String(event['payload'] ?? '').trim().toLowerCase()
-        if (value === 'lunar' || value === 'asteroid') {
+        if (value === 'lunar' || value === 'lunar-planet' || value === 'asteroid' || value === 'planet-satellite') {
           this.occultationPredictCtl().setPredictKind(value)
           this.publishAstroPanelState()
         }
@@ -4299,8 +4299,10 @@ export struct WindowNativeNode {
         },
         isEarthObserver: (): boolean => this.astroStore.isEarthObserver(),
         viewEventAtLocation: (jd: number, label: string, target: string, isSolar: boolean, moveObserver: boolean,
-          lat: number, lon: number, placeLabel: string, preRollDays: number): void => {
-          this.viewEclipseAtLocation(jd, label, target, isSolar, moveObserver, lat, lon, placeLabel, preRollDays)
+          lat: number, lon: number, placeLabel: string, preRollDays: number,
+          selectType?: string, selectId?: string): void => {
+          this.viewEclipseAtLocation(jd, label, target, isSolar, moveObserver, lat, lon, placeLabel, preRollDays,
+            selectType ?? '', selectId ?? '')
         }
       }
       this.satelliteTransitControllerImpl = new SatelliteTransitController(
@@ -4328,8 +4330,10 @@ export struct WindowNativeNode {
           return { jd: jd, latitude: lat, longitude: lon, altitudeM: alt }
         },
         viewEventAtLocation: (jd: number, label: string, target: string, isSolar: boolean, moveObserver: boolean,
-          lat: number, lon: number, placeLabel: string, preRollDays: number): void => {
-          this.viewEclipseAtLocation(jd, label, target, isSolar, moveObserver, lat, lon, placeLabel, preRollDays)
+          lat: number, lon: number, placeLabel: string, preRollDays: number,
+          selectType?: string, selectId?: string): void => {
+          this.viewEclipseAtLocation(jd, label, target, isSolar, moveObserver, lat, lon, placeLabel, preRollDays,
+            selectType ?? '', selectId ?? '')
         }
       }
       this.occultationPredictControllerImpl = new OccultationPredictController(
@@ -5687,10 +5691,68 @@ export struct WindowNativeNode {
     this.showLandingBanner(safeLabel, 'eclipse_preview', target, true, '', eventAtIso)
   }
 
+  private objectSelectionArg(selectType: string, selectId: string, fallbackTarget: string): string {
+    const type = selectType.trim()
+    const id = selectId.trim()
+    if (type.length > 0 && id.length > 0) return `object|${type}|${id}`
+    return `object|Planet|${fallbackTarget}`
+  }
+
+  // 掩凌详情地图「模拟此地观测」：瞬态切换观测点、跳到事件开始时间，并选中较小天体。
+  private simulateOccultationAtLocation(request: OccultationSimulateRequest): void {
+    const lat = request.latitude
+    const lon = request.longitude
+    const jd = request.jd
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(jd) || jd <= 0) return
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return
+    this.clearMeteorShowcase()
+    if (!this.eclipsePreviewActive) {
+      this.eclipsePreviewSavedLat = Number.isFinite(this.observerLatLive) ? this.observerLatLive : 39.9
+      this.eclipsePreviewSavedLon = Number.isFinite(this.observerLonLive) ? this.observerLonLive : 116.4
+      this.eclipsePreviewSavedAlt = Number.isFinite(this.locationPickerStore.locationPickerAltitude)
+        ? this.locationPickerStore.locationPickerAltitude
+        : 44
+      this.eclipsePreviewSavedName = this.locationPickerStore.locationPickerName || ''
+      this.eclipsePreviewSavedPlanet = this.sessionToolStore.observerPlanet || 'Earth'
+      this.eclipsePreviewSavedSource = this.locationPickerStore.locationSource || 'named'
+      this.eclipsePreviewSavedGpsDetail = this.locationPickerStore.gpsPlaceDetail || ''
+    }
+    this.eclipsePreviewActive = true
+    this.eclipsePreviewLabel = request.placeLabel
+    this.eclipsePreviewResetWasLocation = false
+    this.closePanel(true)
+    const safeLabel = request.placeLabel.replace(/\|/g, ' ').trim() || 'Observing Site'
+    this.locationCtl().applyTransientObserverLocation(safeLabel, lat, lon, 0, 'Earth', 'named', '', () => {
+      this.callInteractive('setJD', jd.toString(), () => {
+        this.refreshDockClock()
+        this.syncSimulatedDateLabel(jd)
+        const searchArg = this.objectSelectionArg(request.selectType, request.selectId, request.target)
+        this.callInteractive('searchObject', searchArg, (response: StellariumBridgeResponse) => {
+          this.applySelectedObject(response, false, '', true)
+          if (!this.gyroStore.gyroscopeEnabled && response.found !== false) {
+            this.callInteractive('moveToSelected', '', () => {
+              this.callInteractive('setFOV', request.fovDeg.toFixed(1), () => {
+                this.refreshState()
+              })
+            })
+          } else {
+            this.refreshState()
+          }
+        })
+      })
+    })
+    const eventAtIso = new Date((jd - 2440587.5) * 86400000).toISOString()
+    const bannerTitle = request.eventTitle.length > 0
+      ? request.eventTitle + (safeLabel.length > 0 ? ' · ' + safeLabel : '')
+      : safeLabel
+    this.showLandingBanner(bannerTitle, 'eclipse_preview', request.target, true, '', eventAtIso)
+  }
+
   // 日月食详情「查看」：可选移动到最佳观测点，直接落到食前一天后做短星轨过场，
   // 到达食甚后选中并居中太阳/月亮；保留与选点试看一致的落地横幅与恢复观测点能力。
   private viewEclipseAtLocation(jd: number, label: string, target: string, isSolar: boolean,
-    moveObserver: boolean, lat: number, lon: number, placeLabel: string, preRollDays: number = 1.0): void {
+    moveObserver: boolean, lat: number, lon: number, placeLabel: string, preRollDays: number = 1.0,
+    selectType: string = '', selectId: string = ''): void {
     if (!Number.isFinite(jd) || jd <= 0) return
     this.clearMeteorShowcase()
     const place = placeLabel.replace(/\|/g, ' ').trim()
@@ -5722,7 +5784,7 @@ export struct WindowNativeNode {
           })
           return
         }
-        this.callInteractive('searchObject', `object|Planet|${target}`, (response: StellariumBridgeResponse) => {
+        this.callInteractive('searchObject', this.objectSelectionArg(selectType, selectId, target), (response: StellariumBridgeResponse) => {
           this.applySelectedObject(response, false, '', true)
           if (!this.gyroStore.gyroscopeEnabled && response.found !== false) {
             this.callInteractive('moveToSelected', '', () => {
@@ -14229,9 +14291,14 @@ export struct WindowNativeNode {
           simulateEclipseAtLocation: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean): void => {
             this.simulateEclipseAtLocation(lat, lon, label, jd, target, isSolar)
           },
+          simulateOccultationAtLocation: (request: OccultationSimulateRequest): void => {
+            this.simulateOccultationAtLocation(request)
+          },
           loadSatelliteTransits: () => { this.satelliteTransitCtl().load() },
           loadOccultationForecasts: () => { this.occultationPredictCtl().load() },
           pickOccultationForecast: () => { this.pickOccultationForecastAndImport() },
+          removeImportedForecastData: () => { this.occultationPredictCtl().removeImportedData() },
+          openExternalMap: (name: string, lat: number, lon: number) => { this.openLocationSharePanel(name, lat, lon) },
           computeSatelliteLocal: () => { this.satelliteTransitCtl().computeLocalForSelected() },
           computeForecastLocal: () => { this.occultationPredictCtl().computeLocalForSelected() },
           selectOccultationEvent: (id: string) => {
