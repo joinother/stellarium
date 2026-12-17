@@ -19,7 +19,10 @@
     "bridge/ohos/HostPlatformPort.ets",
     "bridge/ohos/HostSensorPort.ets",
     "bridge/ohos/HostSettingsPort.ets",
+    "bridge/ohos/NightWindowSecret.example.ets",
+    "bridge/ohos/NightWindowWeatherPort.ets",
     "bridge/ohos/SoftKeyboardPort.ets",
+    "bridge/ohos/ViirsBortlePort.ets",
     "capability/ARController.ets",
     "capability/ArCameraService.ets",
     "capability/AstroCalcController.ets",
@@ -80,6 +83,7 @@
     "capability/SkyInputController.ets",
     "capability/SkyTextureStatusController.ets",
     "capability/StarCatalogController.ets",
+    "capability/StargazingWeatherController.ets",
     "capability/StartupBridge.ets",
     "capability/StationCrewService.ets",
     "capability/SurveyController.ets",
@@ -110,6 +114,7 @@
     "common/derive/location.ets",
     "common/derive/mapHandoff.ets",
     "common/derive/media.ets",
+    "common/derive/nightWindowScore.ets",
     "common/derive/observationInput.ets",
     "common/derive/observationReplay.ets",
     "common/derive/observationShare.ets",
@@ -127,6 +132,8 @@
     "common/derive/satellitePass.ets",
     "common/derive/skycult.ets",
     "common/derive/starCatalogPolicy.ets",
+    "common/derive/stargazingIndex.ets",
+    "common/derive/viirsBortle.ets",
     "common/location/LocationShareLink.ets",
     "common/location/LocationShareResolver.ets",
     "common/location/MapAppCatalog.ets",
@@ -234,6 +241,7 @@
     "panels/layers/LayerTabs.ets",
     "panels/layers/LayerViewTabs.ets",
     "panels/layers/ObservationAidBlock.ets",
+    "panels/layers/StargazingIndexCard.ets",
     "panels/location/CityChipsRow.ets",
     "panels/location/LocationFullScreenMap.ets",
     "panels/location/LocationOverviewCard.ets",
@@ -490,6 +498,14 @@
   ],
   "staticIds": [
     "astro-content",
+    "astro-eclipse-options-cancel",
+    "astro-eclipse-options-confirm",
+    "astro-eclipse-options-open",
+    "astro-eclipse-options-sheet",
+    "astro-eclipse-options-summary",
+    "astro-eclipse-start-date",
+    "astro-eclipse-visible-all",
+    "astro-eclipse-visible-only",
     "astro-hub-back",
     "astro-open-calendars-btn",
     "astro-planet-switcher",
@@ -664,6 +680,9 @@
     "video-frames-share"
   ],
   "dynamicIdPrefixes": [
+    "astro-eclipse-months-",
+    "astro-eclipse-start-",
+    "astro-eclipse-type-",
     "astro-filter-altitude-",
     "astro-filter-direction-",
     "astro-filter-magnitude-",
@@ -738,11 +757,11 @@
     "satellites-",
     "search-category-"
   ],
-  "totalIdAnchors": 256,
+  "totalIdAnchors": 267,
   "count": {
     "panels": 40,
-    "staticIds": 173,
-    "dynamicIdPrefixes": 73,
-    "totalIdAnchors": 256
+    "staticIds": 181,
+    "dynamicIdPrefixes": 76,
+    "totalIdAnchors": 267
   }
 }

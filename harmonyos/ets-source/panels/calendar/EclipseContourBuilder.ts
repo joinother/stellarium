@@ -56,6 +56,15 @@ const MAX_LON_CLAMP: number = 179.92
 const PAD_SENTINEL: number = -1e9
 const RAD_PER_DEG: number = Math.PI / 180
 
+// 新版日食网格编码：单字符 64 档非线性编码最大食分（sqrt 映射，低食分区间分辨率更高）。
+// 客户端据此用连续食分场提取平滑等值线；旧版 0/1/2/3 分类网格继续兼容。
+export const SOLAR_GRID_ENCODING_MAG_SQRT64: string = 'mag-sqrt64'
+const SOLAR_GRID_SQRT64_ALPHABET: string = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+/'
+const SOLAR_GRID_MAG_MAX: number = 2.0
+const SOLAR_GRID_PARTIAL_THRESHOLD: number = 0.02
+const SOLAR_GRID_DEEP_THRESHOLD: number = 0.5
+const FILL_SMOOTH_PASSES: number = 2
+
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : (v > hi ? hi : v)
 }
@@ -72,6 +81,48 @@ function interpRegular(v0: number, v1: number, threshold: number): number {
   const denom = v1 - v0
   if (Math.abs(denom) < 1e-6) return 0.5
   return clamp((threshold - v0) / denom, 0.02, 0.98)
+}
+
+function decodeMagSqrt64Char(ch: string): number {
+  const c = ch.charCodeAt(0)
+  if (c >= 48 && c <= 57) return c - 48
+  if (c >= 65 && c <= 90) return c - 65 + 10
+  if (c >= 97 && c <= 122) return c - 97 + 36
+  if (c === 43) return 62
+  if (c === 47) return 63
+  return 0
+}
+
+function decodeSolarGrid(grid: string, cols: number, rows: number, encoding: string): Float32Array {
+  const count = cols * rows
+  const raw = new Float32Array(count)
+  const limit = Math.min(count, grid.length)
+  if (encoding === SOLAR_GRID_ENCODING_MAG_SQRT64) {
+    for (let i = 0; i < limit; i++) {
+      const code = decodeMagSqrt64Char(grid.charAt(i))
+      if (code <= 0) {
+        raw[i] = 0.0
+      } else {
+        const ratio = code / 63.0
+        raw[i] = SOLAR_GRID_MAG_MAX * ratio * ratio
+      }
+    }
+    return raw
+  }
+  // Legacy categorical grid: 0 none, 1 partial, 2 deep partial, 3 central/near-total.
+  for (let i = 0; i < limit; i++) {
+    const ch = grid.charCodeAt(i) - 48
+    raw[i] = ch > 0 ? Math.min(3, ch) : 0.0
+  }
+  return raw
+}
+
+// Export alphabet helpers for tests/parity checks (native uses the same 64-char table).
+export function encodeSolarMagnitudeSqrt64(magnitude: number): string {
+  if (!Number.isFinite(magnitude) || magnitude <= 0) return '0'
+  const ratio = Math.sqrt(Math.min(1.0, magnitude / SOLAR_GRID_MAG_MAX))
+  const code = Math.max(0, Math.min(63, Math.round(ratio * 63.0)))
+  return SOLAR_GRID_SQRT64_ALPHABET.charAt(code)
 }
 
 // Resample cell-centered (cols x rows) scalar grid onto vertex-centered (cols+1) x (rows+1) grid
@@ -288,6 +339,90 @@ function compactPolygon(pts: GeoPoint[]): GeoPoint[] {
   return out.length >= 3 ? out : dedup
 }
 
+function isOctantBoundaryPoint(p: GridPoint, innerW: number, innerH: number): boolean {
+  const eps = 1e-4
+  return p.x <= 1.0 + eps || p.x >= innerW - eps || p.y <= 1.0 + eps || p.y >= innerH - eps
+}
+
+function chaikinOpenSegment(pts: GridPoint[], passes: number): GridPoint[] {
+  let cur = pts
+  for (let pass = 0; pass < passes; pass++) {
+    if (cur.length <= 2) return cur
+    const out: GridPoint[] = [cur[0]]
+    for (let i = 0; i < cur.length - 1; i++) {
+      const a = cur[i]
+      const b = cur[i + 1]
+      out.push({ x: 0.75 * a.x + 0.25 * b.x, y: 0.75 * a.y + 0.25 * b.y })
+      out.push({ x: 0.25 * a.x + 0.75 * b.x, y: 0.25 * a.y + 0.75 * b.y })
+    }
+    out.push(cur[cur.length - 1])
+    cur = out
+  }
+  return cur
+}
+
+// Smooth fill loops in tile space while pinning octant-boundary vertices so adjacent
+// octants keep watertight shared meridians/equator. Full interior loops are closed-smoothed.
+function smoothOctantLoop(loop: GridPoint[], innerW: number, innerH: number): GridPoint[] {
+  const n = loop.length
+  if (n < 3) return loop
+  const pinned: boolean[] = []
+  let pinnedCount = 0
+  for (let i = 0; i < n; i++) {
+    const p = isOctantBoundaryPoint(loop[i], innerW, innerH)
+    pinned.push(p)
+    if (p) pinnedCount++
+  }
+  if (pinnedCount === 0) {
+    let smooth = chaikinSmoothPolyline(loop, true)
+    smooth = chaikinSmoothPolyline(smooth, true)
+    return smooth
+  }
+  if (pinnedCount === n) return loop
+  let start = 0
+  while (start < n && !pinned[start]) start++
+  const out: GridPoint[] = []
+  let idx = start
+  let covered = 0
+  while (covered < n) {
+    const seg: GridPoint[] = [loop[idx]]
+    let next = (idx + 1) % n
+    while (!pinned[next]) {
+      seg.push(loop[next])
+      next = (next + 1) % n
+    }
+    seg.push(loop[next])
+    const smooth = seg.length <= 2 ? seg : chaikinOpenSegment(seg, FILL_SMOOTH_PASSES)
+    for (let k = 0; k < smooth.length - 1; k++) out.push(smooth[k])
+    covered += seg.length - 1
+    idx = next
+  }
+  return out.length >= 3 ? out : loop
+}
+
+function dedupGeoRing(pts: GeoPoint[]): GeoPoint[] {
+  const out: GeoPoint[] = []
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i]
+    if (out.length === 0) {
+      out.push(p)
+    } else {
+      const prev = out[out.length - 1]
+      if (Math.abs(p.latitude - prev.latitude) > 1e-5 || Math.abs(p.longitude - prev.longitude) > 1e-5) {
+        out.push(p)
+      }
+    }
+  }
+  if (out.length > 2) {
+    const first = out[0]
+    const last = out[out.length - 1]
+    if (Math.abs(first.latitude - last.latitude) <= 1e-5 && Math.abs(first.longitude - last.longitude) <= 1e-5) {
+      out.pop()
+    }
+  }
+  return out
+}
+
 function extractOctantFillPolygons(
   verts: Float32Array,
   cols: number,
@@ -329,22 +464,23 @@ function extractOctantFillPolygons(
         const loop = loops[li]
         const area = signedAreaGrid(loop)
         if (area < minAreaCells) continue
+        const smoothLoop = smoothOctantLoop(loop, innerW, innerH)
         const geo: GeoPoint[] = []
-        for (let k = 0; k < loop.length; k++) {
-          const p = loop[k]
+        for (let k = 0; k < smoothLoop.length; k++) {
+          const p = smoothLoop[k]
           const globalC = c0 + (p.x - 1.0)
           const globalR = r0 + (p.y - 1.0)
           const lon = clamp(-180 + (globalC / cols) * 360, -MAX_LON_CLAMP, MAX_LON_CLAMP)
           const lat = clamp(90 - (globalR / rows) * 180, -MAX_LAT_FILL, MAX_LAT_FILL)
           geo.push({ latitude: lat, longitude: lon })
         }
-        const compact = compactPolygon(geo)
-        if (compact.length >= 3) {
+        const ring = dedupGeoRing(geo)
+        if (ring.length >= 3) {
           // Ensure consistent CCW winding in (lon, lat) space for spherical polygon fill.
-          if (signedAreaGeo(compact) < 0) {
-            compact.reverse()
+          if (signedAreaGeo(ring) < 0) {
+            ring.reverse()
           }
-          polygons.push(compact)
+          polygons.push(ring)
         }
       }
     }
@@ -575,10 +711,440 @@ function buildLayerFromVertexField(
   }
 }
 
+// ===== Adaptive continuous Bessel-field contour tracing (Plan B) =====
+// Native sends the 73 rotated Bessel time bases (15 numbers each) instead of a quantized
+// grid. The continuous magnitude field F(lat, lon) is evaluated on demand; a coarse
+// 1-degree seed grid supplies only contour topology, then every contour vertex is snapped
+// to the exact level set by bisection and every segment is adaptively subdivided with
+// Newton projection on F. No grid quantization or Chaikin smoothing touches the final
+// boundary geometry.
+
+export interface SolarFieldMapData {
+  kind?: string
+  cols?: number
+  rows?: number
+  grid?: string
+  gridEncoding?: string
+  besselSamples?: number[][]
+}
+
+type SolarMagEvaluator = (latDeg: number, lonDeg: number) => number
+
+const ADAPTIVE_FIELD_COLS: number = 360
+const ADAPTIVE_FIELD_ROWS: number = 180
+const ADAPTIVE_PARTIAL_THRESHOLD: number = 0.02
+const ADAPTIVE_DEEP_THRESHOLD: number = 0.5
+const ADAPTIVE_MAX_EDGE_DEG: number = 0.35
+const ADAPTIVE_MAX_DEPTH: number = 7
+const ADAPTIVE_BISECT_STEPS: number = 18
+const ADAPTIVE_SNAP_EPS: number = 1e-4
+
+function createBesselEvaluator(samples: number[][]): SolarMagEvaluator {
+  const count = samples.length
+  const sA = new Float64Array(count)
+  const sB = new Float64Array(count)
+  const sC = new Float64Array(count)
+  const xA = new Float64Array(count)
+  const xB = new Float64Array(count)
+  const xC = new Float64Array(count)
+  const yA = new Float64Array(count)
+  const yB = new Float64Array(count)
+  const yC = new Float64Array(count)
+  const x0 = new Float64Array(count)
+  const y0 = new Float64Array(count)
+  const L1 = new Float64Array(count)
+  const tanF1 = new Float64Array(count)
+  const L2 = new Float64Array(count)
+  const tanF2 = new Float64Array(count)
+  for (let i = 0; i < count; i++) {
+    const row = samples[i]
+    if (!Array.isArray(row) || row.length < 15) continue
+    sA[i] = row[0]
+    sB[i] = row[1]
+    sC[i] = row[2]
+    xA[i] = row[3]
+    xB[i] = row[4]
+    xC[i] = row[5]
+    yA[i] = row[6]
+    yB[i] = row[7]
+    yC[i] = row[8]
+    x0[i] = row[9]
+    y0[i] = row[10]
+    L1[i] = row[11]
+    tanF1[i] = row[12]
+    L2[i] = row[13]
+    tanF2[i] = row[14]
+  }
+  const interpolatedMag = (p: number, q: number, t: number,
+    cosLat: number, sinLat: number, cosLon: number, sinLon: number): number => {
+    const sAi = sA[p] + (sA[q] - sA[p]) * t
+    const sBi = sB[p] + (sB[q] - sB[p]) * t
+    const sCi = sC[p] + (sC[q] - sC[p]) * t
+    const xAi = xA[p] + (xA[q] - xA[p]) * t
+    const xBi = xB[p] + (xB[q] - xB[p]) * t
+    const xCi = xC[p] + (xC[q] - xC[p]) * t
+    const yAi = yA[p] + (yA[q] - yA[p]) * t
+    const yBi = yB[p] + (yB[q] - yB[p]) * t
+    const yCi = yC[p] + (yC[q] - yC[p]) * t
+    const L1i = L1[p] + (L1[q] - L1[p]) * t
+    const tanF1i = tanF1[p] + (tanF1[q] - tanF1[p]) * t
+    const L2i = L2[p] + (L2[q] - L2[p]) * t
+    const tanF2i = tanF2[p] + (tanF2[q] - tanF2[p]) * t
+    const x0i = x0[p] + (x0[q] - x0[p]) * t
+    const y0i = y0[p] + (y0[q] - y0[p]) * t
+    const zeta = cosLat * (cosLon * sAi + sinLon * sBi) + sinLat * sCi
+    const xi = cosLat * (cosLon * xAi + sinLon * xBi) + sinLat * xCi
+    const eta = cosLat * (cosLon * yAi + sinLon * yBi) + sinLat * yCi
+    const l1 = L1i - zeta * tanF1i
+    if (l1 <= 0.0) return 0.0
+    const dx = x0i - xi
+    const dy = y0i - eta
+    const dist2 = dx * dx + dy * dy
+    if (dist2 >= l1 * l1) return 0.0
+    const l2 = L2i - zeta * tanF2i
+    return (l1 - Math.sqrt(dist2)) / Math.max(1e-6, l1 + l2)
+  }
+  return (latDeg: number, lonDeg: number): number => {
+    const lat = latDeg * RAD_PER_DEG
+    const lon = lonDeg * RAD_PER_DEG
+    const cosLat = Math.cos(lat)
+    const sinLat = Math.sin(lat)
+    const cosLon = Math.cos(lon)
+    const sinLon = Math.sin(lon)
+    let bestMag = 0.0
+    let prevZeta = NaN
+    for (let i = 0; i < count; i++) {
+      const zeta = cosLat * (cosLon * sA[i] + sinLon * sB[i]) + sinLat * sC[i]
+      // Between adjacent 5.8-minute Bessel samples the sun can cross the horizon.
+      // Interpolate the pre-rotated basis to the exact zeta=0 crossing so the mapped
+      // eclipse at sunrise/sunset stays continuous instead of jumping between samples.
+      if (i > 0 && !Number.isNaN(prevZeta) &&
+        ((prevZeta > 0.0 && zeta <= 0.0) || (prevZeta <= 0.0 && zeta > 0.0))) {
+        const denom = prevZeta - zeta
+        const t = Math.abs(denom) > 1e-12 ? clamp(prevZeta / denom, 0.0, 1.0) : 0.5
+        const magH = interpolatedMag(i - 1, i, t, cosLat, sinLat, cosLon, sinLon)
+        if (magH > bestMag) bestMag = magH
+      }
+      prevZeta = zeta
+      if (zeta <= 0.0) continue
+      const xi = cosLat * (cosLon * xA[i] + sinLon * xB[i]) + sinLat * xC[i]
+      const eta = cosLat * (cosLon * yA[i] + sinLon * yB[i]) + sinLat * yC[i]
+      const l1 = L1[i] - zeta * tanF1[i]
+      if (l1 <= 0.0) continue
+      const dx = x0[i] - xi
+      const dy = y0[i] - eta
+      const dist2 = dx * dx + dy * dy
+      if (dist2 >= l1 * l1) continue
+      const l2 = L2[i] - zeta * tanF2[i]
+      const mag = (l1 - Math.sqrt(dist2)) / Math.max(1e-6, l1 + l2)
+      if (mag > bestMag) bestMag = mag
+    }
+    return bestMag
+  }
+}
+
+function buildEvaluatedVertexField(evaluate: SolarMagEvaluator, cols: number, rows: number): Float32Array {
+  const vw = cols + 1
+  const vh = rows + 1
+  const verts = new Float32Array(vw * vh)
+  for (let r = 0; r < vh; r++) {
+    const lat = 90.0 - (r / rows) * 180.0
+    const rowOff = r * vw
+    for (let c = 0; c < vw; c++) {
+      const lon = -180.0 + (c / cols) * 360.0
+      verts[rowOff + c] = evaluate(lat, lon)
+    }
+  }
+  return verts
+}
+
+function isBoundarySegment(a: GridPoint, b: GridPoint, innerW: number, innerH: number): boolean {
+  const eps = 1e-4
+  if (Math.abs(a.x - 1.0) < eps && Math.abs(b.x - 1.0) < eps) return true
+  if (Math.abs(a.x - innerW) < eps && Math.abs(b.x - innerW) < eps) return true
+  if (Math.abs(a.y - 1.0) < eps && Math.abs(b.y - 1.0) < eps) return true
+  if (Math.abs(a.y - innerH) < eps && Math.abs(b.y - innerH) < eps) return true
+  return false
+}
+
+// Snap a coarse marching-squares crossing on a grid edge to the exact level set along that edge.
+function snapTilePoint(
+  p: GridPoint,
+  threshold: number,
+  tileEval: SolarMagEvaluator,
+  innerW: number,
+  innerH: number
+): GridPoint {
+  const rx = Math.round(p.x)
+  const ry = Math.round(p.y)
+  const fracX = Math.abs(p.x - rx) > ADAPTIVE_SNAP_EPS
+  const fracY = Math.abs(p.y - ry) > ADAPTIVE_SNAP_EPS
+  let nx = p.x
+  let ny = p.y
+  if (fracX && !fracY) {
+    // Horizontal edge: latitude fixed at row ry, find exact longitude root by bisection.
+    let c0 = Math.floor(p.x)
+    let c1 = c0 + 1
+    if (c0 < 1) { c0 = 1; c1 = 2 }
+    if (c1 > innerW) { c1 = innerW; c0 = innerW - 1 }
+    const f0 = tileEval(c0, ry)
+    const f1 = tileEval(c1, ry)
+    if ((f0 >= threshold) !== (f1 >= threshold)) {
+      let lo = c0
+      let hi = c1
+      let flo = f0
+      for (let it = 0; it < ADAPTIVE_BISECT_STEPS; it++) {
+        const mid = 0.5 * (lo + hi)
+        const fm = tileEval(mid, ry)
+        if ((fm >= threshold) === (flo >= threshold)) {
+          lo = mid
+          flo = fm
+        } else {
+          hi = mid
+        }
+      }
+      nx = 0.5 * (lo + hi)
+    }
+    ny = ry
+  } else if (!fracX && fracY) {
+    // Vertical edge: longitude fixed at column rx, find exact latitude root by bisection.
+    let r0 = Math.floor(p.y)
+    let r1 = r0 + 1
+    if (r0 < 1) { r0 = 1; r1 = 2 }
+    if (r1 > innerH) { r1 = innerH; r0 = innerH - 1 }
+    const f0 = tileEval(rx, r0)
+    const f1 = tileEval(rx, r1)
+    if ((f0 >= threshold) !== (f1 >= threshold)) {
+      let lo = r0
+      let hi = r1
+      let flo = f0
+      for (let it = 0; it < ADAPTIVE_BISECT_STEPS; it++) {
+        const mid = 0.5 * (lo + hi)
+        const fm = tileEval(rx, mid)
+        if ((fm >= threshold) === (flo >= threshold)) {
+          lo = mid
+          flo = fm
+        } else {
+          hi = mid
+        }
+      }
+      ny = 0.5 * (lo + hi)
+    }
+    nx = rx
+  } else {
+    // Integer tile-grid node (boundary run corner or exact grid-node crossing): keep pinned
+    // so adjacent octants stay watertight along shared meridians/equator.
+    nx = rx
+    ny = ry
+  }
+  return { x: nx, y: ny }
+}
+
+function projectToLevelSet(
+  mx: number,
+  my: number,
+  threshold: number,
+  tileEval: SolarMagEvaluator,
+  innerW: number,
+  innerH: number
+): GridPoint {
+  let x = clamp(mx, 1.0, innerW)
+  let y = clamp(my, 1.0, innerH)
+  let bestX = x
+  let bestY = y
+  let bestErr = Infinity
+  const h = 0.02
+  for (let it = 0; it < 8; it++) {
+    const f = tileEval(x, y)
+    if (!Number.isFinite(f)) break
+    const err = f - threshold
+    const ae = Math.abs(err)
+    if (ae < bestErr) {
+      bestErr = ae
+      bestX = x
+      bestY = y
+    }
+    if (ae < 2e-5) break
+    const fx1 = tileEval(x + h, y)
+    const fx0 = tileEval(x - h, y)
+    const fy1 = tileEval(x, y + h)
+    const fy0 = tileEval(x, y - h)
+    const gx = (fx1 - fx0) / (2.0 * h)
+    const gy = (fy1 - fy0) / (2.0 * h)
+    const g2 = gx * gx + gy * gy
+    if (!Number.isFinite(g2) || g2 < 1e-12) break
+    let dx = -err * gx / g2
+    let dy = -err * gy / g2
+    const step = Math.hypot(dx, dy)
+    if (step > 0.6) {
+      dx *= 0.6 / step
+      dy *= 0.6 / step
+    }
+    x = clamp(x + dx, 1.0, innerW)
+    y = clamp(y + dy, 1.0, innerH)
+  }
+  return { x: bestX, y: bestY }
+}
+
+function appendRefinedSegment(
+  a: GridPoint,
+  b: GridPoint,
+  depth: number,
+  threshold: number,
+  tileEval: SolarMagEvaluator,
+  innerW: number,
+  innerH: number,
+  out: GridPoint[]
+): void {
+  const chord = Math.hypot(b.x - a.x, b.y - a.y)
+  if (depth >= ADAPTIVE_MAX_DEPTH || chord <= ADAPTIVE_MAX_EDGE_DEG) return
+  const proj = projectToLevelSet(0.5 * (a.x + b.x), 0.5 * (a.y + b.y),
+    threshold, tileEval, innerW, innerH)
+  const da = Math.hypot(proj.x - a.x, proj.y - a.y)
+  const db = Math.hypot(proj.x - b.x, proj.y - b.y)
+  if (da < chord * 0.05 || db < chord * 0.05) {
+    const mid: GridPoint = { x: 0.5 * (a.x + b.x), y: 0.5 * (a.y + b.y) }
+    appendRefinedSegment(a, mid, depth + 1, threshold, tileEval, innerW, innerH, out)
+    out.push(mid)
+    appendRefinedSegment(mid, b, depth + 1, threshold, tileEval, innerW, innerH, out)
+    return
+  }
+  appendRefinedSegment(a, proj, depth + 1, threshold, tileEval, innerW, innerH, out)
+  out.push(proj)
+  appendRefinedSegment(proj, b, depth + 1, threshold, tileEval, innerW, innerH, out)
+}
+
+function extractAdaptiveOctantFillPolygons(
+  verts: Float32Array,
+  cols: number,
+  rows: number,
+  threshold: number,
+  evaluate: SolarMagEvaluator,
+  minAreaCells: number
+): GeoPoint[][] {
+  const vw = cols + 1
+  const lonSplits: number[] = [0, Math.floor(cols / 4), Math.floor(cols / 2), Math.floor((3 * cols) / 4), cols]
+  const latSplits: number[] = [0, Math.floor(rows / 2), rows]
+  const polygons: GeoPoint[][] = []
+
+  for (let ls = 0; ls < latSplits.length - 1; ls++) {
+    const r0 = latSplits[ls]
+    const r1 = latSplits[ls + 1]
+    const innerH = r1 - r0 + 1
+    for (let cs = 0; cs < lonSplits.length - 1; cs++) {
+      const c0 = lonSplits[cs]
+      const c1 = lonSplits[cs + 1]
+      const innerW = c1 - c0 + 1
+      const tw = innerW + 2
+      const th = innerH + 2
+      const tile = new Float32Array(tw * th)
+      tile.fill(PAD_SENTINEL)
+      let anyInside = false
+      for (let rr = 0; rr < innerH; rr++) {
+        const srcRow = (r0 + rr) * vw
+        const dstRow = (rr + 1) * tw + 1
+        for (let cc = 0; cc < innerW; cc++) {
+          const val = verts[srcRow + c0 + cc]
+          tile[dstRow + cc] = val
+          if (val >= threshold) anyInside = true
+        }
+      }
+      if (!anyInside) continue
+
+      const loops = extractClosedLoopsFromTile(tile, tw, th, threshold)
+      if (loops.length === 0) continue
+
+      const tileEval: SolarMagEvaluator = (tx: number, ty: number): number => {
+        const lat = 90.0 - ((r0 + (ty - 1.0)) / rows) * 180.0
+        const lon = -180.0 + ((c0 + (tx - 1.0)) / cols) * 360.0
+        return evaluate(lat, lon)
+      }
+
+      for (let li = 0; li < loops.length; li++) {
+        const loop = loops[li]
+        if (signedAreaGrid(loop) < minAreaCells) continue
+        const n = loop.length
+        if (n < 3) continue
+        const snapped: GridPoint[] = []
+        for (let k = 0; k < n; k++) {
+          snapped.push(snapTilePoint(loop[k], threshold, tileEval, innerW, innerH))
+        }
+        const refined: GridPoint[] = [snapped[0]]
+        for (let k = 0; k < n; k++) {
+          const a = snapped[k]
+          const b = snapped[(k + 1) % n]
+          if (!isBoundarySegment(a, b, innerW, innerH)) {
+            appendRefinedSegment(a, b, 0, threshold, tileEval, innerW, innerH, refined)
+          }
+          refined.push(b)
+        }
+        if (refined.length > 1) refined.pop()
+
+        const geo: GeoPoint[] = []
+        for (let k = 0; k < refined.length; k++) {
+          const p = refined[k]
+          const globalC = c0 + (p.x - 1.0)
+          const globalR = r0 + (p.y - 1.0)
+          const lon = clamp(-180.0 + (globalC / cols) * 360.0, -MAX_LON_CLAMP, MAX_LON_CLAMP)
+          const lat = clamp(90.0 - (globalR / rows) * 180.0, -MAX_LAT_FILL, MAX_LAT_FILL)
+          geo.push({ latitude: lat, longitude: lon })
+        }
+        const ring = dedupGeoRing(geo)
+        if (ring.length >= 3) {
+          if (signedAreaGeo(ring) < 0) ring.reverse()
+          polygons.push(ring)
+        }
+      }
+    }
+  }
+  return polygons
+}
+
+export function buildSolarEclipseVectorLayersFromEvaluator(evaluate: SolarMagEvaluator): SolarVectorLayers {
+  const cols = ADAPTIVE_FIELD_COLS
+  const rows = ADAPTIVE_FIELD_ROWS
+  const verts = buildEvaluatedVertexField(evaluate, cols, rows)
+  return {
+    partial: {
+      fillPolygons: extractAdaptiveOctantFillPolygons(verts, cols, rows,
+        ADAPTIVE_PARTIAL_THRESHOLD, evaluate, 1.0),
+      outlinePolylines: []
+    },
+    deepPartial: {
+      fillPolygons: extractAdaptiveOctantFillPolygons(verts, cols, rows,
+        ADAPTIVE_DEEP_THRESHOLD, evaluate, 0.8),
+      outlinePolylines: []
+    }
+  }
+}
+
+export function buildSolarEclipseVectorLayersFromField(samples: number[][]): SolarVectorLayers {
+  if (!Array.isArray(samples) || samples.length === 0) {
+    return {
+      partial: { fillPolygons: [], outlinePolylines: [] },
+      deepPartial: { fillPolygons: [], outlinePolylines: [] }
+    }
+  }
+  return buildSolarEclipseVectorLayersFromEvaluator(createBesselEvaluator(samples))
+}
+
+export function buildSolarEclipseVectorLayersForMap(data: SolarFieldMapData): SolarVectorLayers {
+  if (data.besselSamples !== undefined && data.besselSamples.length > 0) {
+    return buildSolarEclipseVectorLayersFromField(data.besselSamples)
+  }
+  return buildSolarEclipseVectorLayers(
+    data.grid ?? '',
+    data.cols ?? 0,
+    data.rows ?? 0,
+    data.gridEncoding ?? ''
+  )
+}
+
 export function buildSolarEclipseVectorLayers(
   grid: string,
   cols: number,
-  rows: number
+  rows: number,
+  gridEncoding: string = ''
 ): SolarVectorLayers {
   if (cols < 8 || rows < 4 || grid.length < cols * rows) {
     return {
@@ -586,16 +1152,14 @@ export function buildSolarEclipseVectorLayers(
       deepPartial: { fillPolygons: [], outlinePolylines: [] }
     }
   }
-  // Grid values are encoded as '0' (none), '1' (partial >2%), '2' (deep partial >=50%), '3' (central >=98%).
-  const raw = new Float32Array(cols * rows)
-  for (let i = 0; i < cols * rows; i++) {
-    const ch = grid.charCodeAt(i) - 48
-    raw[i] = ch > 0 ? Math.min(3, ch) : 0.0
-  }
+  const raw = decodeSolarGrid(grid, cols, rows, gridEncoding)
   const verts = buildVertexField(raw, cols, rows)
+  const continuous = gridEncoding === SOLAR_GRID_ENCODING_MAG_SQRT64
   return {
-    partial: buildLayerFromVertexField(verts, cols, rows, 0.5, 1.0),
-    deepPartial: buildLayerFromVertexField(verts, cols, rows, 1.5, 0.8)
+    partial: buildLayerFromVertexField(verts, cols, rows,
+      continuous ? SOLAR_GRID_PARTIAL_THRESHOLD : 0.5, 1.0),
+    deepPartial: buildLayerFromVertexField(verts, cols, rows,
+      continuous ? SOLAR_GRID_DEEP_THRESHOLD : 1.5, 0.8)
   }
 }
 
@@ -608,8 +1172,8 @@ export function buildLunarEclipseVectorLayers(
       fullVisible: { fillPolygons: [], outlinePolylines: [] }
     }
   }
-  const cols = 96
-  const rows = 48
+  const cols = 360
+  const rows = 180
   const nSub = subLunarPoints.length
   const subSinLat: number[] = []
   const subCosLat: number[] = []

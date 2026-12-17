@@ -306,11 +306,12 @@ export function occultationGeometryFromMap(data: CalendarEclipseMapData | undefi
   const centralNorth = occultationGeoPoints(data.centralNorth)
   const centralSouth = occultationGeoPoints(data.centralSouth)
   const subLunarPoints = occultationGeoPoints(data.subLunarPoints)
-  const cols = data.cols ?? 0
-  const rows = data.rows ?? 0
+  const hasBesselField = Array.isArray(data.besselSamples) && data.besselSamples.length > 0
+  const cols = data.cols ?? (hasBesselField ? 360 : 0)
+  const rows = data.rows ?? (hasBesselField ? 180 : 0)
   const geometry: OccultationEventGeometry = {
     kind: data.kind === 'lunar' ? 'lunar-eclipse' : 'solar-eclipse',
-    hasGrid: typeof data.grid === 'string' && data.grid.length > 0,
+    hasGrid: (typeof data.grid === 'string' && data.grid.length > 0) || hasBesselField,
     cols: cols,
     rows: rows,
     centralPath: centralPath,

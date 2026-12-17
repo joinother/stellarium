@@ -7840,46 +7840,35 @@ static QJsonObject ohosBuildSolarEclipseMap(StelCore* core, const PlanetP& earth
 	}
 	if (!touchesEarth || globalMaxMag <= 0.01)
 		return mapObj;
-	constexpr int kCols = 144;
-	constexpr int kRows = 72;
-	QString gridStr;
-	gridStr.reserve(kCols * kRows);
-	for (int r = 0; r < kRows; ++r)
+	// Send the pre-rotated Bessel time bases (15 values per sample) so the client evaluates
+	// the continuous magnitude field on demand and traces adaptive level-set contours.
+	// No quantized raster grid is transmitted for solar eclipses.
+	QJsonArray besselSamples;
+	for (const OhosSolarMapBesselSample& bs : samples)
 	{
-		const double latRad = (88.75 - r * 2.5) * M_PI / 180.0;
-		const double cosLat = std::cos(latRad);
-		const double sinLat = std::sin(latRad);
-		for (int col = 0; col < kCols; ++col)
-		{
-			const double lonRad = (-178.75 + col * 2.5) * M_PI / 180.0;
-			double bestMag = 0.0;
-			bool hitCentral = false;
-			for (const OhosSolarMapBesselSample& bs : samples)
-			{
-				const double phi = lonRad + bs.gmstRad;
-				const Vec3d pEq(cosLat * std::cos(phi), cosLat * std::sin(phi), sinLat);
-				const double zeta = pEq.dot(bs.sAxis);
-				if (zeta <= 0.0) continue;
-				const double xi = pEq.dot(bs.xAxis);
-				const double eta = pEq.dot(bs.yAxis);
-				const double l1 = bs.L1 - zeta * bs.tanF1;
-				const double dist = std::hypot(bs.x0 - xi, bs.y0 - eta);
-				if (dist >= l1) continue;
-				const double l2 = bs.L2 - zeta * bs.tanF2;
-				const double mag = (l1 - dist) / std::max(1e-6, l1 + l2);
-				if (mag > bestMag) bestMag = mag;
-				if (dist <= std::fabs(l2)) hitCentral = true;
-			}
-			if (hitCentral || bestMag >= 0.98) gridStr.append(QLatin1Char('3'));
-			else if (bestMag >= 0.50) gridStr.append(QLatin1Char('2'));
-			else if (bestMag > 0.02) gridStr.append(QLatin1Char('1'));
-			else gridStr.append(QLatin1Char('0'));
-		}
+		const double cg = std::cos(bs.gmstRad);
+		const double sg = std::sin(bs.gmstRad);
+		QJsonArray row;
+		row.append(bs.sAxis[0] * cg + bs.sAxis[1] * sg);
+		row.append(-bs.sAxis[0] * sg + bs.sAxis[1] * cg);
+		row.append(bs.sAxis[2]);
+		row.append(bs.xAxis[0] * cg + bs.xAxis[1] * sg);
+		row.append(-bs.xAxis[0] * sg + bs.xAxis[1] * cg);
+		row.append(bs.xAxis[2]);
+		row.append(bs.yAxis[0] * cg + bs.yAxis[1] * sg);
+		row.append(-bs.yAxis[0] * sg + bs.yAxis[1] * cg);
+		row.append(bs.yAxis[2]);
+		row.append(bs.x0);
+		row.append(bs.y0);
+		row.append(bs.L1);
+		row.append(bs.tanF1);
+		row.append(bs.L2);
+		row.append(bs.tanF2);
+		besselSamples.append(row);
 	}
 	mapObj["kind"] = "solar";
-	mapObj["cols"] = kCols;
-	mapObj["rows"] = kRows;
-	mapObj["grid"] = gridStr;
+	mapObj["fieldEncoding"] = "bessel-basis-v1";
+	mapObj["besselSamples"] = besselSamples;
 	mapObj["centralPath"] = centralPath;
 	if (centralNorth.size() >= 2 && centralSouth.size() == centralNorth.size())
 	{

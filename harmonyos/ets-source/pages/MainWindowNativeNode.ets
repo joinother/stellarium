@@ -5038,7 +5038,8 @@ export struct WindowNativeNode {
       eclipseMapJd: this.astroStore.eclipseMapJd,
       eclipseMapLoading: this.astroStore.eclipseMapLoading,
       eclipseMapReady: this.astroStore.eclipseMapData !== undefined,
-      eclipseMapGridSize: this.astroStore.eclipseMapData?.grid?.length ?? 0,
+      eclipseMapGridSize: this.astroStore.eclipseMapData?.grid?.length ??
+        (this.astroStore.eclipseMapData?.besselSamples?.length ?? 0),
       eclipseMapError: this.astroStore.eclipseMapError,
       eclipseDetailJd: this.astroStore.eclipseDetailJd,
       occultationEventCount: totalEventCount,
@@ -5095,7 +5096,7 @@ export struct WindowNativeNode {
       period: this.wutStore.wutPeriod, altitude: this.wutStore.wutMinAltitude,
       magnitude: this.wutStore.wutMaxMagnitude, direction: this.wutStore.wutDirection,
       scrollY: this.activePanel === 'astro' && this.panelVisible
-        ? (this.isExpandedLayout ? this.widePanelScroller : this.compactPanelScroller).currentOffset().yOffset : 0
+        ? ((this.isExpandedLayout ? this.widePanelScroller : this.compactPanelScroller).currentOffset()?.yOffset ?? 0) : 0
     }))
     AppStorage.setOrCreate('stellariumOccultationMapState', JSON.stringify({
       ok: true,
@@ -5108,7 +5109,8 @@ export struct WindowNativeNode {
         : (this.occultationPredictStore.useLocalResults ? 'local-predict' : 'forecast-import')) : 'eclipse-adapter',
       layers: extraMapLayers,
       layerCount: extraMapLayers.length,
-      gridSize: mode >= 3 ? 0 : (this.astroStore.eclipseMapData?.grid?.length ?? 0),
+      gridSize: mode >= 3 ? 0 : (this.astroStore.eclipseMapData?.grid?.length ??
+        (this.astroStore.eclipseMapData?.besselSamples?.length ?? 0)),
       centralPathPoints: mode >= 3
         ? (extraSelected?.bands?.centralPath.length ?? 0)
         : (this.astroStore.eclipseMapData?.centralPath?.length ?? 0),
@@ -13179,14 +13181,14 @@ export struct WindowNativeNode {
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring)
         .onDidScroll(() => {
-          const offsetY = this.widePanelScroller.currentOffset().yOffset
+          const offsetY = this.widePanelScroller.currentOffset()?.yOffset ?? 0
           this.updatePanelScrollBlur(offsetY)
           this.recordPanelScrollOffset(offsetY)
         })
         .onScrollStart(() => { if (!this.panelScrolling) this.panelScrolling = true })
         .onScrollStop(() => {
           this.panelScrolling = false
-          const offsetY = this.widePanelScroller.currentOffset().yOffset
+          const offsetY = this.widePanelScroller.currentOffset()?.yOffset ?? 0
           this.updatePanelScrollBlur(offsetY)
           this.recordPanelScrollOffset(offsetY)
           if (this.widePanelScroller.isAtEnd()) this.maybeAutoLoadCalendarMore()
@@ -13283,14 +13285,14 @@ export struct WindowNativeNode {
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring)
         .onDidScroll(() => {
-          const offsetY = this.compactPanelScroller.currentOffset().yOffset
+          const offsetY = this.compactPanelScroller.currentOffset()?.yOffset ?? 0
           this.updatePanelScrollBlur(offsetY)
           this.recordPanelScrollOffset(offsetY)
         })
         .onScrollStart(() => { if (!this.panelScrolling) this.panelScrolling = true })
         .onScrollStop(() => {
           this.panelScrolling = false
-          const offsetY = this.compactPanelScroller.currentOffset().yOffset
+          const offsetY = this.compactPanelScroller.currentOffset()?.yOffset ?? 0
           this.updatePanelScrollBlur(offsetY)
           this.recordPanelScrollOffset(offsetY)
           if (this.compactPanelScroller.isAtEnd()) this.maybeAutoLoadCalendarMore()
@@ -14183,7 +14185,7 @@ export struct WindowNativeNode {
           lunarElongationNowLabel: () => this.astroStore.lunarElongationNowLabel(),
           markRtsCalendarForRegeneration: () => { this.astroCalcCtl().markRtsCalendarForRegeneration() },
           onScrollY: (offsetY: number) => {
-            const outer = (this.isExpandedLayout ? this.widePanelScroller : this.compactPanelScroller).currentOffset().yOffset
+            const outer = (this.isExpandedLayout ? this.widePanelScroller : this.compactPanelScroller).currentOffset()?.yOffset ?? 0
             this.updatePanelScrollBlur(Math.max(outer, offsetY))
           },
           openAstroTargetPicker: () => { this.astroCalcCtl().openAstroTargetPicker() },

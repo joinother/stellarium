@@ -9,6 +9,7 @@ import { OccultationTransitDiagram } from '../OccultationTransitDiagram'
 import { AstroStore } from '../../../state/AstroStore'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../../state/StellariumTheme'
 import { UI_RADIUS_CARD, UI_RADIUS_CONTROL, UI_RADIUS_PILL, UI_OPTION_ANIMATION_MS } from '../../../common/ui/UiTokens'
+import { ModalScrim } from '../../../common/ui/ModalDialog'
 import { InfoTipButton } from '../../../common/ui/InfoTipButton'
 import { uiChipPaddingV, uiControlHeight, uiFontSize } from '../../../common/ui/UiTypography'
 import { CalendarEclipseItemCard } from '../../calendar/CalendarEclipseItemCard'
@@ -77,6 +78,11 @@ export struct AstroEclipseTransit {
   @StorageProp('stellariumUiFontScale') uiFontScale: number = 1.0
   @StorageProp('stellariumControlScale') controlScale: number = 1.0
   @State private c: ThemeSlots = DEFAULT_SLOTS
+  @State private optionsOpen: boolean = false
+  @State private draftMonths: number = 36
+  @State private draftStartOffsetDays: number = 0
+  @State private draftTypeFilter: number = 0
+  @State private draftLocalVisibleOnly: boolean = false
   host: AstroEclipseTransitHost = noopAstroEclipseTransitHost()
 
   onWillApplyTheme(theme: Theme): void {
@@ -120,6 +126,219 @@ export struct AstroEclipseTransit {
 
   private t(zh: string, en: string): string {
     return calendarText(this.language, zh, en)
+  }
+
+  private eclipseRangeLabel(months: number): string {
+    return months === 12
+      ? this.t('未来 1 年', 'Next 1 year')
+      : this.t('未来 ' + (months / 12).toString() + ' 年', 'Next ' + (months / 12).toString() + ' years')
+  }
+
+  private eclipseTypeLabel(index: number): string {
+    if (index === 1) return this.t('全食', 'Total')
+    if (index === 2) return this.t('环食', 'Annular')
+    if (index === 3) return this.t('偏食', 'Partial')
+    if (index === 4) return this.t('半影食', 'Penumbral')
+    return this.t('全部', 'All')
+  }
+
+  private eclipseStartLabel(offsetDays: number): string {
+    if (offsetDays === 0) return this.t('当前', 'Now')
+    if (offsetDays > 0) return '+' + offsetDays.toString() + this.t(' 天', ' d')
+    return this.host.eclipseStartOptionLabel(offsetDays)
+  }
+
+  private eclipseOptionsSummary(): string {
+    const startLabel = this.store.eclipseStartOffsetDays < 0
+      ? this.host.eclipseStartOptionLabel(-1)
+      : this.eclipseStartLabel(this.store.eclipseStartOffsetDays)
+    return this.t('预测范围：', 'Range: ') + this.eclipseRangeLabel(this.store.eclipseMonths) +
+      ' · ' + this.t('开始：', 'Start: ') + startLabel +
+      ' · ' + this.t('类型：', 'Type: ') + this.eclipseTypeLabel(this.store.eclipseTypeFilter) +
+      ' · ' + (this.store.occultationLocalVisibleOnly
+        ? this.t('仅本地可见', 'Local only') : this.t('全部事件', 'All events'))
+  }
+
+  private openEclipseOptions(): void {
+    this.draftMonths = this.store.eclipseMonths
+    this.draftStartOffsetDays = this.store.eclipseStartOffsetDays
+    this.draftTypeFilter = this.store.eclipseTypeFilter
+    this.draftLocalVisibleOnly = this.store.occultationLocalVisibleOnly
+    this.optionsOpen = true
+  }
+
+  private confirmEclipseOptions(): void {
+    const monthsChanged = this.draftMonths !== this.store.eclipseMonths
+    const startChanged = this.draftStartOffsetDays !== this.store.eclipseStartOffsetDays
+    const localChanged = this.draftLocalVisibleOnly !== this.store.occultationLocalVisibleOnly
+    this.store.eclipseMonths = this.draftMonths
+    this.store.eclipseStartOffsetDays = this.draftStartOffsetDays
+    this.store.eclipseTypeFilter = this.draftTypeFilter
+    this.optionsOpen = false
+    if (localChanged) {
+      this.host.setOccultationLocalVisibleOnly(this.draftLocalVisibleOnly)
+    }
+    if (monthsChanged || startChanged) {
+      this.host.reloadEclipses()
+    }
+  }
+
+  @Builder
+  eclipseOptionsOverlay() {
+    Stack({ alignContent: Alignment.Center }) {
+      ModalScrim({ onDismiss: () => { this.optionsOpen = false } })
+      Column({ space: 10 }) {
+        Row() {
+          Text(this.t('预测条件', 'Eclipse options'))
+            .fontSize(this.fs(16)).fontWeight(FontWeight.Medium).fontColor(this.c.text)
+        }
+        .width('100%').justifyContent(FlexAlign.Center).padding({ top: 2, bottom: 4 })
+
+        Scroll() {
+          Column({ space: 12 }) {
+            Column({ space: 7 }) {
+              Text(this.t('预测范围', 'Range'))
+                .fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%')
+              Row({ space: 6 }) {
+                ForEach([12, 36, 60], (months: number) => {
+                  Text(this.eclipseRangeLabel(months))
+                    .id('astro-eclipse-months-' + months.toString())
+                    .fontSize(this.fs(11.5))
+                    .fontColor(this.draftMonths === months ? this.c.onAccent : this.c.chipInactiveText)
+                    .fontWeight(this.draftMonths === months ? FontWeight.Medium : FontWeight.Normal)
+                    .padding({ left: 12, right: 12, top: this.pv(7), bottom: this.pv(7) })
+                    .backgroundColor(this.draftMonths === months ? this.c.accent : this.c.chipInactiveBg)
+                    .borderRadius(UI_RADIUS_PILL)
+                    .animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
+                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+                    .onClick(() => { this.draftMonths = months })
+                }, (months: number) => months.toString())
+              }.width('100%')
+            }.width('100%').alignItems(HorizontalAlign.Start)
+
+            Column({ space: 7 }) {
+              Text(this.t('开始日期', 'Start date'))
+                .fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%')
+              Scroll() {
+                Row({ space: 6 }) {
+                  ForEach([0, 1, 7, 30], (offsetDays: number) => {
+                    Text(this.eclipseStartLabel(offsetDays))
+                      .id('astro-eclipse-start-' + offsetDays.toString())
+                      .fontSize(this.fs(11.5))
+                      .fontColor(this.draftStartOffsetDays === offsetDays ? this.c.onAccent : this.c.chipInactiveText)
+                      .fontWeight(this.draftStartOffsetDays === offsetDays ? FontWeight.Medium : FontWeight.Normal)
+                      .padding({ left: 12, right: 12, top: this.pv(7), bottom: this.pv(7) })
+                      .backgroundColor(this.draftStartOffsetDays === offsetDays ? this.c.accent : this.c.chipInactiveBg)
+                      .borderRadius(UI_RADIUS_PILL)
+                      .animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
+                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+                      .onClick(() => { this.draftStartOffsetDays = offsetDays })
+                  }, (offsetDays: number) => offsetDays.toString())
+                  Text(this.store.eclipseStartOffsetDays < 0
+                    ? this.host.eclipseStartOptionLabel(-1) : this.t('指定日期', 'Custom date'))
+                    .id('astro-eclipse-start-date')
+                    .fontSize(this.fs(11.5))
+                    .fontColor(this.draftStartOffsetDays < 0 ? this.c.onAccent : this.c.chipInactiveText)
+                    .fontWeight(this.draftStartOffsetDays < 0 ? FontWeight.Medium : FontWeight.Normal)
+                    .padding({ left: 12, right: 12, top: this.pv(7), bottom: this.pv(7) })
+                    .backgroundColor(this.draftStartOffsetDays < 0 ? this.c.accent : this.c.chipInactiveBg)
+                    .borderRadius(UI_RADIUS_PILL)
+                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+                    .onClick(() => {
+                      this.optionsOpen = false
+                      this.draftStartOffsetDays = -1
+                      this.host.chooseEclipseStartDate()
+                    })
+                }.padding({ right: 2 })
+              }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
+            }.width('100%').alignItems(HorizontalAlign.Start)
+
+            Column({ space: 7 }) {
+              Text(this.t('食的类型', 'Eclipse type'))
+                .fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%')
+              Row({ space: 5 }) {
+                ForEach([0, 1, 2, 3, 4], (index: number) => {
+                  Text(this.eclipseTypeLabel(index))
+                    .id('astro-eclipse-type-' + index.toString())
+                    .fontSize(this.fs(11))
+                    .fontColor(this.draftTypeFilter === index ? this.c.onAccent : this.c.chipInactiveText)
+                    .fontWeight(this.draftTypeFilter === index ? FontWeight.Medium : FontWeight.Normal)
+                    .padding({ left: 10, right: 10, top: this.pv(6), bottom: this.pv(6) })
+                    .backgroundColor(this.draftTypeFilter === index ? this.c.accent : this.c.chipInactiveBg)
+                    .borderRadius(UI_RADIUS_CONTROL)
+                    .animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
+                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+                    .onClick(() => { this.draftTypeFilter = index })
+                }, (index: number) => index.toString())
+              }.width('100%')
+            }.width('100%').alignItems(HorizontalAlign.Start)
+
+            Column({ space: 7 }) {
+              Text(this.t('本地可见性', 'Local visibility'))
+                .fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%')
+              Row({ space: 8 }) {
+                Text(this.t('全部事件', 'All events'))
+                  .id('astro-eclipse-visible-all')
+                  .fontSize(this.fs(11.5))
+                  .fontColor(!this.draftLocalVisibleOnly ? this.c.onAccent : this.c.chipInactiveText)
+                  .fontWeight(!this.draftLocalVisibleOnly ? FontWeight.Medium : FontWeight.Normal)
+                  .textAlign(TextAlign.Center).layoutWeight(1)
+                  .padding({ left: 10, right: 10, top: this.pv(7), bottom: this.pv(7) })
+                  .backgroundColor(!this.draftLocalVisibleOnly ? this.c.accent : this.c.chipInactiveBg)
+                  .borderRadius(UI_RADIUS_PILL)
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+                  .onClick(() => { this.draftLocalVisibleOnly = false })
+                Text(this.t('仅本地可见', 'Local only'))
+                  .id('astro-eclipse-visible-only')
+                  .fontSize(this.fs(11.5))
+                  .fontColor(this.draftLocalVisibleOnly ? this.c.onAccent : this.c.chipInactiveText)
+                  .fontWeight(this.draftLocalVisibleOnly ? FontWeight.Medium : FontWeight.Normal)
+                  .textAlign(TextAlign.Center).layoutWeight(1)
+                  .padding({ left: 10, right: 10, top: this.pv(7), bottom: this.pv(7) })
+                  .backgroundColor(this.draftLocalVisibleOnly ? this.c.accent : this.c.chipInactiveBg)
+                  .borderRadius(UI_RADIUS_PILL)
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+                  .onClick(() => { this.draftLocalVisibleOnly = true })
+              }.width('100%')
+            }.width('100%').alignItems(HorizontalAlign.Start)
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+          .padding({ right: 2 })
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring)
+
+        Row({ space: 10 }) {
+          Button(this.t('取消', 'Cancel'), { type: ButtonType.Capsule })
+            .id('astro-eclipse-options-cancel')
+            .layoutWeight(1).height(this.ch(40)).fontSize(this.fs(12.5))
+            .backgroundColor(this.c.softStrong).fontColor(this.c.chipInactiveText)
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+            .onClick(() => { this.optionsOpen = false })
+          Button(this.t('确定', 'Confirm'), { type: ButtonType.Capsule })
+            .id('astro-eclipse-options-confirm')
+            .layoutWeight(1).height(this.ch(40)).fontSize(this.fs(12.5))
+            .backgroundColor(this.c.accent).fontColor(this.c.onAccent)
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+            .onClick(() => { this.confirmEclipseOptions() })
+        }.width('100%').padding({ top: 2 })
+      }
+      .id('astro-eclipse-options-sheet')
+      .width('90%')
+      .height('72%')
+      .constraintSize({ maxWidth: 480, maxHeight: 640 })
+      .padding(16)
+      .backgroundColor(this.c.isNight ? '#170E0E' : '#101A28')
+      .borderRadius(20)
+      .border({ width: 1, color: this.c.border })
+      .shadow({ radius: 24, color: 'rgba(0,0,0,0.45)', offsetX: 0, offsetY: 8 })
+      .onClick(() => {})
+    }
+      .width('100%')
+      .height('100%')
   }
 
   private eclipseRowTitle(e: EclipseItem): string {
@@ -389,61 +608,18 @@ export struct AstroEclipseTransit {
                   .borderRadius(UI_RADIUS_PILL).constraintSize({ minHeight: this.ch(36) }).padding({ left: 14, right: 14 })
                   .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
                   .onClick(() => { this.host.reloadEclipses() })
-              }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 8 })
-              Text('预测范围').fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 4 })
-              Row({ space: 6 }) {
-                ForEach([12, 36, 60], (months: number) => {
-                  Text(months === 12 ? '未来 1 年' : '未来 ' + (months / 12).toString() + ' 年').fontSize(this.fs(11))
-                    .fontColor(this.store.eclipseMonths === months ? this.c.onAccent : this.c.sub)
-                    .padding({ left: 11, right: 11, top: this.pv(6), bottom: this.pv(6) })
-                    .backgroundColor(this.store.eclipseMonths === months ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                    .borderRadius(UI_RADIUS_CONTROL)
-                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                    .onClick(() => {
-                      if (this.store.eclipseMonths !== months) {
-                        this.store.eclipseMonths = months
-                        this.host.reloadEclipses()
-                      }
-                    })
-                }, (months: number) => months.toString())
-              }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 8 })
-              Text('开始日期').fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 4 })
-              Scroll() {
-                Row({ space: 6 }) {
-                  ForEach([0, 1, 7, 30], (offsetDays: number) => {
-                    Text(this.host.eclipseStartOptionLabel(offsetDays)).fontSize(this.fs(11))
-                      .fontColor(this.store.eclipseStartOffsetDays === offsetDays ? this.c.onAccent : this.c.sub)
-                      .padding({ left: 10, right: 10, top: this.pv(6), bottom: this.pv(6) })
-                      .backgroundColor(this.store.eclipseStartOffsetDays === offsetDays ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                      .borderRadius(UI_RADIUS_CONTROL)
-                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                      .onClick(() => {
-                        if (this.store.eclipseStartOffsetDays !== offsetDays) {
-                          this.store.eclipseStartOffsetDays = offsetDays
-                          this.host.reloadEclipses()
-                        }
-                      })
-                  }, (offsetDays: number) => offsetDays.toString())
-                  Button(this.store.eclipseStartOffsetDays < 0 ? this.host.eclipseStartOptionLabel(-1) : '指定日期').fontSize(this.fs(11))
-                    .fontColor(this.store.eclipseStartOffsetDays < 0 ? this.c.onAccent : this.c.sub)
-                    .constraintSize({ minHeight: this.ch(34) }).padding({ left: 10, right: 10, top: 4, bottom: 4 })
-                    .backgroundColor(this.store.eclipseStartOffsetDays < 0 ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                    .borderRadius(UI_RADIUS_CONTROL)
-                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                    .onClick(() => { this.host.chooseEclipseStartDate() })
-                }.padding({ left: 2, right: 2 })
-              }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).margin({ bottom: 8 })
-              Text('食的类型').fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 2 }).margin({ bottom: 4 })
-              Row({ space: 5 }) {
-                ForEach(['全部', '全食', '环食', '偏食', '半影食'], (label: string, index: number) => {
-                  Text(label).fontSize(this.fs(10.5)).fontColor(this.store.eclipseTypeFilter === index ? this.c.onAccent : this.c.sub)
-                    .padding({ left: 8, right: 8, top: this.pv(5), bottom: this.pv(5) })
-                    .backgroundColor(this.store.eclipseTypeFilter === index ? this.c.accent : this.c.bg).animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                    .borderRadius(UI_RADIUS_CONTROL).clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                    .onClick(() => { this.store.eclipseTypeFilter = index })
-                }, (label: string) => label)
-              }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 8 })
-              this.visibilityFilterRow()
+                Button(this.t('筛选选项', 'Options'), { type: ButtonType.Capsule })
+                  .id('astro-eclipse-options-open')
+                  .height(this.ch(36)).padding({ left: 12, right: 12 }).fontSize(this.fs(11.5))
+                  .backgroundColor(this.c.softStrong).fontColor(this.c.text)
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+                  .onClick(() => { this.openEclipseOptions() })
+              }.width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 6 })
+              Text(this.eclipseOptionsSummary())
+                .id('astro-eclipse-options-summary')
+                .fontSize(this.fs(10.5)).lineHeight(this.fs(10.5) * 1.45).fontColor(this.c.sub)
+                .width('100%').padding({ left: 2, right: 2 }).margin({ bottom: 8 })
+                .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
               if (this.store.eclipseLoading) {
                 Row({ space: 8 }) {
                   LoadingProgress().width(22).height(22).color(this.c.accent)
@@ -540,6 +716,7 @@ export struct AstroEclipseTransit {
                       diagramHeight: 132,
                       diagramRadius: 0,
                       bleed: true,
+                      nightMode: this.c.isNight,
                       diagramKey: (transit.planet ?? 'planet') + ':' + (transit.jd ?? 0).toFixed(4) + ':' +
                         (transit.localVisible === true ? '1' : '0')
                     }).width('100%')
@@ -549,10 +726,10 @@ export struct AstroEclipseTransit {
                       .linearGradient({
                         angle: 90,
                         colors: [
-                          ['rgba(16,14,34,0.90)', 0.0],
-                          ['rgba(16,14,34,0.74)', 0.48],
-                          ['rgba(16,14,34,0.08)', 0.80],
-                          ['rgba(16,14,34,0.0)', 1.0]
+                          [this.c.isNight ? 'rgba(30,6,5,0.92)' : 'rgba(16,14,34,0.90)', 0.0],
+                          [this.c.isNight ? 'rgba(30,6,5,0.76)' : 'rgba(16,14,34,0.74)', 0.48],
+                          [this.c.isNight ? 'rgba(30,6,5,0.10)' : 'rgba(16,14,34,0.08)', 0.80],
+                          [this.c.isNight ? 'rgba(30,6,5,0.0)' : 'rgba(16,14,34,0.0)', 1.0]
                         ]
                       })
                       .hitTestBehavior(HitTestMode.None)
@@ -560,7 +737,7 @@ export struct AstroEclipseTransit {
                       Row({ space: 6 }) {
                         Text(this.host.fmtDateTime(transit.date))
                           .fontSize(this.fs(10.5))
-                          .fontColor('rgba(234,242,255,0.88)')
+                          .fontColor(this.c.sub)
                           .layoutWeight(1)
                           .maxLines(1)
                           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -577,27 +754,27 @@ export struct AstroEclipseTransit {
                       Text((transit.planet ?? '行星') + '凌日')
                         .fontSize(this.fs(14.5))
                         .fontWeight(FontWeight.Medium)
-                        .fontColor('#F5F8FF')
+                        .fontColor(this.c.textStrong)
                         .width('100%')
                         .maxLines(1)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
                       Row({ space: 8 }) {
                         Text('食分 ' + (transit.magnitude ?? 0).toFixed(3))
                           .fontSize(this.fs(10))
-                          .fontColor('rgba(234,242,255,0.80)')
+                          .fontColor(this.c.sub)
                         Text('距日 ' + (transit.minimumSeparation ?? 0).toFixed(3) + '°')
                           .fontSize(this.fs(10))
-                          .fontColor('rgba(234,242,255,0.80)')
+                          .fontColor(this.c.sub)
                         Text((transit.durationMin ?? 0).toFixed(1) + ' 分')
                           .fontSize(this.fs(10))
-                          .fontColor('rgba(234,242,255,0.80)')
+                          .fontColor(this.c.sub)
                       }
                       .width('100%')
                       Text('C1 ' + this.host.fmtClock(transit.firstContact) +
                         ' · 食甚 ' + this.host.fmtClock(transit.middle) +
                         ' · C4 ' + this.host.fmtClock(transit.lastContact))
                         .fontSize(this.fs(9.5))
-                        .fontColor('rgba(234,242,255,0.72)')
+                        .fontColor(this.c.sub)
                         .width('100%')
                         .maxLines(1)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -625,5 +802,9 @@ export struct AstroEclipseTransit {
     }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
+      .bindContentCover(this.optionsOpen, this.eclipseOptionsOverlay(), {
+        modalTransition: ModalTransition.DEFAULT,
+        onDisappear: () => { this.optionsOpen = false }
+      })
   }
 }

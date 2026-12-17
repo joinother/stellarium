@@ -5,6 +5,7 @@ import { AstronomyCalendarEvent, CalendarEclipseMapData, EclipseLocalProbeResult
 import { calendarMoonElongationDeg, calendarPlanetName, calendarText } from '../../state/AstronomyCalendarText'
 import { UI_RADIUS_CARD, UI_RADIUS_PILL } from '../../common/ui/UiTokens'
 import { CalendarEclipsePetalModal } from './CalendarEclipsePetalModal'
+import { buildLunarEclipseVectorLayers, buildSolarEclipseVectorLayersForMap, GeoPoint, SolarVectorLayers } from './EclipseContourBuilder'
 
 // 日食 / 月食全球可见区域地图卡片（基于真实贝塞尔食带网格与月下点球面几何绘制：
 // 内嵌卡采用纯自然地貌 earth_cmap.png 离线秒开预览，点击全屏后在线态优先挂载华为花瓣地图支持缩放至城市查看，
@@ -26,6 +27,20 @@ export struct CalendarEclipseMapCard {
 
   private inlineSettings: RenderingContextSettings = new RenderingContextSettings(true)
   private inlineCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.inlineSettings)
+  private solarLayersCache: SolarVectorLayers | undefined = undefined
+  private solarLayersCacheSamples: number[][] | undefined = undefined
+
+  private solarLayersFor(data: CalendarEclipseMapData): SolarVectorLayers {
+    const samples = data.besselSamples
+    if (samples !== undefined && samples.length > 0) {
+      if (this.solarLayersCache === undefined || this.solarLayersCacheSamples !== samples) {
+        this.solarLayersCache = buildSolarEclipseVectorLayersForMap(data)
+        this.solarLayersCacheSamples = samples
+      }
+      return this.solarLayersCache
+    }
+    return buildSolarEclipseVectorLayersForMap(data)
+  }
 
   onWillApplyTheme(theme: Theme): void {
     this.c = slotsFromTheme(theme)
@@ -81,87 +96,39 @@ export struct CalendarEclipseMapCard {
     }
   }
 
-  private drawLunarVisibility(ctx: CanvasRenderingContext2D, w: number, h: number, subPts: number[][]): void {
-    const cols = 144
-    const rows = 72
-    const deg2rad = Math.PI / 180
-    const n = subPts.length
-    const sinSLat: number[] = []
-    const cosSLat: number[] = []
-    const sLonRad: number[] = []
-    for (let i = 0; i < n; i++) {
-      const pt = subPts[i]
-      const latR = (pt[0] ?? 0) * deg2rad
-      sinSLat.push(Math.sin(latR))
-      cosSLat.push(Math.cos(latR))
-      sLonRad.push((pt[1] ?? 0) * deg2rad)
-    }
-    const uStart = n >= 5 ? 1 : 0
-    const uEnd = n >= 5 ? 3 : (n - 1)
-    const midIdx = Math.floor(n / 2)
-
-    for (let r = 0; r < rows; r++) {
-      const y0 = Math.floor((r * h) / rows)
-      const y1 = Math.floor(((r + 1) * h) / rows)
-      const cellH = Math.max(1, y1 - y0)
-      const latR = (90 - ((r + 0.5) / rows) * 180) * deg2rad
-      const sinLat = Math.sin(latR)
-      const cosLat = Math.cos(latR)
-      for (let c = 0; c < cols; c++) {
-        const lonR = (-180 + ((c + 0.5) / cols) * 360) * deg2rad
-        let visCount = 0
-        let mainVisCount = 0
-        let midVis = false
-        for (let k = 0; k < n; k++) {
-          const sinAlt = sinLat * sinSLat[k] + cosLat * cosSLat[k] * Math.cos(lonR - sLonRad[k])
-          if (sinAlt >= -0.008) {
-            visCount++
-            if (k >= uStart && k <= uEnd) mainVisCount++
-            if (k === midIdx) midVis = true
-          }
-        }
-        const mainTotal = uEnd - uStart + 1
-        if (mainVisCount === mainTotal) {
-          ctx.fillStyle = this.c.isNight ? 'rgba(220, 62, 42, 0.72)' : 'rgba(205, 86, 54, 0.70)'
-        } else if (midVis || mainVisCount > 0) {
-          ctx.fillStyle = this.c.isNight ? 'rgba(200, 74, 52, 0.44)' : 'rgba(218, 122, 88, 0.44)'
-        } else if (visCount > 0) {
-          ctx.fillStyle = this.c.isNight ? 'rgba(180, 82, 60, 0.24)' : 'rgba(224, 152, 124, 0.26)'
-        } else {
-          ctx.fillStyle = this.c.isNight ? 'rgba(20, 10, 12, 0.36)' : 'rgba(78, 104, 140, 0.34)'
-        }
-        const x0 = Math.floor((c * w) / cols)
-        const x1 = Math.floor(((c + 1) * w) / cols)
-        ctx.fillRect(x0, y0, Math.max(1, x1 - x0), cellH)
+  private drawFillPolygons(ctx: CanvasRenderingContext2D, w: number, h: number,
+    polygons: Array<GeoPoint[]>, fill: string): void {
+    if (polygons.length === 0) return
+    ctx.fillStyle = fill
+    for (let p = 0; p < polygons.length; p++) {
+      const pts = polygons[p]
+      if (pts.length < 3) continue
+      ctx.beginPath()
+      for (let i = 0; i < pts.length; i++) {
+        const x = ((pts[i].longitude + 180) / 360) * w
+        const y = ((90 - pts[i].latitude) / 180) * h
+        if (i === 0) ctx.moveTo(x, y)
+        else ctx.lineTo(x, y)
       }
+      ctx.closePath()
+      ctx.fill()
     }
   }
 
+  private drawLunarVisibility(ctx: CanvasRenderingContext2D, w: number, h: number, subPts: number[][]): void {
+    const vec = buildLunarEclipseVectorLayers(subPts)
+    this.drawFillPolygons(ctx, w, h, vec.visible.fillPolygons,
+      this.c.isNight ? 'rgba(180, 82, 60, 0.26)' : 'rgba(224, 152, 124, 0.28)')
+    this.drawFillPolygons(ctx, w, h, vec.fullVisible.fillPolygons,
+      this.c.isNight ? 'rgba(220, 62, 42, 0.62)' : 'rgba(205, 86, 54, 0.60)')
+  }
+
   private drawSolarVisibility(ctx: CanvasRenderingContext2D, w: number, h: number, data: CalendarEclipseMapData): void {
-    const cols = data.cols ?? 72
-    const rows = data.rows ?? 36
-    const grid = data.grid ?? ''
-    if (grid.length === cols * rows) {
-      for (let r = 0; r < rows; r++) {
-        const y0 = Math.floor((r * h) / rows)
-        const y1 = Math.floor(((r + 1) * h) / rows)
-        const cellH = Math.max(1, y1 - y0)
-        for (let c = 0; c < cols; c++) {
-          const chCode = grid.charAt(r * cols + c)
-          if (chCode === '0') continue
-          if (chCode === '3') {
-            ctx.fillStyle = this.c.isNight ? 'rgba(220, 72, 52, 0.68)' : 'rgba(30, 38, 52, 0.66)'
-          } else if (chCode === '2') {
-            ctx.fillStyle = this.c.isNight ? 'rgba(180, 60, 44, 0.48)' : 'rgba(54, 66, 86, 0.50)'
-          } else {
-            ctx.fillStyle = this.c.isNight ? 'rgba(150, 52, 38, 0.32)' : 'rgba(72, 86, 108, 0.36)'
-          }
-          const x0 = Math.floor((c * w) / cols)
-          const x1 = Math.floor(((c + 1) * w) / cols)
-          ctx.fillRect(x0, y0, Math.max(1, x1 - x0), cellH)
-        }
-      }
-    }
+    const vec = this.solarLayersFor(data)
+    this.drawFillPolygons(ctx, w, h, vec.partial.fillPolygons,
+      this.c.isNight ? 'rgba(150, 52, 38, 0.34)' : 'rgba(72, 86, 108, 0.38)')
+    this.drawFillPolygons(ctx, w, h, vec.deepPartial.fillPolygons,
+      this.c.isNight ? 'rgba(200, 66, 44, 0.48)' : 'rgba(54, 66, 86, 0.52)')
 
     // 中心食带（全食带 / 环食带）平滑曲线，跨 180° 日界线自动断开
     const path = data.centralPath ?? []
@@ -194,19 +161,25 @@ export struct CalendarEclipseMapCard {
       drawPath(this.c.isNight ? '#FF7043' : '#FF5722', Math.max(2.2, w * 0.007))
     }
 
-    // 最佳食甚中心点金色圆标
+    // 最佳食甚中心点半透明圆形信标
     if (typeof data.greatestLat === 'number' && typeof data.greatestLon === 'number' &&
       Number.isFinite(data.greatestLat) && Number.isFinite(data.greatestLon)) {
       const gx = ((data.greatestLon + 180) / 360) * w
       const gy = ((90 - data.greatestLat) / 180) * h
       ctx.beginPath()
       ctx.arc(gx, gy, Math.max(4.4, w * 0.013), 0, Math.PI * 2)
-      ctx.fillStyle = 'rgba(255, 213, 79, 0.38)'
+      ctx.fillStyle = 'rgba(255, 213, 79, 0.26)'
       ctx.fill()
+      ctx.strokeStyle = 'rgba(255, 224, 130, 0.90)'
+      ctx.lineWidth = Math.max(0.9, w * 0.0018)
+      ctx.stroke()
       ctx.beginPath()
       ctx.arc(gx, gy, Math.max(2.6, w * 0.008), 0, Math.PI * 2)
-      ctx.fillStyle = '#FFD54F'
+      ctx.fillStyle = 'rgba(255, 213, 79, 0.58)'
       ctx.fill()
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)'
+      ctx.lineWidth = Math.max(1.0, w * 0.0022)
+      ctx.stroke()
     }
   }
 

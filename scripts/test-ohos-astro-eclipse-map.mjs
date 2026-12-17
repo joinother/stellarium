@@ -39,8 +39,11 @@ test('native solar and lunar eclipse map commands emit calendar-compatible map d
   }
   const solar = cpp.slice(cpp.indexOf('static QJsonObject ohosBuildSolarEclipseMap('),
     cpp.indexOf('static QJsonObject ohosBuildLunarEclipseMap('));
-  assert.match(solar, /constexpr int kCols = 144;/);
-  assert.match(solar, /constexpr int kRows = 72;/);
+  assert.match(solar, /mapObj\["fieldEncoding"\] = "bessel-basis-v1";/);
+  assert.match(solar, /mapObj\["besselSamples"\] = besselSamples;/);
+  assert.match(solar, /row\.append\(bs\.L1\);/);
+  assert.match(solar, /row\.append\(bs\.tanF2\);/);
+  assert.doesNotMatch(solar, /QString gridStr/);
   assert.match(solar, /mapObj\["centralNorth"\] = centralNorth;/);
   assert.match(solar, /mapObj\["greatestLat"\]/);
   const lunar = cpp.slice(cpp.indexOf('static QJsonObject ohosBuildLunarEclipseMap('),
@@ -133,6 +136,26 @@ test('AstroCalc eclipse UI reuses the calendar item card and detail page structu
   assert.match(feature, /calendarSolarEclipseSafetyNote\(this\.language\)/);
   assert.match(feature, /this\.host\.openEclipseDetail\(e\.jd\)/);
   assert.match(feature, /this\.host\.closeEclipseDetail\(\)/);
+  // Eclipse prediction conditions are presented in a popup sheet like occultation options.
+  assert.match(feature, /@State private optionsOpen: boolean = false/);
+  assert.match(feature, /@Builder\s+eclipseOptionsOverlay\(\)/);
+  assert.match(feature, /ModalScrim\(\{ onDismiss: \(\) => \{ this\.optionsOpen = false \} \}\)/);
+  assert.match(feature, /id\('astro-eclipse-options-open'\)/);
+  assert.match(feature, /id\('astro-eclipse-options-sheet'\)/);
+  assert.match(feature, /id\('astro-eclipse-options-cancel'\)/);
+  assert.match(feature, /id\('astro-eclipse-options-confirm'\)/);
+  assert.match(feature, /id\('astro-eclipse-months-' \+ months\.toString\(\)\)/);
+  assert.match(feature, /id\('astro-eclipse-start-' \+ offsetDays\.toString\(\)\)/);
+  assert.match(feature, /id\('astro-eclipse-start-date'\)/);
+  assert.match(feature, /id\('astro-eclipse-type-' \+ index\.toString\(\)\)/);
+  assert.match(feature, /id\('astro-eclipse-visible-all'\)/);
+  assert.match(feature, /id\('astro-eclipse-visible-only'\)/);
+  assert.match(feature, /private eclipseOptionsSummary\(\): string/);
+  assert.match(feature, /private confirmEclipseOptions\(\): void/);
+  assert.match(feature, /bindContentCover\(this\.optionsOpen, this\.eclipseOptionsOverlay\(\)/);
+  assert.match(feature, /预测条件/);
+  assert.ok(!feature.includes("Text('开始日期').fontSize(this.fs(11))"));
+  assert.ok(!feature.includes("Text('食的类型').fontSize(this.fs(11))"));
   assert.match(itemCard, /export struct CalendarEclipseItemCard/);
   assert.match(itemCard, /calendar_solar_eclipse_annular_detail/);
   assert.match(itemCard, /calendar_lunar_eclipse_penumbral/);
@@ -145,6 +168,117 @@ test('AstroCalc eclipse UI reuses the calendar item card and detail page structu
   assert.match(host, /openEclipseDetail: \(jd: number\) => \{ this\.astroCalcCtl\(\)\.openEclipseDetail\(jd\) \}/);
   assert.match(host, /closeEclipseDetail: \(\) => \{ this\.astroCalcCtl\(\)\.closeEclipseDetail\(\) \}/);
   assert.match(host, /onlineMapAllowed: this\.privacyNativeStartupAllowed && this\.applicationInForeground && this\.cachedPrivacyConsent/);
+});
+
+test('eclipse contour builder traces adaptive continuous Bessel-field contours', () => {
+  const builderSrc = read('harmonyos/ets-source/panels/calendar/EclipseContourBuilder.ts');
+  const modal = read('harmonyos/ets-source/panels/calendar/CalendarEclipsePetalModal.ets');
+  const cardPreview = read('harmonyos/ets-source/panels/calendar/CalendarEventVisuals.ets');
+  assert.match(builderSrc, /SOLAR_GRID_ENCODING_MAG_SQRT64: string = 'mag-sqrt64'/);
+  assert.match(builderSrc, /encodeSolarMagnitudeSqrt64/);
+  assert.match(builderSrc, /createBesselEvaluator/);
+  assert.match(builderSrc, /interpolatedMag/);
+  assert.match(builderSrc, /prevZeta/);
+  assert.match(builderSrc, /snapTilePoint/);
+  assert.match(builderSrc, /projectToLevelSet/);
+  assert.match(builderSrc, /appendRefinedSegment/);
+  assert.match(builderSrc, /buildSolarEclipseVectorLayersFromEvaluator/);
+  assert.match(builderSrc, /buildSolarEclipseVectorLayersFromField/);
+  assert.match(builderSrc, /buildSolarEclipseVectorLayersForMap/);
+  assert.match(modal, /private solarLayersFor\(data: CalendarEclipseMapData\): SolarVectorLayers/);
+  assert.match(modal, /this\.solarLayersFor\(data\)/);
+  assert.match(modal, /buildLunarEclipseVectorLayers\(data\.subLunarPoints\)/);
+  assert.match(cardPreview, /private solarLayersFor\(data: CalendarEclipseMapData\): SolarVectorLayers/);
+  assert.match(cardPreview, /this\.solarLayersFor\(data\)/);
+  assert.match(cardPreview, /buildLunarEclipseVectorLayers\(subPts\)/);
+  assert.ok(!modal.includes('ctx.fillRect(x0, y0, Math.max(1, x1 - x0), cellH)'));
+  assert.ok(!cardPreview.includes('ctx.fillRect(x0, y0, Math.max(1, x1 - x0), cellH)'));
+  assert.ok(!cardPreview.includes("fillStyle = '#FFD54F'"));
+  // Best-observation marker stays circular and translucent (no opaque yellow fill)
+  // but needs a crisp white rim so it remains visible on both global and street zoom.
+  const bestPointSvg = read('harmonyos/ets-source/resources/base/media/ic_best_point_gold.svg');
+  assert.match(bestPointSvg, /fill="#FFD54F" fill-opacity="0\.5/);
+  assert.match(bestPointSvg, /stroke="#FFFFFF"/);
+  assert.match(modal, /icon: \$r\('app\.media\.ic_best_point_gold'\)/);
+  assert.match(modal, /anchorU: 0\.5,\s*\r?\n\s*anchorV: 0\.5/);
+  assert.match(modal, /icon: \$r\('app\.media\.ic_best_point_gold'\),[\s\S]*?clickable: true/);
+  assert.match(modal, /events\.on\('markerClick', \(marker: map\.Marker\) => \{/);
+  assert.match(modal, /this\.bestPointMarkerIds\.indexOf\(clickedId\)/);
+  assert.match(modal, /void this\.probeLocation\(coords\[0\], coords\[1\], false, 5\.2, this\.bestPointLabel\(\)\)/);
+  assert.match(modal, /addBestPointMarker\(controller, greatest\[0\], greatest\[1\]\)/);
+  assert.match(modal, /addBestPointMarker\(controller, marker\.point\.latitude, marker\.point\.longitude\)/);
+  assert.ok(!modal.includes('buildGeodesicCircle'));
+  assert.ok(!modal.includes('haloRadiusKm'));
+  assert.ok(!modal.includes('0x2EFFD54F'));
+  assert.ok(!modal.includes('0x99FFD54F'));
+  assert.ok(!modal.includes('fillColor: 0xFFFFD54F'));
+  assert.ok(!modal.includes('dotRadiusKm'));
+  assert.match(modal, /ctx\.fillStyle = 'rgba\(255, 213, 79, 0\.58\)'/);
+  assert.match(modal, /ctx\.strokeStyle = 'rgba\(255, 255, 255, 0\.95\)'/);
+  assert.match(cardPreview, /ctx\.fillStyle = 'rgba\(255, 213, 79, 0\.58\)'/);
+  assert.match(cardPreview, /ctx\.strokeStyle = 'rgba\(255, 255, 255, 0\.95\)'/);
+
+  const src = stripTypeScriptTypes(builderSrc).replaceAll('export ', '');
+  const api = new Function(src + '; return { buildSolarEclipseVectorLayers, buildSolarEclipseVectorLayersFromEvaluator, buildSolarEclipseVectorLayersFromField, buildSolarEclipseVectorLayersForMap, buildLunarEclipseVectorLayers, encodeSolarMagnitudeSqrt64, SOLAR_GRID_ENCODING_MAG_SQRT64 };')();
+  const deg = Math.PI / 180;
+  const centerLat = 20;
+  const centerLon = 100;
+  const angleToCenter = (lat, lon) => {
+    const a = lat * deg;
+    const b = centerLat * deg;
+    const s = Math.sin(a) * Math.sin(b) + Math.cos(a) * Math.cos(b) * Math.cos((lon - centerLon) * deg);
+    return Math.acos(Math.max(-1, Math.min(1, s))) / deg;
+  };
+  const evaluate = (lat, lon) => Math.max(0, 1.2 - angleToCenter(lat, lon) / 35);
+  const vec = api.buildSolarEclipseVectorLayersFromEvaluator(evaluate);
+  assert.ok(vec.partial.fillPolygons.length > 0);
+  assert.ok(vec.deepPartial.fillPolygons.length > 0);
+  const onOctantSeam = (p) => {
+    const nearLon = Math.abs(((p.longitude % 90) + 90) % 90) < 0.01 || Math.abs(Math.abs(p.longitude) - 180) < 0.01;
+    const nearLat = Math.abs(p.latitude) < 0.01;
+    return nearLon || nearLat;
+  };
+  let partialVerts = 0;
+  let maxEdgeDeg = 0;
+  let partialRadialErr = 0;
+  for (const poly of vec.partial.fillPolygons) {
+    partialVerts += poly.length;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      if (!onOctantSeam(a)) {
+        partialRadialErr = Math.max(partialRadialErr, Math.abs(angleToCenter(a.latitude, a.longitude) - 41.3));
+      }
+      if (i > 0) {
+        const b = poly[i - 1];
+        if (!(onOctantSeam(a) && onOctantSeam(b))) {
+          const dLat = a.latitude - b.latitude;
+          const dLon = (a.longitude - b.longitude) * Math.cos(((a.latitude + b.latitude) * 0.5) * deg);
+          maxEdgeDeg = Math.max(maxEdgeDeg, Math.hypot(dLat, dLon));
+        }
+      }
+    }
+  }
+  assert.ok(partialVerts > 400, 'adaptive boundary should have dense vertices: ' + partialVerts);
+  assert.ok(maxEdgeDeg < 0.5, 'adaptive contour edge should be short: ' + maxEdgeDeg);
+  assert.ok(partialRadialErr < 0.2, 'continuous partial contour should track 0.02: ' + partialRadialErr);
+  let deepRadialErr = 0;
+  for (const poly of vec.deepPartial.fillPolygons) {
+    for (const pt of poly) {
+      if (onOctantSeam(pt)) continue;
+      deepRadialErr = Math.max(deepRadialErr, Math.abs(angleToCenter(pt.latitude, pt.longitude) - 24.5));
+    }
+  }
+  assert.ok(deepRadialErr < 0.2, 'continuous deep partial contour should track 0.5: ' + deepRadialErr);
+
+  const lunar = api.buildLunarEclipseVectorLayers([[20, 100], [18, 101], [20, 100], [22, 99], [20, 100]]);
+  assert.ok(lunar.visible.fillPolygons.length > 0);
+  assert.ok(lunar.fullVisible.fillPolygons.length > 0);
+  const lunarVerts = lunar.visible.fillPolygons.reduce((n, p) => n + p.length, 0);
+  assert.ok(lunarVerts > 400, 'lunar smooth boundary vertices: ' + lunarVerts);
+
+  // Legacy categorical grid remains supported for old payloads/fixtures.
+  const legacy = api.buildSolarEclipseVectorLayers('0123', 2, 2);
+  assert.equal(legacy.partial.fillPolygons.length, 0);
 });
 
 test('semantic CLI opens/closes eclipse detail and reports detail/map state', () => {

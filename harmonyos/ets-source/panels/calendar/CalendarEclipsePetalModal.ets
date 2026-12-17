@@ -6,11 +6,12 @@ import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/Stellariu
 import { AstronomyCalendarEvent, CalendarEclipseMapData, EclipseLocalProbeResult } from '../../state/AstronomyCalendarEvent'
 import { calendarText } from '../../state/AstronomyCalendarText'
 import { UI_RADIUS_CARD, UI_RADIUS_CONTROL, UI_RADIUS_PILL } from '../../common/ui/UiTokens'
+import { tintMatrixFor } from '../../common/ui/IconTint'
 import {
-  buildGeodesicCircle,
   buildLunarEclipseVectorLayers,
-  buildSolarEclipseVectorLayers,
-  GeoPoint
+  buildSolarEclipseVectorLayersForMap,
+  GeoPoint,
+  SolarVectorLayers
 } from './EclipseContourBuilder'
 import { OccultationGeoPoint, occultationGeometryFromMap, occultationMapLayers } from '../../common/derive/occultationEvents'
 import { OccultationMapLayerFlags, OccultationMapOverlay } from '../../common/derive/occultationMap'
@@ -18,7 +19,7 @@ import { OccultationGenericProbe } from '../../pages/StellariumTypes'
 
 // 日食 / 月食全屏 3D 地球交互沙盘地图（花瓣地图 3D 球面矢量图层 + 离线全球平图双态无缝回退）：
 // 1. 全量采用矢量 MapPolygon / MapPolyline / MapCircle 渲染偏食区、≥50% 深偏食区、真实物理宽度全食/环食带
-//    与最佳食甚点金色信标，在 3D 地球仪全景与城市街道级缩放下 100% 同步清晰贴合球面；
+//    与最佳食甚点半透明圆形信标，在 3D 地球仪全景与城市街道级缩放下 100% 同步清晰贴合球面；
 // 2. 在线/离线均支持轻点任意位置按贝塞尔几何秒算该地食况（含设备时区 + 当地估算时刻对照），并一键临时试看；
 // 3. 宽屏（PC/平板）采用四角轻悬浮布局（左下食况卡、右下操作与图例、左上标题与切图），把中央完整 3D 地球留给视野。
 
@@ -293,6 +294,11 @@ export struct CalendarEclipsePetalModal {
   private controller?: map.MapComponentController
   private observerMarkerRef?: map.Marker
   private probeMarkerRef?: map.Marker
+  private bestPointMarkers: map.Marker[] = []
+  private bestPointMarkerIds: string[] = []
+  private bestPointMarkerCoords: number[][] = []
+  private solarLayersCache: SolarVectorLayers | undefined = undefined
+  private solarLayersCacheSamples: number[][] | undefined = undefined
   private polylines: map.MapPolyline[] = []
   private polygons: map.MapPolygon[] = []
   private circles: map.MapCircle[] = []
@@ -356,6 +362,21 @@ export struct CalendarEclipsePetalModal {
       if (pos && Number.isFinite(pos.latitude) && Number.isFinite(pos.longitude)) {
         void this.probeLocation(pos.latitude, pos.longitude, false)
       }
+    })
+    events.on('markerClick', (marker: map.Marker) => {
+      let clickedId = ''
+      try {
+        clickedId = marker.getId()
+      } catch (_e) {
+        return
+      }
+      if (clickedId.length === 0) return
+      const index = this.bestPointMarkerIds.indexOf(clickedId)
+      if (index < 0 || index >= this.bestPointMarkerCoords.length) return
+      const coords = this.bestPointMarkerCoords[index]
+      if (!Number.isFinite(coords[0]) || !Number.isFinite(coords[1])) return
+      // 点击最佳观测点图标等同点选该位置：更新选点信息卡并可直接模拟此地食况。
+      void this.probeLocation(coords[0], coords[1], false, 5.2, this.bestPointLabel())
     })
   }
 
@@ -443,6 +464,12 @@ export struct CalendarEclipsePetalModal {
       try { this.probeMarkerRef.remove() } catch (_e) {}
       this.probeMarkerRef = undefined
     }
+    for (let i = 0; i < this.bestPointMarkers.length; i++) {
+      try { this.bestPointMarkers[i].remove() } catch (_e) {}
+    }
+    this.bestPointMarkers = []
+    this.bestPointMarkerIds = []
+    this.bestPointMarkerCoords = []
     for (let i = 0; i < this.polylines.length; i++) {
       try { this.polylines[i].remove() } catch (_e) {}
     }
@@ -455,6 +482,18 @@ export struct CalendarEclipsePetalModal {
       try { this.circles[i].remove() } catch (_e) {}
     }
     this.circles = []
+  }
+
+  private solarLayersFor(data: CalendarEclipseMapData): SolarVectorLayers {
+    const samples = data.besselSamples
+    if (samples !== undefined && samples.length > 0) {
+      if (this.solarLayersCache === undefined || this.solarLayersCacheSamples !== samples) {
+        this.solarLayersCache = buildSolarEclipseVectorLayersForMap(data)
+        this.solarLayersCacheSamples = samples
+      }
+      return this.solarLayersCache
+    }
+    return buildSolarEclipseVectorLayersForMap(data)
   }
 
   private hasGreatestPoint(): boolean {
@@ -598,10 +637,7 @@ export struct CalendarEclipsePetalModal {
     // 1. 纯矢量偏食区 / 月食可见区图层（八分球面无缝填充，100% 贴合 3D 地球仪且具备正确球面背面遮挡，
     //    杜绝极区反转、假闭合线与 MapPolyline 背面穿透）。图层开关由统一事件图层计划驱动。
     if (hasLayer('partial-fill') || hasLayer('deep-partial-fill')) {
-      const cols = data.cols ?? 72
-      const rows = data.rows ?? 36
-      const grid = data.grid ?? ''
-      const vec = buildSolarEclipseVectorLayers(grid, cols, rows)
+      const vec = this.solarLayersFor(data)
       // 外层偏食区（>0%）：柔和深靛影面（无内部切缝边），在陆地与海洋上清晰勾勒偏食边界
       if (hasLayer('partial-fill')) {
         for (let i = 0; i < vec.partial.fillPolygons.length; i++) {
@@ -720,33 +756,10 @@ export struct CalendarEclipsePetalModal {
 
     if (!this.alive || this.controller !== controller) return
 
-    // 4. 最佳食甚点金色矢量信标（双层测地多边形圆盘，确保在 3D 球面缩放各层级 100% 清晰可见）
+    // 4. 最佳食甚点半透明圆形信标（MapCircle 真圆，避免多边形折面与不透明黄色遮挡底图）
     const greatest = this.greatestPointCoords()
     if (greatest !== undefined && (hasLayer('greatest') || hasLayer('lunar-sublunar'))) {
-      try {
-        const haloPts = geoPointsToLatLngs(buildGeodesicCircle(greatest[0], greatest[1], 240, 28))
-        const halo = await controller.addPolygon({
-          points: haloPts,
-          fillColor: 0x44FFD54F,
-          strokeColor: 0xDDFFD54F,
-          strokeWidth: 2,
-          geodesic: false,
-          clickable: false,
-          zIndex: 14
-        })
-        this.polygons.push(halo)
-        const dotPts = geoPointsToLatLngs(buildGeodesicCircle(greatest[0], greatest[1], 88, 24))
-        const dot = await controller.addPolygon({
-          points: dotPts,
-          fillColor: 0xFFFFD54F,
-          strokeColor: 0xFFFFFFFF,
-          strokeWidth: 2,
-          geodesic: false,
-          clickable: false,
-          zIndex: 15
-        })
-        this.polygons.push(dot)
-      } catch (_err) {}
+      await this.addBestPointMarker(controller, greatest[0], greatest[1])
     }
 
     if (!this.alive || this.controller !== controller) return
@@ -839,30 +852,7 @@ export struct CalendarEclipsePetalModal {
     for (let m = 0; m < overlay.markers.length; m++) {
       const marker = overlay.markers[m]
       if (!this.alive || this.controller !== controller) return
-      try {
-        const haloPts = geoPointsToLatLngs(buildGeodesicCircle(marker.point.latitude, marker.point.longitude, 240, 24))
-        const halo = await controller.addPolygon({
-          points: haloPts,
-          fillColor: 0x44FFD54F,
-          strokeColor: 0xDDFFD54F,
-          strokeWidth: 2,
-          geodesic: false,
-          clickable: false,
-          zIndex: 14
-        })
-        this.polygons.push(halo)
-        const dotPts = geoPointsToLatLngs(buildGeodesicCircle(marker.point.latitude, marker.point.longitude, 90, 20))
-        const dot = await controller.addPolygon({
-          points: dotPts,
-          fillColor: 0xFFFFD54F,
-          strokeColor: 0xFFFFFFFF,
-          strokeWidth: 2,
-          geodesic: false,
-          clickable: false,
-          zIndex: 15
-        })
-        this.polygons.push(dot)
-      } catch (_err) {}
+      await this.addBestPointMarker(controller, marker.point.latitude, marker.point.longitude)
     }
     if (overlay.observerRadiusKm > 0 && Number.isFinite(this.observerLat) && Number.isFinite(this.observerLon)) {
       try {
@@ -892,6 +882,38 @@ export struct CalendarEclipsePetalModal {
         })
       } catch (_err) {}
     }
+  }
+
+  // 最佳观测点/食甚点：只保留中心固定尺寸圆形金色信标图标，不绘制外扩光环，避免遮挡底图与误解。
+  // MapCircle 在花瓣 3D 球面模式下不显示，故用 MapMarker；图标可点击，点击等同点选该最佳观测点。
+  // 中心沿用覆盖物 WGS84 坐标域，确保与带形/中心线相对位置一致。
+  private async addBestPointMarker(controller: map.MapComponentController, lat: number, lon: number): Promise<void> {
+    if (!this.alive || this.controller !== controller) return
+    const center: mapCommon.LatLng = { latitude: clamp(lat, -85, 85), longitude: lon }
+    try {
+      const marker = await controller.addMarker({
+        position: center,
+        icon: $r('app.media.ic_best_point_gold'),
+        anchorU: 0.5,
+        anchorV: 0.5,
+        zIndex: 16,
+        clickable: true
+      })
+      let markerId = ''
+      try {
+        markerId = marker.getId()
+      } catch (_e) {
+        markerId = ''
+      }
+      this.bestPointMarkers.push(marker)
+      this.bestPointMarkerIds.push(markerId)
+      this.bestPointMarkerCoords.push([center.latitude, center.longitude])
+    } catch (_err) {}
+  }
+
+  private bestPointLabel(): string {
+    if (this.genericOverlay !== undefined) return this.t('最佳观测点', 'Best point')
+    return this.mapData?.kind === 'lunar' ? this.t('月下中心', 'Sub-lunar') : this.t('最佳观测点', 'Greatest')
   }
 
   private async updateProbeMarker(lat: number, lon: number): Promise<void> {
@@ -970,7 +992,8 @@ export struct CalendarEclipsePetalModal {
     }
   }
 
-  private async probeLocation(lat: number, lon: number, animateToSpot: boolean, targetZoom: number = 5.2): Promise<void> {
+  private async probeLocation(lat: number, lon: number, animateToSpot: boolean, targetZoom: number = 5.2,
+    labelOverride: string = ''): Promise<void> {
     const cleanLat = clamp(lat, -89.5, 89.5)
     let cleanLon = lon
     while (cleanLon > 180) cleanLon -= 360
@@ -981,7 +1004,9 @@ export struct CalendarEclipsePetalModal {
     this.probedLon = cleanLon
     this.selectedPhaseId = 'max'
     this.probing = true
-    const described = this.onDescribePlace !== undefined ? this.onDescribePlace(cleanLat, cleanLon).trim() : ''
+    const described = labelOverride.length > 0
+      ? labelOverride
+      : (this.onDescribePlace !== undefined ? this.onDescribePlace(cleanLat, cleanLon).trim() : '')
     this.probedLabel = described.length > 0 ? described : formatCoordShort(cleanLat, cleanLon)
 
     if (this.usePetalMode && this.petalReady) {
@@ -1047,7 +1072,7 @@ export struct CalendarEclipsePetalModal {
   private async flyToGreatest(): Promise<void> {
     const pt = this.greatestPointCoords()
     if (pt === undefined) return
-    await this.probeLocation(pt[0], pt[1], true, this.mapData?.kind === 'solar' ? 4.4 : 2.8)
+    await this.probeLocation(pt[0], pt[1], true, this.mapData?.kind === 'solar' ? 4.4 : 2.8, this.bestPointLabel())
   }
 
   private async recenterToObserver(): Promise<void> {
@@ -1200,6 +1225,25 @@ export struct CalendarEclipsePetalModal {
     }
   }
 
+  private drawEclipseFillPolygons(ctx: CanvasRenderingContext2D, w: number, h: number,
+    polygons: Array<GeoPoint[]>, fill: string): void {
+    if (polygons.length === 0) return
+    ctx.fillStyle = fill
+    for (let p = 0; p < polygons.length; p++) {
+      const pts = polygons[p]
+      if (pts.length < 3) continue
+      ctx.beginPath()
+      for (let i = 0; i < pts.length; i++) {
+        const x = ((pts[i].longitude + 180) / 360) * w
+        const y = ((90 - pts[i].latitude) / 180) * h
+        if (i === 0) ctx.moveTo(x, y)
+        else ctx.lineTo(x, y)
+      }
+      ctx.closePath()
+      ctx.fill()
+    }
+  }
+
   private drawOfflineCanvas(): void {
     const ctx = this.offlineCtx
     const w = ctx.width
@@ -1220,83 +1264,17 @@ export struct CalendarEclipsePetalModal {
     ctx.fillRect(0, 0, w, h)
 
     if (data.kind === 'lunar' && Array.isArray(data.subLunarPoints) && data.subLunarPoints.length > 0) {
-      const subPts = data.subLunarPoints
-      const cols = 144
-      const rows = 72
-      const n = subPts.length
-      const sinSLat: number[] = []
-      const cosSLat: number[] = []
-      const sLonRad: number[] = []
-      for (let i = 0; i < n; i++) {
-        const pt = subPts[i]
-        const latR = (pt[0] ?? 0) * DEG2RAD
-        sinSLat.push(Math.sin(latR))
-        cosSLat.push(Math.cos(latR))
-        sLonRad.push((pt[1] ?? 0) * DEG2RAD)
-      }
-      const uStart = n >= 5 ? 1 : 0
-      const uEnd = n >= 5 ? 3 : (n - 1)
-      const midIdx = Math.floor(n / 2)
-      const mainTotal = uEnd - uStart + 1
-      for (let r = 0; r < rows; r++) {
-        const y0 = Math.floor((r * h) / rows)
-        const y1 = Math.floor(((r + 1) * h) / rows)
-        const cellH = Math.max(1, y1 - y0)
-        const latR = (90 - ((r + 0.5) / rows) * 180) * DEG2RAD
-        const sinLat = Math.sin(latR)
-        const cosLat = Math.cos(latR)
-        for (let c = 0; c < cols; c++) {
-          const lonR = (-180 + ((c + 0.5) / cols) * 360) * DEG2RAD
-          let visCount = 0
-          let mainVisCount = 0
-          let midVis = false
-          for (let k = 0; k < n; k++) {
-            const sinAlt = sinLat * sinSLat[k] + cosLat * cosSLat[k] * Math.cos(lonR - sLonRad[k])
-            if (sinAlt >= -0.008) {
-              visCount++
-              if (k >= uStart && k <= uEnd) mainVisCount++
-              if (k === midIdx) midVis = true
-            }
-          }
-          if (mainVisCount === mainTotal) {
-            ctx.fillStyle = this.c.isNight ? 'rgba(220, 62, 42, 0.72)' : 'rgba(205, 86, 54, 0.70)'
-          } else if (midVis || mainVisCount > 0) {
-            ctx.fillStyle = this.c.isNight ? 'rgba(200, 74, 52, 0.44)' : 'rgba(218, 122, 88, 0.44)'
-          } else if (visCount > 0) {
-            ctx.fillStyle = this.c.isNight ? 'rgba(180, 82, 60, 0.24)' : 'rgba(224, 152, 124, 0.26)'
-          } else {
-            ctx.fillStyle = this.c.isNight ? 'rgba(20, 10, 12, 0.36)' : 'rgba(78, 104, 140, 0.34)'
-          }
-          const x0 = Math.floor((c * w) / cols)
-          const x1 = Math.floor(((c + 1) * w) / cols)
-          ctx.fillRect(x0, y0, Math.max(1, x1 - x0), cellH)
-        }
-      }
+      const vec = buildLunarEclipseVectorLayers(data.subLunarPoints)
+      this.drawEclipseFillPolygons(ctx, w, h, vec.visible.fillPolygons,
+        this.c.isNight ? 'rgba(184, 72, 48, 0.27)' : 'rgba(217, 120, 78, 0.28)')
+      this.drawEclipseFillPolygons(ctx, w, h, vec.fullVisible.fillPolygons,
+        this.c.isNight ? 'rgba(214, 62, 40, 0.38)' : 'rgba(206, 74, 46, 0.39)')
     } else if (data.kind === 'solar') {
-      const cols = data.cols ?? 72
-      const rows = data.rows ?? 36
-      const grid = data.grid ?? ''
-      if (grid.length === cols * rows) {
-        for (let r = 0; r < rows; r++) {
-          const y0 = Math.floor((r * h) / rows)
-          const y1 = Math.floor(((r + 1) * h) / rows)
-          const cellH = Math.max(1, y1 - y0)
-          for (let c = 0; c < cols; c++) {
-            const chCode = grid.charAt(r * cols + c)
-            if (chCode === '0') continue
-            if (chCode === '3') {
-              ctx.fillStyle = this.c.isNight ? 'rgba(235, 80, 48, 0.72)' : 'rgba(255, 87, 34, 0.62)'
-            } else if (chCode === '2') {
-              ctx.fillStyle = this.c.isNight ? 'rgba(200, 72, 44, 0.50)' : 'rgba(255, 138, 60, 0.42)'
-            } else {
-              ctx.fillStyle = this.c.isNight ? 'rgba(148, 52, 38, 0.34)' : 'rgba(28, 46, 78, 0.42)'
-            }
-            const x0 = Math.floor((c * w) / cols)
-            const x1 = Math.floor(((c + 1) * w) / cols)
-            ctx.fillRect(x0, y0, Math.max(1, x1 - x0), cellH)
-          }
-        }
-      }
+      const vec = this.solarLayersFor(data)
+      this.drawEclipseFillPolygons(ctx, w, h, vec.partial.fillPolygons,
+        this.c.isNight ? 'rgba(124, 42, 30, 0.28)' : 'rgba(22, 47, 86, 0.34)')
+      this.drawEclipseFillPolygons(ctx, w, h, vec.deepPartial.fillPolygons,
+        this.c.isNight ? 'rgba(196, 74, 44, 0.35)' : 'rgba(255, 123, 36, 0.37)')
       const path = data.centralPath ?? []
       if (path.length >= 2) {
         const drawPath = (strokeColor: string, widthPx: number): void => {
@@ -1343,12 +1321,18 @@ export struct CalendarEclipsePetalModal {
       const gy = ((90 - greatest[0]) / 180) * h
       ctx.beginPath()
       ctx.arc(gx, gy, Math.max(5.5, w * 0.015), 0, Math.PI * 2)
-      ctx.fillStyle = 'rgba(255, 213, 79, 0.36)'
+      ctx.fillStyle = 'rgba(255, 213, 79, 0.26)'
       ctx.fill()
+      ctx.strokeStyle = 'rgba(255, 224, 130, 0.90)'
+      ctx.lineWidth = Math.max(1.0, w * 0.0020)
+      ctx.stroke()
       ctx.beginPath()
       ctx.arc(gx, gy, Math.max(3.2, w * 0.009), 0, Math.PI * 2)
-      ctx.fillStyle = '#FFD54F'
+      ctx.fillStyle = 'rgba(255, 213, 79, 0.58)'
       ctx.fill()
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)'
+      ctx.lineWidth = Math.max(1.2, w * 0.0026)
+      ctx.stroke()
     }
 
     if (Number.isFinite(this.observerLat) && Number.isFinite(this.observerLon)) {

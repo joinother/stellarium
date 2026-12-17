@@ -91,5 +91,10 @@ assert.match(host, /const scroller = this\.isExpandedLayout \? this\.widePanelSc
 assert.match(host, /eclipseLoading: this\.astroStore\.eclipseLoading/);
 assert.match(host, /eclipseProgress: this\.astroStore\.eclipseProgress/);
 assert.match(host, /eclipseTotal: this\.astroStore\.eclipseTotal/);
+// Cold-start astro publish runs before the panel's Scroller has a measured offset;
+// an unguarded currentOffset().yOffset threw inside loadEclipses right after
+// eclipseLoading=true, aborting the request and leaving the spinner stuck forever.
+assert.match(host, /scrollY: this\.activePanel === 'astro' && this\.panelVisible\s*\n\s*\? \(\(this\.isExpandedLayout \? this\.widePanelScroller : this\.compactPanelScroller\)\.currentOffset\(\)\?\.yOffset \?\? 0\) : 0/);
+assert.doesNotMatch(host, /currentOffset\(\)\.yOffset/);
 
 console.log('AstroCalc eclipse job contract checks OK.');

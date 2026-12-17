@@ -15,6 +15,9 @@ export interface CalendarEclipseMapData {
   cols?: number
   rows?: number
   grid?: string
+  gridEncoding?: string
+  fieldEncoding?: string
+  besselSamples?: number[][]
   centralPath?: number[][]
   centralNorth?: number[][]
   centralSouth?: number[][]
