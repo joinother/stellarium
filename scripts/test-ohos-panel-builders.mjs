@@ -32,7 +32,7 @@ test('all panel routes are still present after the split', () => {
   const host = read('pages/MainWindowNativeNode.ets');
   const found = new Set([...host.matchAll(/activePanel === '([^']+)'/g)].map((m) => m[1]));
   const expected = [
-    'more', 'devTools', 'observeHub', 'astronomyHub', 'dataHub', 'automationHub', 'object', 'time', 'place',
+    'more', 'devTools', 'observeHub', 'dataHub', 'automationHub', 'object', 'time', 'place',
     'layers', 'quick', 'pointerCoordinates', 'commands', 'settings_quick_legacy', 'search',
     'settings', 'calendar', 'widgets', 'astro', 'help', 'catalogs', 'oculars',
     'mosaicCamera', 'archaeoLines', 'angleMeasure', 'navStars', 'satellites', 'meteorshowers',
@@ -58,7 +58,7 @@ test('legacy config fallback renders only for panels no group handles', () => {
   const code = stripTypeScriptTypes(skycult.slice(start, end).replaceAll('export ', ''));
   const isPanelContentHandled = new Function('DEV_TOOLS_ENABLED', 'AR_FEATURE_ENABLED',
     'WIDGETS_FEATURE_ENABLED', code + ';return isPanelContentHandled')(true, true, true);
-  const expected = ['more', 'devTools', 'observeHub', 'astronomyHub', 'dataHub', 'automationHub', 'object', 'time',
+  const expected = ['more', 'devTools', 'observeHub', 'dataHub', 'automationHub', 'object', 'time',
     'place', 'layers', 'quick', 'pointerCoordinates', 'commands', 'settings_quick_legacy', 'search',
     'settings', 'calendar', 'widgets', 'astro', 'help', 'catalogs', 'oculars',
     'mosaicCamera', 'archaeoLines', 'angleMeasure', 'navStars', 'satellites', 'meteorshowers',

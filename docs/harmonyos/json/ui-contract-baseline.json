@@ -451,7 +451,6 @@
     "ar",
     "archaeoLines",
     "astro",
-    "astronomyHub",
     "audio",
     "automationHub",
     "calendar",
@@ -741,7 +740,7 @@
   ],
   "totalIdAnchors": 256,
   "count": {
-    "panels": 41,
+    "panels": 40,
     "staticIds": 173,
     "dynamicIdPrefixes": 73,
     "totalIdAnchors": 256

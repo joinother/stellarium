@@ -954,7 +954,7 @@ const event: calendarManager.Event = {
 ### 12.1 信息架构
 
 - 入口与现有结构：
-  - 更多 → 天文与扩展 → 天文历算 → 天文计算 → 对应 Hub 索引项：**食凌现象（tab 7）** 日/月食/行星凌日；**空间站凌掩天体（tab 10）** 卫星凌日/凌月/凌行星；**掩星计算（tab 11）** 月掩星/小行星掩星（切片 1 拆分，目前仍嵌在 tab 7 的 mode 3/4，行为与 anchors 保持兼容）→ 列表/详情 → 内嵌 `OccultationMapPreview` / 全屏 `CalendarEclipsePetalModal`。不新增平行顶级面板。
+  - 更多 → 天文与扩展 → 天文计算 → 对应 Hub 索引项：**食凌现象（tab 7）** 日/月食/行星凌日；**空间站凌掩天体（tab 10）** 卫星凌日/凌月/凌行星；**掩星计算（tab 11）** 月掩星/小行星掩星（切片 1 拆分，目前仍嵌在 tab 7 的 mode 3/4，行为与 anchors 保持兼容）→ 列表/详情 → 内嵌 `OccultationMapPreview` / 全屏 `CalendarEclipsePetalModal`。不新增平行顶级面板。
   - 天象日历 → 日/月食事件卡 → `CalendarEclipseMapCard` → `CalendarEclipsePetalModal`（现有入口保持）。
   - 事件详情 → 地图按钮/“在地图上查看”；后续接入桌面卡片/通知/日程深链。
   - 卫星面板 → 某卫星 → 过境/可见性入口保持；卫星凌掩走廊入口在 tab 10（可后续在卫星面板加直达深链）。

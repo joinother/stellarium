@@ -48,6 +48,17 @@
 - **验证结果：** `test-ohos-stargazing-power.mjs` 9/9、`test-ohos-quick-panel-interaction.mjs` 4/4、`test-ohos-panel-builders.mjs` 3/3、`test-ohos-place-atmosphere.mjs` 14/14；`check-ohos-ui-contract.mjs`（40 面板 / 145 静态 id / 53 动态前缀 / 207 锚点 / 420 文件）、`check-ohos-command-catalog.mjs`（493 命令）、`check-ohos-i18n.mjs`、`check-ohos-privacy-artifact.mjs`（`skipped: []`）全部通过；完整 C++ `stellarium` 交叉编译与 `hvigorw assembleHap` 均 `BUILD SUCCESSFUL`，`build-profile.json5` 保持 `release` 签名。MatePad Mini（`192.168.31.234:42713`）真机实测通过：`[viirs] bortle_global ready 2880x1440 in 868ms`、西航港街道实测 `VIIRS 实测 B8.6`、一键匹配 `Bortle 9 + realisticStarVisibility=true` 生效、点击「打开今夜星 ↗」正常弹出系统授权并拉起 `com.skyinstrument.nightwindow`、开启陀螺仪日志确认 `intervalNs=33333333` 且 `gravity=false magnetic=false`，全程零崩溃。
 > **参考截图说明（2026-12-16 凌日功能）**：本轮对照使用天文通（2026-12-16 21:32 凌日预测列表、21:33 凌日大地图）与 transit-finder.com（2026-12-16 22:07 凌日列表）的界面截图，仅作本地验证参考，未随仓库提交；其关键内容（三条太阳事件时刻/距离/角距、带形与示意图样式、当前位置可见 vs 近旁经过）已在本文件、`docs/harmonyos/CLI.md` 与 `docs/harmonyos/specs/OCCULTATION-TRANSIT-BAND-SYSTEM.md` 中以文字记录。
 
+## [2026-12-17] 更多功能：去掉「天文历算」层级，天象日历/天文计算升为一级入口
+
+- **修改文件：** `harmonyos/ets-source/common/derive/actions.ets`、`harmonyos/ets-source/common/derive/labels.ets`、`harmonyos/ets-source/common/derive/skycult.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`harmonyos/ets-source/capability/I18n.ets`、`scripts/test-ohos-more-hubs.mjs`、`scripts/test-ohos-panel-builders.mjs`、`docs/harmonyos/CLI.md`、`docs/harmonyos/specs/OCCULTATION-TRANSIT-BAND-SYSTEM.md`、`docs/harmonyos/json/ui-contract-baseline.json`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. `moreActions()` 移除 `astronomyHub`（天文历算）中间入口，将「天象日历」（`calendar`）与「天文计算」（`astro`）直接放到「更多功能」一级菜单的「天文与扩展」分节中（顺序：天象日历 → 天文计算 → 天体数据 → 脚本与自动化）。
+  2. 删除 `astronomyHubActions()`、宿主 `astronomyHub` 面板分发分支、`panelTitleFor` 的「天文历算」标题分支、`isCliPanelName` 白名单中的 `astronomyHub` 以及 `more_astronomy`/`more_astronomy_desc` 文案；`panelRouteParent` 将 `calendar`/`astro` 直接回退到 `more`。
+  3. 将「世界多历法」（`calendars`）从已删除的天文历算子页移入 `skyDataHubActions()`（「天体数据」Hub 末尾），并补充 `calendars` 到 CLI 面板白名单；「天体数据」说明更新为含「世界历法」。
+  4. 更新 `test-ohos-more-hubs.mjs`、`test-ohos-panel-builders.mjs`、UI contract 基线（41→40 panels）、`CLI.md` 示例与规范路径。
+- **修改原因：** 用户要求进一步精简面板层级：世界多历法归入天文数据入口，天象日历与天文计算直接作为一级菜单项，去掉「天文历算」层级。
+- **验证结果：** `test-ohos-more-hubs.mjs`、`test-ohos-panel-builders.mjs`、`test-ohos-compact-panel-geometry.mjs`、`test-ohos-notification-integration.mjs`、`test-ohos-dock-hit-regression.mjs`、`check-ohos-ui-contract.mjs`、`check-ohos-command-catalog.mjs`、`check-ohos-i18n.mjs` 通过；ArkTS HAP 构建成功。
+
 ## [2026-12-17] 天文计算：掩星与凌日核心规范整合（v3）
 
 - **修改文件：** `docs/harmonyos/specs/OCCULTATION-TRANSIT-BAND-SYSTEM.md`、`docs/harmonyos/CHANGELOG.md`；合并并移除独立计划文件 `docs/harmonyos/specs/LOCAL-OCCULTATION-PREDICTION.md`、`docs/harmonyos/research/ASTRO-OCCULTATION-HUB-SPLIT-PLAN.md`。

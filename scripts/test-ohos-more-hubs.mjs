@@ -26,42 +26,58 @@ function actionApi(zh = true, widgets = true) {
     pluginName: (name) => name
   };
   return new Function('I18n', 'DEV_TOOLS_ENABLED', 'WIDGETS_FEATURE_ENABLED',
-    stripTypeScriptTypes(code) + '; return { moreActions, astronomyHubActions, skyDataHubActions };')(
+    stripTypeScriptTypes(code) + '; return { moreActions, skyDataHubActions };')(
     I18n, false, widgets);
 }
 
-test('astronomy hub groups calendar, astro calculation and world calendars separately', () => {
+test('calendar and astronomy calculations are first-level More entries and world calendars live in sky data', () => {
   const api = actionApi(true);
-  assert.deepEqual(api.astronomyHubActions().map((item) => item.panel), ['calendar', 'astro', 'calendars']);
-  assert.deepEqual(api.astronomyHubActions().map((item) => item.label), ['天象日历', 'i0274', '世界多历法']);
+  assert.ok(!actions.includes('astronomyHub'));
+  assert.ok(!actions.includes('astronomyHubActions'));
   const dataPanels = api.skyDataHubActions().map((item) => item.panel);
-  for (const moved of ['calendar', 'astro', 'calendars', 'pluginManager', 'widgets']) {
-    assert.ok(!dataPanels.includes(moved), moved + ' should not remain in dataHub');
-  }
-  assert.deepEqual(dataPanels, ['catalogs', 'minorBodies', 'nomenclature', 'satellites', 'meteorshowers', 'nebulaTextures', 'scenery3d']);
+  assert.deepEqual(dataPanels, ['catalogs', 'minorBodies', 'nomenclature', 'satellites',
+    'meteorshowers', 'nebulaTextures', 'scenery3d', 'calendars']);
+  assert.deepEqual(api.skyDataHubActions().map((item) => item.label),
+    ['panel_catalogs', '小天体目录', '行星地貌图集', 'panel_satellites', 'panel_meteorshowers',
+      'nebula_texture_title', 'Scenery3d', '世界多历法']);
   assert.deepEqual(actionApi(true, false).skyDataHubActions().map((item) => item.panel), dataPanels);
   const more = api.moreActions();
-  const hubs = more.filter((item) => ['astronomyHub', 'dataHub', 'automationHub'].includes(item.panel));
-  assert.deepEqual(hubs.map((item) => item.panel), ['astronomyHub', 'dataHub', 'automationHub']);
-  assert.deepEqual(hubs.map((item) => item.label), ['more_astronomy', 'more_sky_data', 'more_automation']);
-  assert.ok(hubs.every((item) => item.section === 'more_section_astronomy_extensions'));
-  const hubSections = hubs.map((item) => item.section);
-  assert.equal(hubSections[0], hubSections[1]);
-  assert.equal(hubSections[1], hubSections[2]);
+  const calendar = more.find((item) => item.panel === 'calendar');
+  const astro = more.find((item) => item.panel === 'astro');
+  const dataHub = more.find((item) => item.panel === 'dataHub');
+  const automation = more.find((item) => item.panel === 'automationHub');
+  assert.ok(calendar !== undefined && astro !== undefined);
+  assert.equal(calendar.label, '天象日历');
+  assert.equal(astro.label, 'i0274');
+  assert.equal(calendar.section, 'more_section_astronomy_extensions');
+  assert.equal(astro.section, 'more_section_astronomy_extensions');
+  assert.equal(dataHub.label, 'more_sky_data');
+  assert.ok(!more.some((item) => item.panel === 'astronomyHub'));
+  assert.ok(more.findIndex((item) => item.panel === 'calendar') < more.findIndex((item) => item.panel === 'astro'));
+  assert.ok(more.findIndex((item) => item.panel === 'astro') < more.findIndex((item) => item.panel === 'dataHub'));
+  assert.ok(more.findIndex((item) => item.panel === 'dataHub') < more.findIndex((item) => item.panel === 'automationHub'));
   assert.ok(!more.some((item) => item.panel === 'widgets' && item.section === 'more_section_astronomy_extensions'));
   const withWidgets = actionApi(true, true).moreActions();
   assert.ok(withWidgets.some((item) => item.panel === 'widgets' && item.section === 'more_section_system'));
-  assert.ok(more.findIndex((item) => item.panel === 'astronomyHub') < more.findIndex((item) => item.panel === 'dataHub'));
+  const en = actionApi(false).moreActions();
+  assert.equal(en.find((item) => item.panel === 'calendar').label, 'Astronomy calendar');
+  assert.equal(en.find((item) => item.panel === 'astro').label, 'i0274');
+  assert.equal(en.find((item) => item.panel === 'dataHub').label, 'more_sky_data');
 });
 
-test('routes, titles, CLI whitelist and panel dispatch include astronomyHub parents', () => {
-  assert.match(actions, /panel === 'observeHub' \|\| panel === 'astronomyHub' \|\| panel === 'dataHub' \|\| panel === 'automationHub'\) return 'more'/);
-  assert.match(actions, /astronomyHubActions\(\)\.some\(\(item: ShellAction\) => item\.panel === panel\)\) return 'astronomyHub'/);
-  assert.match(labels, /if \(activePanel === 'astronomyHub'\) \{\s*return I18n\.t\('more_astronomy'\)/);
-  assert.match(host, /else if \(this\.activePanel === 'astronomyHub'\) \{\s*HubActionList\(\{\s*actions: astronomyHubActions\(\), description: I18n\.t\('more_astronomy_desc'\)/);
-  assert.match(skycult, /'observeHub', 'astronomyHub', 'dataHub'/);
+test('routes, titles and panel dispatch remove the astronomy hub level', () => {
+  assert.match(actions, /panel === 'observeHub' \|\| panel === 'dataHub' \|\| panel === 'automationHub'\) return 'more'/);
+  assert.ok(!actions.includes("'astronomyHub'"));
+  assert.ok(!labels.includes("activePanel === 'astronomyHub'"));
+  assert.ok(!labels.includes("more_astronomy"));
+  assert.ok(!host.includes('astronomyHub'));
+  assert.ok(!host.includes('astronomyHubActions'));
+  assert.ok(!skycult.includes("'astronomyHub'"));
+  assert.match(skycult, /'calendars'/);
   assert.match(i18n, /'more_section_astronomy_extensions': \{ 'en': 'Astronomy & extensions', 'zh_CN': '天文与扩展'/);
-  assert.match(i18n, /'more_astronomy_desc': \{ 'en': 'Astronomy calendar, calculations and world calendars', 'zh_CN': '天象日历、天文计算与世界历法'/);
+  assert.ok(!i18n.includes("'more_astronomy':") && !i18n.includes("'more_astronomy_desc':"));
   assert.match(i18n, /'more_sky_data': \{ 'en': 'Sky data', 'zh_CN': '天体数据'/);
-  assert.match(i18n, /'more_sky_data_desc': \{ 'en': 'Star catalogs, minor bodies, satellites, meteor showers and scenes', 'zh_CN': '星表、小天体、卫星、流星雨与地景'/);
+  assert.match(i18n, /'more_sky_data_desc': \{ 'en': 'Star catalogs, minor bodies, satellites, meteor showers, scenes and world calendars', 'zh_CN': '星表、小天体、卫星、流星雨、地景与世界历法'/);
+  assert.ok(actions.includes("export function moreActions"));
+  assert.ok(actions.includes("export function skyDataHubActions"));
 });

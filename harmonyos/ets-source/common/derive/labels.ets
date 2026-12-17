@@ -522,9 +522,6 @@ export function panelTitleFor(activePanel: string, configTab: number, isExpanded
   if (activePanel === 'dataHub') {
     return I18n.t('more_sky_data')
   }
-  if (activePanel === 'astronomyHub') {
-    return I18n.t('more_astronomy')
-  }
   if (activePanel === 'automationHub') {
     return I18n.t('more_automation')
   }
