@@ -23315,13 +23315,14 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				static QJsonArray s_cachedSatPasses;
 				const qint64 lastUpdSec = sats->getLastUpdate().first.isValid()
 					? sats->getLastUpdate().first.toSecsSinceEpoch() : 0;
-				const QString satKey = QStringLiteral("%1|%2|%3|%4|%5|%6")
+				const QString satKey = QStringLiteral("%1|%2|%3|%4|%5|%6|%7")
 					.arg(static_cast<int>(std::round(static_cast<double>(currentLoc.getLatitude()) * 10.0)))
 					.arg(static_cast<int>(std::round(static_cast<double>(currentLoc.getLongitude()) * 10.0)))
 					.arg(static_cast<qint64>(std::floor(nowJD * 48.0)))
 					.arg(static_cast<qulonglong>(s_ohosSatPassCacheEpoch.load(std::memory_order_relaxed)))
 					.arg(lastUpdSec)
-					.arg(sats->listAllIds().size());
+					.arg(sats->listAllIds().size())
+					.arg(static_cast<qulonglong>(sats->getOemCatalogEpoch()));
 				if (satKey == s_cachedSatPassKey)
 				{
 					satellitePasses = s_cachedSatPasses;

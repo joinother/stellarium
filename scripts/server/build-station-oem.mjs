@@ -339,11 +339,13 @@ async function atomicWrite(targetPath, buf) {
   await rename(tmp, targetPath);
 }
 
-async function loadPreviousByNorad(filePath) {
+async function loadPreviousDoc(filePath) {
   const map = new Map();
+  let prevObjectsJson = '';
   try {
     const prev = JSON.parse(await readFile(filePath, 'utf8'));
     if (Array.isArray(prev.objects)) {
+      prevObjectsJson = JSON.stringify(prev.objects);
       for (const obj of prev.objects) {
         if (obj && obj.noradId) map.set(String(obj.noradId), obj);
       }
@@ -351,7 +353,7 @@ async function loadPreviousByNorad(filePath) {
   } catch {
     // 首次运行无旧缓存
   }
-  return map;
+  return { map, prevObjectsJson };
 }
 
 async function main() {
@@ -361,7 +363,7 @@ async function main() {
     if (args[i] === '--root' && args[i + 1]) root = args[++i];
   }
   const outPath = path.join(root, 'v1', 'catalogs', 'satellites', 'stations_oem.json');
-  const prevMap = await loadPreviousByNorad(outPath);
+  const { map: prevMap, prevObjectsJson } = await loadPreviousDoc(outPath);
   const nowJd = Date.now() / 86400000.0 + 2440587.5;
   const objects = [];
 
@@ -384,6 +386,12 @@ async function main() {
 
   if (objects.length === 0) {
     throw new Error('No station OEM objects available');
+  }
+
+  const nextObjectsJson = JSON.stringify(objects);
+  if (prevObjectsJson.length > 0 && nextObjectsJson === prevObjectsJson) {
+    console.log(`[station-oem] unchanged ${outPath} (skipping write to preserve HTTP ETag/Last-Modified)`);
+    return;
   }
 
   const payload = {

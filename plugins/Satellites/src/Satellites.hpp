@@ -449,6 +449,7 @@ public:
 	bool importOemFromFile(const QString& filePath, const QString& explicitNoradId, QVariantMap& reportOut);
 	bool removeUserOem(const QString& noradId);
 	QVariantList listActiveOemTracks() const;
+	quint64 getOemCatalogEpoch() const { return oemCatalogEpoch; }
 
 	QList<CommLink> getCommunicationData(const QString& id);
 	QString getLastSelectedSatelliteID() { return lastSelectedSatellite; }
@@ -1069,6 +1070,8 @@ private:
 
 	QHash<QString, StationOemTrackP> serverOemTracks;
 	QHash<QString, StationOemTrackP> userOemTracks;
+	quint64 oemCatalogEpoch = 0;
+	QDateTime lastMetadataPollCheckUtc;
 	void rebuildEffectiveOemTracks();
 	bool saveUserOemCatalog() const;
 

@@ -3950,6 +3950,17 @@ void Satellites::checkForUpdate(void)
 		updateFromOnlineSources();
 		scheduledUpdate = false;
 	}
+	else if (updatesEnabled && !metadataRefreshInFlight)
+	{
+		// Keep OEM (3h TTL) and SATCAT/docking enrichment (6h TTL) fresh during long sessions
+		// even when the TLE update interval is 72h; memory-gated to check local mtime at most every 30 min.
+		const QDateTime nowUtc = QDateTime::currentDateTimeUtc();
+		if (!lastMetadataPollCheckUtc.isValid() || lastMetadataPollCheckUtc.secsTo(nowUtc) >= 1800)
+		{
+			lastMetadataPollCheckUtc = nowUtc;
+			refreshOnlineMetadata(false);
+		}
+	}
 #endif
 }
 
@@ -5119,6 +5130,7 @@ void Satellites::rebuildEffectiveOemTracks()
 	for (auto it = userOemTracks.constBegin(); it != userOemTracks.constEnd(); ++it)
 		merged.insert(it.key(), it.value()); // user-imported OEM always takes precedence over server mirror
 	Satellite::stationOemTracks = std::move(merged);
+	++oemCatalogEpoch;
 	for (const auto& sat : std::as_const(satellites))
 	{
 		if (sat)
@@ -5477,11 +5489,33 @@ void Satellites::refreshOnlineMetadata(bool force)
 		req.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
 		req.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual);
 		req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+		const QFileInfo existingFi(destPath);
+		if (!force && existingFi.exists() && existingFi.size() > 0)
+		{
+			const QDateTime mtimeUtc = existingFi.lastModified().toUTC();
+			if (mtimeUtc.isValid())
+			{
+				const QString httpDate = QLocale::c().toString(mtimeUtc, QStringLiteral("ddd, dd MMM yyyy HH:mm:ss")) + QStringLiteral(" GMT");
+				req.setRawHeader("If-Modified-Since", httpDate.toLatin1());
+			}
+		}
 		QNetworkReply* reply = metadataNetMgr->get(req);
 		connect(reply, &QNetworkReply::finished, this, [self, reply, destPath, assetKind, anyUpdated, finishOne]() {
 			reply->deleteLater();
 			if (!self) return;
 			const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+			if (reply->error() == QNetworkReply::NoError && httpStatus == 304)
+			{
+				// Unchanged on server: refresh local mtime so we don't re-poll before the next TTL window.
+				QFile touchFile(destPath);
+				if (touchFile.open(QIODevice::ReadWrite | QIODevice::ExistingOnly))
+				{
+					touchFile.setFileTime(QDateTime::currentDateTimeUtc(), QFileDevice::FileModificationTime);
+					touchFile.close();
+				}
+				finishOne();
+				return;
+			}
 			if (reply->error() == QNetworkReply::NoError && httpStatus == 200)
 			{
 				const QByteArray payload = reply->readAll();

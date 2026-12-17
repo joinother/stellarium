@@ -10,13 +10,20 @@
 |---|---|
 | `sources.json` | 要镜像的源清单（由仓库 `data/ohos/network-sources.json` 导出，含 `mirrorPath`） |
 | `fetch-mirror.mjs` | 抓取脚本：原子落盘 + 格式校验 + 失败保留上一版 + 写 `manifest.json` |
-| `nginx-tle-mirror.conf` | 只读静态站点（`/v1/catalogs/...`） |
-| `tle-mirror.service` / `tle-mirror.timer` | systemd，每 3 小时刷新一次 |
+| `build-satcat-enrichment.mjs` | 生成 `satcat_meta.dat` / `launch_enrichment.json` / `docking_events.json` |
+| `build-station-oem.mjs` | 抓取 NASA ISS & CMSE/BACC 天宫官方 CCSDS OEM 并清洗分段输出 `stations_oem.json`（无变更跳过写盘保留 ETag） |
+| `run-mirror.sh` | `flock` 互斥总入口；即使 `fetch-mirror.mjs` 部分源失败（exit 1）仍继续执行富集与 OEM 抓取 |
+| `nginx-tle-mirror.conf` | 只读静态站点（`/v1/catalogs/...`，支持 gzip + `ETag` / `Last-Modified` / `304`） |
+| `tle-mirror.service` / `tle-mirror.timer` | systemd，每 2 小时刷新一次（`MemoryMax=256M` / `CPUQuota=50%`） |
 
 当前镜像的路径约定：
 
 ```
 /v1/catalogs/satellites/stations.3le
+/v1/catalogs/satellites/stations_oem.json
+/v1/catalogs/satellites/satcat_meta.dat
+/v1/catalogs/satellites/launch_enrichment.json
+/v1/catalogs/satellites/docking_events.json
 /v1/catalogs/satellites/visual.3le
 /v1/catalogs/satellites/active.3le
 /v1/catalogs/satellites/satnogs.json
