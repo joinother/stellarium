@@ -1608,6 +1608,102 @@ export interface OccultationForecastItem {
   confidence?: string
   revision?: string
   note?: string
+  sourceKind?: string
+  targetId?: string
+  occulterId?: string
+  ingressJd?: number
+  egressJd?: number
+  separationArcsec?: number
+  targetAltitudeDeg?: number
+  targetAzimuthDeg?: number
+  sunAltitudeDeg?: number
+  moonAltitudeDeg?: number
+  moonIllumination?: number
+  moonElongationDeg?: number
+  contactPaDeg?: number
+  cuspAngleDeg?: number
+  nearGraze?: boolean
+  grazeCandidate?: boolean
+  localVisible?: boolean
+  subLunarLatDeg?: number
+  subLunarLonDeg?: number
+  dataEpoch?: string
+  occulterMag?: number
+  occulterName?: string
+  occulterAngularDiameterArcsec?: number
+  maxDurationSec?: number
+  bandWidthKm?: number
+  distanceToCenterKm?: number
+  inBand?: boolean
+  inBandVisible?: boolean
+  diameterKnown?: boolean
+  diameterSource?: string
+  dataEpochAgeDays?: number
+}
+
+export interface LocalOccultationPredictSource {
+  provider?: string
+  product?: string
+  version?: string
+  license?: string
+  attribution?: string
+}
+
+export interface LocalOccultationPredictResponse {
+  ok?: boolean
+  error?: string
+  cancelled?: boolean
+  pending?: boolean
+  progress?: number
+  total?: number
+  completed?: number
+  unit?: string
+  kind?: string
+  count?: number
+  events?: Array<OccultationForecastItem>
+  source?: LocalOccultationPredictSource
+  revision?: string
+  dataEpoch?: string
+  limbModel?: string
+  elapsedMs?: number
+  networkUsed?: boolean
+  requestId?: string
+  generatedAt?: string
+}
+
+export interface OccultationPredictorIndexInfo {
+  available?: boolean
+  count?: number
+  magLimit?: number
+  epochJd?: number
+  version?: number
+  format?: string
+  file?: string
+  indexVersion?: string
+  ephemeris?: string
+  limbModel?: string
+  knownDiameterCount?: number
+  estimatedDiameterCount?: number
+  epochJdMin?: number
+  epochJdMax?: number
+  coverageFromJd?: number
+  coverageToJd?: number
+  notes?: string
+  sha256?: string
+  error?: string
+  source?: LocalOccultationPredictSource
+}
+
+export interface OccultationPredictorStatusResponse {
+  ok?: boolean
+  error?: string
+  networkUsed?: boolean
+  lunar?: OccultationPredictorIndexInfo
+  sky?: OccultationPredictorIndexInfo
+  lunarIndex?: OccultationPredictorIndexInfo
+  skyIndex?: OccultationPredictorIndexInfo
+  asteroid?: OccultationPredictorIndexInfo
+  asteroidPack?: OccultationPredictorIndexInfo
 }
 
 export interface OccultationForecastLocalResult {

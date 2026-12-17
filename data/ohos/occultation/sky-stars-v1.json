@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "kind": "sky-stars",
+  "format": "occultation-star-index-v1",
+  "file": "sky-stars-v1.bin",
+  "recordSize": 24,
+  "epochJd": 2457389.0,
+  "magLimit": 11.0,
+  "eclipticBandDeg": null,
+  "count": 932359,
+  "scanned": 2328377,
+  "sha256": "c1d4008c90cf6f425ebd420508854551a7c99e82533da4496c268c0bb3a33c0b",
+  "generatedAt": "2026-12-17T00:00:00Z",
+  "source": {
+    "provider": "bundled-stars",
+    "product": "stars/hip_gaia3 catalogs 0-4",
+    "version": "v27 (defaultStarsConfig.json)",
+    "license": "bundled catalog terms (ESA/Gaia/DPAC; Hipparcos)",
+    "attribution": "ESA/Gaia/DPAC; Hipparcos (via Stellarium hip_gaia3 catalog)"
+  },
+  "fields": "raUnit(0.01 arcsec), decUnit(0.01 arcsec), pmRaCosDec(mas/yr), pmDec(mas/yr), magCenti, flags, id",
+  "notes": "Derived offline from the application's bundled star catalogs; no network used."
+}

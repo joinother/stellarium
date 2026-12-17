@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "kind": "lunar-stars",
+  "format": "occultation-star-index-v1",
+  "file": "lunar-stars-v1.bin",
+  "recordSize": 24,
+  "epochJd": 2457389.0,
+  "magLimit": 12.0,
+  "eclipticBandDeg": 7.5,
+  "count": 244494,
+  "scanned": 2328377,
+  "sha256": "4918bc63dfbef5f560b4f2d89441b2cfd7c88bb321912e651e6b50e4911d16b4",
+  "generatedAt": "2026-12-17T00:00:00Z",
+  "source": {
+    "provider": "bundled-stars",
+    "product": "stars/hip_gaia3 catalogs 0-4",
+    "version": "v27 (defaultStarsConfig.json)",
+    "license": "bundled catalog terms (ESA/Gaia/DPAC; Hipparcos)",
+    "attribution": "ESA/Gaia/DPAC; Hipparcos (via Stellarium hip_gaia3 catalog)"
+  },
+  "fields": "raUnit(0.01 arcsec), decUnit(0.01 arcsec), pmRaCosDec(mas/yr), pmDec(mas/yr), magCenti, flags, id",
+  "notes": "Derived offline from the application's bundled star catalogs; no network used."
+}

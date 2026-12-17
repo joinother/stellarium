@@ -2,7 +2,7 @@
 // 面板 AstroPanel.ets 以 @ObjectLink 观察本 store；本 store 只保留数据与纯派生，桥加载与请求序号在
 // AstroCalcController；跨 store（Wut）与宿主格式化助手经 AstroHostHooks 注入。
 // 高频/逐帧或跨域字段（夜视三色、objectDetailStore、wutStore、Scroller）不入本 store。
-import { TonightEvents, EphemerisRow, AstroCalcContext, RtsCalendarDay, AltAzPoint, AnnualElevationPoint, ObservabilityDay, LunarElongationPoint, PlanetTimeSeriesPoint, PlanetPairDistancePoint, PlanetCalcItem, PhenomenonItem, EclipseItem, PlanetaryTransitItem, MoonPhaseItem, SeasonEvent, PlanetPosition, HeliocentricPosition, CelestialPosition, WutTarget, SatelliteTransitItem, SatelliteTransitLocalResult, OccultationForecastItem, OccultationForecastLocalResult } from '../pages/StellariumTypes'
+import { TonightEvents, EphemerisRow, AstroCalcContext, RtsCalendarDay, AltAzPoint, AnnualElevationPoint, ObservabilityDay, LunarElongationPoint, PlanetTimeSeriesPoint, PlanetPairDistancePoint, PlanetCalcItem, PhenomenonItem, EclipseItem, PlanetaryTransitItem, MoonPhaseItem, SeasonEvent, PlanetPosition, HeliocentricPosition, CelestialPosition, WutTarget } from '../pages/StellariumTypes'
 import { AstroCsvExport } from '../pages/MainWindowModels'
 import { graphModeLabel, graphStartOptionLabel, hourOffsetLabel, planetPairBodyName, planetMetricLabel } from '../common/derive/astro'
 import { occultationEclipseMatchesFilter } from '../common/derive/occultationEvents'
@@ -165,47 +165,6 @@ export class AstroStore {
   eclipseMapLoading: boolean = false
   eclipseMapError: string = ''
   eclipseDetailJd: number = 0
-  // —— 阶段 B：卫星凌日/凌月事件与被选事件本地重算（原生 SGP4/TEME）——
-  satelliteTransitData: Array<SatelliteTransitItem> = []
-  satelliteTransitLoaded: boolean = false
-  satelliteTransitLoading: boolean = false
-  satelliteTransitError: string = ''
-  satelliteTransitDays: number = 15
-  satelliteTransitRadiusKm: number = 50
-  satelliteTransitSelectedSats: Array<string> = ['48274', '25544']
-  satelliteTransitTargets: Array<string> = ['sun', 'moon']
-  satelliteTransitCustomIds: string = ''
-  satelliteTransitMinAltitudeDeg: number = 0
-  satelliteTransitSelectedId: string = ''
-  satelliteTransitLocalResult: SatelliteTransitLocalResult | undefined = undefined
-  satelliteTransitLocalLoading: boolean = false
-  satelliteTransitLocalError: string = ''
-  // —— 阶段 C：月掩星/小行星掩星本地预报与被选事件本地重算 ——
-  occultationForecastData: Array<OccultationForecastItem> = []
-  occultationForecastLoaded: boolean = false
-  occultationForecastLoading: boolean = false
-  occultationForecastError: string = ''
-  occultationForecastRevision: string = ''
-  occultationForecastProvider: string = ''
-  occultationForecastProduct: string = ''
-  occultationForecastLicense: string = ''
-  occultationForecastAttribution: string = ''
-  occultationForecastUpdatedAt: string = ''
-  occultationForecastImportSummary: string = ''
-  occultationForecastSelectedId: string = ''
-  occultationForecastKindFilter: string = 'all'
-  occultationForecastLocalResult: OccultationForecastLocalResult | undefined = undefined
-  occultationForecastLocalLoading: boolean = false
-  occultationForecastLocalError: string = ''
-  // 扩展事件交互状态（阶段 B/C 列表→详情页、弹窗筛选器；由控制器统一维护）。
-  occultationExtraDetailOpen: boolean = false
-  occultationOptionsOpen: boolean = false
-  // 统一事件全屏地图：筛选/图层开关/选中事件（仅 UI 状态）。
-  occultationMapFilter: string = 'all'
-  occultationMapLayerCenterlines: boolean = true
-  occultationMapLayerBounds: boolean = true
-  occultationMapLayerUncertainty: boolean = true
-  occultationMapLayerDayNight: boolean = true
   planetaryTransitData: Array<PlanetaryTransitItem> = []
   planetaryTransitYears: number = 20
   planetaryTransitLoaded: boolean = false
@@ -325,6 +284,14 @@ export class AstroStore {
     }
     if (this.astroTab === 9) {
       this.astroCalcSnapshot = '月相 · 未来 ' + this.moonPhaseDays.toString() + ' 天'
+      return
+    }
+    if (this.astroTab === 10) {
+      this.astroCalcSnapshot = '空间站凌掩 · 本地 TLE 走廊扫描'
+      return
+    }
+    if (this.astroTab === 11) {
+      this.astroCalcSnapshot = '掩星计算 · 本机预报'
       return
     }
     if (this.astroTab === 8) {
@@ -635,17 +602,6 @@ export class AstroStore {
     return p.length === 0 || p === 'earth'
   }
 
-  filteredSatelliteTransits(): Array<SatelliteTransitItem> {
-    if (!this.occultationLocalVisibleOnly) return this.satelliteTransitData
-    return this.satelliteTransitData.filter((item: SatelliteTransitItem) => item.localVisible === true)
-  }
-
-  filteredOccultationForecasts(): Array<OccultationForecastItem> {
-    const filter = this.occultationForecastKindFilter
-    if (filter.length === 0 || filter === 'all') return this.occultationForecastData
-    return this.occultationForecastData.filter((item: OccultationForecastItem) => item.kind === filter)
-  }
-
   // 切换观测星体后清空受观测点影响的缓存结果，并确保天象计算目标不与观测星体自身冲突。
   invalidateForPlanetChange(nextPlanetEn: string, nextPlanetZh: string): void {
     this.observerPlanet = nextPlanetEn
@@ -660,20 +616,6 @@ export class AstroStore {
     this.eclipseMapLoading = false
     this.eclipseMapError = ''
     this.eclipseDetailJd = 0
-    this.satelliteTransitData = []
-    this.satelliteTransitLoading = false
-    this.satelliteTransitLoaded = false
-    this.satelliteTransitError = ''
-    this.satelliteTransitSelectedId = ''
-    this.occultationForecastKindFilter = 'all'
-    this.occultationExtraDetailOpen = false
-    this.occultationOptionsOpen = false
-    this.satelliteTransitLocalResult = undefined
-    this.satelliteTransitLocalError = ''
-    this.satelliteTransitLocalLoading = false
-    this.occultationForecastLocalResult = undefined
-    this.occultationForecastLocalError = ''
-    this.occultationForecastLocalLoading = false
     this.planetaryTransitData = []
     this.planetaryTransitError = ''
     this.planetaryTransitNote = ''

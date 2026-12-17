@@ -32,12 +32,20 @@ const api = new Function('astroEclipseIsEarth', 'astroEclipseSubtype', 'astroEcl
 
 const fixture = JSON.parse(read('scripts/fixtures/occultation-forecast-sample.json'));
 const nativeSource = read('src/StelOhosOccultationEngine.cpp');
+const coreSource = read('src/core/occultation/OccultationEngine.cpp');
+const coreHeader = read('src/core/occultation/OccultationEngine.hpp');
+const satelliteController = read('harmonyos/ets-source/capability/SatelliteTransitController.ets');
+const occultationController = read('harmonyos/ets-source/capability/OccultationPredictController.ets');
+const satelliteStoreSource = read('harmonyos/ets-source/state/SatelliteTransitStore.ets');
+const occultationStoreSource = read('harmonyos/ets-source/state/OccultationPredictStore.ets');
 const nativeHeader = read('src/StelOhosOccultationEngine.hpp');
 const catalog = read('src/StelOhosCommandCatalog.hpp');
 const ability = read('harmonyos/ets-source/qability/QAbility.ets');
 const host = read('harmonyos/ets-source/pages/MainWindowNativeNode.ets');
 const controller = read('harmonyos/ets-source/capability/AstroCalcController.ets');
 const feature = read('harmonyos/ets-source/panels/astro/features/AstroEclipseTransit.ets');
+const satelliteFeature = read('harmonyos/ets-source/panels/astro/features/AstroSatelliteTransits.ets');
+const occultationFeature = read('harmonyos/ets-source/panels/astro/features/AstroOccultationCalc.ets');
 const panel = read('harmonyos/ets-source/panels/astro/OccultationEventsPanel.ets');
 const preview = read('harmonyos/ets-source/panels/astro/OccultationMapPreview.ets');
 const modal = read('harmonyos/ets-source/panels/calendar/CalendarEclipsePetalModal.ets');
@@ -268,11 +276,16 @@ test('stage B/C native engine, CLI, store, controller, full-screen map and UI mo
     assert.ok(nativeSource.includes(fn), fn);
   }
   assert.ok(nativeSource.includes('gSatTEME'));
-  assert.ok(nativeSource.includes('ohos-occultation-forecast-v1'));
-  assert.ok(nativeSource.includes('QSaveFile'));
-  assert.ok(nativeSource.includes('supportsLocalRecompute'));
-  assert.ok(nativeSource.includes('mean-limb'));
-  assert.ok(nativeSource.includes('limitedData'));
+  assert.ok(nativeSource.includes('ohosSatelliteTransitEvents'));
+  assert.ok(coreSource.includes('kForecastSchema'));
+  assert.ok(coreSource.includes('QSaveFile'));
+  assert.ok(coreSource.includes('supportsLocalRecompute'));
+  assert.ok(coreSource.includes('mean-limb'));
+  assert.ok(coreSource.includes('limitedData'));
+  assert.ok(coreHeader.includes('struct SatelliteInput'));
+  assert.ok(!/plugins\//.test(coreSource) && !/plugins\//.test(coreHeader));
+  assert.ok(!coreSource.includes('STELLARIUM_OHOS_OFFLINE'));
+  assert.ok(!coreSource.includes('gSatTEME') && !coreSource.includes('SatelliteP'));
   for (const command of ['getSatelliteTransits', 'computeSatelliteTransitLocal', 'importOccultationData',
     'getOccultationForecasts', 'getOccultationDataStatus', 'computeOccultationForecastLocal', 'getOccultationBand',
     'selectOccultationEvent', 'setOccultationMapFilter', 'setOccultationMapLayer']) {
@@ -282,25 +295,26 @@ test('stage B/C native engine, CLI, store, controller, full-screen map and UI mo
   assert.match(ability, /computeSatelliteTransitLocal/);
   assert.match(ability, /computeOccultationForecastLocal/);
   assert.match(ability, /waitNativePending/);
-  assert.match(ability, /expected eclipse mode 0\.\.4/);
+  assert.match(ability, /expected eclipse mode 0\.\.2 \(3\/4 deprecated aliases\)/);
   assert.match(ability, /selectOccultationEvent/);
-  assert.match(controller, /loadSatelliteTransits\(\): void/);
-  assert.match(controller, /loadOccultationForecasts\(\): void/);
-  assert.match(controller, /importOccultationForecastContent\(content: string, fileName: string\)/);
-  assert.match(controller, /computeSatelliteLocalForSelected\(\): void/);
-  assert.match(controller, /computeForecastLocalForSelected\(\): void/);
-  assert.match(controller, /probeOccultationLocalAt\(lat: number, lon: number\): Promise<OccultationGenericProbe \| undefined>/);
-  assert.match(controller, /selectOccultationEvent\(eventId: string\): void/);
-  assert.match(controller, /toggleOccultationMapLayer\(layer: string\)/);
+    assert.match(satelliteController, /load\(\): void/);
+  assert.match(occultationController, /load\(\): void/);
+  assert.match(occultationController, /importContent\(content: string, fileName: string\)/);
+  assert.match(satelliteController, /computeLocalForSelected\(\): void/);
+  assert.match(occultationController, /computeLocalForSelected\(\): void/);
+  assert.match(satelliteController, /probeLocalAt\(latitude: number, longitude: number\): Promise<OccultationGenericProbe \| undefined>/);
+  assert.match(satelliteController, /selectEvent\(eventId: string\): void/);
+  assert.match(satelliteController, /toggleMapLayer\(layer: string\)/);
   assert.match(host, /pickOccultationForecastAndImport\(\): void/);
   assert.match(host, /pickDocumentToDir\('occultation-forecasts'/);
-  assert.match(host, /mapSource: mode >= 3 \? \(mode === 3 \? 'satellite-tle' : 'forecast-import'\)/);
+  assert.match(host, /mapSource: mode >= 3 \? \(mode === 3 \? 'satellite-tle'[\s\S]{0,160}'local-predict' : 'forecast-import'\)/);
   assert.match(host, /satelliteTransitCount: satelliteEvents\.length/);
   assert.match(host, /occultationForecastCount: forecastEvents\.length/);
-  assert.match(host, /this\.astroCalcCtl\(\)\.jumpToSatelliteTransit\(target, localOnly\)/);
-  assert.match(host, /this\.astroCalcCtl\(\)\.jumpToForecastEvent\(target, localOnly\)/);
-  assert.match(feature, /'卫星凌日', '掩星预报'/);
-  assert.match(feature, /OccultationEventsPanel\(\{/);
+  assert.match(host, /this\.satelliteTransitCtl\(\)\.jumpToItem\(target, localOnly\)/);
+  assert.match(host, /this\.occultationPredictCtl\(\)\.jumpToItem\(target, localOnly\)/);
+  assert.match(satelliteFeature, /OccultationEventsPanel\(\{/);
+  assert.match(occultationFeature, /OccultationEventsPanel\(\{/);
+  assert.doesNotMatch(feature, /OccultationEventsPanel/);
   assert.match(panel, /CalendarEclipsePetalModal\(\{/);
   assert.match(panel, /genericOverlay: this\.mapOverlay\(\)/);
   assert.match(panel, /onProbeGeneric: \(lat: number, lon: number\)/);
@@ -447,28 +461,32 @@ test('stage B/C list cards open detail pages and search options use a centered p
   assert.match(ability, /openOccultationOptions/);
   assert.match(ability, /closeOccultationOptions/);
   assert.match(ability, /nativeSat\['targets'\] = query\.targets/);
-  assert.match(controller, /openOccultationDetail\(eventId: string\): void/);
-  assert.match(controller, /closeOccultationDetail\(\): void/);
-  assert.match(controller, /openOccultationOptions\(\): void/);
-  assert.match(controller, /closeOccultationOptions\(\): void/);
-  assert.match(controller, /applySatelliteSearchOptions\(satellites: Array<string>/);
+  assert.match(occultationController, /openDetail\(eventId: string\): void/);
+  assert.match(occultationController, /closeDetail\(\): void/);
+  assert.match(occultationController, /openOptions\(\): void/);
+  assert.match(occultationController, /closeOptions\(\): void/);
+  assert.match(satelliteController, /applySearchOptions\(satellites: Array<string>/);
+  assert.match(satelliteController, /load\(\): void/);
+  assert.match(occultationController, /load\(\): void/);
   assert.match(host, /commandName === 'openOccultationDetail'/);
   assert.match(host, /commandName === 'closeOccultationOptions'/);
   assert.match(host, /openOccultationDetail: \(eventId: string\)/);
   assert.match(host, /occultationExtraDetailOpen/);
   assert.match(host, /occultationOptionsOpen/);
-  assert.match(host, /optionsOpen: this\.astroStore\.occultationOptionsOpen/);
+  assert.match(host, /optionsOpen: this\.occultationPredictStore\.optionsOpen/);
   assert.match(modal, /filter === 'planet'/);
   assert.match(panel, /detailTopBar\(/);
   assert.match(panel, /forecastHasBestPoint\(item\)/);
   assert.ok(ability.includes('kind\\|(all|lunar-occultation|asteroid-occultation)'));
-  assert.match(host, /setOccultationForecastKindFilter\(value\.slice\(5\)\)/);
+  assert.match(host, /this\.occultationPredictCtl\(\)\.setKindFilter\(value\.slice\(5\)\)/);
   const store = read('harmonyos/ets-source/state/AstroStore.ets');
-  assert.match(store, /satelliteTransitDays: number = 15/);
-  assert.match(store, /satelliteTransitRadiusKm: number = 50/);
-  assert.match(store, /satelliteTransitSelectedSats: Array<string> = \['48274', '25544'\]/);
-  assert.match(store, /satelliteTransitTargets: Array<string>/);
-  assert.match(store, /satelliteTransitMinAltitudeDeg: number/);
+  assert.match(satelliteStoreSource, /days: number = 15/);
+  assert.match(occultationStoreSource, /kindFilter: string = 'all'/);
+  assert.match(store, /eclipseMode: number = 0/);
+  assert.match(satelliteStoreSource, /radiusKm: number = 50/);
+  assert.match(satelliteStoreSource, /selectedSats: Array<string> = \['48274', '25544'\]/);
+  assert.match(satelliteStoreSource, /targets: Array<string>/);
+  assert.match(satelliteStoreSource, /minAltitudeDeg: number/);
 });
 
 
@@ -573,11 +591,11 @@ test('transit diagram model and UI reuse the flyby illustration for list icons a
   assert.match(preview, /rgba\(255, 105, 205, 0\.13\)/);
   assert.ok(satLegendCheck(api));
   // native precision refinements are present
-  assert.match(nativeSource, /temeToMeanOfDateMatrix/);
-  assert.match(nativeSource, /getNutationAngles/);
-  assert.match(nativeSource, /Mat4d::zrotation\(eqEq\)/);
-  assert.match(nativeSource, /geodesicDistanceKm/);
-  assert.match(nativeSource, /Vincenty inverse/);
+  assert.match(coreSource, /temeToMeanOfDateMatrix/);
+  assert.match(coreSource, /getNutationAngles/);
+  assert.match(coreSource, /Mat4d::zrotation\(eqEq\)/);
+  assert.match(coreSource, /geodesicDistanceKm/);
+  assert.match(coreSource, /Vincenty inverse/);
   // unified celestial sky-plane orientation (north up, east left) + north badge
   const eastMotion = diagramApi.occultationDiagramModel({
     kind: 'satellite-solar-transit', targetKind: 'sun', separationDeg: 0.1,
@@ -613,10 +631,9 @@ test('transit diagram model and UI reuse the flyby illustration for list icons a
   assert.match(panel, /skyTrackPositionAngleDeg \?\? -1/);
   assert.match(panel, /skyOffsetPositionAngleDeg \?\? -1/);
   assert.match(panel, /private forecastSkyTrackPa\(item: OccultationForecastItem\): number/);
-  const nativeHeaderCheck = read('src/StelOhosOccultationEngine.cpp');
-  assert.match(nativeHeaderCheck, /satelliteSkyDirection/);
-  assert.match(nativeHeaderCheck, /skyOffsetPositionAngleDeg/);
-  assert.match(nativeHeaderCheck, /skyTrackPositionAngleDeg/);
+  assert.match(coreSource, /satelliteSkyDirection/);
+  assert.match(coreSource, /skyOffsetPositionAngleDeg/);
+  assert.match(coreSource, /skyTrackPositionAngleDeg/);
   assert.match(read('harmonyos/ets-source/common/types/StellariumTypes.ets'), /skyTrackPositionAngleDeg\?: number/);
   // planetary transit list cards reuse the immersive transit-diagram style
   const featureSrc = read('harmonyos/ets-source/panels/astro/features/AstroEclipseTransit.ets');

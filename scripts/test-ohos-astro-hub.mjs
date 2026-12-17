@@ -20,11 +20,11 @@ const hubRuntime = new Function(
   '; return { ASTRO_HUB_SECTIONS, astroPageForTab, astroTabForPage, astroToolForPage, astroToolTitle };'
 )();
 
-test('hub data has three sections, ten tools, and reversible tab/page mapping', () => {
+test('hub data has three sections, twelve tools, and reversible tab/page mapping', () => {
   assert.equal(hubRuntime.ASTRO_HUB_SECTIONS.length, 3);
   const tools = hubRuntime.ASTRO_HUB_SECTIONS.flatMap(section => section.tools);
-  assert.equal(tools.length, 10);
-  assert.deepEqual(tools.map(tool => tool.tab), [5, 2, 4, 9, 0, 1, 6, 3, 7, 8]);
+  assert.equal(tools.length, 12);
+  assert.deepEqual(tools.map(tool => tool.tab), [5, 2, 4, 9, 0, 1, 6, 3, 7, 10, 11, 8]);
   for (const tool of tools) {
     assert.equal(hubRuntime.astroPageForTab(tool.tab), tool.page);
     assert.equal(hubRuntime.astroTabForPage(tool.page), tool.tab);
@@ -79,7 +79,7 @@ test('host opens the hub for normal entry and preserves deep-linked tool pages',
   assert.match(host, /if \(this\.activePanel === 'astro' && this\.astroStore\.astroPage !== 'hub'\) \{[\s\S]*openAstroHub\(\)/);
 });
 
-test('all ten tool pages are extracted into narrow-host components', () => {
+test('all twelve tool pages are extracted into narrow-host components', () => {
   const expected = {
     AstroPlanetPositions: 'AstroPlanetPositionsHost',
     AstroEphemeris: 'AstroEphemerisHost',
@@ -89,6 +89,8 @@ test('all ten tool pages are extracted into narrow-host components', () => {
     AstroTonight: 'AstroTonightHost',
     AstroPlanetCalc: 'AstroPlanetCalcHost',
     AstroEclipseTransit: 'AstroEclipseTransitHost',
+    AstroSatelliteTransits: 'AstroSatelliteTransitsHost',
+    AstroOccultationCalc: 'AstroOccultationCalcHost',
     AstroAlmanac: 'AstroAlmanacHost',
     AstroMoonPhases: 'AstroMoonPhasesHost'
   };
@@ -97,7 +99,11 @@ test('all ten tool pages are extracted into narrow-host components', () => {
     const source = featureSources.get(component + '.ets');
     assert.match(astroPanel, new RegExp(component + '\\(\\{'));
     assert.match(source, new RegExp('export interface ' + hostInterface + ' \\{'));
-    assert.match(source, /@ObjectLink store: AstroStore/);
+    assert.match(source, component === 'AstroSatelliteTransits' || component === 'AstroOccultationCalc'
+      ? /@ObjectLink satelliteStore: SatelliteTransitStore/ : /@ObjectLink store: AstroStore/);
+    if (component === 'AstroSatelliteTransits' || component === 'AstroOccultationCalc') {
+      assert.match(source, /@ObjectLink occultationStore: OccultationPredictStore/);
+    }
     assert.doesNotMatch(source, /AstroPanelHost/);
     assert.doesNotMatch(source, /@ohos\./);
   }

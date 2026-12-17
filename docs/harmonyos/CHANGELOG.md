@@ -48,6 +48,48 @@
 - **验证结果：** `test-ohos-stargazing-power.mjs` 9/9、`test-ohos-quick-panel-interaction.mjs` 4/4、`test-ohos-panel-builders.mjs` 3/3、`test-ohos-place-atmosphere.mjs` 14/14；`check-ohos-ui-contract.mjs`（40 面板 / 145 静态 id / 53 动态前缀 / 207 锚点 / 420 文件）、`check-ohos-command-catalog.mjs`（493 命令）、`check-ohos-i18n.mjs`、`check-ohos-privacy-artifact.mjs`（`skipped: []`）全部通过；完整 C++ `stellarium` 交叉编译与 `hvigorw assembleHap` 均 `BUILD SUCCESSFUL`，`build-profile.json5` 保持 `release` 签名。MatePad Mini（`192.168.31.234:42713`）真机实测通过：`[viirs] bortle_global ready 2880x1440 in 868ms`、西航港街道实测 `VIIRS 实测 B8.6`、一键匹配 `Bortle 9 + realisticStarVisibility=true` 生效、点击「打开今夜星 ↗」正常弹出系统授权并拉起 `com.skyinstrument.nightwindow`、开启陀螺仪日志确认 `intervalNs=33333333` 且 `gravity=false magnetic=false`，全程零崩溃。
 > **参考截图说明（2026-12-16 凌日功能）**：本轮对照使用天文通（2026-12-16 21:32 凌日预测列表、21:33 凌日大地图）与 transit-finder.com（2026-12-16 22:07 凌日列表）的界面截图，仅作本地验证参考，未随仓库提交；其关键内容（三条太阳事件时刻/距离/角距、带形与示意图样式、当前位置可见 vs 近旁经过）已在本文件、`docs/harmonyos/CLI.md` 与 `docs/harmonyos/specs/OCCULTATION-TRANSIT-BAND-SYSTEM.md` 中以文字记录。
 
+## [2026-12-17] 天文计算：掩星与凌日核心规范整合（v3）
+
+- **修改文件：** `docs/harmonyos/specs/OCCULTATION-TRANSIT-BAND-SYSTEM.md`、`docs/harmonyos/CHANGELOG.md`；合并并移除独立计划文件 `docs/harmonyos/specs/LOCAL-OCCULTATION-PREDICTION.md`、`docs/harmonyos/research/ASTRO-OCCULTATION-HUB-SPLIT-PLAN.md`。
+- **修改内容：**
+  1. 以 `OCCULTATION-TRANSIT-BAND-SYSTEM.md` 为唯一核心规范重写/整理为 v3（2026-12-17）：更新标题与状态；重写结论摘要，整合三项最新决定——Hub 拆成 tab 7 日月食/行星凌日、tab 10 空间站凌掩天体、tab 11 掩星计算；本机月掩星（随包星表条带索引 + ELP82 + 站点视差，平均月缘，V1 总计/V2 掠掩月缘地形）与小行星掩星（精选数据包 + 受摄传播 + 全天星索引 + 三维带形/站点条件，无 σ 不伪造 Rank/概率）预报为主、外部导入降级为筛选弹窗内可选对照；核心引擎放 `src/core/occultation/` 跨平台内核模块（中性命名、解耦 Satellites 插件内部、兼容旧 schema），不做单个/两个 Stellarium 插件（仅必要时可加无头 `Occultation` 薄外壳）。
+  2. 重写 §1–§7：参考产品补充 Occult 4/IOTA 工作流采纳表；现状基线与目标状态表；三类事件归属与 `satellite-planet-transit` 分类；Hub/组件/store/controller/宿主边界与 CLI 兼容映射（tab 0–11、`setAstroEclipseMode 3/4` 兼容别名）；本机掩星计算流程、筛选字段、数据索引/小行星数据包/许可、精度与性能预算；统一事件模型与新增本机预测类型/存储/缓存。
+  3. 保留并校订 §8–§12（后台刷新、订阅提醒、地理围栏、日程/卡片、全屏地图），更新入口路径为三个 Hub 索引项、地图当前搜索半径圈实现与图例/覆盖物计数、卡片深链路由；重写 §13–§19 与附录：原子跳转/星图预览、CLI 命令分类与计划命令、权限/隐私/合规、验证验收（含跨平台内核验证）、按切片 0–7 的实施计划与已落地状态、风险与待决事项、参考资料、事件 JSON 示例（卫星/月掩/小行星）与检查清单。
+  4. 去除历史遗留：删除已废弃的“首版导入预报为主/首版落现有食凌页/阶段 A–E 旧排期/IOAA 澄清/2026-10-25 截图引用/长段 2026-12-16 实现流水”等过期内容；实现历史仅保留状态摘要并指向本 CHANGELOG。
+  5. 按用户要求拆分原切片 5：§17.7 改为「切片 5：清理与回归」、§17.8 新增「切片 6：事件通知与系统触达（原 D/E 步骤）」、§17.9 新增「切片 7：上游化」；同步更新状态表、平台/网络引用、风险缓解与待决事项中的切片引用。
+  6. 执行切片 1–2（Hub 拆分与边界整理）：天文计算 Hub 扩为 3 分区 12 工具，新增 tab 10「空间站凌掩天体」与 tab 11「掩星计算」；tab 7 仅保留日食/月食/行星凌日（非地球三模式），旧 `setAstroEclipseMode 3/4` 保留为 tab 10/11 的 CLI 兼容别名；`AstroStore` 拆出 `SatelliteTransitStore`/`OccultationPredictStore`，动作拆到 `SatelliteTransitController`/`OccultationPredictController`（`AstroCalcController` 经 hooks 委托）；`OccultationEventsPanel` 由 `AstroSatelliteTransits`/`AstroOccultationCalc` 以窄接口复用；`src/core/occultation/OccultationEngine.*` 成为中性核心，OHOS 适配层 `StelOhosOccultationEngine.*` 通过 TEME/SatelliteResolver 回调注入插件数据，schema 中性为 `occultation-forecast-v1` 并兼容旧 `ohos-occultation-forecast-v1`。
+  7. 执行切片 3 月掩星本机预报：新增 `scripts/build-occultation-star-index.py` 离线生成 `data/ohos/occultation/lunar-stars-v1.bin/.json`（黄纬 ±7.5°、|mag|≤12，244,494 颗，24 字节记录）与 `sky-stars-v1.bin/.json`（932,359 颗，供小行星用），`StellariumResourceBootstrap` 按 revision 标记分发到 filesDir；核心新增 `predictLocalOccultations`/`getLocalOccultationPredictions`/`getOccultationPredictorDataStatus`（ELP2000-82B 月历表、快路径月球历表构建、站心几何、RA/锥预筛、300s 粗步 + 二分 D/R 根、3″ 近掠、平均月缘、月相/PA/CA/高度/太阳高度、可见半球点、取消/分片进度/缓存）；`OccultationPredictController` 持有请求序号、取消、按站点缓存失效与类型缓存；tab 11 主界面改为类型切换/「计算预报·取消」+进度/筛选弹窗/参数摘要/数据版本行，外部预报导入降级到筛选弹窗「外部预报（可选）」；新增 CLI `setOccultationPredictKind`/`setOccultationPredictOptions` 与 `getAstroPanelState` 本机预报字段；新增 `scripts/test-ohos-local-occultation-predict.mjs`。
+  8. 执行切片 4 小行星掩星本机预报：新增离线 `scripts/build-occultation-asteroid-pack.py` 与 `data/ohos/occultation/asteroid-pack-v1.json/.meta.json`（344 颗；34 颗直径来自随包 radius，310 颗按 H/albedo 估计并标记 `diameterKnown:false`；1–4 号合并 `asteroid_elements.json` 多历元快照；无 σ 不生成概率/Rank）；核心新增小行星预报器（太阳 + 八大行星 RK4 受摄积分、0.5 天 Hermite 状态插值、过旧历元 Kepler 降级、J2000 全天星网格分桶 + 视差/带宽管状预筛、站心/光行时/周年光行差、D/R 根求解、WGS84 椭球阴影带中心线/南北界、星等下降/最长时长/置信度/历元年龄）；UI 增加小行星筛选字段（距带/最短时长/最小直径/最小星等下降/编号名称）、带内/带外状态徽章与详情字段；CLI `predictLocalOccultations kind:"asteroid-occultation"` 与状态命令返回 `asteroid/asteroidPack`。
+  9. 执行切片 5 清理与回归：移除旧 `eclipseMode 3/4` 内部状态分支与旧 forecast 主入口（保留可选对照与 CLI 别名）；复核 controller/store/derive 边界；更新 `ui-contract-baseline.json`、`CLI.md`、规范状态表与本 CHANGELOG；相关测试（occultation/eclipse/astro/hub/CLI/本机预测/UI contract/命令目录/i18n）与完整构建回归。真机由于测试机锁屏无法在本轮完成双类型走查，需求已完成最终 HAP 安装供次日测试；受测设备锁屏导致的未走查项在次日补充验证。
+- **修改原因：** 用户要求将上述计划文件重新梳理整合，以 `OCCULTATION-TRANSIT-BAND-SYSTEM.md` 为核心，更新至最新状态并去除历史遗留内容。
+- **验证结果：** 仅文档整合，无代码改动；已检查无对已合并独立计划文件的残留引用（CHANGELOG 历史记录除外），标题结构/章节编号完整。
+- **备注：** 未提交；设计与计划文档留在工作区待评审。
+
+## [2026-12-17] 天文计算：食凌现象拆分为三个 Hub 索引项与插件边界计划
+
+- **修改文件：** `docs/harmonyos/research/ASTRO-OCCULTATION-HUB-SPLIT-PLAN.md`（新）、`docs/harmonyos/specs/LOCAL-OCCULTATION-PREDICTION.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 新增 `ASTRO-OCCULTATION-HUB-SPLIT-PLAN.md`：将现「食凌现象」页拆为原 Stellarium 风格索引项（tab 7 `eclipseTransit`：日月食 + 行星凌日/非地球模式）、新增「空间站凌掩天体」（tab 10 `satelliteTransits`，原 mode 3 卫星走廊）、新增「掩星计算」（tab 11 `occultationCalc`，按 `LOCAL-OCCULTATION-PREDICTION.md` 端侧本机预报，原 fake 导入降级为筛选弹窗内可选对照）；
+  2. 插件边界评估：对比「两个独立插件 / 一个共享插件 / 不新增 Stellarium 插件」，推荐方案 C——共享原生掩星领域模块与共享 UI/derive，Hub 两个独立工具页，不把凌掩引擎塞进 `Satellites` 插件；若必须在插件中心出现则只建一个共享无头插件 `Occultation`，并列出对应 CMake/StelPluginInterface/labels 路由/测试清单；
+  3. 代码边界与兼容计划：`AstroEclipseTransit` 收缩、抽出 `AstroSatelliteTransits`/`AstroOccultationCalc`、`AstroCalcHub`/`AstroPanel` 路由、CLI `setAstroTab 0..11` 与旧 `setAstroEclipseMode 3/4` 重定向别名、`AstroStore`/`AstroCalcController` 拆分与 `MainWindowNativeNode` 行数约束、保留 UI `.id()` anchors 与测试/文档清单；
+  4. 分切片实施计划（确认 → Hub/页面拆分行为不变 → 状态/控制器/原生边界整理 → 月掩星本机预报 → 小行星掩星本机预报 → 收尾回归）与验收/风险/待确认项；
+  5. `LOCAL-OCCULTATION-PREDICTION.md` 增加本计划链接与入口映射（tab 11 / `occultationCalc`）。
+- **修改原因：** 用户计划将食凌现象拆开，保留原有 Stellarium 日月食 Hub 索引项，新增空间站凌掩天体与仿 Occult 的掩星计算 Hub 索引项，并询问两个版块应各自独立插件还是共用一个插件，要求进一步制定计划。
+- **验证结果：** 仅文档规划，无代码变更；待用户确认 §6 决策后按切片实施。
+- **备注：** 未提交；设计/计划文档留在工作区待评审。
+
+## [2026-12-16] 天文计算：掩星预报本机计算设计草案（月掩星 / 小行星掩星）
+
+- **修改文件：** `docs/harmonyos/specs/LOCAL-OCCULTATION-PREDICTION.md`（新）、`docs/harmonyos/specs/OCCULTATION-TRANSIT-BAND-SYSTEM.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. 新增设计文档 `LOCAL-OCCULTATION-PREDICTION.md`：参考本地《掩星软件OCCULT使用指南》（Occult 4 / IOTA 工作流），重新设计「食凌现象 → 掩星预报」的月掩星与小行星掩星为主路径“软件自行计算”：类型切换（月掩星/小行星掩星）、计算按钮与进度/取消、筛选弹窗（时间范围/星等/高度/太阳高度/距带/时长/直径/星等下降）、沉浸式示意图卡片、详情页与地图、外部预报降级到筛选弹窗内可选入口；
+  2. 数据与算法：月掩星 V1 基于随包 `stars/hip_gaia3` 星表构建黄道带索引（±7.5°、约 300k 颗、约 4–5 MB）+ ELP2000-82B 月球历表 + 站点视差求 D/R/月相/PA/高度，平均月缘并标注限制；小行星 V1 用精选数据包（约 200～500 颗大/亮主带与亮 NEA 的状态向量/根数、直径、可选不确定度）+ 端侧受摄数值积分 + 全天星索引 + 三维圆柱-椭球带形与站点接触，无可靠 σ 时不伪造 Rank/概率；保留外部 IOTA/ILOC/LuckyStar JSON 导入作可选对照；数据更新/镜像须遵守 NETWORK-INVENTORY 与许可核对；
+  3. 架构与阶段：新增原生 `StelOhosOccultationPredictor`、长任务协议、CLI 命令草案、存储/控制器/UI 边界与验收基准；分阶段为阶段 1 月掩星本机预报 → 阶段 2 小行星掩星本机预报 → 阶段 3 Gaia 子集/月缘地形/多站点/观测工作流；列出 5 项待确认决策。
+  4. 更新总设计 `OCCULTATION-TRANSIT-BAND-SYSTEM.md` 的摘要要点、事件类型表、§5.3.3/§5.4.4 首版策略、§7.2 数据形态与实施进展，指向新设计文档。
+- **修改原因：** 用户指出当前「掩星预报」实际是导入 JSON 预报再重算，功能怪异、不符合掩星软件应自行计算预报的预期；要求参考《掩星软件OCCULT使用指南》（IOTA Occult 4）进一步设计该功能。
+- **验证结果：** 仅文档设计，无代码变更；设计参考内容以本地 HTML 文档文本为准（未随仓库提交的截图/参考文件不做修改）。
+- **备注：** 未提交；设计文档待用户评审确认后再实施。已确认当前代码提交为 `642a5d005b`。
+
 ## [2026-12-16] 天文计算：行星凌日列表卡改为沉浸式飞掠示意图
 
 - **修改文件：** `src/StelMainView.cpp`、`harmonyos/ets-source/common/types/StellariumTypes.ets`、`harmonyos/ets-source/common/derive/occultationDiagram.ets`、`harmonyos/ets-source/panels/astro/features/AstroEclipseTransit.ets`、`scripts/test-ohos-occultation-bands.mjs`、`docs/harmonyos/CLI.md`、`docs/harmonyos/specs/OCCULTATION-TRANSIT-BAND-SYSTEM.md`、`docs/harmonyos/CHANGELOG.md`。

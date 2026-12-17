@@ -5,7 +5,7 @@
 
 class StelCore;
 
-// Stage B/C occultation helpers for the OHOS bridge:
+// OHOS bridge adapters for the cross-platform occultation core:
 // - Satellite solar/lunar transit corridor scan and local contact recomputation
 //   (reuses the Satellites plugin SGP4/TEME propagator; never mutates StelCore time).
 // - Normalized local occultation forecast JSON import/store/query.
@@ -17,3 +17,6 @@ QJsonObject ohosGetOccultationForecasts(const QString& arg);
 QJsonObject ohosGetOccultationDataStatus(StelCore* core, const QString& arg);
 QJsonObject ohosComputeOccultationForecastLocal(StelCore* core, const QString& arg);
 QJsonObject ohosGetOccultationBand(StelCore* core, const QString& arg);
+QJsonObject ohosPredictLocalOccultations(StelCore* core, const QString& arg);
+QJsonObject ohosGetLocalOccultationPredictions(const QString& arg);
+QJsonObject ohosGetPredictorDataStatus();

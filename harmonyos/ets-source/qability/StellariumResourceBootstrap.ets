@@ -14,7 +14,21 @@ const SKYCULTURE_ART_COMPAT_MARKER = 'data/ohos/skyculture_art_rgba_v1.txt';
 const SKYCULTURE_EDITORIAL_MARKER = 'data/ohos/.skyculture_editorial_20260908_v4';
 const DEEP_STAR_CATALOG = 'stars/hip_gaia3/stars_4_1v0_6.cat';
 const DEEP_STAR_CATALOG_BYTES = 55759776;
-const RAW_NEBULAE_ROOT = `${RAW_ROOT}/nebulae/default`;
+const RAW_NEBULAE_ROOT = `${RAW_ROOT}/nebulae/default`
+const OCCULTATION_DATA_MARKER = 'data/ohos/.occultation_data_20261217_v1';
+const OCCULTATION_DATA_FILES: Array<string> = [
+  'data/ohos/occultation/lunar-stars-v1.bin',
+  'data/ohos/occultation/lunar-stars-v1.json',
+  'data/ohos/occultation/sky-stars-v1.bin',
+  'data/ohos/occultation/sky-stars-v1.json',
+  'data/ohos/occultation/asteroid-pack-v1.json',
+  'data/ohos/occultation/asteroid-pack-v1.meta.json'
+];
+const ASTEROID_PACK_MARKER = 'data/ohos/.occultation_asteroid_pack_20261217_v1';
+const ASTEROID_PACK_FILES: Array<string> = [
+  'data/ohos/occultation/asteroid-pack-v1.json',
+  'data/ohos/occultation/asteroid-pack-v1.meta.json'
+];;
 // The old completion marker was created before the optional image collection
 // became upgradeable. Use a new marker and verify the two prominent images so
 // an existing filesDir cannot permanently hide an incomplete collection.
@@ -356,6 +370,36 @@ async function refreshSpectralAllskyAssets(
   }
   hilog.info(LOG_DOMAIN, LOG_TAG,
     `[startup] refreshed ${copied}/${SPECTRAL_4K_FILES.length} seamless 4K spectral panoramas in ${Date.now() - startedAt} ms`);
+}
+
+async function refreshOccultationDataPackages(appContext: common.ApplicationContext, installRoot: string): Promise<void> {
+  const markerPath = `${installRoot}/${OCCULTATION_DATA_MARKER}`;
+  const allPresent = OCCULTATION_DATA_FILES.every((path: string) => fileSize(`${installRoot}/${path}`) > 0);
+  if (exists(markerPath) && allPresent) {
+    return;
+  }
+  const startedAt = Date.now();
+  for (const path of OCCULTATION_DATA_FILES) {
+    await writeRawFileAsync(appContext, `${RAW_ROOT}/${path}`, `${installRoot}/${path}`);
+  }
+  writeMarker(markerPath);
+  hilog.info(LOG_DOMAIN, LOG_TAG,
+    `[startup] occultation star indexes refreshed in ${Date.now() - startedAt} ms`);
+}
+
+async function refreshAsteroidPack(appContext: common.ApplicationContext, installRoot: string): Promise<void> {
+  const markerPath = `${installRoot}/${ASTEROID_PACK_MARKER}`;
+  const allPresent = ASTEROID_PACK_FILES.every((path: string) => fileSize(`${installRoot}/${path}`) > 0);
+  if (exists(markerPath) && allPresent) {
+    return;
+  }
+  const startedAt = Date.now();
+  for (const path of ASTEROID_PACK_FILES) {
+    await writeRawFileAsync(appContext, `${RAW_ROOT}/${path}`, `${installRoot}/${path}`);
+  }
+  writeMarker(markerPath);
+  hilog.info(LOG_DOMAIN, LOG_TAG,
+    `[startup] asteroid occultation pack refreshed in ${Date.now() - startedAt} ms`);
 }
 
 async function refreshObjectTypeTranslations(appContext: common.ApplicationContext, installRoot: string): Promise<void> {
@@ -1121,6 +1165,8 @@ export async function prepareStellariumResources(appContext: common.ApplicationC
   await refreshSkyCultureEditorialResources(appContext, installRoot);
   await refreshConstellationModels(appContext, installRoot);
   await refreshObjectTypeTranslations(appContext, installRoot);
+  await refreshOccultationDataPackages(appContext, installRoot);
+  await refreshAsteroidPack(appContext, installRoot);
 
   // HAP updates preserve filesDir. Refresh startup-critical indexes & core textures
   // once per revision marker instead of rewriting ~8MB on every cold launch.

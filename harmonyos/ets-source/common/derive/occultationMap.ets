@@ -255,6 +255,37 @@ export function occultationDayNightTerminator(jd: number): Array<OccultationGeoP
   return points
 }
 
+// Approximate the lunar visible hemisphere on the equirectangular map as a
+// circle of angular radius 90 deg around the sub-lunar point. Points are kept
+// inside +/-89.5 deg latitude so the polygon stays closed on screen.
+export function occultationVisibleHemisphere(subLunarLatDeg: number, subLunarLonDeg: number,
+  radiusDeg: number = 89.5, segments: number = 72): Array<OccultationGeoPoint> {
+  const deg2rad = Math.PI / 180
+  const lat1 = subLunarLatDeg * deg2rad
+  const lon1 = subLunarLonDeg * deg2rad
+  const angDist = Math.max(0.1, Math.min(179.0, radiusDeg)) * deg2rad
+  const sinLat1 = Math.sin(lat1)
+  const cosLat1 = Math.cos(lat1)
+  const sinD = Math.sin(angDist)
+  const cosD = Math.cos(angDist)
+  const pts: Array<OccultationGeoPoint> = []
+  for (let i = 0; i < segments; i++) {
+    const brng = (i / segments) * Math.PI * 2
+    const lat2 = Math.asin(Math.max(-1, Math.min(1,
+      sinLat1 * cosD + cosLat1 * sinD * Math.cos(brng))))
+    const lon2 = lon1 + Math.atan2(Math.sin(brng) * sinD * cosLat1,
+      cosD - sinLat1 * Math.sin(lat2))
+    let lonDeg = lon2 / deg2rad
+    while (lonDeg > 180) lonDeg -= 360
+    while (lonDeg < -180) lonDeg += 360
+    pts.push({
+      latitude: Math.max(-89.5, Math.min(89.5, lat2 / deg2rad)),
+      longitude: lonDeg
+    })
+  }
+  return pts
+}
+
 export function occultationMapOverlay(events: Array<OccultationEvent>, selectedId: string,
   filter: string, flags: OccultationMapLayerFlags, language: string = 'zh',
   observerRadiusKm: number = 0): OccultationMapOverlay {
@@ -418,6 +449,21 @@ export function occultationMapOverlay(events: Array<OccultationEvent>, selectedI
     }
   }
 
+  if (flags.dayNight && selected !== undefined && selected.kind === 'lunar-occultation' &&
+    selected.subLunarLatDeg !== undefined && selected.subLunarLonDeg !== undefined &&
+    Number.isFinite(selected.subLunarLatDeg) && Number.isFinite(selected.subLunarLonDeg)) {
+    const hemisphere = occultationVisibleHemisphere(selected.subLunarLatDeg, selected.subLunarLonDeg)
+    if (hemisphere.length >= 3) {
+      polygons.push({
+        id: 'visible-hemisphere-' + selected.id,
+        points: hemisphere,
+        fillColor: '#146D8CFF',
+        strokeColor: '#6689B8FF',
+        strokeWidth: 1,
+        layer: 'dayNight'
+      })
+    }
+  }
   if (flags.dayNight && selected !== undefined &&
     (selected.kind === 'satellite-lunar-transit' || selected.kind === 'lunar-occultation' ||
       selected.kind === 'lunar-eclipse')) {

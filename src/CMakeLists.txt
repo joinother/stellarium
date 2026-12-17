@@ -48,6 +48,8 @@ SET(stellarium_lib_SRCS
      core/StelSkyImageTile.cpp
      core/SolarEclipseComputer.hpp
      core/SolarEclipseComputer.cpp
+     core/occultation/OccultationEngine.hpp
+     core/occultation/OccultationEngine.cpp
      core/SphericMirrorCalculator.cpp
      core/SphericMirrorCalculator.hpp
      core/StelApp.cpp

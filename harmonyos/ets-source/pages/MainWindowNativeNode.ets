@@ -178,6 +178,8 @@ import { ViewCoordinateController, ViewCoordinateHostHooks } from '../capability
 import { SatelliteController, SatelliteHostHooks, SatelliteUrlSafetyOutcome } from '../capability/SatelliteController'
 import { checkExternalUrlSafety, urlThreatMessage, UrlSafetyCheckResult } from '../capability/UrlSafetyGuard'
 import { AstroCalcController, AstroCalcHostHooks } from '../capability/AstroCalcController'
+import { SatelliteTransitController, SatelliteTransitContext, SatelliteTransitHostHooks } from '../capability/SatelliteTransitController'
+import { OccultationPredictController, OccultationPredictContext, OccultationPredictHostHooks } from '../capability/OccultationPredictController'
 import { OccultationEventService } from '../capability/OccultationEventService'
 import { OccultationEvent, occultationEventFromEclipse, occultationJdFromId } from '../common/derive/occultationEvents'
 import { ObservingPlannerController } from '../capability/ObservingPlannerController'
@@ -233,6 +235,8 @@ import { NotificationStore } from '../state/NotificationStore'
 import { SurveyStore } from '../state/SurveyStore'
 import { KeyboardShortcutStore } from '../state/KeyboardShortcutStore'
 import { AstroStore } from '../state/AstroStore'
+import { SatelliteTransitStore } from '../state/SatelliteTransitStore'
+import { OccultationPredictStore } from '../state/OccultationPredictStore'
 import { LocationStore } from '../state/LocationStore'
 import { CityChipsRow } from '../panels/location/CityChipsRow'
 import { LocationPickerPanel } from '../panels/location/LocationPickerPanel'
@@ -564,6 +568,8 @@ export struct WindowNativeNode {
   @State private keyboardShortcutStore: KeyboardShortcutStore = new KeyboardShortcutStore()
   @State private wutStore: WutStore = new WutStore()
   @State private astroStore: AstroStore = new AstroStore()
+  @State private satelliteTransitStore: SatelliteTransitStore = new SatelliteTransitStore()
+  @State private occultationPredictStore: OccultationPredictStore = new OccultationPredictStore()
   private occultationEventService: OccultationEventService = new OccultationEventService()
   @State private objectMediaStore: ObjectMediaStore = new ObjectMediaStore()
   @State private tools: ToolsStore = new ToolsStore()
@@ -664,6 +670,8 @@ export struct WindowNativeNode {
   // 天文计算行为控制器（惰性构造；状态在 astro/ephemeris/wut store，picker/animateTo/Scroller
   // 与保留项 publishAstroPanelState/applySelectedObject 经 hooks 注入）。
   private astroCalcControllerImpl: AstroCalcController | null = null
+  private satelliteTransitControllerImpl: SatelliteTransitController | null = null
+  private occultationPredictControllerImpl: OccultationPredictController | null = null
   private observingPlannerControllerImpl: ObservingPlannerController | null = null
   private observationReplayControllerImpl: ObservationReplayController | null = null
   // 插件功能行为控制器（惰性构造；状态在 PluginStore，跨域路由经 hooks 注入）。
@@ -1770,12 +1778,62 @@ export struct WindowNativeNode {
         }
         return
       }
+      if (commandName === 'setOccultationPredictKind') {
+        const value = String(event['payload'] ?? '').trim().toLowerCase()
+        if (value === 'lunar' || value === 'asteroid') {
+          this.occultationPredictCtl().setPredictKind(value)
+          this.publishAstroPanelState()
+        }
+        return
+      }
+      if (commandName === 'setOccultationPredictOptions') {
+        const raw = String(event['payload'] ?? '').trim()
+        const fields = raw.split(';')
+        let days = this.occultationPredictStore.predictDays
+        let mag = this.occultationPredictStore.predictMagLimit
+        let minAlt = this.occultationPredictStore.predictMinAltitudeDeg
+        let maxSunAlt = this.occultationPredictStore.predictMaxSunAltitudeDeg
+        let maxDistanceKm = this.occultationPredictStore.predictMaxDistanceKm
+        let minDurationSec = this.occultationPredictStore.predictMinDurationSec
+        let minDiameterKm = this.occultationPredictStore.predictMinDiameterKm
+        let minDropMag = this.occultationPredictStore.predictMinDropMag
+        let localVisible = this.occultationPredictStore.localVisibleOnly
+        let objectQuery = this.occultationPredictStore.predictObjectQuery
+        for (let i = 0; i < fields.length; i++) {
+          const kv = fields[i].split('=')
+          if (kv.length !== 2) continue
+          const key = kv[0].trim()
+          if (key === 'query' || key === 'objectQuery') { objectQuery = kv[1].trim(); continue }
+          const value = Number(kv[1].trim())
+          if (key === 'days' && Number.isFinite(value)) days = value
+          else if ((key === 'mag' || key === 'magLimit') && Number.isFinite(value)) mag = value
+          else if (key === 'minAlt' && Number.isFinite(value)) minAlt = value
+          else if (key === 'maxSunAlt' && Number.isFinite(value)) maxSunAlt = value
+          else if (key === 'maxDistanceKm' && Number.isFinite(value)) maxDistanceKm = value
+          else if (key === 'minDurationSec' && Number.isFinite(value)) minDurationSec = value
+          else if (key === 'minDiameterKm' && Number.isFinite(value)) minDiameterKm = value
+          else if (key === 'minDropMag' && Number.isFinite(value)) minDropMag = value
+          else if (key === 'localVisible' && Number.isFinite(value)) localVisible = value > 0
+        }
+        this.occultationPredictCtl().setLocalVisibleOnly(localVisible)
+        this.occultationPredictCtl().applyPredictOptions(days, mag, minAlt, maxSunAlt, maxDistanceKm,
+          minDurationSec, minDiameterKm, minDropMag, objectQuery)
+        this.publishAstroPanelState()
+        return
+      }
       if (commandName === 'setOccultationFilter') {
         const value = String(event['payload'] ?? '').trim().toLowerCase()
+        const satelliteTool = this.astroStore.astroPage === 'satelliteTransits' ||
+          (this.astroStore.astroPage !== 'occultationCalc' && this.astroStore.astroPage !== 'eclipseTransit' && this.astroStore.astroTab === 10)
+        const occultationTool = this.astroStore.astroPage === 'occultationCalc' ||
+          (this.astroStore.astroPage !== 'satelliteTransits' && this.astroStore.astroPage !== 'eclipseTransit' && this.astroStore.astroTab === 11)
         if (value.indexOf('kind|') === 0) {
-          this.astroCalcCtl().setOccultationForecastKindFilter(value.slice(5))
+          this.occultationPredictCtl().setKindFilter(value.slice(5))
         } else {
-          this.astroCalcCtl().setOccultationLocalVisibleOnly(value === 'localvisible' || value === 'local-visible')
+          const enabled = value === 'localvisible' || value === 'local-visible'
+          if (satelliteTool) this.satelliteTransitCtl().setLocalVisibleOnly(enabled)
+          else if (occultationTool) this.occultationPredictCtl().setLocalVisibleOnly(enabled)
+          else this.astroCalcCtl().setOccultationLocalVisibleOnly(enabled)
         }
         return
       }
@@ -1890,69 +1948,109 @@ export struct WindowNativeNode {
       if (commandName === 'setAstroEclipseMode') {
         const mode = Number(event['payload'])
         if (!Number.isInteger(mode) || mode < 0 || mode > 4) return
-        this.openAstroTool(7)
-        this.astroCalcCtl().selectEclipseMode(mode)
+        if (mode === 3) {
+          // 兼容别名：原卫星凌日模式 → 空间站凌掩天体（tab 10）
+          this.openAstroTool(10)
+          this.satelliteTransitCtl().load()
+        } else if (mode === 4) {
+          // 兼容别名：原掩星预报模式 → 掩星计算（tab 11，本机预报 + 可选外部对照）
+          this.openAstroTool(11)
+          this.occultationPredictCtl().load()
+        } else {
+          this.openAstroTool(7)
+          this.astroCalcCtl().selectEclipseMode(mode)
+        }
         this.publishAstroPanelState()
         return
       }
       if (commandName === 'selectOccultationEvent') {
         const value = String(event['payload'] ?? '').trim()
-        if (value === 'next') this.astroCalcCtl().cycleOccultationEvent(1)
-        else if (value === 'prev') this.astroCalcCtl().cycleOccultationEvent(-1)
-        else if (value === 'first') {
-          if (this.astroStore.eclipseMode === 3) {
-            const list = this.astroStore.filteredSatelliteTransits()
-            if (list.length > 0) this.astroCalcCtl().selectOccultationEvent(list[0].id ?? '')
-          } else if (this.astroStore.eclipseMode === 4) {
-            const list = this.astroStore.filteredOccultationForecasts()
-            if (list.length > 0) this.astroCalcCtl().selectOccultationEvent(list[0].id ?? '')
+        const satelliteTool = this.astroStore.astroPage === 'satelliteTransits' ||
+          (this.astroStore.astroPage !== 'occultationCalc' && this.astroStore.astroPage !== 'eclipseTransit' && this.astroStore.astroTab === 10)
+        const occultationTool = this.astroStore.astroPage === 'occultationCalc' ||
+          (this.astroStore.astroPage !== 'satelliteTransits' && this.astroStore.astroPage !== 'eclipseTransit' && this.astroStore.astroTab === 11)
+        if (!satelliteTool && !occultationTool) return
+        if (value === 'next') {
+          if (satelliteTool) this.satelliteTransitCtl().cycleEvent(1)
+          else this.occultationPredictCtl().cycleEvent(1)
+        } else if (value === 'prev') {
+          if (satelliteTool) this.satelliteTransitCtl().cycleEvent(-1)
+          else this.occultationPredictCtl().cycleEvent(-1)
+        } else if (value === 'first') {
+          if (satelliteTool) {
+            const list = this.satelliteTransitStore.filtered()
+            if (list.length > 0) this.satelliteTransitCtl().selectEvent(list[0].id ?? '')
+          } else {
+            const list = this.occultationPredictStore.filtered()
+            if (list.length > 0) this.occultationPredictCtl().selectEvent(list[0].id ?? '')
           }
-        } else if (value.length > 0) this.astroCalcCtl().selectOccultationEvent(value)
+        } else if (value.length > 0) {
+          if (satelliteTool) this.satelliteTransitCtl().selectEvent(value)
+          else this.occultationPredictCtl().selectEvent(value)
+        }
         return
       }
       if (commandName === 'openOccultationDetail') {
         const value = String(event['payload'] ?? '').trim()
+        const satelliteTool = this.astroStore.astroPage === 'satelliteTransits' ||
+          (this.astroStore.astroPage !== 'occultationCalc' && this.astroStore.astroPage !== 'eclipseTransit' && this.astroStore.astroTab === 10)
+        const occultationTool = this.astroStore.astroPage === 'occultationCalc' ||
+          (this.astroStore.astroPage !== 'satelliteTransits' && this.astroStore.astroPage !== 'eclipseTransit' && this.astroStore.astroTab === 11)
+        if (!satelliteTool && !occultationTool) return
         if (value === 'next') {
-          this.astroCalcCtl().cycleOccultationEvent(1)
-          this.astroCalcCtl().openOccultationDetail('')
+          if (satelliteTool) this.satelliteTransitCtl().cycleEvent(1)
+          else this.occultationPredictCtl().cycleEvent(1)
+          if (satelliteTool) this.satelliteTransitCtl().openDetail('')
+          else this.occultationPredictCtl().openDetail('')
         } else if (value === 'prev') {
-          this.astroCalcCtl().cycleOccultationEvent(-1)
-          this.astroCalcCtl().openOccultationDetail('')
+          if (satelliteTool) this.satelliteTransitCtl().cycleEvent(-1)
+          else this.occultationPredictCtl().cycleEvent(-1)
+          if (satelliteTool) this.satelliteTransitCtl().openDetail('')
+          else this.occultationPredictCtl().openDetail('')
         } else if (value === 'first') {
           let firstId = ''
-          if (this.astroStore.eclipseMode === 3) {
-            const list = this.astroStore.filteredSatelliteTransits()
+          if (satelliteTool) {
+            const list = this.satelliteTransitStore.filtered()
             if (list.length > 0) firstId = list[0].id ?? ''
-          } else if (this.astroStore.eclipseMode === 4) {
-            const list = this.astroStore.filteredOccultationForecasts()
+            this.satelliteTransitCtl().openDetail(firstId)
+          } else {
+            const list = this.occultationPredictStore.filtered()
             if (list.length > 0) firstId = list[0].id ?? ''
+            this.occultationPredictCtl().openDetail(firstId)
           }
-          this.astroCalcCtl().openOccultationDetail(firstId)
         } else if (value === 'selected' || value.length === 0) {
-          this.astroCalcCtl().openOccultationDetail('')
+          if (satelliteTool) this.satelliteTransitCtl().openDetail('')
+          else this.occultationPredictCtl().openDetail('')
         } else {
-          this.astroCalcCtl().openOccultationDetail(value)
+          if (satelliteTool) this.satelliteTransitCtl().openDetail(value)
+          else this.occultationPredictCtl().openDetail(value)
         }
         return
       }
       if (commandName === 'closeOccultationDetail') {
-        this.astroCalcCtl().closeOccultationDetail()
+        this.occultationPredictCtl().closeDetail()
         return
       }
       if (commandName === 'openOccultationOptions') {
-        this.astroCalcCtl().openOccultationOptions()
+        const satelliteTool = this.astroStore.astroPage === 'satelliteTransits' || this.astroStore.astroTab === 10
+        if (satelliteTool) this.satelliteTransitCtl().openOptions()
+        else this.occultationPredictCtl().openOptions()
         return
       }
       if (commandName === 'closeOccultationOptions') {
-        this.astroCalcCtl().closeOccultationOptions()
+        this.occultationPredictCtl().closeOptions()
         return
       }
       if (commandName === 'setOccultationMapFilter') {
-        this.astroCalcCtl().setOccultationMapFilter(String(event['payload'] ?? '').trim())
+        const satelliteTool = this.astroStore.astroPage === 'satelliteTransits' || this.astroStore.astroTab === 10
+        if (satelliteTool) this.satelliteTransitCtl().setMapFilter(String(event['payload'] ?? '').trim())
+        else this.occultationPredictCtl().setMapFilter(String(event['payload'] ?? '').trim())
         return
       }
       if (commandName === 'setOccultationMapLayer') {
-        this.astroCalcCtl().toggleOccultationMapLayer(String(event['payload'] ?? '').trim())
+        const satelliteTool = this.astroStore.astroPage === 'satelliteTransits' || this.astroStore.astroTab === 10
+        if (satelliteTool) this.satelliteTransitCtl().toggleMapLayer(String(event['payload'] ?? '').trim())
+        else this.occultationPredictCtl().toggleMapLayer(String(event['payload'] ?? '').trim())
         return
       }
       if (commandName === 'setOccultationSearch') {
@@ -1971,7 +2069,7 @@ export struct WindowNativeNode {
               const clean = parts[j].trim()
               if (clean.length > 0 && !list.includes(clean)) list.push(clean)
             }
-            this.astroStore.satelliteTransitSelectedSats = list
+            this.satelliteTransitStore.selectedSats = list
             reloadSatellite = true
           } else if (key === 'targets') {
             const list: Array<string> = []
@@ -1980,36 +2078,42 @@ export struct WindowNativeNode {
               const clean = parts[j].trim().toLowerCase()
               if (clean.length > 0 && !list.includes(clean)) list.push(clean)
             }
-            this.astroStore.satelliteTransitTargets = list
+            this.satelliteTransitStore.targets = list
             reloadSatellite = true
           } else if (key === 'custom') {
-            this.astroStore.satelliteTransitCustomIds = value
+            this.satelliteTransitStore.customIds = value
             reloadSatellite = true
           } else if (key === 'radius') {
             const radius = Number(value)
             if (Number.isFinite(radius) && radius >= 0) {
-              this.astroStore.satelliteTransitRadiusKm = Math.min(2000, radius)
+              this.satelliteTransitStore.radiusKm = Math.min(2000, radius)
               reloadSatellite = true
             }
           } else if (key === 'days') {
             const days = Number(value)
             if (Number.isFinite(days) && days > 0) {
-              this.astroStore.satelliteTransitDays = Math.min(15, Math.max(0.25, days))
+              this.satelliteTransitStore.days = Math.min(15, Math.max(0.25, days))
               reloadSatellite = true
             }
           } else if (key === 'minAlt') {
             const alt = Number(value)
             if (Number.isFinite(alt)) {
-              this.astroStore.satelliteTransitMinAltitudeDeg = Math.min(90, Math.max(0, alt))
+              this.satelliteTransitStore.minAltitudeDeg = Math.min(90, Math.max(0, alt))
               reloadSatellite = true
             }
           } else if (key === 'localVisible') {
             const enabled = value === '1' || value === 'true' || value === 'on'
-            this.astroStore.occultationLocalVisibleOnly = enabled
+            if (this.astroStore.astroPage === 'satelliteTransits' || this.astroStore.astroTab === 10) {
+              this.satelliteTransitStore.localVisibleOnly = enabled
+            } else if (this.astroStore.astroPage === 'occultationCalc' || this.astroStore.astroTab === 11) {
+              this.occultationPredictStore.localVisibleOnly = enabled
+            } else {
+              this.astroStore.occultationLocalVisibleOnly = enabled
+            }
           }
         }
-        if (reloadSatellite && this.astroStore.eclipseMode === 3) {
-          this.astroCalcCtl().loadSatelliteTransits()
+        if (reloadSatellite && (this.astroStore.astroPage === 'satelliteTransits' || this.astroStore.astroTab === 10)) {
+          this.satelliteTransitCtl().load()
         } else {
           this.publishAstroPanelState()
         }
@@ -2529,14 +2633,14 @@ export struct WindowNativeNode {
           const text = this.hostMediaPort.readTextFile(result.path, 8 * 1024 * 1024, 'occultation forecast')
           const parts = result.path.replace(/\\/g, '/').split('/')
           const fileName = parts.length > 0 ? parts[parts.length - 1] : 'occultation-forecast.json'
-          this.astroCalcCtl().importOccultationForecastContent(text, fileName)
+          this.occultationPredictCtl().importContent(text, fileName)
         } catch (err) {
-          this.astroStore.occultationForecastError = '预报文件读取失败或超过 8MB 上限。'
+          this.occultationPredictStore.forecastError = '预报文件读取失败或超过 8MB 上限。'
           this.publishAstroPanelState()
         }
       })
       .catch(() => {
-        this.astroStore.occultationForecastError = '预报文件选择失败。'
+        this.occultationPredictStore.forecastError = '预报文件选择失败。'
         this.publishAstroPanelState()
       })
   }
@@ -3327,7 +3431,7 @@ export struct WindowNativeNode {
           if (Number.isInteger(posMode) && posMode >= 0 && posMode <= 2) {
             this.astroStore.positionMode = posMode
           }
-          if (Number.isInteger(tab) && tab >= 0 && tab <= 9) {
+          if (Number.isInteger(tab) && tab >= 0 && tab <= 11) {
             this.astroStore.astroTab = tab
             this.astroStore.astroGroup = targetGroup
             this.astroStore.astroPage = astroPageForTab(tab)
@@ -3340,7 +3444,7 @@ export struct WindowNativeNode {
           if (Number.isInteger(posMode) && posMode >= 0 && posMode <= 2) {
             this.astroStore.positionMode = posMode
           }
-          if (Number.isInteger(tab) && tab >= 0 && tab <= 9) {
+          if (Number.isInteger(tab) && tab >= 0 && tab <= 11) {
             this.astroStore.astroTab = tab
             this.astroStore.astroGroup = targetGroup
             this.astroStore.astroPage = astroPageForTab(tab)
@@ -4176,6 +4280,64 @@ export struct WindowNativeNode {
     return this.satelliteControllerImpl
   }
 
+  // 空间站凌掩天体控制器惰性构造（状态在 SatelliteTransitStore + 共享 OccultationPredictStore UI）。
+  private satelliteTransitCtl(): SatelliteTransitController {
+    if (this.satelliteTransitControllerImpl === null) {
+      const hooks: SatelliteTransitHostHooks = {
+        publishAstroPanelState: (): void => { this.publishAstroPanelState() },
+        scrollAstroPanelToTop: (): void => {
+          this.astroPanelScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false })
+          this.resetPanelScroll(this.isExpandedLayout ? this.widePanelScroller : this.compactPanelScroller)
+        },
+        currentContext: (): SatelliteTransitContext => {
+          const ctx = this.astroStore.astroContext
+          const jd = ctx !== undefined && ctx.jd !== undefined && Number.isFinite(ctx.jd) && ctx.jd > 2400000
+            ? ctx.jd : Date.now() / 86400000 + 2440587.5
+          const lat = ctx !== undefined && ctx.latitude !== undefined && Number.isFinite(ctx.latitude) ? ctx.latitude : 39.9
+          const lon = ctx !== undefined && ctx.longitude !== undefined && Number.isFinite(ctx.longitude) ? ctx.longitude : 116.4
+          return { jd: jd, latitude: lat, longitude: lon }
+        },
+        isEarthObserver: (): boolean => this.astroStore.isEarthObserver(),
+        viewEventAtLocation: (jd: number, label: string, target: string, isSolar: boolean, moveObserver: boolean,
+          lat: number, lon: number, placeLabel: string, preRollDays: number): void => {
+          this.viewEclipseAtLocation(jd, label, target, isSolar, moveObserver, lat, lon, placeLabel, preRollDays)
+        }
+      }
+      this.satelliteTransitControllerImpl = new SatelliteTransitController(
+        this.commandPort(), this.satelliteTransitStore, this.occultationPredictStore, hooks)
+    }
+    return this.satelliteTransitControllerImpl
+  }
+
+  // 掩星计算控制器惰性构造（状态在 OccultationPredictStore；共享事件 UI 同 store）。
+  private occultationPredictCtl(): OccultationPredictController {
+    if (this.occultationPredictControllerImpl === null) {
+      const hooks: OccultationPredictHostHooks = {
+        publishAstroPanelState: (): void => { this.publishAstroPanelState() },
+        scrollAstroPanelToTop: (): void => {
+          this.astroPanelScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false })
+          this.resetPanelScroll(this.isExpandedLayout ? this.widePanelScroller : this.compactPanelScroller)
+        },
+        currentContext: (): OccultationPredictContext => {
+          const ctx = this.astroStore.astroContext
+          const jd = ctx !== undefined && ctx.jd !== undefined && Number.isFinite(ctx.jd) && ctx.jd > 2400000
+            ? ctx.jd : Date.now() / 86400000 + 2440587.5
+          const lat = ctx !== undefined && ctx.latitude !== undefined && Number.isFinite(ctx.latitude) ? ctx.latitude : 39.9
+          const lon = ctx !== undefined && ctx.longitude !== undefined && Number.isFinite(ctx.longitude) ? ctx.longitude : 116.4
+          const alt = ctx !== undefined && ctx.altitude !== undefined && Number.isFinite(ctx.altitude) ? ctx.altitude : 0
+          return { jd: jd, latitude: lat, longitude: lon, altitudeM: alt }
+        },
+        viewEventAtLocation: (jd: number, label: string, target: string, isSolar: boolean, moveObserver: boolean,
+          lat: number, lon: number, placeLabel: string, preRollDays: number): void => {
+          this.viewEclipseAtLocation(jd, label, target, isSolar, moveObserver, lat, lon, placeLabel, preRollDays)
+        }
+      }
+      this.occultationPredictControllerImpl = new OccultationPredictController(
+        this.commandPort(), this.occultationPredictStore, hooks)
+    }
+    return this.occultationPredictControllerImpl
+  }
+
   // 天文计算行为控制器惰性构造。桥经 HostCommandPort；picker/fileIo 经 HostMediaPort；
   // 状态在 astro/ephemeris/wut/search store；DatePicker/animateTo/Scroller/tab 过渡与保由宿主持有方法
   // （publishAstroPanelState / applySelectedObject）经宿主 hooks 注入；applyAtmosphereResponse 直接写
@@ -4229,7 +4391,24 @@ export struct WindowNativeNode {
         viewEclipseAtLocation: (jd: number, label: string, target: string, isSolar: boolean, moveObserver: boolean, lat: number, lon: number, placeLabel: string, preRollDays?: number): void => {
           this.viewEclipseAtLocation(jd, label, target, isSolar, moveObserver, lat, lon, placeLabel, preRollDays ?? 1.0)
         },
-        persistAlmanacCardSnapshot: (): void => { this.persistAlmanacCardSnapshot() }
+        persistAlmanacCardSnapshot: (): void => { this.persistAlmanacCardSnapshot() },
+        loadSatelliteTransits: (): void => { this.satelliteTransitCtl().load() },
+        loadOccultationForecasts: (): void => { this.occultationPredictCtl().load() },
+        hasSatelliteTransitData: (): boolean => this.satelliteTransitStore.loaded,
+        hasOccultationForecastData: (): boolean => this.occultationPredictStore.forecastLoaded,
+        satelliteTransitCacheKey: (): string => {
+          const s = this.satelliteTransitStore
+          return `${s.selectedSats.join(',')}|${s.targets.join(',')}|${s.customIds}|${s.radiusKm}|${s.days}|${s.minAltitudeDeg}`
+        },
+        occultationForecastCacheKey: (): string => this.occultationPredictStore.kindFilter,
+        cancelOccultationToolLoads: (): void => {
+          this.satelliteTransitCtl().cancelLoad()
+          this.occultationPredictCtl().cancelLoad()
+        },
+        resetOccultationToolStores: (): void => {
+          this.satelliteTransitStore.resetForObserverChange()
+          this.occultationPredictStore.resetForObserverChange()
+        }
       }
       this.astroCalcControllerImpl = new AstroCalcController(
         this.commandPort(), this.hostMediaPort, this.astroStore, this.ephemerisStore, this.wutStore, this.searchStore, hooks)
@@ -4801,15 +4980,20 @@ export struct WindowNativeNode {
         : (this.astroStore.eclipseMapData !== undefined ? 'ready' : 'idle'))
     const mapEventKind = this.astroStore.eclipseMapData === undefined ? ''
       : (this.astroStore.eclipseMapData.kind === 'lunar' ? 'lunar-eclipse' : 'solar-eclipse')
-    const mode = this.astroStore.eclipseMode
+    const satelliteTool = this.astroStore.astroPage === 'satelliteTransits' ||
+      (this.astroStore.astroPage !== 'occultationCalc' && this.astroStore.astroPage !== 'eclipseTransit' && this.astroStore.astroTab === 10)
+    const occultationTool = this.astroStore.astroPage === 'occultationCalc' ||
+      (this.astroStore.astroPage !== 'satelliteTransits' && this.astroStore.astroPage !== 'eclipseTransit' && this.astroStore.astroTab === 11)
+    const eclipseTool = !satelliteTool && !occultationTool
+    const mode = satelliteTool ? 3 : (occultationTool ? 4 : this.astroStore.eclipseMode)
     const satelliteEvents = this.occultationEventService.eventsFromSatelliteTransits(
-      this.astroStore.filteredSatelliteTransits(), 'zh')
-    const filteredForecasts = this.astroStore.filteredOccultationForecasts()
+      this.satelliteTransitStore.filtered(), 'zh')
+    const filteredForecasts = this.occultationPredictStore.filtered()
     const forecastEvents = this.occultationEventService.eventsFromForecasts(
       filteredForecasts, 'zh')
     const extraEvents: Array<OccultationEvent> = mode === 3 ? satelliteEvents : (mode === 4 ? forecastEvents : [])
-    const extraSelectedId = mode === 3 ? this.astroStore.satelliteTransitSelectedId
-      : (mode === 4 ? this.astroStore.occultationForecastSelectedId : '')
+    const extraSelectedId = mode === 3 ? this.satelliteTransitStore.selectedId
+      : (mode === 4 ? this.occultationPredictStore.selectedId : '')
     let extraSelected: OccultationEvent | undefined = undefined
     let extraSelectedIndex = 0
     for (let i = 0; i < extraEvents.length; i++) {
@@ -4822,17 +5006,17 @@ export struct WindowNativeNode {
     const extraLayers: Array<string> = []
     if (extraSelected !== undefined) {
       extraLayers.push('bands')
-      if (this.astroStore.occultationMapLayerCenterlines) extraLayers.push('centerline')
-      if (this.astroStore.occultationMapLayerBounds) extraLayers.push('bounds')
-      if (this.astroStore.occultationMapLayerUncertainty) extraLayers.push('uncertainty')
-      if (this.astroStore.occultationMapLayerDayNight) extraLayers.push('dayNight')
+      if (this.occultationPredictStore.mapLayerCenterlines) extraLayers.push('centerline')
+      if (this.occultationPredictStore.mapLayerBounds) extraLayers.push('bounds')
+      if (this.occultationPredictStore.mapLayerUncertainty) extraLayers.push('uncertainty')
+      if (this.occultationPredictStore.mapLayerDayNight) extraLayers.push('dayNight')
       extraLayers.push('observer')
     }
     const extraEventCount = extraEvents.length
     const extraEventId = extraSelected !== undefined ? extraSelected.id : ''
     const extraEventKind = extraSelected !== undefined ? extraSelected.kind : ''
-    const extraLoading = mode === 3 ? this.astroStore.satelliteTransitLoading : this.astroStore.occultationForecastLoading
-    const extraError = mode === 3 ? this.astroStore.satelliteTransitError : this.astroStore.occultationForecastError
+    const extraLoading = mode === 3 ? this.satelliteTransitStore.loading : this.occultationPredictStore.forecastLoading
+    const extraError = mode === 3 ? this.satelliteTransitStore.error : this.occultationPredictStore.forecastError
     const extraPhase = mode < 3 ? mapPhase : (extraLoading ? 'loading' : (extraError.length > 0 ? 'error' : (extraEventCount > 0 ? 'ready' : 'empty')))
     const extraMapLayers = mode < 3 ? mapLayers : extraLayers
     const totalEventCount = mode === 3 ? satelliteEvents.length : (mode === 4 ? forecastEvents.length : eclipseEvents.length)
@@ -4845,7 +5029,7 @@ export struct WindowNativeNode {
       eclipseLoading: this.astroStore.eclipseLoading,
       eclipseProgress: this.astroStore.eclipseProgress,
       eclipseTotal: this.astroStore.eclipseTotal,
-      eclipseMode: this.astroStore.eclipseMode,
+      eclipseMode: eclipseTool ? this.astroStore.eclipseMode : -1,
       eclipseDataCount: this.astroStore.eclipseData.length,
       eclipseKindFilter: this.astroStore.eclipseKindFilter,
       eclipseTypeFilter: this.astroStore.eclipseTypeFilter,
@@ -4862,28 +5046,52 @@ export struct WindowNativeNode {
       occultationDetailEventId: mode >= 3 ? extraEventId : detailEventId,
       occultationMapEventId: mode >= 3 ? extraEventId : mapEventId,
       occultationMapLayers: extraMapLayers,
-      occultationLocalVisibleOnly: this.astroStore.occultationLocalVisibleOnly,
-      satelliteTransitLoaded: this.astroStore.satelliteTransitLoaded,
-      satelliteTransitLoading: this.astroStore.satelliteTransitLoading,
-      satelliteTransitError: this.astroStore.satelliteTransitError,
+      occultationLocalVisibleOnly: satelliteTool ? this.satelliteTransitStore.localVisibleOnly
+        : (occultationTool ? this.occultationPredictStore.localVisibleOnly : this.astroStore.occultationLocalVisibleOnly),
+      satelliteTransitLoaded: this.satelliteTransitStore.loaded,
+      satelliteTransitLoading: this.satelliteTransitStore.loading,
+      satelliteTransitError: this.satelliteTransitStore.error,
       satelliteTransitCount: satelliteEvents.length,
-      satelliteTransitSelectedId: this.astroStore.satelliteTransitSelectedId,
-      occultationForecastLoaded: this.astroStore.occultationForecastLoaded,
-      occultationForecastLoading: this.astroStore.occultationForecastLoading,
-      occultationForecastError: this.astroStore.occultationForecastError,
+      satelliteTransitSelectedId: this.satelliteTransitStore.selectedId,
+      occultationForecastLoaded: this.occultationPredictStore.forecastLoaded,
+      occultationForecastLoading: this.occultationPredictStore.forecastLoading,
+      occultationForecastError: this.occultationPredictStore.forecastError,
       occultationForecastCount: forecastEvents.length,
-      occultationForecastSelectedId: this.astroStore.occultationForecastSelectedId,
-      occultationForecastRevision: this.astroStore.occultationForecastRevision,
-      occultationForecastKindFilter: this.astroStore.occultationForecastKindFilter,
-      occultationExtraDetailOpen: this.astroStore.occultationExtraDetailOpen,
-      occultationOptionsOpen: this.astroStore.occultationOptionsOpen,
-      occultationMapFilter: this.astroStore.occultationMapFilter,
-      satelliteTransitSelectedSats: this.astroStore.satelliteTransitSelectedSats,
-      satelliteTransitTargets: this.astroStore.satelliteTransitTargets,
-      satelliteTransitCustomIds: this.astroStore.satelliteTransitCustomIds,
-      satelliteTransitRadiusKm: this.astroStore.satelliteTransitRadiusKm,
-      satelliteTransitDays: this.astroStore.satelliteTransitDays,
-      satelliteTransitMinAltitudeDeg: this.astroStore.satelliteTransitMinAltitudeDeg,
+      occultationForecastSelectedId: this.occultationPredictStore.selectedId,
+      occultationForecastRevision: this.occultationPredictStore.revision,
+      occultationForecastKindFilter: this.occultationPredictStore.kindFilter,
+      occultationPredictKind: this.occultationPredictStore.predictKind,
+      occultationPredictUnit: this.occultationPredictStore.predictUnit,
+      occultationPredictObjectQuery: this.occultationPredictStore.predictObjectQuery,
+      occultationPredictRunning: this.occultationPredictStore.predictRunning,
+      occultationPredictProgress: this.occultationPredictStore.predictProgress,
+      occultationPredictTotal: this.occultationPredictStore.predictTotal,
+      occultationPredictError: this.occultationPredictStore.predictError,
+      occultationLocalLoaded: this.occultationPredictStore.localLoaded,
+      occultationLocalCount: this.occultationPredictStore.localData.length,
+      occultationUseLocalResults: this.occultationPredictStore.useLocalResults,
+      occultationPredictDays: this.occultationPredictStore.predictDays,
+      occultationPredictMagLimit: this.occultationPredictStore.predictMagLimit,
+      occultationPredictMinAltitudeDeg: this.occultationPredictStore.predictMinAltitudeDeg,
+      occultationPredictMaxSunAltitudeDeg: this.occultationPredictStore.predictMaxSunAltitudeDeg,
+      occultationDataIndexAvailable: this.occultationPredictStore.dataIndexAvailable,
+      occultationDataIndexCount: this.occultationPredictStore.dataIndexCount,
+      occultationDataIndexVersion: this.occultationPredictStore.dataIndexVersion,
+      occultationAsteroidPackAvailable: this.occultationPredictStore.asteroidPackAvailable,
+      occultationAsteroidPackCount: this.occultationPredictStore.asteroidPackCount,
+      occultationAsteroidPackKnownDiameterCount: this.occultationPredictStore.asteroidPackKnownDiameterCount,
+      occultationAsteroidPackEstimatedDiameterCount: this.occultationPredictStore.asteroidPackEstimatedDiameterCount,
+      occultationAsteroidPackVersion: this.occultationPredictStore.asteroidPackVersion,
+      occultationAsteroidPackError: this.occultationPredictStore.asteroidPackError,
+      occultationExtraDetailOpen: this.occultationPredictStore.extraDetailOpen,
+      occultationOptionsOpen: this.occultationPredictStore.optionsOpen,
+      occultationMapFilter: this.occultationPredictStore.mapFilter,
+      satelliteTransitSelectedSats: this.satelliteTransitStore.selectedSats,
+      satelliteTransitTargets: this.satelliteTransitStore.targets,
+      satelliteTransitCustomIds: this.satelliteTransitStore.customIds,
+      satelliteTransitRadiusKm: this.satelliteTransitStore.radiusKm,
+      satelliteTransitDays: this.satelliteTransitStore.days,
+      satelliteTransitMinAltitudeDeg: this.satelliteTransitStore.minAltitudeDeg,
       period: this.wutStore.wutPeriod, altitude: this.wutStore.wutMinAltitude,
       magnitude: this.wutStore.wutMaxMagnitude, direction: this.wutStore.wutDirection,
       scrollY: this.activePanel === 'astro' && this.panelVisible
@@ -4894,9 +5102,10 @@ export struct WindowNativeNode {
       eventId: mode >= 3 ? extraEventId : mapEventId,
       selectedEventId: mode >= 3 ? extraEventId : detailEventId,
       kind: mode >= 3 ? extraEventKind : mapEventKind,
-      detailOpen: mode >= 3 ? this.astroStore.occultationExtraDetailOpen : this.astroStore.eclipseDetailJd > 0,
+      detailOpen: mode >= 3 ? this.occultationPredictStore.extraDetailOpen : this.astroStore.eclipseDetailJd > 0,
       mapPhase: extraPhase,
-      mapSource: mode >= 3 ? (mode === 3 ? 'satellite-tle' : 'forecast-import') : 'eclipse-adapter',
+      mapSource: mode >= 3 ? (mode === 3 ? 'satellite-tle'
+        : (this.occultationPredictStore.useLocalResults ? 'local-predict' : 'forecast-import')) : 'eclipse-adapter',
       layers: extraMapLayers,
       layerCount: extraMapLayers.length,
       gridSize: mode >= 3 ? 0 : (this.astroStore.eclipseMapData?.grid?.length ?? 0),
@@ -4907,9 +5116,10 @@ export struct WindowNativeNode {
       mode: mode,
       eventCount: mode >= 3 ? extraEventCount : filteredEvents.length,
       selectedIndex: mode >= 3 ? extraSelectedIndex + 1 : 0,
-      filter: mode >= 3 ? this.astroStore.occultationMapFilter : 'all',
-      optionsOpen: this.astroStore.occultationOptionsOpen,
-      localVisibleOnly: this.astroStore.occultationLocalVisibleOnly
+      filter: mode >= 3 ? this.occultationPredictStore.mapFilter : 'all',
+      optionsOpen: this.occultationPredictStore.optionsOpen,
+      localVisibleOnly: satelliteTool ? this.satelliteTransitStore.localVisibleOnly
+        : (occultationTool ? this.occultationPredictStore.localVisibleOnly : this.astroStore.occultationLocalVisibleOnly)
     }))
   }
 
@@ -5374,9 +5584,12 @@ export struct WindowNativeNode {
     const parts = payload.split('|')
     const raw = (parts[0] ?? '').trim()
     const localOnly = parts.length > 1 && parts[1] === 'local'
-    const mode = this.astroStore.eclipseMode
-    if (mode === 3) {
-      const satelliteList = this.astroStore.filteredSatelliteTransits()
+    const satelliteTool = this.astroStore.astroPage === 'satelliteTransits' ||
+      (this.astroStore.astroPage !== 'occultationCalc' && this.astroStore.astroPage !== 'eclipseTransit' && this.astroStore.astroTab === 10)
+    const occultationTool = this.astroStore.astroPage === 'occultationCalc' ||
+      (this.astroStore.astroPage !== 'satelliteTransits' && this.astroStore.astroPage !== 'eclipseTransit' && this.astroStore.astroTab === 11)
+    if (satelliteTool) {
+      const satelliteList = this.satelliteTransitStore.filtered()
       let target: SatelliteTransitItem | undefined = undefined
       if (raw === 'first') target = satelliteList.length > 0 ? satelliteList[0] : undefined
       else if (raw.startsWith('occl:')) {
@@ -5387,11 +5600,11 @@ export struct WindowNativeNode {
           if (Math.abs((satelliteList[i].jd ?? 0) - jd) < 1e-4) { target = satelliteList[i]; break }
         }
       }
-      if (target !== undefined) this.astroCalcCtl().jumpToSatelliteTransit(target, localOnly)
+      if (target !== undefined) this.satelliteTransitCtl().jumpToItem(target, localOnly)
       return
     }
-    if (mode === 4) {
-      const forecastList = this.astroStore.filteredOccultationForecasts()
+    if (occultationTool) {
+      const forecastList = this.occultationPredictStore.filtered()
       let target: OccultationForecastItem | undefined = undefined
       if (raw === 'first') target = forecastList.length > 0 ? forecastList[0] : undefined
       else if (raw.startsWith('occl:')) {
@@ -5402,7 +5615,7 @@ export struct WindowNativeNode {
           if (Math.abs((forecastList[i].jd ?? 0) - jd) < 1e-4) { target = forecastList[i]; break }
         }
       }
-      if (target !== undefined) this.astroCalcCtl().jumpToForecastEvent(target, localOnly)
+      if (target !== undefined) this.occultationPredictCtl().jumpToItem(target, localOnly)
       return
     }
     let jd = 0
@@ -6646,7 +6859,7 @@ export struct WindowNativeNode {
   // 打开天文计算的具体工具页：面板已在前台时走带过渡的 selectAstroTab；
   // 否则先写好 astroPage/astroTab 再打开面板，由 schedulePanelDataLoad 只加载该工具。
   private openAstroTool(tab: number, graphMode?: number): void {
-    if (!Number.isInteger(tab) || tab < 0 || tab > 9) return
+    if (!Number.isInteger(tab) || tab < 0 || tab > 11) return
     if (graphMode !== undefined) this.astroStore.graphMode = graphMode
     if (this.panelVisible && this.activePanel === 'astro') {
       this.astroCalcCtl().selectAstroTab(tab)
@@ -13893,6 +14106,8 @@ export struct WindowNativeNode {
     } else if (this.activePanel === 'astro') {
       AstroPanel({
         store: this.astroStore,
+        satelliteTransitStore: this.satelliteTransitStore,
+        occultationPredictStore: this.occultationPredictStore,
         wutStore: this.wutStore,
         objectDetailStore: this.objectDetailStore,
         sessionToolStore: this.sessionToolStore,
@@ -14000,7 +14215,11 @@ export struct WindowNativeNode {
           selectAstroGroup: (group: number) => { this.astroCalcCtl().selectAstroGroup(group) },
           selectAstroTab: (tab: number) => { this.astroCalcCtl().selectAstroTab(tab) },
           selectEclipseMode: (mode: number) => { this.astroCalcCtl().selectEclipseMode(mode) },
-          setOccultationLocalVisibleOnly: (enabled: boolean) => { this.astroCalcCtl().setOccultationLocalVisibleOnly(enabled) },
+          setOccultationLocalVisibleOnly: (enabled: boolean) => {
+            if (this.astroStore.astroTab === 10) this.satelliteTransitCtl().setLocalVisibleOnly(enabled)
+            else if (this.astroStore.astroTab === 11) this.occultationPredictCtl().setLocalVisibleOnly(enabled)
+            else this.astroCalcCtl().setOccultationLocalVisibleOnly(enabled)
+          },
           openEclipseDetail: (jd: number) => { this.astroCalcCtl().openEclipseDetail(jd) },
           closeEclipseDetail: () => { this.astroCalcCtl().closeEclipseDetail() },
           viewEclipse: (e: EclipseItem, localOnly: boolean, label: string) => { this.astroCalcCtl().viewEclipse(e, localOnly, label) },
@@ -14014,29 +14233,57 @@ export struct WindowNativeNode {
           simulateEclipseAtLocation: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean): void => {
             this.simulateEclipseAtLocation(lat, lon, label, jd, target, isSolar)
           },
-          loadSatelliteTransits: () => { this.astroCalcCtl().loadSatelliteTransits() },
-          loadOccultationForecasts: () => { this.astroCalcCtl().loadOccultationForecasts() },
+          loadSatelliteTransits: () => { this.satelliteTransitCtl().load() },
+          loadOccultationForecasts: () => { this.occultationPredictCtl().load() },
           pickOccultationForecast: () => { this.pickOccultationForecastAndImport() },
-          computeSatelliteLocal: () => { this.astroCalcCtl().computeSatelliteLocalForSelected() },
-          computeForecastLocal: () => { this.astroCalcCtl().computeForecastLocalForSelected() },
-          selectOccultationEvent: (id: string) => { this.astroCalcCtl().selectOccultationEvent(id) },
-          cycleOccultationEvent: (direction: number) => { this.astroCalcCtl().cycleOccultationEvent(direction) },
-          setOccultationMapFilter: (filter: string) => { this.astroCalcCtl().setOccultationMapFilter(filter) },
-          toggleOccultationMapLayer: (layer: string) => { this.astroCalcCtl().toggleOccultationMapLayer(layer) },
-          setOccultationForecastKindFilter: (filter: string) => { this.astroCalcCtl().setOccultationForecastKindFilter(filter) },
+          computeSatelliteLocal: () => { this.satelliteTransitCtl().computeLocalForSelected() },
+          computeForecastLocal: () => { this.occultationPredictCtl().computeLocalForSelected() },
+          selectOccultationEvent: (id: string) => {
+            if (this.astroStore.astroTab === 10) this.satelliteTransitCtl().selectEvent(id)
+            else this.occultationPredictCtl().selectEvent(id)
+          },
+          cycleOccultationEvent: (direction: number) => {
+            if (this.astroStore.astroTab === 10) this.satelliteTransitCtl().cycleEvent(direction)
+            else this.occultationPredictCtl().cycleEvent(direction)
+          },
+          setOccultationMapFilter: (filter: string) => {
+            if (this.astroStore.astroTab === 10) this.satelliteTransitCtl().setMapFilter(filter)
+            else this.occultationPredictCtl().setMapFilter(filter)
+          },
+          toggleOccultationMapLayer: (layer: string) => {
+            if (this.astroStore.astroTab === 10) this.satelliteTransitCtl().toggleMapLayer(layer)
+            else this.occultationPredictCtl().toggleMapLayer(layer)
+          },
+          setOccultationForecastKindFilter: (filter: string) => { this.occultationPredictCtl().setKindFilter(filter) },
+          startLocalPredict: () => { this.occultationPredictCtl().startPredict() },
+          cancelLocalPredict: () => { this.occultationPredictCtl().cancelPredict() },
+          setPredictKind: (kind: string) => { this.occultationPredictCtl().setPredictKind(kind) },
+          applyPredictOptions: (days: number, magLimit: number, minAltitudeDeg: number, maxSunAltitudeDeg: number,
+            maxDistanceKm: number, minDurationSec: number, minDiameterKm: number, minDropMag: number,
+            objectQuery: string) => {
+            this.occultationPredictCtl().applyPredictOptions(days, magLimit, minAltitudeDeg, maxSunAltitudeDeg,
+              maxDistanceKm, minDurationSec, minDiameterKm, minDropMag, objectQuery)
+          },
           applySatelliteSearchOptions: (satellites: Array<string>, targets: Array<string>, customIds: string,
             radiusKm: number, days: number, minAltitudeDeg: number, localVisibleOnly: boolean): void => {
-            this.astroCalcCtl().applySatelliteSearchOptions(satellites, targets, customIds, radiusKm, days,
+            this.satelliteTransitCtl().applySearchOptions(satellites, targets, customIds, radiusKm, days,
               minAltitudeDeg, localVisibleOnly)
           },
-          openOccultationDetail: (eventId: string) => { this.astroCalcCtl().openOccultationDetail(eventId) },
-          closeOccultationDetail: () => { this.astroCalcCtl().closeOccultationDetail() },
-          openOccultationOptions: () => { this.astroCalcCtl().openOccultationOptions() },
-          closeOccultationOptions: () => { this.astroCalcCtl().closeOccultationOptions() },
-          jumpToSatelliteTransit: (item: SatelliteTransitItem, localOnly: boolean) => { this.astroCalcCtl().jumpToSatelliteTransit(item, localOnly) },
-          jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean) => { this.astroCalcCtl().jumpToForecastEvent(item, localOnly) },
+          openOccultationDetail: (eventId: string) => {
+            if (this.astroStore.astroTab === 10) this.satelliteTransitCtl().openDetail(eventId)
+            else this.occultationPredictCtl().openDetail(eventId)
+          },
+          closeOccultationDetail: () => { this.occultationPredictCtl().closeDetail() },
+          openOccultationOptions: () => {
+            if (this.astroStore.astroTab === 10) this.satelliteTransitCtl().openOptions()
+            else this.occultationPredictCtl().openOptions()
+          },
+          closeOccultationOptions: () => { this.occultationPredictCtl().closeOptions() },
+          jumpToSatelliteTransit: (item: SatelliteTransitItem, localOnly: boolean) => { this.satelliteTransitCtl().jumpToItem(item, localOnly) },
+          jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean) => { this.occultationPredictCtl().jumpToItem(item, localOnly) },
           probeOccultationLocalAt: (lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {
-            return this.astroCalcCtl().probeOccultationLocalAt(lat, lon)
+            if (this.astroStore.astroTab === 10) return this.satelliteTransitCtl().probeLocalAt(lat, lon)
+            return this.occultationPredictCtl().probeLocalAt(lat, lon)
           },
           openAstroHub: () => { this.astroCalcCtl().openAstroHub() },
           switchObserverPlanet: (planetEn: string) => { this.astroCalcCtl().switchObserverPlanet(planetEn) },

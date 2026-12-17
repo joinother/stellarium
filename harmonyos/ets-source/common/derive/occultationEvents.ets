@@ -77,6 +77,17 @@ export interface OccultationEvent {
   confidence: string
   legacyKind: string
   legacyJd: number
+  sourceKind?: string
+  nearGraze?: boolean
+  moonIllumination?: number
+  separationArcsec?: number
+  targetAltitudeDeg?: number
+  sunAltitudeDeg?: number
+  moonAltitudeDeg?: number
+  contactPaDeg?: number
+  dataEpoch?: string
+  subLunarLatDeg?: number
+  subLunarLonDeg?: number
 }
 
 export interface OccultationEventQuery {
@@ -743,12 +754,25 @@ export function occultationEventFromForecast(item: OccultationForecastItem, lang
     uncertaintyKm: item.uncertaintyKm,
     dropMag: item.dropMag,
     durationSec: item.durationSec,
-    supportsLocalRecompute: item.supportsLocalRecompute === true || forecastSupportsLocalRecompute(item, isLunar),
+    supportsLocalRecompute: item.sourceKind === 'local' ? false
+      : (item.supportsLocalRecompute === true || forecastSupportsLocalRecompute(item, isLunar)),
     source: source,
     revision: (item.revision ?? '').trim().length > 0 ? String(item.revision) : (source.version.length > 0 ? source.version : 'forecast-1'),
     confidence: forecastConfidence(item, kind),
     legacyKind: isLunar ? 'lunar-occultation' : 'asteroid-occultation',
-    legacyJd: Number.isFinite(jd) ? jd : 0
+    legacyJd: Number.isFinite(jd) ? jd : 0,
+    sourceKind: item.sourceKind,
+    localVisible: item.localVisible,
+    nearGraze: item.nearGraze === true,
+    moonIllumination: item.moonIllumination,
+    separationArcsec: item.separationArcsec,
+    targetAltitudeDeg: item.targetAltitudeDeg,
+    sunAltitudeDeg: item.sunAltitudeDeg,
+    moonAltitudeDeg: item.moonAltitudeDeg,
+    contactPaDeg: item.contactPaDeg,
+    dataEpoch: item.dataEpoch,
+    subLunarLatDeg: item.subLunarLatDeg,
+    subLunarLonDeg: item.subLunarLonDeg
   }
   return event
 }

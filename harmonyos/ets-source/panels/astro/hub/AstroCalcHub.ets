@@ -1,4 +1,4 @@
-// 天文计算 Hub 目录页：3 个分区、10 个工具入口。
+// 天文计算 Hub 目录页：3 个分区、12 个工具入口。
 //
 // Hub 只负责导航，不加载任何 get* 计算数据；进入工具行才由 AstroPanel 调
 // AstroCalcController.selectAstroTab()，并且打开面板本身只刷新轻量上下文。

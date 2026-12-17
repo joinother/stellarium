@@ -2,7 +2,7 @@
 //
 // Hub 只描述“有哪些工具、每个工具属于哪个分区、旧 astroTab 是多少”，
 // 不读取 store、不发桥命令、不格式化时间；UI 与宿主都按这些纯函数做路由，
-// 避免把 10 个工具的名字/说明/前置条件散落在 AstroPanel 与 MainWindowNativeNode。
+// 避免把 12 个工具的名字/说明/前置条件散落在 AstroPanel 与 MainWindowNativeNode。
 
 export interface AstroHubTool {
   tab: number
@@ -117,8 +117,8 @@ export const ASTRO_HUB_SECTIONS: AstroHubSection[] = [
     group: 2,
     titleZh: '事件与历法',
     titleEn: 'Events and calendars',
-    summaryZh: '天象事件、日月食与行星凌日、年度事件汇总。',
-    summaryEn: 'Phenomena, eclipses and planetary transits, and the annual almanac.',
+    summaryZh: '天象事件、日月食与行星凌日、空间站凌掩、掩星计算与年度事件汇总。',
+    summaryEn: 'Phenomena, eclipses and transits, satellite transits, occultation calculator and the annual almanac.',
     tools: [
       {
         tab: 3,
@@ -137,6 +137,24 @@ export const ASTRO_HUB_SECTIONS: AstroHubSection[] = [
         titleEn: 'Eclipses and transits',
         descZh: '日食、月食与行星凌日；含食域地图与查看最佳观测点。',
         descEn: 'Solar and lunar eclipses plus planetary transits, with visibility maps and best-site view.'
+      },
+      {
+        tab: 10,
+        page: 'satelliteTransits',
+        group: 2,
+        titleZh: '空间站凌掩天体',
+        titleEn: 'Satellite transits',
+        descZh: '计算卫星凌日、凌月与凌行星的地面走廊、本地可见性与过境详情。',
+        descEn: 'Satellite solar, lunar and planetary transit corridors, local visibility and event details.'
+      },
+      {
+        tab: 11,
+        page: 'occultationCalc',
+        group: 2,
+        titleZh: '掩星计算',
+        titleEn: 'Occultation calculator',
+        descZh: '计算月掩星与小行星掩星预报，筛选观测条件并查看路径与详情。',
+        descEn: 'Lunar and asteroid occultation predictions, local filters, path details and maps.'
       },
       {
         tab: 8,
@@ -162,6 +180,8 @@ export function astroPageForTab(tab: number): string {
   if (tab === 3) return 'phenomena'
   if (tab === 7) return 'eclipseTransit'
   if (tab === 8) return 'almanac'
+  if (tab === 10) return 'satelliteTransits'
+  if (tab === 11) return 'occultationCalc'
   return 'hub'
 }
 

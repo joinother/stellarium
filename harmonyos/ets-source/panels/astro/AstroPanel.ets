@@ -13,6 +13,8 @@ import { uiFadeUpTransition } from '../../common/ui/UiMotion'
 import { uiChipPaddingV, uiControlHeight, uiFontSize } from '../../common/ui/UiTypography'
 import { tintMatrixFor } from '../../common/ui/IconTint'
 import { AstroStore } from '../../state/AstroStore'
+import { SatelliteTransitStore } from '../../state/SatelliteTransitStore'
+import { OccultationPredictStore } from '../../state/OccultationPredictStore'
 import { WutStore } from '../../state/WutStore'
 import { ObjectDetailStore } from '../../state/ObjectDetailStore'
 import { SessionToolStore } from '../../state/SessionToolStore'
@@ -23,6 +25,8 @@ import { AstroGraph } from './features/AstroGraph'
 import { getIcon } from '../../common/ui/ShellIcons'
 import { AstroCalcHub } from './hub/AstroCalcHub'
 import { AstroEclipseTransit } from './features/AstroEclipseTransit'
+import { AstroSatelliteTransits } from './features/AstroSatelliteTransits'
+import { AstroOccultationCalc } from './features/AstroOccultationCalc'
 import { AstroAlmanac } from './features/AstroAlmanac'
 import { AstroEphemeris } from './features/AstroEphemeris'
 import { AstroMoonPhases } from './features/AstroMoonPhases'
@@ -155,6 +159,12 @@ export interface AstroPanelHost {
   applySatelliteSearchOptions: (satellites: Array<string>, targets: Array<string>, customIds: string,
     radiusKm: number, days: number, minAltitudeDeg: number, localVisibleOnly: boolean) => void
   setOccultationForecastKindFilter: (filter: string) => void
+  startLocalPredict: () => void
+  cancelLocalPredict: () => void
+  setPredictKind: (kind: string) => void
+  applyPredictOptions: (days: number, magLimit: number, minAltitudeDeg: number, maxSunAltitudeDeg: number,
+    maxDistanceKm: number, minDurationSec: number, minDiameterKm: number, minDropMag: number,
+    objectQuery: string) => void
   openOccultationDetail: (eventId: string) => void
   closeOccultationDetail: () => void
   openOccultationOptions: () => void
@@ -286,6 +296,10 @@ function noopAstroPanelHost(): AstroPanelHost {
     probeOccultationLocalAt: () => Promise.resolve(undefined),
     applySatelliteSearchOptions: () => {},
     setOccultationForecastKindFilter: () => {},
+    startLocalPredict: () => {},
+    cancelLocalPredict: () => {},
+    setPredictKind: () => {},
+    applyPredictOptions: () => {},
     openOccultationDetail: () => {},
     closeOccultationDetail: () => {},
     openOccultationOptions: () => {},
@@ -308,6 +322,8 @@ export struct AstroPanel {
   @Prop earthMapUri: string = ''
   @Prop onlineMapAllowed: boolean = false
   @ObjectLink store: AstroStore
+  @ObjectLink satelliteTransitStore: SatelliteTransitStore
+  @ObjectLink occultationPredictStore: OccultationPredictStore
   @ObjectLink wutStore: WutStore
   @ObjectLink objectDetailStore: ObjectDetailStore
   @ObjectLink sessionToolStore: SessionToolStore
@@ -347,6 +363,18 @@ export struct AstroPanel {
     return I18n.getLanguage().toLowerCase().startsWith('zh')
   }
 
+  private observerLat(): number {
+    const ctx = this.store.astroContext
+    const lat = ctx !== undefined ? ctx.latitude : undefined
+    return lat !== undefined && Number.isFinite(lat) ? lat : 39.9
+  }
+
+  private observerLon(): number {
+    const ctx = this.store.astroContext
+    const lon = ctx !== undefined ? ctx.longitude : undefined
+    return lon !== undefined && Number.isFinite(lon) ? lon : 116.4
+  }
+
   private toolTitle(): string {
     return astroToolTitle(this.store.astroPage, this.isZhUi())
   }
@@ -373,6 +401,9 @@ export struct AstroPanel {
     if (this.store.planetCalcData.length > 0 || this.store.planetPairDistanceData.length > 0) pages.push('planetCalc')
     if (this.store.eclipseData.length > 0 || this.store.planetaryTransitData.length > 0 ||
       this.store.planetaryTransitLoaded) pages.push('eclipseTransit')
+    if (this.satelliteTransitStore.data.length > 0 || this.satelliteTransitStore.loaded) pages.push('satelliteTransits')
+    if (this.occultationPredictStore.forecastData.length > 0 || this.occultationPredictStore.forecastLoaded ||
+      this.occultationPredictStore.localData.length > 0 || this.occultationPredictStore.localLoaded) pages.push('occultationCalc')
     if (this.store.almanacData.size > 0) pages.push('almanac')
     if (this.store.moonPhaseData.length > 0) pages.push('moonPhases')
     return pages.join(',')
@@ -744,27 +775,75 @@ export struct AstroPanel {
                   viewEclipse: (e: EclipseItem, localOnly: boolean, label: string) => { this.host.viewEclipse(e, localOnly, label) },
                   queryEclipseAtLocation: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number) => this.host.queryEclipseAtLocation(kind, jd, lat, lon),
                   describePlace: (lat: number, lon: number) => this.host.describePlace(lat, lon),
-                  simulateEclipseAtLocation: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean) => { this.host.simulateEclipseAtLocation(lat, lon, label, jd, target, isSolar) },
+                  simulateEclipseAtLocation: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean) => { this.host.simulateEclipseAtLocation(lat, lon, label, jd, target, isSolar) }
+                }
+              })
+            } else if (this.store.astroTab === 10) {
+              AstroSatelliteTransits({
+                satelliteStore: this.satelliteTransitStore,
+                occultationStore: this.occultationPredictStore,
+                language: this.language,
+                observerLat: this.observerLat(),
+                observerLon: this.observerLon(),
+                earthMapUri: this.earthMapUri,
+                onlineMapAllowed: this.onlineMapAllowed,
+                host: {
+                  setOccultationLocalVisibleOnly: (enabled: boolean) => { this.host.setOccultationLocalVisibleOnly(enabled) },
                   loadSatelliteTransits: () => { this.host.loadSatelliteTransits() },
-                  loadOccultationForecasts: () => { this.host.loadOccultationForecasts() },
-                  pickOccultationForecast: () => { this.host.pickOccultationForecast() },
                   computeSatelliteLocal: () => { this.host.computeSatelliteLocal() },
-                  computeForecastLocal: () => { this.host.computeForecastLocal() },
                   selectOccultationEvent: (id: string) => { this.host.selectOccultationEvent(id) },
                   cycleOccultationEvent: (direction: number) => { this.host.cycleOccultationEvent(direction) },
                   setOccultationMapFilter: (filter: string) => { this.host.setOccultationMapFilter(filter) },
                   toggleOccultationMapLayer: (layer: string) => { this.host.toggleOccultationMapLayer(layer) },
                   jumpToSatelliteTransit: (item: SatelliteTransitItem, localOnly: boolean) => { this.host.jumpToSatelliteTransit(item, localOnly) },
-                  jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean) => { this.host.jumpToForecastEvent(item, localOnly) },
                   probeOccultationLocalAt: (lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {
                     return this.host.probeOccultationLocalAt(lat, lon)
                   },
+                  describePlace: (lat: number, lon: number): string => this.host.describePlace(lat, lon),
                   applySatelliteSearchOptions: (satellites: Array<string>, targets: Array<string>, customIds: string,
                     radiusKm: number, days: number, minAltitudeDeg: number, localVisibleOnly: boolean) => {
                     this.host.applySatelliteSearchOptions(satellites, targets, customIds, radiusKm, days,
                       minAltitudeDeg, localVisibleOnly)
                   },
+                  openOccultationDetail: (eventId: string) => { this.host.openOccultationDetail(eventId) },
+                  closeOccultationDetail: () => { this.host.closeOccultationDetail() },
+                  openOccultationOptions: () => { this.host.openOccultationOptions() },
+                  closeOccultationOptions: () => { this.host.closeOccultationOptions() }
+                }
+              })
+            } else if (this.store.astroTab === 11) {
+              AstroOccultationCalc({
+                satelliteStore: this.satelliteTransitStore,
+                occultationStore: this.occultationPredictStore,
+                language: this.language,
+                observerLat: this.observerLat(),
+                observerLon: this.observerLon(),
+                earthMapUri: this.earthMapUri,
+                onlineMapAllowed: this.onlineMapAllowed,
+                host: {
+                  setOccultationLocalVisibleOnly: (enabled: boolean) => { this.host.setOccultationLocalVisibleOnly(enabled) },
+                  loadOccultationForecasts: () => { this.host.loadOccultationForecasts() },
+                  pickOccultationForecast: () => { this.host.pickOccultationForecast() },
+                  computeForecastLocal: () => { this.host.computeForecastLocal() },
+                  selectOccultationEvent: (id: string) => { this.host.selectOccultationEvent(id) },
+                  cycleOccultationEvent: (direction: number) => { this.host.cycleOccultationEvent(direction) },
+                  setOccultationMapFilter: (filter: string) => { this.host.setOccultationMapFilter(filter) },
+                  toggleOccultationMapLayer: (layer: string) => { this.host.toggleOccultationMapLayer(layer) },
+                  jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean) => { this.host.jumpToForecastEvent(item, localOnly) },
+                  probeOccultationLocalAt: (lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {
+                    return this.host.probeOccultationLocalAt(lat, lon)
+                  },
+                  describePlace: (lat: number, lon: number): string => this.host.describePlace(lat, lon),
                   setOccultationForecastKindFilter: (filter: string) => { this.host.setOccultationForecastKindFilter(filter) },
+                  startLocalPredict: () => { this.host.startLocalPredict() },
+                  cancelLocalPredict: () => { this.host.cancelLocalPredict() },
+                  setPredictKind: (kind: string) => { this.host.setPredictKind(kind) },
+                  applyPredictOptions: (days: number, magLimit: number, minAltitudeDeg: number, maxSunAltitudeDeg: number,
+                    maxDistanceKm: number, minDurationSec: number, minDiameterKm: number, minDropMag: number,
+                    objectQuery: string) => {
+                    this.host.applyPredictOptions(days, magLimit, minAltitudeDeg, maxSunAltitudeDeg,
+                      maxDistanceKm, minDurationSec, minDiameterKm, minDropMag, objectQuery)
+                  },
                   openOccultationDetail: (eventId: string) => { this.host.openOccultationDetail(eventId) },
                   closeOccultationDetail: () => { this.host.closeOccultationDetail() },
                   openOccultationOptions: () => { this.host.openOccultationOptions() },

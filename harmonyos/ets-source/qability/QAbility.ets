@@ -300,7 +300,7 @@ export default class QAbility extends UIAbility {
     route['routeId'] = Date.now().toString();
     const rawTab = parameters['tab'];
     const tab = typeof rawTab === 'number' || typeof rawTab === 'string' ? Number(rawTab) : NaN;
-    if (Number.isInteger(tab) && tab >= 0 && tab <= 9) route['tab'] = tab;
+    if (Number.isInteger(tab) && tab >= 0 && tab <= 11) route['tab'] = tab;
     const rawPosMode = parameters['positionMode'];
     const posMode = typeof rawPosMode === 'number' || typeof rawPosMode === 'string' ? Number(rawPosMode) : NaN;
     if (Number.isInteger(posMode) && posMode >= 0 && posMode <= 2) route['positionMode'] = posMode;
@@ -387,7 +387,8 @@ export default class QAbility extends UIAbility {
       commandName === 'getAltAzCurve' || commandName === 'getLunarElongationCurve' ||
       commandName === 'getPlanetTimeSeries' || commandName === 'getAnnualElevation' ||
       commandName === 'getPlanetPairDistanceCurve' || commandName === 'getPhenomena' ||
-      commandName === 'getMoonPhases' || commandName === 'getAstronomyCalendarEvents') return 1200;
+      commandName === 'getMoonPhases' || commandName === 'getAstronomyCalendarEvents' ||
+      commandName === 'predictLocalOccultations') return 1200;
     return 120;
   }
 
@@ -401,7 +402,7 @@ export default class QAbility extends UIAbility {
   private isUiCliCommand(commandName: string): boolean {
     if (commandName === 'startGuide' || commandName === 'guideAction') return true;
     if (commandName === 'setSearchBrowserPage' || commandName === 'selectSearchCategory' || commandName === 'setSearchBrowserFilter') return true;
-    if (commandName === 'setAstroTab' || commandName === 'setAstroGroup' || commandName === 'setAstroFilter' || commandName === 'setAstroScroll' || commandName === 'setAstroEclipseMode' || commandName === 'setAstroEclipseMap' || commandName === 'setAstroEclipseDetail' || commandName === 'viewAstroEclipse' || commandName === 'gotoOccultationEvent' || commandName === 'setOccultationFilter' || commandName === 'selectOccultationEvent' || commandName === 'openOccultationDetail' || commandName === 'closeOccultationDetail' || commandName === 'openOccultationOptions' || commandName === 'closeOccultationOptions' || commandName === 'setOccultationMapFilter' || commandName === 'setOccultationMapLayer' || commandName === 'setOccultationSearch') return true;
+    if (commandName === 'setAstroTab' || commandName === 'setAstroGroup' || commandName === 'setAstroFilter' || commandName === 'setAstroScroll' || commandName === 'setAstroEclipseMode' || commandName === 'setAstroEclipseMap' || commandName === 'setAstroEclipseDetail' || commandName === 'viewAstroEclipse' || commandName === 'gotoOccultationEvent' || commandName === 'setOccultationFilter' || commandName === 'selectOccultationEvent' || commandName === 'openOccultationDetail' || commandName === 'closeOccultationDetail' || commandName === 'openOccultationOptions' || commandName === 'closeOccultationOptions' || commandName === 'setOccultationMapFilter' || commandName === 'setOccultationMapLayer' || commandName === 'setOccultationSearch' || commandName === 'setOccultationPredictKind' || commandName === 'setOccultationPredictOptions') return true;
     if (commandName === 'setSatellitePanelGroup' || commandName === 'setSatellitePanelScroll' || commandName === 'setSatellitePanelSection') return true;
     if (commandName === 'setObjectDetailTab') return true;
     if (commandName === 'setObjectModelView') return true;
@@ -805,13 +806,13 @@ export default class QAbility extends UIAbility {
         this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'invalid tonight filter key or value' }));
         return;
       }
-      if ((request.commandName === 'setAstroTab' && !/^[0-9]$/.test(value)) ||
+      if ((request.commandName === 'setAstroTab' && !/^(?:[0-9]|1[01])$/.test(value)) ||
         (request.commandName === 'setAstroGroup' && !/^[0-2]$/.test(value))) {
-        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected tab 0..9 or group 0..2' }));
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected tab 0..11 or group 0..2' }));
         return;
       }
       if (request.commandName === 'setAstroEclipseMode' && !/^[0-4]$/.test(value)) {
-        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected eclipse mode 0..4' }));
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected eclipse mode 0..2 (3/4 deprecated aliases)' }));
         return;
       }
       if (request.commandName === 'selectOccultationEvent' && !/^(first|next|prev|occl:.+)$/.test(value)) {
@@ -839,6 +840,20 @@ export default class QAbility extends UIAbility {
       if (request.commandName === 'setOccultationMapLayer' && !/^(centerline|centerlines|bounds|uncertainty|daynight|day-night)$/.test(value)) {
         this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected centerline, bounds, uncertainty or dayNight' }));
         return;
+      }
+      if (request.commandName === 'setOccultationPredictKind' && !/^(lunar|asteroid)$/.test(value)) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected lunar or asteroid' }));
+        return;
+      }
+      if (request.commandName === 'setOccultationPredictOptions') {
+        const fields = value.split(';')
+        for (let fi = 0; fi < fields.length; fi++) {
+          const kv = fields[fi].split('=')
+          if (kv.length !== 2 || !['days', 'mag', 'magLimit', 'minAlt', 'maxSunAlt', 'maxDistanceKm', 'minDurationSec', 'minDiameterKm', 'minDropMag', 'localVisible', 'query', 'objectQuery'].includes(kv[0])) {
+            this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected field=value pairs for days/magLimit/minAlt/maxSunAlt/maxDistanceKm/minDurationSec/minDiameterKm/minDropMag/localVisible' }));
+            return
+          }
+        }
       }
       if ((request.commandName === 'setAstroEclipseMap' || request.commandName === 'setAstroEclipseDetail') &&
         !/^(first|back|[0-9]+(\.[0-9]+)?)$/.test(value)) {

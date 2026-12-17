@@ -32,7 +32,7 @@ export function jdToLocalTimeText(jd: number): string {
 
 export function astroGroupForTab(tab: number): number {
   if (tab === 0 || tab === 1 || tab === 6) return 1
-  if (tab === 3 || tab === 7 || tab === 8) return 2
+  if (tab === 3 || tab === 7 || tab === 10 || tab === 11 || tab === 8) return 2
   return 0
 }
 

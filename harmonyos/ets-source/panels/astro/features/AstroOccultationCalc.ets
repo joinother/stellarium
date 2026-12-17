@@ -1,0 +1,118 @@
+// 掩星计算工具页（tab 11 / occultationCalc）。
+// 过渡期承接既有本地掩星预报导入/重算列表与详情（切片 3/4 替换为端侧本机计算）；
+// 通过窄接口 AstroOccultationCalcHost 与宿主隔离，不依赖旧食凌现象页。
+
+import { OccultationForecastItem, OccultationGenericProbe } from '../../../pages/StellariumTypes'
+import { SatelliteTransitStore } from '../../../state/SatelliteTransitStore'
+import { OccultationPredictStore } from '../../../state/OccultationPredictStore'
+import { OccultationEventsPanel } from '../OccultationEventsPanel'
+
+export interface AstroOccultationCalcHost {
+  setOccultationLocalVisibleOnly: (enabled: boolean) => void
+  loadOccultationForecasts: () => void
+  pickOccultationForecast: () => void
+  computeForecastLocal: () => void
+  selectOccultationEvent: (id: string) => void
+  cycleOccultationEvent: (direction: number) => void
+  setOccultationMapFilter: (filter: string) => void
+  toggleOccultationMapLayer: (layer: string) => void
+  jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean) => void
+  probeOccultationLocalAt: (lat: number, lon: number) => Promise<OccultationGenericProbe | undefined>
+  describePlace: (lat: number, lon: number) => string
+  setOccultationForecastKindFilter: (filter: string) => void
+  startLocalPredict: () => void
+  cancelLocalPredict: () => void
+  setPredictKind: (kind: string) => void
+  applyPredictOptions: (days: number, magLimit: number, minAltitudeDeg: number, maxSunAltitudeDeg: number,
+    maxDistanceKm: number, minDurationSec: number, minDiameterKm: number, minDropMag: number,
+    objectQuery: string) => void
+  openOccultationDetail: (eventId: string) => void
+  closeOccultationDetail: () => void
+  openOccultationOptions: () => void
+  closeOccultationOptions: () => void
+}
+
+function noopAstroOccultationCalcHost(): AstroOccultationCalcHost {
+  return {
+    setOccultationLocalVisibleOnly: () => {},
+    loadOccultationForecasts: () => {},
+    pickOccultationForecast: () => {},
+    computeForecastLocal: () => {},
+    selectOccultationEvent: () => {},
+    cycleOccultationEvent: () => {},
+    setOccultationMapFilter: () => {},
+    toggleOccultationMapLayer: () => {},
+    jumpToForecastEvent: () => {},
+    probeOccultationLocalAt: () => Promise.resolve(undefined),
+    describePlace: () => '',
+    setOccultationForecastKindFilter: () => {},
+    startLocalPredict: () => {},
+    cancelLocalPredict: () => {},
+    setPredictKind: () => {},
+    applyPredictOptions: () => {},
+    openOccultationDetail: () => {},
+    closeOccultationDetail: () => {},
+    openOccultationOptions: () => {},
+    closeOccultationOptions: () => {}
+  }
+}
+
+@Component
+export struct AstroOccultationCalc {
+  @ObjectLink satelliteStore: SatelliteTransitStore
+  @ObjectLink occultationStore: OccultationPredictStore
+  @Prop language: string = 'zh'
+  @Prop observerLat: number = 39.9
+  @Prop observerLon: number = 116.4
+  @Prop earthMapUri: string = ''
+  @Prop onlineMapAllowed: boolean = false
+  host: AstroOccultationCalcHost = noopAstroOccultationCalcHost()
+
+  build() {
+    OccultationEventsPanel({
+      satelliteStore: this.satelliteStore,
+      occultationStore: this.occultationStore,
+      language: this.language,
+      mode: 'forecast',
+      observerLat: this.observerLat,
+      observerLon: this.observerLon,
+      earthMapUri: this.earthMapUri,
+      onlineMapAllowed: this.onlineMapAllowed,
+      detailOpen: this.occultationStore.extraDetailOpen,
+      optionsOpen: this.occultationStore.optionsOpen,
+      host: {
+        setOccultationLocalVisibleOnly: (enabled: boolean) => { this.host.setOccultationLocalVisibleOnly(enabled) },
+        loadSatelliteTransits: () => {},
+        loadOccultationForecasts: () => { this.host.loadOccultationForecasts() },
+        pickOccultationForecast: () => { this.host.pickOccultationForecast() },
+        computeSatelliteLocal: () => {},
+        computeForecastLocal: () => { this.host.computeForecastLocal() },
+        selectOccultationEvent: (id: string) => { this.host.selectOccultationEvent(id) },
+        cycleOccultationEvent: (direction: number) => { this.host.cycleOccultationEvent(direction) },
+        setOccultationMapFilter: (filter: string) => { this.host.setOccultationMapFilter(filter) },
+        toggleOccultationMapLayer: (layer: string) => { this.host.toggleOccultationMapLayer(layer) },
+        jumpToSatelliteTransit: () => {},
+        jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean) => { this.host.jumpToForecastEvent(item, localOnly) },
+        probeOccultationLocalAt: (lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {
+          return this.host.probeOccultationLocalAt(lat, lon)
+        },
+        describePlace: (lat: number, lon: number): string => this.host.describePlace(lat, lon),
+        applySatelliteSearchOptions: () => {},
+        setOccultationForecastKindFilter: (filter: string) => { this.host.setOccultationForecastKindFilter(filter) },
+        startLocalPredict: () => { this.host.startLocalPredict() },
+        cancelLocalPredict: () => { this.host.cancelLocalPredict() },
+        setPredictKind: (kind: string) => { this.host.setPredictKind(kind) },
+        applyPredictOptions: (days: number, magLimit: number, minAltitudeDeg: number, maxSunAltitudeDeg: number,
+          maxDistanceKm: number, minDurationSec: number, minDiameterKm: number, minDropMag: number,
+          objectQuery: string) => {
+          this.host.applyPredictOptions(days, magLimit, minAltitudeDeg, maxSunAltitudeDeg,
+            maxDistanceKm, minDurationSec, minDiameterKm, minDropMag, objectQuery)
+        },
+        openOccultationDetail: (eventId: string) => { this.host.openOccultationDetail(eventId) },
+        closeOccultationDetail: () => { this.host.closeOccultationDetail() },
+        openOccultationOptions: () => { this.host.openOccultationOptions() },
+        closeOccultationOptions: () => { this.host.closeOccultationOptions() }
+      }
+    })
+  }
+}

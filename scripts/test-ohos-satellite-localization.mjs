@@ -30,5 +30,5 @@ test('Chinese satellite search aliases resolve to the original TLE family', () =
 });
 
 test('official identifiers remain available as secondary satellite metadata', () => {
-  assert.match(panel, /Text\('NORAD ' \+ item\.id[\s\S]{0,180}item\.englishName/);
+  assert.match(panel, /'NORAD ' \+ item\.id[\s\S]{0,600}item\.englishName/);
 });

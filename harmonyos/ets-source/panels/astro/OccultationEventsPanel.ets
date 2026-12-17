@@ -8,7 +8,8 @@ import {
   OccultationForecastItem,
   OccultationGenericProbe
 } from '../../pages/StellariumTypes'
-import { AstroStore } from '../../state/AstroStore'
+import { SatelliteTransitStore } from '../../state/SatelliteTransitStore'
+import { OccultationPredictStore } from '../../state/OccultationPredictStore'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
 import { UI_RADIUS_CARD, UI_RADIUS_CONTROL, UI_RADIUS_PILL, UI_OPTION_ANIMATION_MS } from '../../common/ui/UiTokens'
 import { InfoTipButton } from '../../common/ui/InfoTipButton'
@@ -96,6 +97,12 @@ export interface OccultationEventsHost {
   applySatelliteSearchOptions: (satellites: Array<string>, targets: Array<string>, customIds: string,
     radiusKm: number, days: number, minAltitudeDeg: number, localVisibleOnly: boolean) => void
   setOccultationForecastKindFilter: (filter: string) => void
+  startLocalPredict: () => void
+  cancelLocalPredict: () => void
+  setPredictKind: (kind: string) => void
+  applyPredictOptions: (days: number, magLimit: number, minAltitudeDeg: number, maxSunAltitudeDeg: number,
+    maxDistanceKm: number, minDurationSec: number, minDiameterKm: number, minDropMag: number,
+    objectQuery: string) => void
   openOccultationDetail: (eventId: string) => void
   closeOccultationDetail: () => void
   openOccultationOptions: () => void
@@ -120,6 +127,10 @@ function noopOccultationEventsHost(): OccultationEventsHost {
     describePlace: () => '',
     applySatelliteSearchOptions: () => {},
     setOccultationForecastKindFilter: () => {},
+    startLocalPredict: () => {},
+    cancelLocalPredict: () => {},
+    setPredictKind: () => {},
+    applyPredictOptions: () => {},
     openOccultationDetail: () => {},
     closeOccultationDetail: () => {},
     openOccultationOptions: () => {},
@@ -129,8 +140,10 @@ function noopOccultationEventsHost(): OccultationEventsHost {
 
 @Component
 export struct OccultationEventsPanel {
-  @ObjectLink store: AstroStore
+  @ObjectLink satelliteStore: SatelliteTransitStore
+  @ObjectLink occultationStore: OccultationPredictStore
   @Prop language: string = 'zh'
+  @Prop mode: string = 'satellite'
   @Prop observerLat: number = 39.9
   @Prop observerLon: number = 116.4
   @Prop earthMapUri: string = ''
@@ -150,6 +163,15 @@ export struct OccultationEventsPanel {
   @State private draftMinAltDeg: number = 0
   @State private draftLocalVisibleOnly: boolean = false
   @State private draftKindFilter: string = 'all'
+  @State private draftPredictDays: number = 30
+  @State private draftPredictMagLimit: number = 10
+  @State private draftPredictMinAltDeg: number = 10
+  @State private draftPredictMaxSunAltDeg: number = -6
+  @State private draftPredictMaxDistanceKm: number = 300
+  @State private draftPredictMinDurationSec: number = 0
+  @State private draftPredictMinDiameterKm: number = 0
+  @State private draftPredictMinDropMag: number = 0
+  @State private draftPredictObjectQuery: string = ''
   @State private expandedOptionRow: string = ''
   host: OccultationEventsHost = noopOccultationEventsHost()
 
@@ -178,7 +200,7 @@ export struct OccultationEventsPanel {
   }
 
   private isSatelliteMode(): boolean {
-    return this.store.eclipseMode === 3
+    return this.mode !== 'forecast'
   }
 
   private onDetailOpenChanged(): void {
@@ -191,15 +213,24 @@ export struct OccultationEventsPanel {
   }
 
   private resetDraftFromStore(): void {
-    this.draftSats = this.store.satelliteTransitSelectedSats.slice()
-    this.draftTargets = this.store.satelliteTransitTargets.slice()
-    this.draftCustomIds = this.store.satelliteTransitCustomIds
-    this.draftRadiusKm = this.store.satelliteTransitRadiusKm
-    this.draftDays = this.store.satelliteTransitDays
-    this.draftMinAltDeg = this.store.satelliteTransitMinAltitudeDeg
-    this.draftLocalVisibleOnly = this.store.occultationLocalVisibleOnly
-    this.draftKindFilter = this.store.occultationForecastKindFilter.length > 0
-      ? this.store.occultationForecastKindFilter : 'all'
+    this.draftSats = this.satelliteStore.selectedSats.slice()
+    this.draftTargets = this.satelliteStore.targets.slice()
+    this.draftCustomIds = this.satelliteStore.customIds
+    this.draftRadiusKm = this.satelliteStore.radiusKm
+    this.draftDays = this.satelliteStore.days
+    this.draftMinAltDeg = this.satelliteStore.minAltitudeDeg
+    this.draftLocalVisibleOnly = this.occultationStore.localVisibleOnly
+    this.draftKindFilter = this.occultationStore.kindFilter.length > 0
+      ? this.occultationStore.kindFilter : 'all'
+    this.draftPredictDays = this.occultationStore.predictDays
+    this.draftPredictMagLimit = this.occultationStore.predictMagLimit
+    this.draftPredictMinAltDeg = this.occultationStore.predictMinAltitudeDeg
+    this.draftPredictMaxSunAltDeg = this.occultationStore.predictMaxSunAltitudeDeg
+    this.draftPredictMaxDistanceKm = this.occultationStore.predictMaxDistanceKm
+    this.draftPredictMinDurationSec = this.occultationStore.predictMinDurationSec
+    this.draftPredictMinDiameterKm = this.occultationStore.predictMinDiameterKm
+    this.draftPredictMinDropMag = this.occultationStore.predictMinDropMag
+    this.draftPredictObjectQuery = this.occultationStore.predictObjectQuery
     this.expandedOptionRow = ''
   }
 
@@ -249,8 +280,81 @@ export struct OccultationEventsPanel {
   }
 
   private confirmForecastOptions(): void {
-    this.host.setOccultationForecastKindFilter(this.draftKindFilter)
-    this.host.closeOccultationOptions()
+    if (this.occultationStore.kindFilter !== this.draftKindFilter) {
+      this.host.setOccultationForecastKindFilter(this.draftKindFilter)
+    }
+    if (this.occultationStore.localVisibleOnly !== this.draftLocalVisibleOnly) {
+      this.host.setOccultationLocalVisibleOnly(this.draftLocalVisibleOnly)
+    }
+    this.host.applyPredictOptions(this.draftPredictDays, this.draftPredictMagLimit,
+      this.draftPredictMinAltDeg, this.draftPredictMaxSunAltDeg, this.draftPredictMaxDistanceKm,
+      this.draftPredictMinDurationSec, this.draftPredictMinDiameterKm, this.draftPredictMinDropMag,
+      this.draftPredictObjectQuery)
+  }
+
+  private predictKindLabel(kind: string): string {
+    return kind === 'asteroid' ? this.t('小行星掩星', 'Asteroid') : this.t('月掩星', 'Lunar')
+  }
+
+  private predictSunAltLabel(value: number): string {
+    if (value >= 0) return this.t('不限', 'Any')
+    return '≤ ' + value.toString() + '°'
+  }
+
+  private predictOptionsSummary(): string {
+    const store = this.occultationStore
+    const days = store.predictDays.toString() + this.t(' 天', ' d')
+    const mag = this.t('星等 ≤ ', 'mag ≤ ') + store.predictMagLimit.toFixed(1)
+    const alt = this.t('高度 ≥ ', 'alt ≥ ') + store.predictMinAltitudeDeg.toString() + '°'
+    const sun = this.t('太阳 ', 'Sun ') + this.predictSunAltLabel(store.predictMaxSunAltitudeDeg)
+    if (store.predictKind === 'asteroid') {
+      const dist = this.t('距带 ≤ ', 'band dist ≤ ') + store.predictMaxDistanceKm.toString() + ' km'
+      const dur = this.t('时长 ≥ ', 'dur ≥ ') + store.predictMinDurationSec.toString() + ' s'
+      const dia = this.t('直径 ≥ ', 'D ≥ ') + store.predictMinDiameterKm.toString() + ' km'
+      const drop = this.t('Δm ≥ ', 'Δm ≥ ') + store.predictMinDropMag.toFixed(1)
+      const query = store.predictObjectQuery.length > 0 ? ' · ' + this.t('编号/名称 ', 'query ') + store.predictObjectQuery : ''
+      return this.predictKindLabel('asteroid') + ' · ' + days + ' · ' + mag + ' · ' + alt + ' · ' + sun +
+        ' · ' + dist + ' · ' + dur + ' · ' + dia + ' · ' + drop + query
+    }
+    return this.predictKindLabel('lunar') + ' · ' + days + ' · ' + mag + ' · ' + alt + ' · ' + sun
+  }
+
+  private predictDataVersionLine(): string {
+    const store = this.occultationStore
+    if (store.predictKind === 'asteroid') {
+      if (!store.asteroidPackAvailable) {
+        return store.asteroidPackError.length > 0
+          ? this.t('小行星数据包不可用：', 'Asteroid pack unavailable: ') + store.asteroidPackError
+          : this.t('小行星数据包状态待读取', 'Asteroid pack status pending')
+      }
+      return this.t('小行星数据包 ', 'Asteroid pack ') + store.asteroidPackCount.toString() +
+        this.t(' 颗（已知直径 ', ' (known D ') + store.asteroidPackKnownDiameterCount.toString() +
+        this.t('，估计 ', ', est. ') + store.asteroidPackEstimatedDiameterCount.toString() + '）' +
+        ' · ' + this.t('星表 ', 'stars ') + store.dataIndexCount.toString() +
+        ' · ' + this.t('等效圆/无 σ/Rank', 'equivalent circle; no sigma/Rank')
+    }
+    if (!store.dataIndexAvailable) {
+      return store.dataIndexError.length > 0
+        ? this.t('星表索引不可用：', 'Star index unavailable: ') + store.dataIndexError
+        : this.t('星表索引状态待读取', 'Star index status pending')
+    }
+    return this.t('星表 ', 'Stars ') + store.dataIndexCount.toString() +
+      ' · ' + this.t('截至 ', 'to mag ') + store.dataIndexMagLimit.toFixed(1) +
+      ' · ' + (store.dataIndexVersion.length > 0 ? store.dataIndexVersion : 'lunar-stars-v1') +
+      ' · ' + this.t('平均月缘', 'mean limb')
+  }
+
+  private asteroidPredictAvailable(): boolean {
+    return true
+  }
+
+  private draftPredictKindForSheet(): string {
+    return this.occultationStore.predictKind
+  }
+
+  private predictUnitLabel(): string {
+    return this.occultationStore.predictUnit === 'objects'
+      ? this.t('目标', 'objects') : this.t('天', 'd')
   }
 
   private openOptions(): void {
@@ -259,33 +363,34 @@ export struct OccultationEventsPanel {
   }
 
   private selectedSatellite(): SatelliteTransitItem | undefined {
-    const list = this.store.filteredSatelliteTransits()
+    const list = this.satelliteStore.filtered()
     for (let i = 0; i < list.length; i++) {
-      if (list[i].id === this.store.satelliteTransitSelectedId) return list[i]
+      if (list[i].id === this.satelliteStore.selectedId) return list[i]
     }
     return list.length > 0 ? list[0] : undefined
   }
 
   private selectedForecast(): OccultationForecastItem | undefined {
-    const list = this.store.filteredOccultationForecasts()
+    const list = this.occultationStore.filtered()
     for (let i = 0; i < list.length; i++) {
-      if (list[i].id === this.store.occultationForecastSelectedId) return list[i]
+      if (list[i].id === this.occultationStore.selectedId) return list[i]
     }
     return list.length > 0 ? list[0] : undefined
   }
 
   private forecastSource(): OccultationEventSource {
     return {
-      provider: this.store.occultationForecastProvider || 'local-import',
-      product: this.store.occultationForecastProduct || 'Occultation forecast',
-      version: this.store.occultationForecastRevision || 'ohos',
-      license: this.store.occultationForecastLicense || 'source license not specified',
-      attribution: this.store.occultationForecastAttribution || 'Imported local forecast'
+      provider: this.occultationStore.provider || (this.occultationStore.useLocalResults
+        ? 'local-ephemeris' : 'local-import'),
+      product: this.occultationStore.product || 'Occultation forecast',
+      version: this.occultationStore.revision || 'ohos',
+      license: this.occultationStore.license || 'source license not specified',
+      attribution: this.occultationStore.attribution || 'Imported local forecast'
     }
   }
 
   private satelliteEvents(): Array<OccultationEvent> {
-    const source = this.store.filteredSatelliteTransits()
+    const source = this.satelliteStore.filtered()
     const events: Array<OccultationEvent> = []
     for (let i = 0; i < source.length; i++) {
       events.push(occultationEventFromSatelliteTransit(source[i], this.language))
@@ -294,7 +399,7 @@ export struct OccultationEventsPanel {
   }
 
   private forecastEvents(): Array<OccultationEvent> {
-    const source = this.store.filteredOccultationForecasts()
+    const source = this.occultationStore.filtered()
     const events: Array<OccultationEvent> = []
     const meta = this.forecastSource()
     for (let i = 0; i < source.length; i++) {
@@ -318,12 +423,12 @@ export struct OccultationEventsPanel {
   }
 
   private satelliteDetailKeys(): Array<string> {
-    const id = this.store.satelliteTransitSelectedId
+    const id = this.satelliteStore.selectedId
     return [id.length > 0 ? id : 'satellite-detail']
   }
 
   private forecastDetailKeys(): Array<string> {
-    const id = this.store.occultationForecastSelectedId
+    const id = this.occultationStore.selectedId
     return [id.length > 0 ? id : 'forecast-detail']
   }
 
@@ -369,16 +474,15 @@ export struct OccultationEventsPanel {
   }
 
   private mapObserverRadiusKm(): number {
-    return this.isSatelliteMode() ? this.store.satelliteTransitRadiusKm : 0
+    return this.isSatelliteMode() ? this.satelliteStore.radiusKm : 0
   }
 
   private mapOverlay(): OccultationMapOverlay | undefined {
-    if (!this.isSatelliteMode() && this.store.eclipseMode !== 4) return undefined
     const events = this.isSatelliteMode() ? this.satelliteEvents() : this.forecastEvents()
     const selectedId = this.isSatelliteMode()
-      ? this.store.satelliteTransitSelectedId
-      : this.store.occultationForecastSelectedId
-    return occultationMapOverlay(events, selectedId, this.store.occultationMapFilter, this.mapLayerFlags(), this.language,
+      ? this.satelliteStore.selectedId
+      : this.occultationStore.selectedId
+    return occultationMapOverlay(events, selectedId, this.occultationStore.mapFilter, this.mapLayerFlags(), this.language,
       this.mapObserverRadiusKm())
   }
 
@@ -402,10 +506,10 @@ export struct OccultationEventsPanel {
 
   private mapLayerFlags(): OccultationMapLayerFlags {
     return {
-      centerlines: this.store.occultationMapLayerCenterlines,
-      bounds: this.store.occultationMapLayerBounds,
-      uncertainty: this.store.occultationMapLayerUncertainty,
-      dayNight: this.store.occultationMapLayerDayNight
+      centerlines: this.occultationStore.mapLayerCenterlines,
+      bounds: this.occultationStore.mapLayerBounds,
+      uncertainty: this.occultationStore.mapLayerUncertainty,
+      dayNight: this.occultationStore.mapLayerDayNight
     }
   }
 
@@ -415,16 +519,16 @@ export struct OccultationEventsPanel {
   }
 
   private mapEventCount(): number {
-    if (this.isSatelliteMode()) return this.store.filteredSatelliteTransits().length
-    return this.store.filteredOccultationForecasts().length
+    if (this.isSatelliteMode()) return this.satelliteStore.filtered().length
+    return this.occultationStore.filtered().length
   }
 
   private satelliteLocalTextLines(): Array<string> {
-    return satelliteLocalLines(this.store.satelliteTransitLocalResult, this.language)
+    return satelliteLocalLines(this.satelliteStore.localResult, this.language)
   }
 
   private forecastLocalTextLines(): Array<string> {
-    return forecastLocalLines(this.store.occultationForecastLocalResult, this.language)
+    return forecastLocalLines(this.occultationStore.localResult, this.language)
   }
 
   private satelliteTitle(item: SatelliteTransitItem): string {
@@ -515,24 +619,48 @@ export struct OccultationEventsPanel {
 
   private satelliteOptionsSummary(): string {
     const parts: Array<string> = []
-    for (let i = 0; i < this.store.satelliteTransitSelectedSats.length; i++) {
-      parts.push(this.satelliteChoiceLabel(this.store.satelliteTransitSelectedSats[i]))
+    for (let i = 0; i < this.satelliteStore.selectedSats.length; i++) {
+      parts.push(this.satelliteChoiceLabel(this.satelliteStore.selectedSats[i]))
     }
     const targets: Array<string> = []
-    for (let i = 0; i < this.store.satelliteTransitTargets.length; i++) {
-      targets.push(this.targetChoiceLabel(this.store.satelliteTransitTargets[i]))
+    for (let i = 0; i < this.satelliteStore.targets.length; i++) {
+      targets.push(this.targetChoiceLabel(this.satelliteStore.targets[i]))
     }
     const line = parts.join(' / ') + ' · ' + targets.join(' / ') + ' · ' +
-      this.daysLabel(this.store.satelliteTransitDays) + ' · ' +
-      this.t('可见半径 ', 'Radius ') + this.radiusLabel(this.store.satelliteTransitRadiusKm) + ' · ' +
-      this.t('高度角 ', 'Alt ') + this.minAltLabel(this.store.satelliteTransitMinAltitudeDeg)
+      this.daysLabel(this.satelliteStore.days) + ' · ' +
+      this.t('可见半径 ', 'Radius ') + this.radiusLabel(this.satelliteStore.radiusKm) + ' · ' +
+      this.t('高度角 ', 'Alt ') + this.minAltLabel(this.satelliteStore.minAltitudeDeg)
     return line
   }
 
   private forecastOptionsSummary(): string {
-    const base = this.t('筛选：', 'Filter: ') + this.kindFilterLabel(this.store.occultationForecastKindFilter) +
-      ' · ' + this.store.occultationForecastData.length.toString() + this.t(' 条', ' events')
-    return base
+    return this.predictOptionsSummary() +
+      ' · ' + (this.occultationStore.localVisibleOnly ? this.t('仅本地可见', 'local only') : this.t('含近旁', 'incl. near-graze')) +
+      ' · ' + this.occultationStore.filtered().length.toString() +
+      this.t(' 条', ' events')
+  }
+
+  private forecastLocalStatusLabel(item: OccultationForecastItem): string {
+    if (item.kind === 'asteroid-occultation') {
+      if (item.inBand === true) {
+        return item.localVisible === true ? this.t('带内可见', 'In band') : this.t('带内低空', 'In band, low')
+      }
+      const distance = item.distanceToCenterKm ?? 0
+      return this.t('带外 · 距中心线 ', 'Off band · ') + distance.toFixed(0) + ' km'
+    }
+    return item.nearGraze === true ? this.t('近掠候选', 'Near-graze') : this.t('本地可见', 'Local visible')
+  }
+
+  private forecastLocalStatusColor(item: OccultationForecastItem): string {
+    if (item.kind === 'asteroid-occultation') return item.inBand === true ? '#A9E9BC' : '#FFD59A'
+    return item.nearGraze === true ? '#FFD59A' : '#A9E9BC'
+  }
+
+  private forecastLocalStatusBg(item: OccultationForecastItem): string {
+    if (item.kind === 'asteroid-occultation') {
+      return item.inBand === true ? 'rgba(123,214,148,0.18)' : 'rgba(255,193,103,0.18)'
+    }
+    return item.nearGraze === true ? 'rgba(255,193,103,0.18)' : 'rgba(123,214,148,0.18)'
   }
 
   private satelliteDetailTextLines(item: SatelliteTransitItem): Array<string> {
@@ -567,19 +695,71 @@ export struct OccultationEventsPanel {
     const lines: Array<string> = []
     const base = forecastDetailLines(item, this.language)
     for (let i = 0; i < base.length; i++) lines.push(base[i])
-    if (this.store.occultationForecastProvider.length > 0 || this.store.occultationForecastProduct.length > 0) {
-      lines.push(this.t('来源：', 'Source: ') + this.store.occultationForecastProvider +
-        (this.store.occultationForecastProduct.length > 0 ? ' · ' + this.store.occultationForecastProduct : ''))
+    if (item.sourceKind === 'local') {
+      if (item.ingressJd !== undefined && item.egressJd !== undefined) {
+        lines.push(this.t('掩始 D：', 'Disappears (D): ') + occultationFormatDateTime(item.ingressJd) +
+          ' · ' + this.t('掩终 R：', 'Reappears (R): ') + occultationFormatDateTime(item.egressJd))
+      }
+      if (item.localVisible !== undefined) {
+        lines.push(item.localVisible === true
+          ? this.t('当前观测点本地可见（已按站点高度与太阳高度筛选）。',
+            'Locally visible from the current site (filtered by site altitude and sun altitude).')
+          : this.t('当前观测点不满足本地可见条件。', 'Not locally visible from the current site.'))
+      }
+      if (item.targetAltitudeDeg !== undefined) {
+        lines.push(this.t('目标高度：', 'Target altitude: ') + item.targetAltitudeDeg.toFixed(1) + '°' +
+          (item.sunAltitudeDeg !== undefined ? ' · ' + this.t('太阳高度：', 'Sun altitude: ') + item.sunAltitudeDeg.toFixed(1) + '°' : '') +
+          (item.moonAltitudeDeg !== undefined ? ' · ' + this.t('月亮高度：', 'Moon altitude: ') + item.moonAltitudeDeg.toFixed(1) + '°' : ''))
+      }
+      if (item.moonIllumination !== undefined) {
+        lines.push(this.t('月面照亮：', 'Moon illumination: ') + (item.moonIllumination * 100).toFixed(1) + '%' +
+          (item.separationArcsec !== undefined ? ' · ' + this.t('最小角距：', 'Min separation: ') + item.separationArcsec.toFixed(1) + '″' : '') +
+          (item.contactPaDeg !== undefined ? ' · ' + this.t('接触 PA：', 'Contact PA: ') + item.contactPaDeg.toFixed(1) + '°' : ''))
+      }
+      if (item.nearGraze === true) {
+        lines.push(this.t('近掠候选：平均月缘下需月球边缘地形确认。', 'Near-graze candidate: mean limb; lunar limb terrain is needed to confirm.'))
+      }
+      if (item.kind === 'asteroid-occultation') {
+        const occulterName = item.occulterName ?? item.occulter ?? '--'
+        lines.push(this.t('掩星体：', 'Occulter: ') + occulterName +
+          (item.occulterDiameterKm !== undefined ? this.t(' · 直径 ', ' · D ') + item.occulterDiameterKm.toFixed(1) + ' km' : '') +
+          (item.diameterKnown === true ? this.t('（已知）', ' (known)') : this.t('（H/albedo 估计，已知直径缺失）', ' (H/albedo estimate; diameter unknown)')) +
+          (item.occulterMag !== undefined ? ' · V ' + item.occulterMag.toFixed(1) : ''))
+        lines.push(this.t('带宽：', 'Band width: ') + (item.bandWidthKm ?? 0).toFixed(0) + ' km' +
+          (item.maxDurationSec !== undefined ? this.t(' · 中心最长时长：', ' · max central duration: ') +
+            occultationFormatDuration(item.maxDurationSec) : '') +
+          (item.dropMag !== undefined ? ' · Δm ' + item.dropMag.toFixed(2) : ''))
+        if (item.distanceToCenterKm !== undefined) {
+          lines.push(this.t('站点距中心线：', 'Site distance to centerline: ') + item.distanceToCenterKm.toFixed(0) + ' km' +
+            (item.inBand === true ? this.t(' · 带内', ' · in band') : this.t(' · 带外', ' · off band')))
+        }
+        if (item.inBand === false) {
+          lines.push(this.t('站点位于带外，本地点未见掩星；仅给出近旁带位置参考。',
+            'Site is outside the band: no occultation here, shown as a close-band reference only.'))
+        }
+        lines.push(this.t('形状/误差：等效圆；数据包未提供可靠 σ，不显示概率或 Rank。',
+          'Shape/uncertainty: equivalent circle; no reliable sigma in the pack, so no probability or Rank is shown.'))
+        if (item.dataEpochAgeDays !== undefined) {
+          lines.push(this.t('数据历元年龄：', 'Data epoch age: ') + item.dataEpochAgeDays.toFixed(0) + this.t(' 天', ' days'))
+        }
+      }
+      if (item.dataEpoch !== undefined && item.dataEpoch.length > 0) {
+        lines.push(this.t('数据版本：', 'Data epoch: ') + item.dataEpoch)
+      }
     }
-    if (this.store.occultationForecastRevision.length > 0) {
-      lines.push(this.t('数据版本：', 'Revision: ') + this.store.occultationForecastRevision +
-        (this.store.occultationForecastUpdatedAt.length > 0 ? ' · ' + this.store.occultationForecastUpdatedAt : ''))
+    if (this.occultationStore.provider.length > 0 || this.occultationStore.product.length > 0) {
+      lines.push(this.t('来源：', 'Source: ') + this.occultationStore.provider +
+        (this.occultationStore.product.length > 0 ? ' · ' + this.occultationStore.product : ''))
     }
-    if (this.store.occultationForecastLicense.length > 0) {
-      lines.push(this.t('许可：', 'License: ') + this.store.occultationForecastLicense)
+    if (this.occultationStore.revision.length > 0) {
+      lines.push(this.t('数据版本：', 'Revision: ') + this.occultationStore.revision +
+        (this.occultationStore.updatedAt.length > 0 ? ' · ' + this.occultationStore.updatedAt : ''))
     }
-    if (this.store.occultationForecastAttribution.length > 0) {
-      lines.push(this.t('署名：', 'Attribution: ') + this.store.occultationForecastAttribution)
+    if (this.occultationStore.license.length > 0) {
+      lines.push(this.t('许可：', 'License: ') + this.occultationStore.license)
+    }
+    if (this.occultationStore.attribution.length > 0) {
+      lines.push(this.t('署名：', 'Attribution: ') + this.occultationStore.attribution)
     }
     return lines
   }
@@ -774,6 +954,15 @@ export struct OccultationEventsPanel {
             .layoutWeight(1)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (item.sourceKind === 'local') {
+            Text(this.forecastLocalStatusLabel(item))
+              .fontSize(this.fs(9))
+              .fontColor(this.forecastLocalStatusColor(item))
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .backgroundColor(this.forecastLocalStatusBg(item))
+              .borderRadius(UI_RADIUS_PILL)
+              .maxLines(1)
+          }
           if (item.rank !== undefined) {
             Text('Rank ' + item.rank.toFixed(0))
               .fontSize(this.fs(9.5))
@@ -804,6 +993,26 @@ export struct OccultationEventsPanel {
             Text('±' + item.uncertaintyKm.toFixed(0) + ' km')
               .fontSize(this.fs(10))
               .fontColor('rgba(234,242,255,0.80)')
+          }
+          if (item.targetAltitudeDeg !== undefined) {
+            Text(this.t('高度 ', 'Alt ') + item.targetAltitudeDeg.toFixed(0) + '°')
+              .fontSize(this.fs(10))
+              .fontColor('rgba(234,242,255,0.80)')
+          }
+          if (item.sourceKind === 'local' && item.kind === 'lunar-occultation' && item.moonIllumination !== undefined) {
+            Text(this.t('月面 ', 'Moon ') + (item.moonIllumination * 100).toFixed(0) + '%')
+              .fontSize(this.fs(10))
+              .fontColor('rgba(234,242,255,0.80)')
+          }
+          if (item.sourceKind === 'local' && item.kind === 'asteroid-occultation') {
+            if (item.bandWidthKm !== undefined) {
+              Text(this.t('带宽 ', 'Width ') + item.bandWidthKm.toFixed(0) + ' km')
+                .fontSize(this.fs(10)).fontColor('rgba(234,242,255,0.80)')
+            }
+            if (item.maxDurationSec !== undefined && item.maxDurationSec > 0) {
+              Text(this.t('最长 ', 'Max ') + occultationFormatDuration(item.maxDurationSec))
+                .fontSize(this.fs(10)).fontColor('rgba(234,242,255,0.80)')
+            }
           }
         }
         .width('100%')
@@ -841,14 +1050,14 @@ export struct OccultationEventsPanel {
         })
       }.width('100%').alignItems(VerticalAlign.Center)
       Row({ space: 8 }) {
-        Button(this.store.satelliteTransitLoading
+        Button(this.satelliteStore.loading
           ? this.t('正在扫描走廊…', 'Scanning corridors…') : this.t('扫描卫星凌日 / 凌月', 'Scan satellite transits'),
           { type: ButtonType.Capsule })
           .id('occultation-satellite-scan')
           .layoutWeight(1).height(this.ch(38)).padding({ left: 12, right: 12 }).fontSize(this.fs(12.5))
           .backgroundColor(this.c.accent).fontColor(this.c.onAccent)
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-          .enabled(!this.store.satelliteTransitLoading)
+          .enabled(!this.satelliteStore.loading)
           .onClick(() => { this.host.loadSatelliteTransits() })
         Button(this.t('搜寻选项', 'Options'), { type: ButtonType.Capsule })
           .id('occultation-satellite-options')
@@ -861,24 +1070,24 @@ export struct OccultationEventsPanel {
         .fontSize(this.fs(10.5)).lineHeight(this.fs(10.5) * 1.45).fontColor(this.c.sub)
         .width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         .padding({ left: 2, right: 2 })
-      if (this.store.satelliteTransitLoading) {
+      if (this.satelliteStore.loading) {
         Row({ space: 8 }) {
           LoadingProgress().width(20).height(20).color(this.c.accent)
           Text(this.t('正在按本地 TLE 扫描凌日/凌月/凌行星走廊…', 'Scanning transit corridors from local TLEs…'))
             .fontSize(this.fs(11.5)).fontColor(this.c.sub)
         }.width('100%').padding({ left: 8 })
-      } else if (this.store.satelliteTransitError.length > 0) {
-        Text(this.store.satelliteTransitError).fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 })
-      } else if (!this.store.satelliteTransitLoaded) {
+      } else if (this.satelliteStore.error.length > 0) {
+        Text(this.satelliteStore.error).fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 })
+      } else if (!this.satelliteStore.loaded) {
         Text(this.t('点击「扫描卫星凌日 / 凌月」，或在「搜寻选项」中调整卫星、目标天体、可见半径、天数与高度角后开始扫描。',
           'Tap Scan satellite transits, or adjust satellites, targets, visible radius, days and altitude in Options first.'))
           .fontSize(this.fs(11.5)).lineHeight(this.fs(11.5) * 1.5).fontColor(this.c.sub).width('100%').padding({ left: 8 })
-      } else if (this.store.filteredSatelliteTransits().length === 0) {
+      } else if (this.satelliteStore.filtered().length === 0) {
         Text(this.t('所选范围内没有满足条件的卫星凌日/凌月/凌行星走廊。可在「搜寻选项」中增大可见半径/天数或选择其他目标天体，并在卫星面板导入较新 TLE。',
           'No matching satellite transit corridors in this range. Increase visible radius/days or choose other targets in Options, and import newer TLEs in the Satellites panel.'))
           .fontSize(this.fs(11.5)).lineHeight(this.fs(11.5) * 1.5).fontColor(this.c.sub).width('100%').padding({ left: 8 })
       } else {
-        ForEach(this.store.filteredSatelliteTransits(), (item: SatelliteTransitItem) => {
+        ForEach(this.satelliteStore.filtered(), (item: SatelliteTransitItem) => {
           this.satelliteListCard(item)
         }, (item: SatelliteTransitItem, index: number) => (item.id ?? index.toString()) + ':' + (item.jd ?? 0).toString())
       }
@@ -886,27 +1095,58 @@ export struct OccultationEventsPanel {
   }
 
   @Builder
+  predictKindRow() {
+    Row({ space: 6 }) {
+      ForEach(['lunar', 'asteroid'], (kind: string) => {
+        Text(this.predictKindLabel(kind))
+          .id('occultation-predict-kind-' + kind)
+          .fontSize(this.fs(11.5))
+          .fontWeight(this.occultationStore.predictKind === kind ? FontWeight.Medium : FontWeight.Normal)
+          .fontColor(this.occultationStore.predictKind === kind ? this.c.onAccent
+            : (kind === 'asteroid' && !this.asteroidPredictAvailable() ? this.c.sub : this.c.text))
+          .textAlign(TextAlign.Center)
+          .layoutWeight(1)
+          .constraintSize({ minHeight: this.ch(34) })
+          .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+          .backgroundColor(this.occultationStore.predictKind === kind ? this.c.accent : Color.Transparent)
+          .opacity(kind === 'asteroid' && !this.asteroidPredictAvailable() ? 0.45 : 1)
+          .borderRadius(UI_RADIUS_CONTROL - 2)
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+          .onClick(() => {
+            if (kind === 'asteroid' && !this.asteroidPredictAvailable()) return
+            if (this.occultationStore.predictKind !== kind) this.host.setPredictKind(kind)
+          })
+      }, (kind: string) => kind)
+    }.width('100%').padding(3).backgroundColor(this.c.soft).borderRadius(UI_RADIUS_CONTROL)
+  }
+
+  @Builder
   forecastListView() {
     Column({ space: 8 }) {
       Row({ space: 6 }) {
-        Text(this.t('月掩星 / 小行星掩星预报', 'Lunar & asteroid occultations'))
+        Text(this.t('掩星计算', 'Occultation calculator'))
           .fontSize(this.fs(14)).fontWeight(FontWeight.Medium).fontColor(this.c.text).layoutWeight(1)
         InfoTipButton({
-          title: this.t('本地掩星预报', 'Local occultation forecasts'),
-          tip: this.t('导入本地预报 JSON（schema: ohos-occultation-forecast-v1）。客户端用星位/月球/小行星参数在站点重算接触时刻；预报数据不足时只给可见性与带内判断，不伪造接触。数据保持在用户目录，不联网。',
-            'Import a local forecast JSON (schema: ohos-occultation-forecast-v1). Contacts are recomputed at your site when star/Moon/asteroid data is provided; otherwise only visibility and band position are shown. Stored in the user directory; offline.')
+          title: this.t('本机掩星计算', 'Local occultation calculation'),
+          tip: this.t('使用随包星表索引与 ELP2000-82B 月球历表在端侧计算月掩星与小行星掩星预报，并针对当前观测点给出 D/R、持续时间、目标高度、太阳高度与月相；V1 使用平均月缘，近掠事件需边缘地形确认。外部预报 JSON 仍可在「筛选选项 → 外部预报（可选）」导入作对照；全部离线计算，不联网。',
+            'Computes lunar and asteroid occultation predictions on device from the bundled star index and ELP2000-82B lunar ephemeris, with D/R contacts, duration, target/sun altitude and lunar phase for the current site. V1 uses the mean limb; near-grazing events need limb terrain confirmation. External forecast JSON stays available under Options → External forecast (optional) for comparison. Offline only.')
         })
       }.width('100%').alignItems(VerticalAlign.Center)
+      this.predictKindRow()
       Row({ space: 6 }) {
-        Button(this.store.occultationForecastLoading
-          ? this.t('导入中…', 'Importing…') : this.t('导入预报 JSON', 'Import JSON'),
+        Button(this.occultationStore.predictRunning
+          ? this.t('取消计算', 'Cancel') : this.t('计算预报', 'Calculate'),
           { type: ButtonType.Capsule })
-          .id('occultation-forecast-import')
-          .layoutWeight(1).height(this.ch(38)).padding({ left: 10, right: 10 }).fontSize(this.fs(12))
-          .backgroundColor(this.c.accent).fontColor(this.c.onAccent)
+          .id(this.occultationStore.predictRunning ? 'occultation-predict-cancel' : 'occultation-predict-run')
+          .layoutWeight(1).height(this.ch(38)).padding({ left: 12, right: 12 }).fontSize(this.fs(12.5))
+          .backgroundColor(this.occultationStore.predictRunning ? this.c.softStrong : this.c.accent)
+          .fontColor(this.occultationStore.predictRunning ? this.c.text : this.c.onAccent)
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-          .enabled(!this.store.occultationForecastLoading)
-          .onClick(() => { this.host.pickOccultationForecast() })
+          .enabled(!this.occultationStore.predictRunning || this.occultationStore.predictRunning)
+          .onClick(() => {
+            if (this.occultationStore.predictRunning) this.host.cancelLocalPredict()
+            else this.host.startLocalPredict()
+          })
         Button(this.t('筛选选项', 'Options'), { type: ButtonType.Capsule })
           .id('occultation-forecast-options')
           .height(this.ch(38)).padding({ left: 11, right: 11 }).fontSize(this.fs(11.5))
@@ -920,38 +1160,53 @@ export struct OccultationEventsPanel {
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
           .onClick(() => { this.host.loadOccultationForecasts() })
       }.width('100%').alignItems(VerticalAlign.Center)
-      Text(this.forecastOptionsSummary())
+      Text(this.predictOptionsSummary())
         .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%').padding({ left: 2, right: 2 })
-      if (this.store.occultationForecastImportSummary.length > 0) {
-        Text(this.store.occultationForecastImportSummary)
+      Text(this.predictDataVersionLine())
+        .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%').padding({ left: 2, right: 2 })
+        .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+      if (this.occultationStore.predictRunning) {
+        Row({ space: 8 }) {
+          LoadingProgress().width(20).height(20).color(this.c.accent)
+          Text(this.t('正在计算本机掩星预报… ', 'Calculating local occultation predictions… ') +
+            this.occultationStore.predictProgress.toString() + '/' + this.occultationStore.predictTotal.toString() + ' ' +
+            this.predictUnitLabel())
+            .fontSize(this.fs(11.5)).fontColor(this.c.sub).layoutWeight(1)
+        }.width('100%').padding({ left: 8 })
+      } else if (this.occultationStore.predictError.length > 0) {
+        Text(this.occultationStore.predictError).fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 })
+      } else if (this.occultationStore.importSummary.length > 0) {
+        Text(this.occultationStore.importSummary)
           .fontSize(this.fs(11)).fontColor(this.c.sub).width('100%').padding({ left: 2 })
       }
-      if (this.store.occultationForecastRevision.length > 0 || this.store.occultationForecastProvider.length > 0) {
+      if (this.occultationStore.revision.length > 0 || this.occultationStore.provider.length > 0) {
         Text(this.t('来源 ', 'Source ') +
-          (this.store.occultationForecastProvider.length > 0 ? this.store.occultationForecastProvider + ' · ' : '') +
-          this.t('版本 ', 'rev ') + this.store.occultationForecastRevision +
-          (this.store.occultationForecastLicense.length > 0 ? ' · ' + this.store.occultationForecastLicense : ''))
+          (this.occultationStore.provider.length > 0 ? this.occultationStore.provider + ' · ' : '') +
+          this.t('版本 ', 'rev ') + this.occultationStore.revision +
+          (this.occultationStore.license.length > 0 ? ' · ' + this.occultationStore.license : ''))
           .fontSize(this.fs(10.5)).fontColor(this.c.sub).width('100%').padding({ left: 2, right: 2 })
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
-      if (this.store.occultationForecastLoading) {
+      if (this.occultationStore.forecastLoading) {
         Row({ space: 8 }) {
           LoadingProgress().width(20).height(20).color(this.c.accent)
-          Text(this.t('正在读取/导入本地掩星预报…', 'Reading/importing local forecast…'))
+          Text(this.t('正在读取/导入外部掩星预报…', 'Reading/importing external forecast…'))
             .fontSize(this.fs(11.5)).fontColor(this.c.sub)
         }.width('100%').padding({ left: 8 })
-      } else if (this.store.occultationForecastError.length > 0) {
-        Text(this.store.occultationForecastError).fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 })
-      } else if (this.store.occultationForecastData.length === 0) {
-        Text(this.t('尚未导入本地掩星预报。支持月掩星与小行星掩星 JSON 预报导入；导入前请确认来源许可与署名信息。',
-          'No local occultation forecast imported yet. Import a lunar/asteroid JSON forecast; check source license and attribution first.'))
+      } else if (this.occultationStore.forecastError.length > 0 && !this.occultationStore.useLocalResults) {
+        Text(this.occultationStore.forecastError).fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 })
+      }
+      if (this.occultationStore.filtered().length === 0) {
+        Text(this.occultationStore.predictRunning
+          ? this.t('正在计算，请稍候或取消。', 'Calculating; please wait or cancel.')
+          : (this.occultationStore.useLocalResults
+            ? this.t('当前筛选与时间范围内没有满足条件的掩星事件。可在「筛选选项」中调整时间范围、星等上限、最低目标高度与太阳高度上限后重新计算。',
+              'No occultation events match the current filters and time range. Adjust time range, magnitude limit, minimum target altitude or sun altitude in Options and recalculate.')
+            : this.t('尚未导入外部掩星预报。可点击「筛选选项 → 外部预报（可选）」导入，或直接使用上方本机计算。',
+              'No external forecast imported. Use Options → External forecast (optional), or compute locally above.')))
           .fontSize(this.fs(11.5)).lineHeight(this.fs(11.5) * 1.5).fontColor(this.c.sub).width('100%').padding({ left: 8 })
-      } else if (this.store.filteredOccultationForecasts().length === 0) {
-        Text(this.t('当前掩星类型筛选下没有事件。可在「筛选选项」中切换为全部。',
-          'No events match the current occultation type filter. Switch to All in Options.'))
-          .fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 })
       } else {
-        ForEach(this.store.filteredOccultationForecasts(), (item: OccultationForecastItem) => {
+        ForEach(this.occultationStore.filtered(), (item: OccultationForecastItem) => {
           this.forecastListCard(item)
         }, (item: OccultationForecastItem, index: number) => (item.id ?? index.toString()) + ':' + (item.jd ?? 0).toString())
       }
@@ -1057,7 +1312,7 @@ export struct OccultationEventsPanel {
           .backgroundColor(this.c.accent).fontColor(this.c.onAccent)
           .clickEffect({ level: ClickEffectLevel.LIGHT })
           .onClick(() => { this.host.jumpToSatelliteTransit(item, false) })
-        Button(this.store.satelliteTransitLocalLoading ? '…' : this.t('本地重算', 'Local'), { type: ButtonType.Capsule })
+        Button(this.satelliteStore.localLoading ? '…' : this.t('本地重算', 'Local'), { type: ButtonType.Capsule })
           .id('occultation-satellite-local')
           .layoutWeight(1).height(this.ch(40)).padding({ left: 4, right: 4 }).fontSize(this.fs(11.5))
           .backgroundColor(this.c.softStrong).fontColor(this.c.text)
@@ -1067,16 +1322,16 @@ export struct OccultationEventsPanel {
       .width('100%')
       .alignItems(VerticalAlign.Center)
 
-      if (this.store.satelliteTransitLocalLoading) {
+      if (this.satelliteStore.localLoading) {
         Row({ space: 8 }) {
           LoadingProgress().width(18).height(18).color(this.c.accent)
           Text(this.t('正在当前观测点重算见凌情况…', 'Recomputing transit at current site…'))
             .fontSize(this.fs(11.5)).fontColor(this.c.sub)
         }.width('100%').padding({ left: 4 })
-      } else if (this.store.satelliteTransitLocalError.length > 0) {
-        Text(this.store.satelliteTransitLocalError).fontSize(this.fs(11)).fontColor(this.c.sub).width('100%')
+      } else if (this.satelliteStore.localError.length > 0) {
+        Text(this.satelliteStore.localError).fontSize(this.fs(11)).fontColor(this.c.sub).width('100%')
           .padding({ left: 4 })
-      } else if (this.store.satelliteTransitLocalResult !== undefined) {
+      } else if (this.satelliteStore.localResult !== undefined) {
         Column({ space: 4 }) {
           Text(this.t('本地重算 · ', 'Local recompute · ') + this.observerPlaceLabel())
             .fontSize(this.fs(11.5)).fontWeight(FontWeight.Medium).fontColor(this.c.text).width('100%')
@@ -1149,6 +1404,13 @@ export struct OccultationEventsPanel {
             .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_PILL)
           Text(occultationFormatDateTime(item.jd))
             .fontSize(this.fs(11.5)).fontColor(this.c.sub).layoutWeight(1)
+          if (item.sourceKind === 'local') {
+            Text(this.forecastLocalStatusLabel(item))
+              .fontSize(this.fs(10)).fontColor(this.forecastLocalStatusColor(item))
+              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+              .backgroundColor(this.forecastLocalStatusBg(item))
+              .borderRadius(UI_RADIUS_PILL)
+          }
           if (item.rank !== undefined) {
             Text('Rank ' + item.rank.toFixed(0))
               .fontSize(this.fs(10.5)).fontColor(this.c.sub)
@@ -1162,8 +1424,12 @@ export struct OccultationEventsPanel {
           .fontSize(this.fs(19)).fontWeight(FontWeight.Bold).fontColor(this.c.text)
           .width('100%')
         Text(this.t('目标 ', 'Target ') + (item.target ?? '--') +
-          (item.durationSec !== undefined ? this.t(' · 预报时长 ', ' · Duration ') +
+          (item.durationSec !== undefined ? this.t(' · 持续时间 ', ' · Duration ') +
             occultationFormatDuration(item.durationSec) : '') +
+          (item.targetAltitudeDeg !== undefined ? this.t(' · 高度 ', ' · Alt ') +
+            item.targetAltitudeDeg.toFixed(0) + '°' : '') +
+          (item.moonIllumination !== undefined && item.kind === 'lunar-occultation'
+            ? this.t(' · 月面 ', ' · Moon ') + (item.moonIllumination * 100).toFixed(0) + '%' : '') +
           (item.dropMag !== undefined ? ' · Δm ' + item.dropMag.toFixed(1) : ''))
           .fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%')
       }
@@ -1204,24 +1470,26 @@ export struct OccultationEventsPanel {
           .backgroundColor(this.c.accent).fontColor(this.c.onAccent)
           .clickEffect({ level: ClickEffectLevel.LIGHT })
           .onClick(() => { this.host.jumpToForecastEvent(item, false) })
-        Button(this.store.occultationForecastLocalLoading ? '…' : this.t('本地重算', 'Local'), { type: ButtonType.Capsule })
-          .id('occultation-forecast-local')
-          .layoutWeight(1).height(this.ch(40)).padding({ left: 4, right: 4 }).fontSize(this.fs(11.5))
-          .backgroundColor(this.c.softStrong).fontColor(this.c.text)
-          .clickEffect({ level: ClickEffectLevel.LIGHT })
-          .onClick(() => { this.host.computeForecastLocal() })
+        if (item.sourceKind !== 'local') {
+          Button(this.occultationStore.localLoading ? '…' : this.t('本地重算', 'Local'), { type: ButtonType.Capsule })
+            .id('occultation-forecast-local')
+            .layoutWeight(1).height(this.ch(40)).padding({ left: 4, right: 4 }).fontSize(this.fs(11.5))
+            .backgroundColor(this.c.softStrong).fontColor(this.c.text)
+            .clickEffect({ level: ClickEffectLevel.LIGHT })
+            .onClick(() => { this.host.computeForecastLocal() })
+        }
       }.width('100%').alignItems(VerticalAlign.Center)
 
-      if (this.store.occultationForecastLocalLoading) {
+      if (this.occultationStore.localLoading) {
         Row({ space: 8 }) {
           LoadingProgress().width(18).height(18).color(this.c.accent)
           Text(this.t('正在当前观测点重算掩星接触…', 'Recomputing occultation contacts at current site…'))
             .fontSize(this.fs(11.5)).fontColor(this.c.sub)
         }.width('100%').padding({ left: 4 })
-      } else if (this.store.occultationForecastLocalError.length > 0) {
-        Text(this.store.occultationForecastLocalError).fontSize(this.fs(11)).fontColor(this.c.sub).width('100%')
+      } else if (this.occultationStore.localError.length > 0) {
+        Text(this.occultationStore.localError).fontSize(this.fs(11)).fontColor(this.c.sub).width('100%')
           .padding({ left: 4 })
-      } else if (this.store.occultationForecastLocalResult !== undefined) {
+      } else if (this.occultationStore.localResult !== undefined) {
         Column({ space: 4 }) {
           Text(this.t('本地重算 · ', 'Local recompute · ') + this.observerPlaceLabel())
             .fontSize(this.fs(11.5)).fontWeight(FontWeight.Medium).fontColor(this.c.text).width('100%')
@@ -1234,7 +1502,7 @@ export struct OccultationEventsPanel {
         .backgroundColor(this.c.soft)
         .borderRadius(UI_RADIUS_CONTROL)
         .alignItems(HorizontalAlign.Start)
-      } else {
+      } else if (item.sourceKind !== 'local') {
         Text(this.t('在当前观测点（', 'At current site (') + this.observerPlaceLabel() +
           this.t('）点击「本地重算」，按预报数据计算月掩星 D/R 或小行星掩星接触时刻与带内位置。',
             '), tap Local to compute lunar D/R or asteroid contacts and band position.'))
@@ -1564,79 +1832,258 @@ export struct OccultationEventsPanel {
         .justifyContent(FlexAlign.Center)
         .padding({ top: 2, bottom: 4 })
 
-        Column({ space: 8 }) {
-          Text(this.t('掩星类型', 'Occultation type'))
-            .fontSize(this.fs(11.5)).fontColor('#9FB3CC').width('100%')
-          Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(7), cross: LengthMetrics.vp(7) } }) {
-            ForEach(OCCULTATION_KIND_FILTER_CHOICES, (choice: OccultationChoiceItem) => {
-              Text(this.t(choice.zh, choice.en))
-                .id('occultation-forecast-filter-' + choice.key)
-                .fontSize(this.fs(11.5))
-                .fontColor(this.draftKindFilter === choice.key ? '#0A1220' : '#BFD0E8')
-                .fontWeight(this.draftKindFilter === choice.key ? FontWeight.Medium : FontWeight.Normal)
-                .padding({ left: 12, right: 12, top: this.pv(7), bottom: this.pv(7) })
-                .backgroundColor(this.draftKindFilter === choice.key ? '#EBF2FC' : 'rgba(255,255,255,0.06)')
-                .borderRadius(UI_RADIUS_PILL)
-                .animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
-                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-                .onClick(() => { this.draftKindFilter = choice.key })
-            }, (choice: OccultationChoiceItem) => choice.key)
-          }.width('100%')
+        Scroll() {
+          Column({ space: 12 }) {
+            Column({ space: 7 }) {
+              Text(this.t('时间范围', 'Time range'))
+                .fontSize(this.fs(11.5)).fontColor('#9FB3CC').width('100%')
+              Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(7), cross: LengthMetrics.vp(7) } }) {
+                ForEach([7, 30, 90], (days: number) => {
+                  Text(days.toString() + this.t(' 天', ' d'))
+                    .id('occultation-predict-days-' + days.toString())
+                    .fontSize(this.fs(11.5))
+                    .fontColor(this.draftPredictDays === days ? '#0A1220' : '#BFD0E8')
+                    .fontWeight(this.draftPredictDays === days ? FontWeight.Medium : FontWeight.Normal)
+                    .padding({ left: 12, right: 12, top: this.pv(7), bottom: this.pv(7) })
+                    .backgroundColor(this.draftPredictDays === days ? '#EBF2FC' : 'rgba(255,255,255,0.06)')
+                    .borderRadius(UI_RADIUS_PILL)
+                    .animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
+                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+                    .onClick(() => { this.draftPredictDays = days })
+                }, (days: number) => days.toString())
+              }.width('100%')
+            }.width('100%').alignItems(HorizontalAlign.Start)
 
-          Column({ space: 4 }) {
-            Row({ space: 6 }) {
-              Text(this.t('数据源', 'Data source'))
-                .fontSize(this.fs(12.5)).fontColor('#E6EEFB').layoutWeight(1)
-              Text(this.t('本地导入预报', 'Local import') + '  ›')
-                .fontSize(this.fs(12)).fontColor('#CFE0FF')
-            }
-            .id('occultation-forecast-row-source')
-            .width('100%')
-            .padding({ top: 10, bottom: 10 })
-            .border({ width: { bottom: 0.5 }, color: { bottom: 'rgba(255,255,255,0.10)' } })
-            .onClick(() => {
-              this.expandedOptionRow = this.expandedOptionRow === 'source' ? '' : 'source'
-            })
-            if (this.expandedOptionRow === 'source') {
-              Text(this.t('导入文件保存在用户目录（schema: ohos-occultation-forecast-v1），不联网。来源：',
-                'Imported files stay in the user directory (schema: ohos-occultation-forecast-v1); offline. Source: ') +
-                (this.store.occultationForecastProvider.length > 0 ? this.store.occultationForecastProvider : 'local-import') +
-                (this.store.occultationForecastProduct.length > 0 ? ' · ' + this.store.occultationForecastProduct : ''))
-                .fontSize(this.fs(10.5)).lineHeight(this.fs(10.5) * 1.45).fontColor('#8FA4BD').width('100%')
-            }
-          }.width('100%').alignItems(HorizontalAlign.Start)
+            Column({ space: 7 }) {
+              Text(this.t('极限星等', 'Magnitude limit'))
+                .fontSize(this.fs(11.5)).fontColor('#9FB3CC').width('100%')
+              Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(7), cross: LengthMetrics.vp(7) } }) {
+                ForEach([6, 8, 9, 10, 11], (mag: number) => {
+                  Text('≤ ' + mag.toFixed(1))
+                    .id('occultation-predict-mag-' + mag.toString())
+                    .fontSize(this.fs(11.5))
+                    .fontColor(this.draftPredictMagLimit === mag ? '#0A1220' : '#BFD0E8')
+                    .fontWeight(this.draftPredictMagLimit === mag ? FontWeight.Medium : FontWeight.Normal)
+                    .padding({ left: 12, right: 12, top: this.pv(7), bottom: this.pv(7) })
+                    .backgroundColor(this.draftPredictMagLimit === mag ? '#EBF2FC' : 'rgba(255,255,255,0.06)')
+                    .borderRadius(UI_RADIUS_PILL)
+                    .animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
+                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+                    .onClick(() => { this.draftPredictMagLimit = mag })
+                }, (mag: number) => mag.toString())
+              }.width('100%')
+            }.width('100%').alignItems(HorizontalAlign.Start)
 
-          Column({ space: 4 }) {
-            Row({ space: 6 }) {
-              Text(this.t('数据版本', 'Data version'))
-                .fontSize(this.fs(12.5)).fontColor('#E6EEFB').layoutWeight(1)
-              Text((this.store.occultationForecastRevision.length > 0
-                ? this.store.occultationForecastRevision : this.t('本地', 'Local')) + '  ›')
-                .fontSize(this.fs(12)).fontColor('#CFE0FF')
+            Column({ space: 7 }) {
+              Text(this.t('最低目标高度', 'Minimum target altitude'))
+                .fontSize(this.fs(11.5)).fontColor('#9FB3CC').width('100%')
+              Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(7), cross: LengthMetrics.vp(7) } }) {
+                ForEach([0, 10, 20, 30, 45], (alt: number) => {
+                  Text(alt.toString() + '°')
+                    .id('occultation-predict-alt-' + alt.toString())
+                    .fontSize(this.fs(11.5))
+                    .fontColor(this.draftPredictMinAltDeg === alt ? '#0A1220' : '#BFD0E8')
+                    .fontWeight(this.draftPredictMinAltDeg === alt ? FontWeight.Medium : FontWeight.Normal)
+                    .padding({ left: 12, right: 12, top: this.pv(7), bottom: this.pv(7) })
+                    .backgroundColor(this.draftPredictMinAltDeg === alt ? '#EBF2FC' : 'rgba(255,255,255,0.06)')
+                    .borderRadius(UI_RADIUS_PILL)
+                    .animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
+                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+                    .onClick(() => { this.draftPredictMinAltDeg = alt })
+                }, (alt: number) => alt.toString())
+              }.width('100%')
+            }.width('100%').alignItems(HorizontalAlign.Start)
+
+            Column({ space: 7 }) {
+              Text(this.t('太阳高度上限', 'Maximum sun altitude'))
+                .fontSize(this.fs(11.5)).fontColor('#9FB3CC').width('100%')
+              Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(7), cross: LengthMetrics.vp(7) } }) {
+                ForEach([-12, -6, 0, 90], (sunAlt: number) => {
+                  Text(sunAlt === 90 ? this.t('不限', 'Any') : '≤ ' + sunAlt.toString() + '°')
+                    .id('occultation-predict-sun-' + sunAlt.toString())
+                    .fontSize(this.fs(11.5))
+                    .fontColor(this.draftPredictMaxSunAltDeg === sunAlt ? '#0A1220' : '#BFD0E8')
+                    .fontWeight(this.draftPredictMaxSunAltDeg === sunAlt ? FontWeight.Medium : FontWeight.Normal)
+                    .padding({ left: 12, right: 12, top: this.pv(7), bottom: this.pv(7) })
+                    .backgroundColor(this.draftPredictMaxSunAltDeg === sunAlt ? '#EBF2FC' : 'rgba(255,255,255,0.06)')
+                    .borderRadius(UI_RADIUS_PILL)
+                    .animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
+                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+                    .onClick(() => { this.draftPredictMaxSunAltDeg = sunAlt })
+                }, (sunAlt: number) => sunAlt.toString())
+              }.width('100%')
+            }.width('100%').alignItems(HorizontalAlign.Start)
+
+            Column({ space: 7 }) {
+              Text(this.t('本地可见性', 'Local visibility'))
+                .fontSize(this.fs(11.5)).fontColor('#9FB3CC').width('100%')
+              Row({ space: 8 }) {
+                Text(this.t('仅本地可见', 'Local only'))
+                  .id('occultation-predict-visible-only')
+                  .fontSize(this.fs(11.5))
+                  .fontColor(this.draftLocalVisibleOnly ? '#0A1220' : '#BFD0E8')
+                  .fontWeight(this.draftLocalVisibleOnly ? FontWeight.Medium : FontWeight.Normal)
+                  .textAlign(TextAlign.Center)
+                  .layoutWeight(1)
+                  .padding({ left: 10, right: 10, top: this.pv(7), bottom: this.pv(7) })
+                  .backgroundColor(this.draftLocalVisibleOnly ? '#EBF2FC' : 'rgba(255,255,255,0.06)')
+                  .borderRadius(UI_RADIUS_PILL)
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+                  .onClick(() => { this.draftLocalVisibleOnly = true })
+                Text(this.occultationStore.predictKind === 'asteroid'
+                  ? this.t('全部事件（含带外）', 'All events (incl. off-band)')
+                  : this.t('全部事件（含近旁）', 'All events (incl. near-graze)'))
+                  .id('occultation-predict-visible-all')
+                  .fontSize(this.fs(11.5))
+                  .fontColor(!this.draftLocalVisibleOnly ? '#0A1220' : '#BFD0E8')
+                  .fontWeight(!this.draftLocalVisibleOnly ? FontWeight.Medium : FontWeight.Normal)
+                  .textAlign(TextAlign.Center)
+                  .layoutWeight(1)
+                  .padding({ left: 10, right: 10, top: this.pv(7), bottom: this.pv(7) })
+                  .backgroundColor(!this.draftLocalVisibleOnly ? '#EBF2FC' : 'rgba(255,255,255,0.06)')
+                  .borderRadius(UI_RADIUS_PILL)
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+                  .onClick(() => { this.draftLocalVisibleOnly = false })
+              }.width('100%')
+            }.width('100%').alignItems(HorizontalAlign.Start)
+
+            if (this.draftPredictKindForSheet() === 'asteroid') {
+              Column({ space: 7 }) {
+                Text(this.t('小行星带筛选', 'Asteroid band filters'))
+                  .fontSize(this.fs(11.5)).fontColor('#9FB3CC').width('100%')
+                Text(this.t('站点距带中心上限', 'Max site distance to centerline'))
+                  .fontSize(this.fs(11)).fontColor('#9FB3CC').width('100%')
+                Row({ space: 7 }) {
+                  ForEach([100, 300, 500], (km: number) => {
+                    Text(km.toString() + ' km')
+                      .id('occultation-predict-maxdist-' + km.toString())
+                      .fontSize(this.fs(11.5))
+                      .fontColor(this.draftPredictMaxDistanceKm === km ? '#0A1220' : '#BFD0E8')
+                      .fontWeight(this.draftPredictMaxDistanceKm === km ? FontWeight.Medium : FontWeight.Normal)
+                      .textAlign(TextAlign.Center).layoutWeight(1)
+                      .padding({ left: 8, right: 8, top: this.pv(7), bottom: this.pv(7) })
+                      .backgroundColor(this.draftPredictMaxDistanceKm === km ? '#EBF2FC' : 'rgba(255,255,255,0.06)')
+                      .borderRadius(UI_RADIUS_PILL)
+                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+                      .onClick(() => { this.draftPredictMaxDistanceKm = km })
+                  }, (km: number) => km.toString())
+                }.width('100%')
+                Text(this.t('最短持续时间', 'Min duration'))
+                  .fontSize(this.fs(11)).fontColor('#9FB3CC').width('100%')
+                Row({ space: 7 }) {
+                  ForEach([0, 1, 2, 5], (sec: number) => {
+                    Text(sec.toString() + ' s')
+                      .id('occultation-predict-mindur-' + sec.toString())
+                      .fontSize(this.fs(11.5))
+                      .fontColor(this.draftPredictMinDurationSec === sec ? '#0A1220' : '#BFD0E8')
+                      .fontWeight(this.draftPredictMinDurationSec === sec ? FontWeight.Medium : FontWeight.Normal)
+                      .textAlign(TextAlign.Center).layoutWeight(1)
+                      .padding({ left: 8, right: 8, top: this.pv(7), bottom: this.pv(7) })
+                      .backgroundColor(this.draftPredictMinDurationSec === sec ? '#EBF2FC' : 'rgba(255,255,255,0.06)')
+                      .borderRadius(UI_RADIUS_PILL)
+                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+                      .onClick(() => { this.draftPredictMinDurationSec = sec })
+                  }, (sec: number) => sec.toString())
+                }.width('100%')
+                Text(this.t('最小直径', 'Min diameter'))
+                  .fontSize(this.fs(11)).fontColor('#9FB3CC').width('100%')
+                Row({ space: 7 }) {
+                  ForEach([10, 20, 50, 100], (km: number) => {
+                    Text(km.toString() + ' km')
+                      .id('occultation-predict-mindia-' + km.toString())
+                      .fontSize(this.fs(11.5))
+                      .fontColor(this.draftPredictMinDiameterKm === km ? '#0A1220' : '#BFD0E8')
+                      .fontWeight(this.draftPredictMinDiameterKm === km ? FontWeight.Medium : FontWeight.Normal)
+                      .textAlign(TextAlign.Center).layoutWeight(1)
+                      .padding({ left: 8, right: 8, top: this.pv(7), bottom: this.pv(7) })
+                      .backgroundColor(this.draftPredictMinDiameterKm === km ? '#EBF2FC' : 'rgba(255,255,255,0.06)')
+                      .borderRadius(UI_RADIUS_PILL)
+                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+                      .onClick(() => { this.draftPredictMinDiameterKm = km })
+                  }, (km: number) => km.toString())
+                }.width('100%')
+                Text(this.t('最小星等下降', 'Min magnitude drop'))
+                  .fontSize(this.fs(11)).fontColor('#9FB3CC').width('100%')
+                Row({ space: 7 }) {
+                  ForEach([0, 0.2, 0.5, 1.0], (dm: number) => {
+                    Text(dm.toFixed(1))
+                      .id('occultation-predict-mindrop-' + dm.toString())
+                      .fontSize(this.fs(11.5))
+                      .fontColor(this.draftPredictMinDropMag === dm ? '#0A1220' : '#BFD0E8')
+                      .fontWeight(this.draftPredictMinDropMag === dm ? FontWeight.Medium : FontWeight.Normal)
+                      .textAlign(TextAlign.Center).layoutWeight(1)
+                      .padding({ left: 8, right: 8, top: this.pv(7), bottom: this.pv(7) })
+                      .backgroundColor(this.draftPredictMinDropMag === dm ? '#EBF2FC' : 'rgba(255,255,255,0.06)')
+                      .borderRadius(UI_RADIUS_PILL)
+                      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+                      .onClick(() => { this.draftPredictMinDropMag = dm })
+                  }, (dm: number) => dm.toString())
+                }.width('100%')
+                TextInput({
+                  text: this.draftPredictObjectQuery,
+                  placeholder: this.t('编号或名称过滤（如 4 / Vesta，留空为全部）', 'Number or name filter (e.g. 4 / Vesta; empty = all)')
+                })
+                  .id('occultation-predict-object-query')
+                  .width('100%').height(this.ch(38))
+                  .fontSize(this.fs(11.5)).fontColor('#EAF2FF').placeholderColor('#7F92AB')
+                  .backgroundColor('rgba(255,255,255,0.08)').borderRadius(UI_RADIUS_CONTROL)
+                  .onChange((value: string) => { this.draftPredictObjectQuery = value })
+              }.width('100%').alignItems(HorizontalAlign.Start)
             }
-            .id('occultation-forecast-row-version')
-            .width('100%')
-            .padding({ top: 10, bottom: 10 })
-            .border({ width: { bottom: 0.5 }, color: { bottom: 'rgba(255,255,255,0.10)' } })
-            .onClick(() => {
-              this.expandedOptionRow = this.expandedOptionRow === 'version' ? '' : 'version'
-            })
-            if (this.expandedOptionRow === 'version') {
-              Text(this.t('更新时间：', 'Updated: ') +
-                (this.store.occultationForecastUpdatedAt.length > 0 ? this.store.occultationForecastUpdatedAt : '--') +
-                ' · ' + this.t('许可：', 'License: ') +
-                (this.store.occultationForecastLicense.length > 0 ? this.store.occultationForecastLicense : '--') +
-                ' · ' + this.t('署名：', 'Attribution: ') +
-                (this.store.occultationForecastAttribution.length > 0
-                  ? this.store.occultationForecastAttribution : '--'))
+
+            Column({ space: 8 }) {
+              Text(this.t('外部预报（可选）', 'External forecast (optional)'))
+                .fontSize(this.fs(11.5)).fontColor('#9FB3CC').width('100%')
+              Text(this.t('IOTA/ILOC/Occult4 等规范化 JSON 仅作对照；导入文件保存在用户目录，不联网。',
+                'Normalized IOTA/ILOC/Occult4 JSON is for comparison only; imported files stay in the user directory and never use the network.'))
                 .fontSize(this.fs(10.5)).lineHeight(this.fs(10.5) * 1.45).fontColor('#8FA4BD').width('100%')
-            }
+              Row({ space: 8 }) {
+                Button(this.occultationStore.forecastLoading
+                  ? this.t('导入中…', 'Importing…') : this.t('导入预报 JSON', 'Import JSON'),
+                  { type: ButtonType.Capsule })
+                  .id('occultation-forecast-import')
+                  .layoutWeight(1).height(this.ch(36)).padding({ left: 10, right: 10 }).fontSize(this.fs(11.5))
+                  .backgroundColor(this.c.accent).fontColor(this.c.onAccent)
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+                  .enabled(!this.occultationStore.forecastLoading)
+                  .onClick(() => { this.host.pickOccultationForecast() })
+              }.width('100%')
+              Row({ space: 6 }) {
+                Text(this.t('筛选结果类型', 'Result type filter'))
+                  .fontSize(this.fs(11)).fontColor('#9FB3CC').layoutWeight(1)
+                ForEach(OCCULTATION_KIND_FILTER_CHOICES, (choice: OccultationChoiceItem) => {
+                  Text(this.t(choice.zh, choice.en))
+                    .id('occultation-forecast-filter-' + choice.key)
+                    .fontSize(this.fs(10.5))
+                    .fontColor(this.draftKindFilter === choice.key ? '#0A1220' : '#BFD0E8')
+                    .padding({ left: 8, right: 8, top: this.pv(5), bottom: this.pv(5) })
+                    .backgroundColor(this.draftKindFilter === choice.key ? '#EBF2FC' : 'rgba(255,255,255,0.06)')
+                    .borderRadius(UI_RADIUS_PILL)
+                    .onClick(() => { this.draftKindFilter = choice.key })
+                }, (choice: OccultationChoiceItem) => choice.key)
+              }.width('100%').alignItems(VerticalAlign.Center)
+              Row({ space: 6 }) {
+                Text(this.t('来源', 'Source'))
+                  .fontSize(this.fs(10)).fontColor('#8FA4BD')
+                Text(this.occultationStore.provider.length > 0
+                  ? this.occultationStore.provider : this.t('本机计算 / 未导入', 'local / not imported'))
+                  .fontSize(this.fs(10)).fontColor('#BFD0E8').layoutWeight(1)
+                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              }.id('occultation-forecast-row-source').width('100%').alignItems(VerticalAlign.Center)
+              Row({ space: 6 }) {
+                Text(this.t('版本', 'Version'))
+                  .fontSize(this.fs(10)).fontColor('#8FA4BD')
+                Text(this.occultationStore.revision.length > 0
+                  ? this.occultationStore.revision : '—')
+                  .fontSize(this.fs(10)).fontColor('#BFD0E8').layoutWeight(1)
+                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              }.id('occultation-forecast-row-version').width('100%').alignItems(VerticalAlign.Center)
+            }.width('100%').alignItems(HorizontalAlign.Start)
           }.width('100%').alignItems(HorizontalAlign.Start)
         }
         .width('100%')
-        .alignItems(HorizontalAlign.Start)
-
-        Blank()
+        .constraintSize({ maxHeight: 420 })
+        .scrollBar(BarState.Auto)
 
         Row({ space: 10 }) {
           Button(this.t('取消', 'Cancel'), { type: ButtonType.Capsule })
@@ -1645,7 +2092,7 @@ export struct OccultationEventsPanel {
             .backgroundColor('rgba(255,255,255,0.09)').fontColor('#D4E2F7')
             .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
             .onClick(() => { this.host.closeOccultationOptions() })
-          Button(this.t('确定', 'Confirm'), { type: ButtonType.Capsule })
+          Button(this.t('应用并重算', 'Apply & recalculate'), { type: ButtonType.Capsule })
             .id('occultation-forecast-options-confirm')
             .layoutWeight(1).height(this.ch(40)).fontSize(this.fs(12.5))
             .backgroundColor('#5D8BFF').fontColor('#FFFFFF')
@@ -1679,7 +2126,7 @@ export struct OccultationEventsPanel {
       genericOverlay: this.mapOverlay(),
       genericLayerFlags: this.mapLayerFlags(),
       genericFilters: this.mapFilters(),
-      genericFilter: this.store.occultationMapFilter,
+      genericFilter: this.occultationStore.mapFilter,
       onProbeGeneric: (lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {
         return this.host.probeOccultationLocalAt(lat, lon)
       },
@@ -1695,7 +2142,7 @@ export struct OccultationEventsPanel {
   overlayCover() {
     if (this.mapOpen) {
       this.mapModalBuilder()
-    } else if (this.store.occultationOptionsOpen) {
+    } else if (this.occultationStore.optionsOpen) {
       if (this.isSatelliteMode()) {
         this.satelliteOptionsSheet()
       } else {
@@ -1707,7 +2154,7 @@ export struct OccultationEventsPanel {
   build() {
     Column({ space: 0 }) {
       if (this.isSatelliteMode()) {
-        if (this.store.occultationExtraDetailOpen && !this.store.occultationOptionsOpen &&
+        if (this.occultationStore.extraDetailOpen && !this.occultationStore.optionsOpen &&
           this.selectedSatellite() !== undefined) {
           ForEach(this.satelliteDetailKeys(), (key: string) => {
             this.satelliteDetailView(this.selectedSatellite() as SatelliteTransitItem)
@@ -1716,7 +2163,7 @@ export struct OccultationEventsPanel {
           this.satelliteListView()
         }
       } else {
-        if (this.store.occultationExtraDetailOpen && !this.store.occultationOptionsOpen &&
+        if (this.occultationStore.extraDetailOpen && !this.occultationStore.optionsOpen &&
           this.selectedForecast() !== undefined) {
           ForEach(this.forecastDetailKeys(), (key: string) => {
             this.forecastDetailView(this.selectedForecast() as OccultationForecastItem)
@@ -1728,11 +2175,11 @@ export struct OccultationEventsPanel {
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
-    .bindContentCover(this.mapOpen || this.store.occultationOptionsOpen, this.overlayCover(), {
+    .bindContentCover(this.mapOpen || this.occultationStore.optionsOpen, this.overlayCover(), {
       modalTransition: ModalTransition.DEFAULT,
       onDisappear: () => {
         this.mapOpen = false
-        if (this.store.occultationOptionsOpen) this.host.closeOccultationOptions()
+        if (this.occultationStore.optionsOpen) this.host.closeOccultationOptions()
       }
     })
   }

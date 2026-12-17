@@ -15324,6 +15324,12 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			return ohosComputeOccultationForecastLocal(core, arg);
 		if (commandName == "getOccultationBand")
 			return ohosGetOccultationBand(core, arg);
+		if (commandName == "predictLocalOccultations")
+			return ohosPredictLocalOccultations(core, arg);
+		if (commandName == "getLocalOccultationPredictions")
+			return ohosGetLocalOccultationPredictions(arg);
+		if (commandName == "getOccultationPredictorDataStatus")
+			return ohosGetPredictorDataStatus();
 
 		if (commandName == "getMeteorShowerForecast")
 			return ohosMeteorShowerForecast(core, arg);

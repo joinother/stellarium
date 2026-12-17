@@ -138,7 +138,7 @@ export function migrateUiSettings(raw: string): UiSettings {
   out.viewCoordinatesVisible = boolOf(obj['viewCoordinatesVisible'], defaults.viewCoordinatesVisible)
   out.viewCoordinateFamily = strOf(obj['viewCoordinateFamily'], defaults.viewCoordinateFamily)
   out.viewEquatorialEpoch = strOf(obj['viewEquatorialEpoch'], defaults.viewEquatorialEpoch)
-  out.astroTab = clampInt(numOf(obj['astroTab'], defaults.astroTab), 0, 9, defaults.astroTab)
+  out.astroTab = clampInt(numOf(obj['astroTab'], defaults.astroTab), 0, 11, defaults.astroTab)
   out.astroGroup = clampInt(numOf(obj['astroGroup'], defaults.astroGroup), 0, 9, defaults.astroGroup)
   out.positionMode = clampInt(numOf(obj['positionMode'], defaults.positionMode), 0, 2, defaults.positionMode)
   out.celestialPositionCategory = strOf(obj['celestialPositionCategory'], defaults.celestialPositionCategory)

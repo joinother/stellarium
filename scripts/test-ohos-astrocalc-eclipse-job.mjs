@@ -68,7 +68,7 @@ assert.match(store, /eclipseMode: number = 0/);
 const filteredBlock = store.slice(store.indexOf('  filteredEclipses(): Array<EclipseItem> {'), store.indexOf('  ', store.indexOf('  filteredEclipses(): Array<EclipseItem> {') + 40));
 assert.doesNotMatch(store.slice(store.indexOf('  filteredEclipses(): Array<EclipseItem> {'), store.indexOf('\n  }', store.indexOf('  filteredEclipses(): Array<EclipseItem> {'))), /eclipseKindFilter/);
 assert.match(eclipseFeature, /this\.store\.eclipseTotal > 0/);
-assert.match(eclipseFeature, /this\.store\.isEarthObserver\(\)\s*\?\s*\['日食', '月食', '行星凌日', '卫星凌日', '掩星预报'\]\s*:\s*\['遮日\/凌日', '卫食', '内行星凌日'\]/);
+assert.match(eclipseFeature, /this\.store\.isEarthObserver\(\)\s*\?\s*\['日食', '月食', '行星凌日'\]\s*:\s*\['遮日\/凌日', '卫食', '内行星凌日'\]/);
 assert.match(eclipseFeature, /this\.host\.selectEclipseMode\(index\)/);
 assert.match(eclipseFeature, /if \(this\.store\.eclipseMode <= 1\) \{/);
 assert.doesNotMatch(eclipseFeature, /事件类别.*eclipseKindFilter/s);
@@ -76,7 +76,7 @@ assert.doesNotMatch(eclipseFeature, /this\.store\.eclipseKindFilter = index/);
 assert.match(panel, /AstroEclipseTransit\(\{/);
 assert.match(panel, /import \{ AstroEclipseTransit \} from '\.\/features\/AstroEclipseTransit'/);
 assert.match(host, /selectEclipseMode: \(mode: number\) => \{ this\.astroCalcCtl\(\)\.selectEclipseMode\(mode\) \}/);
-assert.match(host, /eclipseMode: this\.astroStore\.eclipseMode/);
+assert.match(host, /eclipseMode: eclipseTool \? this\.astroStore\.eclipseMode : -1/);
 assert.match(types, /totalLunations\?: number/);
 
 // Long result lists must participate in the host's outer panel scroll; an inner
