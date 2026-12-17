@@ -4958,6 +4958,8 @@ void Satellites::loadExtraData()
 	loadLaunchEnrichment();
 	// Load space station docking / upcoming departure events (prefers live-refreshed cache, falls back to bundled)
 	loadDockingEvents();
+	// Load official space station CCSDS OEM high-precision ephemerides (local cache only, refreshed online after startup)
+	loadStationOemCatalog();
 
 	QFile commFile(":/satellites/communications.json");
 	if (commFile.open(QFile::ReadOnly))
@@ -5111,6 +5113,23 @@ void Satellites::loadDockingEvents()
 	}
 }
 
+void Satellites::loadStationOemCatalog()
+{
+	const QString cachedPath = dataDir.absoluteFilePath(QStringLiteral("stations_oem.json"));
+	QFile file(cachedPath);
+	if (!file.open(QIODevice::ReadOnly))
+		return;
+	const QByteArray raw = file.readAll();
+	file.close();
+	auto parsed = StationOemEphemeris::parseCatalogJson(raw);
+	if (!parsed.isEmpty())
+	{
+		Satellite::stationOemTracks = std::move(parsed);
+		qInfo().noquote() << "[Satellites] loaded station OEM tracks:" << Satellite::stationOemTracks.size()
+		                  << "keys:" << Satellite::stationOemTracks.keys().join(QLatin1Char(','));
+	}
+}
+
 void Satellites::refreshOnlineMetadata(bool force)
 {
 #ifdef STELLARIUM_OHOS_OFFLINE
@@ -5126,28 +5145,31 @@ void Satellites::refreshOnlineMetadata(bool force)
 
 	const QDateTime now = QDateTime::currentDateTimeUtc();
 	const qint64 maxAgeSecs = 6 * 3600;
+	const qint64 oemMaxAgeSecs = 3 * 3600;
 	const QString satcatPath = dataDir.absoluteFilePath(QStringLiteral("satcat_meta.dat"));
 	const QString enrichPath = dataDir.absoluteFilePath(QStringLiteral("launch_enrichment.json"));
 	const QString dockingPath = dataDir.absoluteFilePath(QStringLiteral("docking_events.json"));
+	const QString oemPath = dataDir.absoluteFilePath(QStringLiteral("stations_oem.json"));
 
-	auto needsFetch = [&](const QString& path, qint64 minBytes) -> bool {
+	auto needsFetch = [&](const QString& path, qint64 minBytes, qint64 ttlSecs) -> bool {
 		if (force) return true;
 		const QFileInfo fi(path);
 		if (!fi.exists() || fi.size() < minBytes) return true;
-		return fi.lastModified().toUTC().secsTo(now) >= maxAgeSecs;
+		return fi.lastModified().toUTC().secsTo(now) >= ttlSecs;
 	};
 
-	const bool needSatcat = needsFetch(satcatPath, 30000);
-	const bool needEnrich = needsFetch(enrichPath, 200);
-	const bool needDocking = needsFetch(dockingPath, 200);
-	if (!needSatcat && !needEnrich && !needDocking)
+	const bool needSatcat = needsFetch(satcatPath, 30000, maxAgeSecs);
+	const bool needEnrich = needsFetch(enrichPath, 200, maxAgeSecs);
+	const bool needDocking = needsFetch(dockingPath, 200, maxAgeSecs);
+	const bool needOem = needsFetch(oemPath, 200, oemMaxAgeSecs);
+	if (!needSatcat && !needEnrich && !needDocking && !needOem)
 		return;
 
 	if (!metadataNetMgr)
 		metadataNetMgr = new QNetworkAccessManager(this);
 
 	metadataRefreshInFlight = true;
-	auto pending = std::make_shared<int>((needSatcat ? 1 : 0) + (needEnrich ? 1 : 0) + (needDocking ? 1 : 0));
+	auto pending = std::make_shared<int>((needSatcat ? 1 : 0) + (needEnrich ? 1 : 0) + (needDocking ? 1 : 0) + (needOem ? 1 : 0));
 	auto anyUpdated = std::make_shared<bool>(false);
 	QPointer<Satellites> self(this);
 
@@ -5163,12 +5185,13 @@ void Satellites::refreshOnlineMetadata(bool force)
 					if (sat)
 						sat->applyExternalMetadata();
 				}
+				self->forceFullUpdate = true;
 				qInfo() << "[Satellites] refreshed online metadata and re-applied to" << self->satellites.size() << "satellites";
 			}
 		}
 	};
 
-	// assetKind: 0=satcat gzip, 1=launch_enrichment json, 2=docking_events json
+	// assetKind: 0=satcat gzip, 1=launch_enrichment json, 2=docking_events json, 3=stations_oem json
 	auto fetchAsset = [&](const QString& urlStr, const QString& destPath, int assetKind) {
 		QNetworkRequest req((QUrl(urlStr)));
 		req.setTransferTimeout(20000);
@@ -5202,7 +5225,7 @@ void Satellites::refreshOnlineMetadata(bool force)
 							&& doc.object().value(QStringLiteral("byDateSite")).isObject());
 					}
 				}
-				else
+				else if (assetKind == 2)
 				{
 					if (payload.size() > 100 && payload.size() < 2 * 1024 * 1024)
 					{
@@ -5210,6 +5233,16 @@ void Satellites::refreshOnlineMetadata(bool force)
 						const QJsonDocument doc = QJsonDocument::fromJson(payload, &err);
 						valid = (err.error == QJsonParseError::NoError && doc.isObject()
 							&& doc.object().value(QStringLiteral("events")).isArray());
+					}
+				}
+				else if (assetKind == 3)
+				{
+					if (payload.size() > 200 && payload.size() < 4 * 1024 * 1024)
+					{
+						QJsonParseError err;
+						const QJsonDocument doc = QJsonDocument::fromJson(payload, &err);
+						valid = (err.error == QJsonParseError::NoError && doc.isObject()
+							&& !doc.object().value(QStringLiteral("objects")).toArray().isEmpty());
 					}
 				}
 				if (valid)
@@ -5221,8 +5254,10 @@ void Satellites::refreshOnlineMetadata(bool force)
 							self->loadSatcatMeta();
 						else if (assetKind == 1)
 							self->loadLaunchEnrichment();
-						else
+						else if (assetKind == 2)
 							self->loadDockingEvents();
+						else if (assetKind == 3)
+							self->loadStationOemCatalog();
 						*anyUpdated = true;
 					}
 				}
@@ -5245,6 +5280,8 @@ void Satellites::refreshOnlineMetadata(bool force)
 		fetchAsset(QStringLiteral("https://skyinstrument.cn/v1/catalogs/satellites/launch_enrichment.json"), enrichPath, 1);
 	if (needDocking)
 		fetchAsset(QStringLiteral("https://skyinstrument.cn/v1/catalogs/satellites/docking_events.json"), dockingPath, 2);
+	if (needOem)
+		fetchAsset(QStringLiteral("https://skyinstrument.cn/v1/catalogs/satellites/stations_oem.json"), oemPath, 3);
 #endif
 }
 

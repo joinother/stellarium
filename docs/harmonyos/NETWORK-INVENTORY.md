@@ -1,5 +1,12 @@
 # HarmonyOS 联网功能台账
 
+## 2026-12-17 空间站官方 CCSDS OEM 高精度轨道（ISS / 天宫）
+
+- **服务端点：** `GET https://skyinstrument.cn/v1/catalogs/satellites/stations_oem.json`（gzip 传输约 45 KB；由服务端 `tle-mirror.timer` 定时抓取 NASA JSC TOPO 官方 `ISS.OEM_J2K_EPH.txt` 与中国载人航天工程官网 CMSE/BACC 官方 `CSS_OEM_*.zip`，清洗分段并原子写盘）。
+- **触发方式与冷启动边界：** 冷启动仅从本地缓存 `stations_oem.json` 读取（`Satellites::loadStationOemCatalog()`），零启动期阻塞网络；联网刷新复用现有 `Satellites::refreshOnlineMetadata()` 通道（受 `STELLARIUM_OHOS_OFFLINE`、卫星镜像加速开关及自动更新/手动刷新控制，3 小时 TTL，4 MiB 上限，原子 `QSaveFile` 写盘）。
+- **外发字段与回退：** 纯静态 JSON 下载，无 Cookie、无账号、无经纬度、无 SN/UDID/设备标识。客户端在 OEM 有效窗口内采用五次 Hermite `(r, v, a)`（含地球二体+J2 引力）+ IAU 1976/1980 `EME2000 → TEME` 变换计算实时位置、轨道线与过境预报；离线或超出 7–15 天 OEM 窗口时无缝自动回退 SGP4 / TLE 递推，不新增权限。
+- **实现入口：** `scripts/server/build-station-oem.mjs`、`plugins/Satellites/src/StationOemEphemeris.{hpp,cpp}`、`plugins/Satellites/src/gSatWrapper.{hpp,cpp}`、`plugins/Satellites/src/Satellite.{hpp,cpp}`、`plugins/Satellites/src/Satellites.{hpp,cpp}`、`src/StelMainView.cpp`、`harmonyos/ets-source/panels/object/StructuredDetailRows.ets`。
+
 ## 2026-12-16 更多在线 HiPS 巡天目录与自定义源（按需展开）
 
 - **服务端点：**

@@ -5229,6 +5229,9 @@ QJsonObject selectedObjectJson(StelCore* core = nullptr, bool includeDetails = f
 				appendText(QStringLiteral("owner"), QStringLiteral("satellite"), QStringLiteral("owner"));
 				appendText(QStringLiteral("craftType"), QStringLiteral("satellite"), QStringLiteral("craft-type"));
 				appendText(QStringLiteral("orbitRegime"), QStringLiteral("satellite"), QStringLiteral("orbit-regime"));
+				appendText(QStringLiteral("orbitPrecision"), QStringLiteral("satellite"), QStringLiteral("orbit-precision"));
+				appendText(QStringLiteral("oemSource"), QStringLiteral("satellite"), QStringLiteral("oem-source"));
+				appendText(QStringLiteral("oemValidUntil"), QStringLiteral("satellite"), QStringLiteral("oem-valid-until"));
 				appendText(QStringLiteral("launchSite"), QStringLiteral("satellite"), QStringLiteral("launch-site"));
 				appendText(QStringLiteral("deployedFrom"), QStringLiteral("satellite"), QStringLiteral("deployed-from"));
 				appendText(QStringLiteral("deploymentDate"), QStringLiteral("satellite"), QStringLiteral("deployment-date"));
@@ -22403,8 +22406,13 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			response["hours"] = qBound(1.0, hours, 24.0 * 7.0);
 			response["minimumElevation"] = qBound(-5.0, minimumElevation, 89.0);
 			response["calculatedAt"] = StelUtils::julianDayToISO8601String(effectiveStartJD);
+			const StationOemTrackP oemTrack = satellite->getOemTrack();
+			const bool oemActiveAtStart = oemTrack && oemTrack->coversJd(effectiveStartJD);
 			response["offline"] = true;
-			response["source"] = "local TLE propagation";
+			response["oemActive"] = oemActiveAtStart;
+			if (oemTrack && !oemTrack->source.isEmpty())
+				response["oemSource"] = oemTrack->source;
+			response["source"] = oemActiveAtStart ? "official OEM ephemeris" : "local TLE propagation";
 			if (hasExplicitStartJD)
 			{
 				const double tleAgeDays = effectiveStartJD - satellite->getTleEpochJD();

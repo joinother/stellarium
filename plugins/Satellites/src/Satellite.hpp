@@ -231,6 +231,7 @@ public:
 	static QHash<int, SatcatEntry> satcatMeta;
 	static QHash<QString, LaunchEnrichmentEntry> launchEnrichmentMap;
 	static QJsonArray dockingEventsCache;
+	static QHash<QString, StationOemTrackP> stationOemTracks;
 	static QString localizedOwnerName(const QString& code, bool zh, bool shortForm = false);
 	static QString localizedLaunchSiteName(const QString& code, bool zh);
 
@@ -247,6 +248,8 @@ public:
 	QString getCraftTypeLabel(bool zh) const;
 	QString getCraftArchetypeKey() const;
 	QString getOrbitRegimeLabel(bool zh) const;
+	bool isUsingOem() const { return usingOemAtCurrentEpoch; }
+	StationOemTrackP getOemTrack() const { return oemTrack; }
 	void applyExternalMetadata();
 	void recomputeIconCategory();
 	Q_ENUM(OptStatus)
@@ -637,6 +640,8 @@ private:
 
 	//Satellite Orbit Position calculation
 	gSatWrapper *pSatWrapper;
+	StationOemTrackP oemTrack;
+	bool usingOemAtCurrentEpoch = false;
 	Vec3d	position; //< holds TEME coordinates [km]
 	Vec3d	velocity; //< holds TEME velocity [km/s]
 	Vec3d	latLongSubPointPosition; //< holds WGS84 satellite coordinates: long[degrees]/lat[degrees]/altitude[km]_over_wgs84

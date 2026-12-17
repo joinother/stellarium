@@ -65,6 +65,8 @@ gSatWrapper::~gSatWrapper()
 
 Vec3d gSatWrapper::getTEMEPos() const
 {
+	if (oemActiveAtEpoch)
+		return oemPosTeme;
 	Vec3d returnedVector;
 	if (pSatellite)
 		returnedVector = pSatellite->getPos();
@@ -76,6 +78,8 @@ Vec3d gSatWrapper::getTEMEPos() const
 
 Vec3d gSatWrapper::getTEMEVel() const
 {
+	if (oemActiveAtEpoch)
+		return oemVelTeme;
 	Vec3d returnedVector;
 	if (pSatellite)
 		returnedVector = pSatellite->getVel();
@@ -87,6 +91,8 @@ Vec3d gSatWrapper::getTEMEVel() const
 
 Vec3d gSatWrapper::getSubPoint() const
 {
+	if (oemActiveAtEpoch)
+		return oemSubPoint;
 	Vec3d returnedVector;
 	if (pSatellite)
 		returnedVector = pSatellite->getSubPoint();
@@ -96,9 +102,22 @@ Vec3d gSatWrapper::getSubPoint() const
 	return returnedVector;
 }
 
+void gSatWrapper::setOemTrack(const StationOemTrackP& track)
+{
+	oemTrack = track;
+	oemActiveAtEpoch = false;
+}
+
 void gSatWrapper::setEpoch(double ai_julianDaysEpoch)
 {
 	epoch = ai_julianDaysEpoch;
+	oemActiveAtEpoch = false;
+	if (oemTrack && StationOemEphemeris::evaluateTeme(*oemTrack, ai_julianDaysEpoch, oemPosTeme, oemVelTeme))
+	{
+		oemSubPoint = StationOemEphemeris::computeSubPoint(oemPosTeme, ai_julianDaysEpoch);
+		oemActiveAtEpoch = true;
+		return;
+	}
 	if (pSatellite)
 		pSatellite->setEpoch(epoch);
 }

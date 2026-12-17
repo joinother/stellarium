@@ -35,6 +35,7 @@
 
 #include "gsatellite/gSatTEME.hpp"
 #include "gsatellite/gTime.hpp"
+#include "StationOemEphemeris.hpp"
 
 //! Wrapper allowing compatibility between gsat and Stellarium/Qt.
 //! @ingroup satellites
@@ -59,11 +60,22 @@ public:
 	//! @brief This operation update Epoch timestamp for gSatTEME object
 	//! from Stellarium Julian Date.
 	void setEpoch(double ai_julianDaysEpoch);
+	void setOemTrack(const StationOemTrackP& track);
+	bool hasOemTrack() const { return !oemTrack.isNull() && oemTrack->isValid(); }
+	bool isUsingOemAtCurrentEpoch() const { return oemActiveAtEpoch; }
+	StationOemTrackP getOemTrack() const { return oemTrack; }
 	QString getPropagationStatus() const
 	{
+		if (oemActiveAtEpoch)
+			return QStringLiteral("valid");
 		return pSatellite ? QString::fromLatin1(pSatellite->getPropagationStatus()) : QStringLiteral("uninitialized");
 	}
-	int getPropagationError() const { return pSatellite ? pSatellite->getErrorCode() : -1; }
+	int getPropagationError() const
+	{
+		if (oemActiveAtEpoch)
+			return 0;
+		return pSatellite ? pSatellite->getErrorCode() : -1;
+	}
 
 	// Operation getTEMEPos
 	//! @brief This operation isolate gSatTEME getPos operation.
@@ -153,6 +165,11 @@ private:
 	static void updateSunECIPos();
 
 	gSatTEME *pSatellite;
+	StationOemTrackP oemTrack;
+	bool oemActiveAtEpoch = false;
+	Vec3d oemPosTeme;
+	Vec3d oemVelTeme;
+	Vec3d oemSubPoint;
 	static gTime	 epoch;
 
 	// We can avoid many computations (solar and observer positions for every satellite) by computing them only once for all objects.

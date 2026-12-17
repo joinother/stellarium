@@ -26,6 +26,8 @@ SET(Satellites_SRCS
 
      gSatWrapper.hpp
      gSatWrapper.cpp
+     StationOemEphemeris.hpp
+     StationOemEphemeris.cpp
      Satellite.hpp
      Satellite.cpp
      Satellites.hpp

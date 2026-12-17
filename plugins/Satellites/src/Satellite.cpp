@@ -54,6 +54,7 @@ StelTextureSP Satellite::hintTextures[Satellite::IconCategoryCount];
 QHash<int, Satellite::SatcatEntry> Satellite::satcatMeta;
 QHash<QString, Satellite::LaunchEnrichmentEntry> Satellite::launchEnrichmentMap;
 QJsonArray Satellite::dockingEventsCache;
+QHash<QString, StationOemTrackP> Satellite::stationOemTracks;
 bool Satellite::showLabels = true;
 bool Satellite::markerLayerEnabled = false;
 bool Satellite::stationComplexesEnabled = false;
@@ -314,6 +315,17 @@ void Satellite::applyExternalMetadata()
 			enrichedOperatorEn = e.operatorEn;
 			enrichedMission = e.mission;
 		}
+	}
+
+	const StationOemTrackP nextOem = stationOemTracks.value(id);
+	if (nextOem != oemTrack)
+	{
+		oemTrack = nextOem;
+		if (pSatWrapper)
+			pSatWrapper->setOemTrack(oemTrack);
+		orbitPoints.clear();
+		visibilityPoints.clear();
+		lastEpochCompForOrbit = 0.;
 	}
 
 	recomputeIconCategory();
@@ -940,6 +952,21 @@ QVariantMap Satellite::getInfoMap(const StelCore *core) const
 	const QString regimeLabel = getOrbitRegimeLabel(zhUi);
 	if (!regimeLabel.isEmpty())
 		map.insert("orbit-regime", regimeLabel);
+	if (oemTrack && oemTrack->isValid())
+	{
+		const double checkJd = core ? core->getJD() : epochTime;
+		const bool oemActiveNow = oemTrack->coversJd(checkJd);
+		map.insert("oem-available", true);
+		map.insert("oem-active", oemActiveNow);
+		map.insert("orbit-precision", oemActiveNow
+			? (zhUi ? QStringLiteral("官方高精度轨道 (OEM)") : QStringLiteral("Official High-Precision Orbit (OEM)"))
+			: (zhUi ? QStringLiteral("常规 SGP4 / TLE（超出 OEM 有效期）") : QStringLiteral("Standard SGP4 / TLE (outside OEM window)")));
+		if (!oemTrack->source.isEmpty())
+			map.insert("oem-source", oemTrack->source);
+		const QString validUntilStr = StationOemEphemeris::formatUtcTimestamp(oemTrack->validUntilJd);
+		if (!validUntilStr.isEmpty())
+			map.insert("oem-valid-until", validUntilStr);
+	}
 
 	if (stdMag>98.) // replace whatever has been computed
 	{
@@ -1183,7 +1210,9 @@ QVariantList Satellite::getPassPredictions(StelCore* core, double hours, int lim
 		pass.insert("peakSunAltitude", peak.sunAltitude);
 		pass.insert("ongoing", ongoing);
 		pass.insert("offline", true);
-		pass.insert("source", QStringLiteral("local TLE propagation"));
+		pass.insert("source", (oemTrack && oemTrack->coversJd(peak.jd))
+			? QStringLiteral("official OEM ephemeris")
+			: QStringLiteral("local TLE propagation"));
 		pass.insert("tleEpoch", tleEpoch);
 		passes.append(pass);
 	};
@@ -1316,9 +1345,25 @@ QVariantList Satellite::getPassPredictionsAtEpoch(StelCore* core, double startJD
 		PassSample sample;
 		sample.jd = jd;
 		const gTime epoch(jd);
-		localSat.setEpoch(epoch);
-		QString status = QString::fromLatin1(localSat.getPropagationStatus());
-		const Vec3d subPoint = localSat.getSubPoint();
+		QString status;
+		Vec3d subPoint;
+		Vec3d satPos;
+		if (oemTrack)
+		{
+			Vec3d oemVel;
+			if (StationOemEphemeris::evaluateTeme(*oemTrack, jd, satPos, oemVel))
+			{
+				subPoint = StationOemEphemeris::computeSubPoint(satPos, jd);
+				status = QStringLiteral("valid");
+			}
+		}
+		if (status.isEmpty())
+		{
+			localSat.setEpoch(epoch);
+			status = QString::fromLatin1(localSat.getPropagationStatus());
+			subPoint = localSat.getSubPoint();
+			satPos = localSat.getPos();
+		}
 		if (status == QLatin1String("valid") && subPoint[2] < 80.0)
 			status = QStringLiteral("below_atmosphere_limit");
 		sample.status = status;
@@ -1333,7 +1378,6 @@ QVariantList Satellite::getPassPredictionsAtEpoch(StelCore* core, double startJD
 		const double sinTheta = std::sin(theta);
 		const double cosTheta = std::cos(theta);
 		const Vec3d obsPos(rEq * cosTheta, rEq * sinTheta, zObs);
-		const Vec3d satPos = localSat.getPos();
 		const Vec3d slant = satPos - obsPos;
 		const double rangeKm = slant.norm();
 		if (!std::isfinite(rangeKm) || rangeKm <= 0.0)
@@ -1529,7 +1573,9 @@ QVariantList Satellite::getPassPredictionsAtEpoch(StelCore* core, double startJD
 		pass.insert("peakSunAltitude", peak.sunAltitude);
 		pass.insert("ongoing", ongoing);
 		pass.insert("offline", true);
-		pass.insert("source", QStringLiteral("local TLE propagation"));
+		pass.insert("source", (oemTrack && oemTrack->coversJd(peak.jd))
+			? QStringLiteral("official OEM ephemeris")
+			: QStringLiteral("local TLE propagation"));
 		pass.insert("tleEpoch", tleEpoch);
 		passes.append(pass);
 	};
@@ -1791,6 +1837,8 @@ void Satellite::setNewTleElements(const QString& tle1, const QString& tle2)
 	tleElements.second = tle2;
 
 	pSatWrapper = new gSatWrapper(id, tle1, tle2);
+	if (oemTrack)
+		pSatWrapper->setOemTrack(oemTrack);
 	orbitPoints.clear();
 	visibilityPoints.clear();
 	clearMotionTrail();
@@ -2308,6 +2356,7 @@ void Satellite::update(const StelCore *core, const double JD, bool updateOrbit)
 		}
 
 		pSatWrapper->setEpoch(epochTime);
+		usingOemAtCurrentEpoch = pSatWrapper->isUsingOemAtCurrentEpoch();
 		QString nextStatus = pSatWrapper->getPropagationStatus();
 		if (nextStatus == QLatin1String("valid") && pSatWrapper->getSubPoint()[2] < 80.)
 			nextStatus = QStringLiteral("below_atmosphere_limit");
