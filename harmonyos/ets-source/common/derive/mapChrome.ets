@@ -2,6 +2,11 @@
 // 地点选点地图、日月食地图与掩凌地图共用同一安全区与相机 padding 规则，
 // 以保持顶部大底框、原生指南针、右侧工具列和底部卡片位置一致。
 
+// 全屏交互地图统一缩放范围（地点选点、日月食地图与掩凌地图共用）。
+// 地点选点允许的街道级最大倍率（20）和最小倍率（2）在此唯一定义。
+export const FULLSCREEN_MAP_MIN_ZOOM: number = 2
+export const FULLSCREEN_MAP_MAX_ZOOM: number = 20
+
 export interface MapChromePadding {
   left: number
   top: number

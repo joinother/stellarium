@@ -7,7 +7,7 @@ import { AstronomyCalendarEvent, CalendarEclipseMapData, EclipseLocalProbeResult
 import { calendarText } from '../../state/AstronomyCalendarText'
 import { UI_RADIUS_CARD, UI_RADIUS_CONTROL, UI_RADIUS_PANEL, UI_RADIUS_PILL } from '../../common/ui/UiTokens'
 import { MapHeaderRow, MapToolIconButton } from '../../common/ui/MapChrome'
-import { mapChromePadding, mapChromeSafeInset } from '../../common/derive/mapChrome'
+import { FULLSCREEN_MAP_MAX_ZOOM, FULLSCREEN_MAP_MIN_ZOOM, mapChromePadding, mapChromeSafeInset } from '../../common/derive/mapChrome'
 import { MapLegendItem, eclipseMapTopPanelModel, genericMapTopPanelModel, MapTopPanelModel } from '../../common/derive/mapPresentation'
 import { tintMatrixFor } from '../../common/ui/IconTint'
 import {
@@ -307,8 +307,8 @@ export struct CalendarEclipsePetalModal {
     mapType: mapCommon.MapType.STANDARD,
     sphereEnabled: true,
     dayNightMode: mapCommon.DayNightMode.AUTO,
-    minZoom: 1,
-    maxZoom: 14,
+    minZoom: FULLSCREEN_MAP_MIN_ZOOM,
+    maxZoom: FULLSCREEN_MAP_MAX_ZOOM,
     scrollGesturesEnabled: true,
     zoomGesturesEnabled: true,
     rotateGesturesEnabled: false,
@@ -608,7 +608,7 @@ export struct CalendarEclipsePetalModal {
     if (generic !== undefined && generic.focus !== undefined) {
       return {
         target: { latitude: clamp(generic.focus.latitude, -84, 84), longitude: generic.focus.longitude },
-        zoom: clamp(generic.zoom, 1, 14)
+        zoom: clamp(generic.zoom, FULLSCREEN_MAP_MIN_ZOOM, FULLSCREEN_MAP_MAX_ZOOM)
       }
     }
     const data = this.mapData
@@ -1164,7 +1164,7 @@ export struct CalendarEclipsePetalModal {
     if (!controller || !this.petalReady) return
     const target: mapCommon.LatLng = { latitude: clamp(lat, -84, 84), longitude: lon }
     this.currentTarget = target
-    this.currentZoom = clamp(zoom, 1, 14)
+    this.currentZoom = clamp(zoom, FULLSCREEN_MAP_MIN_ZOOM, FULLSCREEN_MAP_MAX_ZOOM)
     try {
       controller.animateCamera(map.newCameraPosition({ target: target, zoom: this.currentZoom }), 450)
     } catch (_e) {
@@ -1186,7 +1186,7 @@ export struct CalendarEclipsePetalModal {
         }
       }
     } catch (_e) {}
-    const nextZoom = clamp(this.currentZoom + delta, 1, 14)
+    const nextZoom = clamp(this.currentZoom + delta, FULLSCREEN_MAP_MIN_ZOOM, FULLSCREEN_MAP_MAX_ZOOM)
     this.currentZoom = nextZoom
     try {
       controller.animateCamera(map.newCameraPosition({ target: this.currentTarget, zoom: nextZoom }), 180)
@@ -1598,7 +1598,8 @@ export struct CalendarEclipsePetalModal {
           }
           Row({ space: 4 }) {
             Row() {
-              Text('‹').fontSize(20).lineHeight(20).fontColor(this.c.text).textAlign(TextAlign.Center)
+              Image($r('app.media.ic_back')).width(16).height(16)
+                .supportSvg2(true).colorFilter(tintMatrixFor(this.c.text))
             }
               .width(32).height(32).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
               .backgroundColor(this.c.soft)
@@ -1606,7 +1607,9 @@ export struct CalendarEclipsePetalModal {
               .clickEffect({ level: ClickEffectLevel.LIGHT })
               .onClick(() => { if (this.onSelectGenericEvent !== undefined) this.onSelectGenericEvent(-1) })
             Row() {
-              Text('›').fontSize(20).lineHeight(20).fontColor(this.c.text).textAlign(TextAlign.Center)
+              Image($r('app.media.ic_back')).width(16).height(16)
+                .supportSvg2(true).colorFilter(tintMatrixFor(this.c.text))
+                .rotate({ angle: 180 })
             }
               .width(32).height(32).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
               .backgroundColor(this.c.soft)

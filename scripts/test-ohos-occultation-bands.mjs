@@ -53,6 +53,8 @@ const occultationFeature = read('harmonyos/ets-source/panels/astro/features/Astr
 const panel = read('harmonyos/ets-source/panels/astro/OccultationEventsPanel.ets');
 const preview = read('harmonyos/ets-source/panels/astro/OccultationMapPreview.ets');
 const modal = read('harmonyos/ets-source/panels/calendar/CalendarEclipsePetalModal.ets');
+const mapChromeSource = read('harmonyos/ets-source/common/derive/mapChrome.ets');
+const locationMapSource = read('harmonyos/ets-source/panels/location/LocationFullScreenMap.ets');
 const diagramCode = stripModule(read('harmonyos/ets-source/common/derive/occultationDiagram.ets'));
 const diagramApi = new Function(diagramCode + '; return { occultationDiagramModel, moonPhaseAtJd };')();
 const diagramComponent = read('harmonyos/ets-source/panels/astro/OccultationTransitDiagram.ets');
@@ -912,6 +914,16 @@ test('occultation map modal fixes centerline alpha, night theme, radius framing,
 
   // Map default range fits the selected observer search radius on load and when radius changes.
   assert.match(modal, /private radiusZoom\(radiusKm: number\): number/);
+  assert.match(mapChromeSource, /export const FULLSCREEN_MAP_MIN_ZOOM: number = 2/);
+  assert.match(mapChromeSource, /export const FULLSCREEN_MAP_MAX_ZOOM: number = 20/);
+  assert.match(modal, /import \{[^}]*FULLSCREEN_MAP_MAX_ZOOM[^}]*\} from '\.\.\/\.\.\/common\/derive\/mapChrome'/);
+  assert.match(modal, /maxZoom: FULLSCREEN_MAP_MAX_ZOOM/);
+  assert.match(modal, /this\.currentZoom = clamp\(zoom, FULLSCREEN_MAP_MIN_ZOOM, FULLSCREEN_MAP_MAX_ZOOM\)/);
+  assert.match(modal, /const nextZoom = clamp\(this\.currentZoom \+ delta, FULLSCREEN_MAP_MIN_ZOOM, FULLSCREEN_MAP_MAX_ZOOM\)/);
+  assert.doesNotMatch(modal, /const MAP_(?:MIN|MAX)_ZOOM/);
+  assert.match(locationMapSource, /import \{[^}]*FULLSCREEN_MAP_MAX_ZOOM[^}]*\} from '\.\.\/\.\.\/common\/derive\/mapChrome'/);
+  assert.match(locationMapSource, /return supports2DMap\(this\.observerPlanet\) \? FULLSCREEN_MAP_MAX_ZOOM : 3/);
+  assert.doesNotMatch(locationMapSource, /maxZoom: 20/);
   assert.match(modal, /generic\.observerRadiusKm > 0 && obsValid/);
   assert.match(modal, /private buildObserverRadiusBounds\(/);
   assert.match(modal, /private async fitObserverRadius\(/);
@@ -972,7 +984,9 @@ test('occultation map modal fixes centerline alpha, night theme, radius framing,
   assert.match(modal, /genericMapTopPanelModel\(this\.genericOverlay\.subtitle,\s*\r?\n\s*occultationFormatDateTime\(this\.genericOverlay\.selectedJd\)/);
   assert.match(modal, /genericEventTimeText\(\)/);
   assert.doesNotMatch(modal, /点击按钮切换事件|Tap buttons to switch event/);
-  assert.match(modal, /Text\('‹'\)[\s\S]{0,260}justifyContent\(FlexAlign\.Center\)\.alignItems\(VerticalAlign\.Center\)/);
+  assert.match(modal, /Image\(\$r\('app\.media\.ic_back'\)\)\.width\(16\)\.height\(16\)[\s\S]{0,260}justifyContent\(FlexAlign\.Center\)\.alignItems\(VerticalAlign\.Center\)/);
+  assert.match(modal, /Image\(\$r\('app\.media\.ic_back'\)\)\.width\(16\)\.height\(16\)[\s\S]{0,180}\.rotate\(\{ angle: 180 \}\)[\s\S]{0,260}justifyContent\(FlexAlign\.Center\)\.alignItems\(VerticalAlign\.Center\)/);
+  assert.doesNotMatch(modal, /Text\('‹'\)|Text\('›'\)/);
   assert.match(modal, /topPanelHeight: number = 0/);
   assert.match(modal, /this\.topPanelHeight > 0 \? this\.topPanelHeight : undefined/);
   assert.match(modal, /\.onAreaChange\(\(_oldArea: Area, newArea: Area\) => \{/);

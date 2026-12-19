@@ -21,7 +21,7 @@ import { HostNightWindowWeatherPort, NwGridFetchOutcome } from '../../bridge/oho
 import { LocalGlobeMapSupport, supports2DMap } from './LocalGlobeMapSupport'
 import { MapGlassHeader } from '../../common/ui/MapGlassHeader'
 import { MapHeaderRow, MapToolIconButton } from '../../common/ui/MapChrome'
-import { mapChromePadding, mapChromeSafeInset } from '../../common/derive/mapChrome'
+import { FULLSCREEN_MAP_MAX_ZOOM, FULLSCREEN_MAP_MIN_ZOOM, mapChromePadding, mapChromeSafeInset } from '../../common/derive/mapChrome'
 
 // 外星观测点标签：白字黑描边，任何底色上都可读。
 const PLACE_LABEL_COLOR: number = 0xFFFFFFFF
@@ -179,8 +179,8 @@ export struct LocationFullScreenMap {
     position: { target: { latitude: 0, longitude: 0 }, zoom: 2 },
     mapType: mapCommon.MapType.STANDARD,
     sphereEnabled: true,
-    minZoom: 2,
-    maxZoom: 20,
+    minZoom: FULLSCREEN_MAP_MIN_ZOOM,
+    maxZoom: FULLSCREEN_MAP_MAX_ZOOM,
     rotateGesturesEnabled: true,
     tiltGesturesEnabled: true,
     myLocationControlsEnabled: false,
@@ -1704,7 +1704,7 @@ export struct LocationFullScreenMap {
   }
 
   private maxZoom(): number {
-    return supports2DMap(this.observerPlanet) ? 20 : 3
+    return supports2DMap(this.observerPlanet) ? FULLSCREEN_MAP_MAX_ZOOM : 3
   }
 
   private mapLayerAvailable(): boolean {
@@ -2729,7 +2729,7 @@ export struct LocationFullScreenMap {
           const cam = this.controller.getCameraPosition()
           const baseZoom = Number.isFinite(cam.zoom) ? cam.zoom : this.initialZoomValue
           const step = Math.max(-1.2, Math.min(1.2, -vertical * 0.035))
-          const nextZoom = Math.max(2, Math.min(this.maxZoom(), baseZoom + step))
+          const nextZoom = Math.max(FULLSCREEN_MAP_MIN_ZOOM, Math.min(this.maxZoom(), baseZoom + step))
           if (Math.abs(nextZoom - baseZoom) >= 0.01) {
             this.controller.moveCamera(map.newCameraPosition({ target: cam.target, zoom: nextZoom }))
           }

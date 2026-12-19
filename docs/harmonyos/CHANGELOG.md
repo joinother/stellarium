@@ -1,6 +1,17 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
 
+## [2026-12-19] 空间站凌掩地图切换箭头居中与全屏地图缩放范围统一
+
+- **修改文件：** `harmonyos/ets-source/common/derive/mapChrome.ets`、`harmonyos/ets-source/panels/calendar/CalendarEclipsePetalModal.ets`、`harmonyos/ets-source/panels/location/LocationFullScreenMap.ets`、`scripts/test-ohos-occultation-bands.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. **切换箭头居中：** `genericControlsBar()` 的左右箭头由文本字形 `‹`/`›` 改为共用 `ic_back` SVG 图标（右箭头旋转 180°），置于 32×32 `Row` 内并同时设置 Flex 与垂直居中；消除文本字形自带边距导致的水平偏心。
+  2. **全屏地图缩放范围统一：** 在共用 `common/derive/mapChrome.ets` 定义 `FULLSCREEN_MAP_MIN_ZOOM = 2`、`FULLSCREEN_MAP_MAX_ZOOM = 20`；空间站凌掩/日月食全屏地图的 `mapOptions`、`movePetalCamera()`、`stepPetalZoom()` 与通用 overlay 聚焦统一使用共享范围（上限从 14 提升至 20），地点选点全屏地图同步使用共享常量，移除两处重复的放大倍率字面量。
+- **验证结果：**
+  - `test-ohos-occultation-bands.mjs`（12/12）、`test-ohos-astro-eclipse-map.mjs`（6/6）通过，测试断言共享缩放常量及两个全屏地图的引用关系。
+  - 签名 HAP 重新构建成功（`scripts/build-ohos-hap-windows.ps1 -SkipEngine -SkipDeploy -SkipResources`，851.4 MB），已安装到 192.168.3.95:36717。
+  - 真机 UI dump 验证左右箭头按钮行与图标中心完全一致：左 `(992,351)`、右 `(1118,351)`；截图确认箭头在圆形按钮内水平/垂直居中。
+
 ## [2026-12-19] 掩凌地图玻璃卡/详情标题、小视场跳转与卫星轨道渲染修复
 
 - **修改文件：** `harmonyos/ets-source/common/derive/mapChrome.ets`、`harmonyos/ets-source/common/derive/mapPresentation.ets`、`harmonyos/ets-source/common/derive/occultationEvents.ets`、`harmonyos/ets-source/common/derive/occultationMap.ets`、`harmonyos/ets-source/panels/astro/OccultationEventsPanel.ets`、`harmonyos/ets-source/panels/calendar/CalendarEclipsePetalModal.ets`、`plugins/Satellites/src/Satellite.cpp`、`plugins/Satellites/src/Satellites.cpp`、`scripts/test-ohos-occultation-bands.mjs`、`scripts/test-ohos-satellite-orbit-and-streaks.mjs`、`docs/harmonyos/research/OHOS-PLATFORM-MACRO-CLEANUP.md`、`docs/harmonyos/CHANGELOG.md`。
