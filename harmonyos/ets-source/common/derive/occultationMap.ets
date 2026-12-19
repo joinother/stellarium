@@ -40,6 +40,7 @@ export interface OccultationMapOverlay {
   subtitle: string
   selectedEventId: string
   selectedIndex: number
+  selectedJd: number
   eventCount: number
   filter: string
   activeLayers: Array<string>
@@ -511,6 +512,7 @@ export function occultationMapOverlay(events: Array<OccultationEvent>, selectedI
     subtitle: subtitle,
     selectedEventId: selectedEventId,
     selectedIndex: selectedIndex,
+    selectedJd: selected !== undefined && Number.isFinite(selected.jdUtc) ? selected.jdUtc : 0,
     eventCount: visible.length,
     filter: filter,
     activeLayers: activeLayers,

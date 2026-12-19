@@ -1,4 +1,4 @@
-import { Theme, display } from '@kit.ArkUI'
+import { LengthMetrics, Theme, display } from '@kit.ArkUI'
 import { map, mapCommon, MapComponent } from '@kit.MapKit'
 import { connection } from '@kit.NetworkKit'
 import { AsyncCallback, BusinessError } from '@ohos.base'
@@ -18,6 +18,7 @@ import {
 } from './EclipseContourBuilder'
 import { OccultationGeoPoint, occultationGeometryFromMap, occultationMapLayers } from '../../common/derive/occultationEvents'
 import { OccultationMapLayerFlags, OccultationMapOverlay } from '../../common/derive/occultationMap'
+import { occultationFormatDateTime } from '../../common/derive/occultationFormat'
 import { OccultationGenericProbe } from '../../pages/StellariumTypes'
 import { LocalGlobeMapSupport } from '../location/LocalGlobeMapSupport'
 
@@ -273,6 +274,7 @@ export struct CalendarEclipsePetalModal {
   @State private genericProbe: OccultationGenericProbe | undefined = undefined
   @State private selectedPhaseId: string = 'max'
   @State private genericDetailExpanded: boolean = false
+  @State private topPanelHeight: number = 0
   @State private mapLayerType: string = 'standard'
   @State private mapLayerMenuOpen: boolean = false
   @State private observerPlaceLabel: string = ''
@@ -298,6 +300,7 @@ export struct CalendarEclipsePetalModal {
   private lastWheelZoomAt: number = 0
   private lastGenericSelectedId: string = ''
   private lastGenericRadiusKm: number = -1
+  private lastGenericProbeKey: string = ''
 
   private mapOptions: mapCommon.MapOptions = {
     position: { target: { latitude: 35.0, longitude: 105.0 }, zoom: 2.6 },
@@ -401,6 +404,10 @@ export struct CalendarEclipsePetalModal {
     }
     this.localGlobeSupport.configure('Earth')
     this.startPetalMap()
+    if (this.genericOverlay !== undefined) {
+      this.genericDetailExpanded = false
+      this.probeGenericActivePlaceIfNeeded()
+    }
   }
 
   aboutToDisappear(): void {
@@ -425,7 +432,9 @@ export struct CalendarEclipsePetalModal {
 
   private topPanelModel(): MapTopPanelModel {
     if (this.genericOverlay !== undefined) {
-      return genericMapTopPanelModel(this.genericOverlay.subtitle, this.genericFilters, this.genericFilter)
+      return genericMapTopPanelModel(this.genericOverlay.subtitle,
+        occultationFormatDateTime(this.genericOverlay.selectedJd),
+        this.genericFilters, this.genericFilter)
     }
     return eclipseMapTopPanelModel(this.mapData?.kind ?? 'solar', this.language)
   }
@@ -434,13 +443,20 @@ export struct CalendarEclipsePetalModal {
     return this.topPanelModel().legend
   }
 
+  private genericEventTimeText(): string {
+    if (this.genericOverlay === undefined) return ''
+    const text = occultationFormatDateTime(this.genericOverlay.selectedJd)
+    return text === '--' ? '' : text
+  }
+
   private applyMapPadding(): void {
     const controller = this.controller
     if (!controller) return
     const topInset = this.getUIContext().px2vp(Math.max(0, this.screenSafeTopPixels))
     const bottomInset = this.getUIContext().px2vp(Math.max(0, this.screenSafeBottomPixels))
     const padding = mapChromePadding(topInset, bottomInset, false, this.isWideLayout,
-      this.genericOverlay !== undefined, this.topPanelModel().kind)
+      this.genericOverlay !== undefined, this.topPanelModel().kind,
+      this.topPanelHeight > 0 ? this.topPanelHeight : undefined)
     const left = Math.round(this.getUIContext().vp2px(padding.left))
     const top = Math.round(this.getUIContext().vp2px(padding.top))
     const right = Math.round(this.getUIContext().vp2px(padding.right))
@@ -945,6 +961,7 @@ export struct CalendarEclipsePetalModal {
       this.lastGenericSelectedId = overlay.selectedEventId
       this.genericProbe = undefined
       this.genericDetailExpanded = false
+      this.probeGenericActivePlaceIfNeeded()
     }
     this.lastGenericRadiusKm = overlay.observerRadiusKm
     if (!selectedChanged && !(radiusChanged && overlay.observerRadiusKm > 0)) return
@@ -1192,8 +1209,25 @@ export struct CalendarEclipsePetalModal {
     }
   }
 
+  private genericProbeKey(eventId: string, lat: number, lon: number): string {
+    return eventId + '|' + lat.toFixed(4) + ',' + lon.toFixed(4)
+  }
+
+  // 静默探测当前活动地点（初始为当前观测点）：只更新“此地观测”数据，不自动展开详情面板。
+  private probeGenericActivePlaceIfNeeded(force: boolean = false): void {
+    const overlay = this.genericOverlay
+    if (overlay === undefined || this.onProbeGeneric === undefined) return
+    const lat = this.activeLat()
+    const lon = this.activeLon()
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return
+    const key = this.genericProbeKey(overlay.selectedEventId, lat, lon)
+    if (!force && key === this.lastGenericProbeKey && (this.genericProbe !== undefined || this.probing)) return
+    this.lastGenericProbeKey = key
+    void this.probeLocation(lat, lon, false, 4.8, '', false)
+  }
+
   private async probeLocation(lat: number, lon: number, animateToSpot: boolean, targetZoom: number = 5.2,
-    labelOverride: string = ''): Promise<void> {
+    labelOverride: string = '', expandDetail: boolean = true): Promise<void> {
     const cleanLat = clamp(lat, -89.5, 89.5)
     let cleanLon = lon
     while (cleanLon > 180) cleanLon -= 360
@@ -1204,7 +1238,10 @@ export struct CalendarEclipsePetalModal {
     this.probedLon = cleanLon
     this.selectedPhaseId = 'max'
     this.mapLayerMenuOpen = false
-    if (this.genericOverlay !== undefined) this.genericDetailExpanded = true
+    if (this.genericOverlay !== undefined) {
+      this.lastGenericProbeKey = this.genericProbeKey(this.genericOverlay.selectedEventId, cleanLat, cleanLon)
+      if (expandDetail) this.genericDetailExpanded = true
+    }
     this.probing = true
     const described = labelOverride.length > 0
       ? labelOverride
@@ -1551,20 +1588,27 @@ export struct CalendarEclipsePetalModal {
     if (this.genericOverlay !== undefined) {
       Column({ space: 6 }) {
         Row({ space: 8 }) {
-          Text(this.genericOverlay.subtitle)
-            .fontSize(11.5).fontColor(this.c.text)
-          Text(this.t('点击按钮切换事件', 'Tap buttons to switch event'))
-            .fontSize(10.5).fontColor(this.c.sub).layoutWeight(1)
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(this.genericEventTimeText().length > 0 ? this.genericEventTimeText() : this.genericOverlay.subtitle)
+            .fontSize(14.5).fontWeight(FontWeight.Medium).fontColor(this.c.text)
+            .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+          if (this.genericEventTimeText().length > 0) {
+            Text(this.genericOverlay.subtitle)
+              .fontSize(11).fontColor(this.c.sub).maxLines(1)
+          }
           Row({ space: 4 }) {
-            Text('‹').fontSize(18).fontColor(this.c.text)
-              .width(32).height(32).textAlign(TextAlign.Center)
+            Row() {
+              Text('‹').fontSize(20).lineHeight(20).fontColor(this.c.text).textAlign(TextAlign.Center)
+            }
+              .width(32).height(32).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
               .backgroundColor(this.c.soft)
               .borderRadius(UI_RADIUS_PILL)
               .clickEffect({ level: ClickEffectLevel.LIGHT })
               .onClick(() => { if (this.onSelectGenericEvent !== undefined) this.onSelectGenericEvent(-1) })
-            Text('›').fontSize(18).fontColor(this.c.text)
-              .width(32).height(32).textAlign(TextAlign.Center)
+            Row() {
+              Text('›').fontSize(20).lineHeight(20).fontColor(this.c.text).textAlign(TextAlign.Center)
+            }
+              .width(32).height(32).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
               .backgroundColor(this.c.soft)
               .borderRadius(UI_RADIUS_PILL)
               .clickEffect({ level: ClickEffectLevel.LIGHT })
@@ -1572,23 +1616,21 @@ export struct CalendarEclipsePetalModal {
           }
         }.width('100%').alignItems(VerticalAlign.Center)
 
-        Scroll() {
-          Row({ space: 5 }) {
-            ForEach(this.genericFilters, (filter: string) => {
-              Text(this.genericFilterLabel(filter))
-                .id('occultation-map-filter-' + filter)
-                .fontSize(10.5)
-                .fontColor(this.genericFilter === filter ? this.c.onAccent : this.c.sub)
-                .padding({ left: 9, right: 9, top: 5, bottom: 5 })
-                .backgroundColor(this.genericFilter === filter ? this.c.accent : this.overlayBgSoft())
-                .borderRadius(UI_RADIUS_PILL)
-                .clickEffect({ level: ClickEffectLevel.LIGHT })
-                .onClick(() => {
-                  if (this.onSetGenericFilter !== undefined) this.onSetGenericFilter(filter)
-                })
-            }, (filter: string) => filter)
-          }
-        }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
+        Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(5), cross: LengthMetrics.vp(5) } }) {
+          ForEach(this.genericFilters, (filter: string) => {
+            Text(this.genericFilterLabel(filter))
+              .id('occultation-map-filter-' + filter)
+              .fontSize(10.5)
+              .fontColor(this.genericFilter === filter ? this.c.onAccent : this.c.sub)
+              .padding({ left: 9, right: 9, top: 5, bottom: 5 })
+              .backgroundColor(this.genericFilter === filter ? this.c.accent : this.overlayBgSoft())
+              .borderRadius(UI_RADIUS_PILL)
+              .clickEffect({ level: ClickEffectLevel.LIGHT })
+              .onClick(() => {
+                if (this.onSetGenericFilter !== undefined) this.onSetGenericFilter(filter)
+              })
+          }, (filter: string) => filter)
+        }.width('100%')
       }
         .width('100%')
     }
@@ -1728,7 +1770,13 @@ export struct CalendarEclipsePetalModal {
           .width('100%').alignItems(VerticalAlign.Center)
           .id('occultation-map-detail-toggle')
           .clickEffect({ level: ClickEffectLevel.LIGHT })
-          .onClick(() => { this.genericDetailExpanded = !this.genericDetailExpanded })
+          .onClick(() => {
+            const next = !this.genericDetailExpanded
+            this.genericDetailExpanded = next
+            if (next && this.genericProbe === undefined && !this.probing) {
+              this.probeGenericActivePlaceIfNeeded(true)
+            }
+          })
         if (this.genericDetailExpanded) {
           Scroll() {
             Column({ space: 3 }) {
@@ -1855,7 +1903,7 @@ export struct CalendarEclipsePetalModal {
 
   @Builder
   legendContent() {
-    Row({ space: 14 }) {
+    Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(12), cross: LengthMetrics.vp(6) } }) {
       ForEach(this.legendItems(), (item: MapLegendItem) => {
         Row({ space: 4 }) {
           if (item.shape === 'bar') {
@@ -1876,7 +1924,7 @@ export struct CalendarEclipsePetalModal {
           Text(item.label).fontSize(11).fontColor(this.c.text)
         }
       }, (item: MapLegendItem) => item.key)
-    }
+    }.width('100%')
   }
 
   // 顶部唯一玻璃卡：返回/标题/副标题 +（图例 或 事件切换/筛选）全部位于同一 panelGlassStrong 内。
@@ -1891,12 +1939,7 @@ export struct CalendarEclipsePetalModal {
       if (this.genericOverlay !== undefined) {
         this.genericControlsBar()
       } else {
-        Scroll() {
-          this.legendContent()
-        }
-          .scrollable(ScrollDirection.Horizontal)
-          .scrollBar(BarState.Off)
-          .width('100%')
+        this.legendContent()
       }
     }
       .width('100%')
@@ -1906,6 +1949,13 @@ export struct CalendarEclipsePetalModal {
       .border({ width: 0.5, color: this.c.border })
       .borderRadius(UI_RADIUS_PANEL)
       .shadow({ radius: 24, color: this.c.shadowSoft, offsetX: 0, offsetY: 10 })
+      .onAreaChange((_oldArea: Area, newArea: Area) => {
+        const height = Number(newArea.height)
+        if (Number.isFinite(height) && height > 0 && Math.abs(height - this.topPanelHeight) > 0.5) {
+          this.topPanelHeight = height
+          this.applyMapPadding()
+        }
+      })
   }
 
   @Builder

@@ -1,6 +1,21 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
 
+## [2026-12-19] 掩凌地图玻璃卡/详情标题、小视场跳转与卫星轨道渲染修复
+
+- **修改文件：** `harmonyos/ets-source/common/derive/mapChrome.ets`、`harmonyos/ets-source/common/derive/mapPresentation.ets`、`harmonyos/ets-source/common/derive/occultationEvents.ets`、`harmonyos/ets-source/common/derive/occultationMap.ets`、`harmonyos/ets-source/panels/astro/OccultationEventsPanel.ets`、`harmonyos/ets-source/panels/calendar/CalendarEclipsePetalModal.ets`、`plugins/Satellites/src/Satellite.cpp`、`plugins/Satellites/src/Satellites.cpp`、`scripts/test-ohos-occultation-bands.mjs`、`scripts/test-ohos-satellite-orbit-and-streaks.mjs`、`docs/harmonyos/research/OHOS-PLATFORM-MACRO-CLEANUP.md`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：**
+  1. **顶部玻璃卡与事件时间行：** 日月食图例和空间站凌掩筛选 chips 改用 `Flex({ wrap: FlexWrap.Wrap })` 在同一 `panelGlassStrong` 卡片内折行；玻璃卡通过 `onAreaChange` 测量高度并传给 `mapChromePadding()` 保持地图 padding 正确；空间站凌掩顶部行移除“点击按钮切换事件”提示，改为大字号事件时间（由 `OccultationMapOverlay.selectedJd` 和现有 `occultationFormatDateTime()` 派生），保留 `1 / 10` 计数；切换箭头改为 32×32 居中容器。
+  2. **详情标题双行：** `detailTopBar()` 和 `satelliteDetailView()` 主标题设置 `maxLines(2)`、行高与省略号，避免长卫星/事件名被裁切。
+  3. **地图详情默认收起与当地探测：** 选择事件后默认保持详情收起；`probeLocation()` 增加 `expandDetail` 参数，自动/静默探测传 `false`；初始挂载与事件切换后立即对当前地点静默探测，展开详情或点击切换时若尚未探测会补探测，首次展开即可显示当前地点观测信息。
+  4. **小视场特写与统一入口：** 卫星凌掩详情跳转和地图“模拟此地观测”统一经 `executeOccultationView()`，改为小视场特写（太阳事件 4.5°、月亮/行星/掩星事件 2.6°），保持静态事件时刻、暂停、选中卫星并开启 hint/orbitLines。
+  5. **轨迹显示修复与简化：** 根因是 Qt 6.12 不定义 `Q_OS_OHOS`，`Satellites.cpp` 中纯 `#ifdef Q_OS_OHOS` 分支此前从未编入，`orbitPreview`/`orbitExpandProgress` 一直未更新；主线将该文件 OHOS 条件统一为 `defined(__OHOS__)`，并移除 `drawOrbit()` 中历史新增的箭头、时间刻度、地影/最高点菱形、预览加粗与未来段额外提亮等额外样式，统一复用现有 3 段 AA 轨道线宽度/颜色/透明度，只保留“过去实线 + 未来虚线”及其在卫星位置的精确切分。其余原生文件中的 `Q_OS_OHOS` 暂缓清理，记录于 `docs/harmonyos/research/OHOS-PLATFORM-MACRO-CLEANUP.md`。
+- **验证结果：**
+  - 定向 Node 回归通过：`test-ohos-satellite-orbit-and-streaks.mjs`（8/8）、`test-ohos-occultation-bands.mjs`（12/12）、`test-ohos-astro-eclipse-map.mjs`（6/6）、`test-ohos-notification-integration.mjs`（16/16）、`test-ohos-occultation-events.mjs`（6/6）、`test-ohos-local-occultation-predict.mjs`（10/10）、`test-ohos-astrocalc-multiworld.mjs`；`check-ohos-ui-contract.mjs`、`check-ohos-command-catalog.mjs`、`check-ohos-i18n.mjs` 通过。
+  - 原生引擎与签名 HAP 构建成功（`scripts/build-ohos-hap-windows.ps1 -SkipResources`，signed HAP 851.3 MB）。
+  - 真机（192.168.3.95:36717）验证：空间站凌掩全屏地图顶部卡显示事件时间与计数、箭头居中、筛选 chips 在卡片内，事件切换后详情默认收起、展开直接显示当前地点探测结果（本地可见/不可见及高度等）；详情“前往走廊点”为 2.6°（行星凌卫星）静态时间暂停且选中卫星，地图“模拟此地观测”为 4.5°（卫星凌日）静态时间暂停且选中卫星；`getSatellites.selectedOrbit` 显示 `selectedPreview=true`、`expandProgress=1`、`pointCount=181`、`drawCount>0`；截图确认轨迹仅保留过去实线与未来虚线，无箭头/刻度/菱形装饰。
+  - 未执行 git commit。
+
 ## [2026-12-19] 天文计算改用系统时间起点、空间站凌掩设置持久化与统一入口验证
 
 - **修改文件：** `harmonyos/ets-source/common/derive/astro.ets`、`harmonyos/ets-source/common/types/MainWindowModels.ets`、`harmonyos/ets-source/capability/AstroCalcController.ets`、`harmonyos/ets-source/capability/OccultationPredictController.ets`、`harmonyos/ets-source/capability/SatelliteTransitController.ets`、`harmonyos/ets-source/state/WutStore.ets`、`harmonyos/ets-source/panels/astro/OccultationEventsPanel.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`src/StelMainView.cpp`、`scripts/test-ohos-astrocalc-multiworld.mjs`、`scripts/test-ohos-local-occultation-predict.mjs`、`scripts/test-ohos-astro-motion.mjs`、`scripts/test-ohos-haptic-feedback.mjs`、`docs/harmonyos/CLI.md`、`docs/harmonyos/specs/OCCULTATION-TRANSIT-BAND-SYSTEM.md`、`docs/harmonyos/CHANGELOG.md`。

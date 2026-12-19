@@ -152,6 +152,7 @@ test('jump plans preserve best-site/local/lunar rules for satellite and forecast
   assert.equal(satBest.selectType, 'Satellite');
   assert.equal(satBest.selectId, '25544');
   assert.equal(satBest.selectName, 'ISS (ZARYA)');
+  assert.equal(satBest.fovDeg, 4.5);
   assert.ok(Math.abs(satBest.startJd - (satellite.jdUtc - satellite.durationSec / 2 / 86400)) < 1e-9);
   const satLocalEvent = api.occultationEventFromSatelliteTransit({
     ...satelliteRaw, local: { ok: true, ingressJd: 2461389.7169, egressJd: 2461389.7171, durationSec: 1.24 }
@@ -167,6 +168,7 @@ test('jump plans preserve best-site/local/lunar rules for satellite and forecast
   assert.equal(satCorridorRequest.satelliteTrajectory, true);
   assert.equal(satCorridorRequest.selectType, 'Satellite');
   assert.equal(satCorridorRequest.selectId, '25544');
+  assert.equal(satCorridorRequest.fovDeg, 4.5);
   assert.equal(satCorridorRequest.latitude, 39.97);
   const satStayRequest = api.occultationViewFromSatellite(satelliteRaw, true, 22.5, 113.2, 'zh');
   assert.equal(satStayRequest.siteMode, 'stay');
@@ -174,12 +176,31 @@ test('jump plans preserve best-site/local/lunar rules for satellite and forecast
   assert.equal(satStayRequest.latitude, 22.5);
   assert.equal(satStayRequest.longitude, 113.2);
   assert.equal(satStayRequest.placeLabel, '');
+  assert.equal(satStayRequest.fovDeg, 4.5);
   const satMapRequest = api.occultationViewFromMapSelection(satellite, 30, 100, '地图点', 'zh');
   assert.equal(satMapRequest.timeMode, 'static');
   assert.equal(satMapRequest.siteMode, 'map-point');
   assert.equal(satMapRequest.jd, satellite.jdUtc);
   assert.equal(satMapRequest.satelliteTrajectory, true);
+  assert.equal(satMapRequest.fovDeg, 4.5);
   assert.equal(satMapRequest.latitude, 30);
+  const lunarSatelliteRaw = {
+    ...satelliteRaw,
+    id: 'occl:satellite-lunar-transit:moon:25544:20261215T051243Z',
+    kind: 'satellite-lunar-transit',
+    subtype: 'lunar',
+    title: 'ISS (ZARYA) 凌月',
+    target: 'moon'
+  };
+  const lunarSatPlan = api.occultationJumpPlanForEvent(
+    api.occultationEventFromSatelliteTransit(lunarSatelliteRaw, 'zh'), false, 'zh');
+  assert.equal(lunarSatPlan.target, 'Moon');
+  assert.equal(lunarSatPlan.isSolar, false);
+  assert.equal(lunarSatPlan.fovDeg, 2.6);
+  const lunarSatMapRequest = api.occultationViewFromMapSelection(
+    api.occultationEventFromSatelliteTransit(lunarSatelliteRaw, 'zh'), 30, 100, '地图点', 'zh');
+  assert.equal(lunarSatMapRequest.fovDeg, 2.6);
+  assert.equal(lunarSatMapRequest.satelliteTrajectory, true);
   const lunarMapRequest = api.occultationViewFromMapSelection(lunar, 31, 101, '观测点', 'zh');
   assert.equal(lunarMapRequest.timeMode, 'static');
   assert.equal(lunarMapRequest.siteMode, 'map-point');
@@ -467,6 +488,7 @@ test('satellite planet targets adapt, filter and label consistently', () => {
   const overlay = api.occultationMapOverlay([planetZh], planetZh.id, 'planet', flags, 'zh');
   assert.equal(overlay.eventCount, 1);
   assert.equal(overlay.selectedEventId, planetZh.id);
+  assert.equal(overlay.selectedJd, planetZh.jdUtc);
   assert.equal(api.occultationEventFilterMatches(planetZh, 'planet'), true);
   assert.equal(api.occultationEventFilterMatches(planetZh, 'solar'), false);
   assert.equal(api.occultationMapColors('satellite-planet-transit').line, '#FFD166');
@@ -936,7 +958,24 @@ test('occultation map modal fixes centerline alpha, night theme, radius framing,
   assert.match(modal, /zoomGesturesEnabled: true/);
   assert.match(modal, /id\('occultation-map-layers'\)/);
   assert.match(modal, /此地观测/);
-  assert.match(modal, /if \(this\.genericOverlay !== undefined\) this\.genericDetailExpanded = true/);
+  assert.match(modal, /expandDetail: boolean = true/);
+  assert.match(modal, /if \(expandDetail\) this\.genericDetailExpanded = true/);
+  assert.doesNotMatch(modal, /if \(this\.genericOverlay !== undefined\) this\.genericDetailExpanded = true/);
+  assert.match(modal, /probeGenericActivePlaceIfNeeded\(force: boolean = false\): void/);
+  assert.match(modal, /if \(selectedChanged\) \{[\s\S]{0,280}this\.genericDetailExpanded = false[\s\S]{0,160}probeGenericActivePlaceIfNeeded\(\)/);
+  assert.match(modal, /if \(this\.genericOverlay !== undefined\) \{\s*\r?\n\s*this\.genericDetailExpanded = false\s*\r?\n\s*this\.probeGenericActivePlaceIfNeeded\(\)/);
+  assert.match(modal, /void this\.probeLocation\(lat, lon, false, 4\.8, '', false\)/);
+  assert.match(modal, /if \(next && this\.genericProbe === undefined && !this\.probing\) \{\s*\r?\n\s*this\.probeGenericActivePlaceIfNeeded\(true\)/);
+  // Top glass card layout: wrap legend/filter chips, time row without hint, centered arrows, measured height.
+  assert.match(modal, /Flex\(\{ wrap: FlexWrap\.Wrap, space: \{ main: LengthMetrics\.vp\(12\), cross: LengthMetrics\.vp\(6\) \} \}\)/);
+  assert.match(modal, /Flex\(\{ wrap: FlexWrap\.Wrap, space: \{ main: LengthMetrics\.vp\(5\), cross: LengthMetrics\.vp\(5\) \} \}\)/);
+  assert.match(modal, /genericMapTopPanelModel\(this\.genericOverlay\.subtitle,\s*\r?\n\s*occultationFormatDateTime\(this\.genericOverlay\.selectedJd\)/);
+  assert.match(modal, /genericEventTimeText\(\)/);
+  assert.doesNotMatch(modal, /点击按钮切换事件|Tap buttons to switch event/);
+  assert.match(modal, /Text\('‹'\)[\s\S]{0,260}justifyContent\(FlexAlign\.Center\)\.alignItems\(VerticalAlign\.Center\)/);
+  assert.match(modal, /topPanelHeight: number = 0/);
+  assert.match(modal, /this\.topPanelHeight > 0 \? this\.topPanelHeight : undefined/);
+  assert.match(modal, /\.onAreaChange\(\(_oldArea: Area, newArea: Area\) => \{/);
   assert.match(modal, /geodesic: true,\s*\r?\n\s*clickable: false,\s*\r?\n\s*zIndex: 6/);
   assert.match(modal, /geodesic: true,\s*\r?\n\s*clickable: false,\s*\r?\n\s*zIndex: zIndex/);
   assert.match(modal, /id\('occultation-map-view-selected'\)/);

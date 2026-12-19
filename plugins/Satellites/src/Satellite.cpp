@@ -3106,8 +3106,6 @@ void Satellite::drawOrbit(StelCore *core, StelPainter& painter)
 	if (size < 2 || visibilityPoints.size() < size)
 		return;
 
-	const bool isFadingOut = !orbitDisplayed && !orbitPreview && orbitExpandProgress > 0.004f;
-	const bool isPreview = (orbitPreview || isFadingOut) && !orbitDisplayed;
 	const float rawT = orbitDisplayed ? 1.0f : qBound(0.f, orbitExpandProgress, 1.f);
 	const float invT = 1.0f - rawT;
 	const float revealT = orbitDisplayed ? 1.0f : (1.0f - invT * invT * invT);
@@ -3138,7 +3136,7 @@ void Satellite::drawOrbit(StelCore *core, StelPainter& painter)
 	const double screenScale = qBound(1.0, static_cast<double>(StelApp::getInstance().getScreenScale()), 3.5);
 	const double thicknessMul = qBound(1.0, static_cast<double>(orbitLineThickness), 4.0) *
 		static_cast<double>(orbitLineThicknessMultiplier);
-	const double baseCoreW = qBound(1e-7, (isPreview ? 1.05 : 0.82) * screenScale * thicknessMul * radPerPx, 0.0042);
+	const double baseCoreW = qBound(1e-7, 0.82 * screenScale * thicknessMul * radPerPx, 0.0042);
 
 	QVector<Vec3d> j2kPts(size);
 	QVector<double> cumArc(size, 0.0);
@@ -3179,8 +3177,8 @@ void Satellite::drawOrbit(StelCore *core, StelPainter& painter)
 	const double dashPeriodRad = qBound(1e-5, 16.0 * screenScale * radPerPx, 0.036);
 
 	// Locate the satellite's exact live continuous position along the cached orbit polyline
-	// so the solid-past / dashed-future transition and forward direction chevrons glide
-	// smoothly every frame instead of stepping once per orbitStepSeconds.
+	// so the solid-past / dashed-future transition glides smoothly every frame instead of
+	// stepping once per orbitStepSeconds.
 	const double dtFromComp = (gTime(epochTime) - gTime(lastEpochCompForOrbit)).getDblSeconds();
 	const double estIdx = qBound(0.0,
 		static_cast<double>(centerIdx) + dtFromComp / qMax(1.0, orbitStepSeconds),
@@ -3237,7 +3235,6 @@ void Satellite::drawOrbit(StelCore *core, StelPainter& painter)
 	QVector<Vec3f> nodeRgb(size);
 	QVector<float> nodeAlpha(size, 0.f);
 	QVector<double> nodeWidth(size, baseCoreW);
-	QVector<bool> nodeEclipsed(size, false);
 
 	for (int i = 0; i < size; ++i)
 	{
@@ -3255,23 +3252,18 @@ void Satellite::drawOrbit(StelCore *core, StelPainter& painter)
 		}
 		const gSatWrapper::Visibility vis = visibilityPoints[i];
 		const bool eclipsed = (vis != gSatWrapper::VISIBLE && vis != gSatWrapper::PENUMBRAL);
-		nodeEclipsed[i] = eclipsed;
 		if (!forceVisibleOrbit && hideInvisibleSatellitesFlag && vis != gSatWrapper::VISIBLE)
 		{
 			nodeAlpha[i] = 0.f;
 			continue;
 		}
 
-		const bool isFuture = (static_cast<double>(i) >= liveIdx);
 		const float segFade = calculateOrbitSegmentIntensity(i);
 		const float frontierFade = (revealT < 0.995f && distIdx > revealSpanIdx - 3.5f)
 			? qBound(0.f, (revealSpanIdx - distIdx) / 3.5f, 1.f)
 			: 1.f;
 		const float fracFromCenter = qBound(0.f, distIdx / halfSpanIdx, 1.f);
-		const float dirAlpha = isFuture
-			? (0.94f - 0.18f * fracFromCenter)
-			: (0.78f * (1.0f - 0.56f * fracFromCenter));
-		const double dirWidth = isFuture ? 1.0 : 0.90;
+		const float radialAlpha = 0.88f - 0.24f * fracFromCenter;
 		const float horizonMul = (altSin[i] >= -0.005 || forceVisibleOrbit) ? 1.0f : 0.34f;
 
 		Vec3f rgb = sunlitCol;
@@ -3288,8 +3280,8 @@ void Satellite::drawOrbit(StelCore *core, StelPainter& painter)
 		}
 
 		nodeRgb[i] = rgb;
-		nodeAlpha[i] = qBound(0.f, hintBrightness * orbitFadeAlpha * segFade * frontierFade * dirAlpha * visMul * horizonMul, 0.96f);
-		nodeWidth[i] = baseCoreW * dirWidth * (eclipsed ? 0.90 : 1.0);
+		nodeAlpha[i] = qBound(0.f, hintBrightness * orbitFadeAlpha * segFade * frontierFade * radialAlpha * visMul * horizonMul, 0.96f);
+		nodeWidth[i] = baseCoreW * (eclipsed ? 0.90 : 1.0);
 	}
 
 	orbitRibbonVerts.clear();
@@ -3308,8 +3300,7 @@ void Satellite::drawOrbit(StelCore *core, StelPainter& painter)
 		orbitRibbonVerts.append(b0); orbitRibbonColors.append(cb0);
 	};
 
-	auto emitOrbitSubSpan = [&](int i, double spanStartF, double spanEndF, bool dashed,
-		const Vec3f& coreRgb0, const Vec3f& coreRgb1) {
+	auto emitOrbitSubSpan = [&](int i, double spanStartF, double spanEndF, bool dashed) {
 		const double segArc = cumArc[i + 1] - cumArc[i];
 		const double subArc = segArc * (spanEndF - spanStartF);
 		if (subArc <= 1e-12)
@@ -3356,13 +3347,11 @@ void Satellite::drawOrbit(StelCore *core, StelPainter& painter)
 			const float a1 = (nodeAlpha[i] * static_cast<float>(1.0 - f1) + nodeAlpha[i + 1] * static_cast<float>(f1)) * dashMul;
 			const Vec3f rgb0 = nodeRgb[i] * static_cast<float>(1.0 - f0) + nodeRgb[i + 1] * static_cast<float>(f0);
 			const Vec3f rgb1 = nodeRgb[i] * static_cast<float>(1.0 - f1) + nodeRgb[i + 1] * static_cast<float>(f1);
-			const Vec3f cRgb0 = coreRgb0 * static_cast<float>(1.0 - f0) + coreRgb1 * static_cast<float>(f0);
-			const Vec3f cRgb1 = coreRgb0 * static_cast<float>(1.0 - f1) + coreRgb1 * static_cast<float>(f1);
 
 			const Vec4f edge0(rgb0[0], rgb0[1], rgb0[2], 0.f);
 			const Vec4f edge1(rgb1[0], rgb1[1], rgb1[2], 0.f);
-			const Vec4f core0(cRgb0[0], cRgb0[1], cRgb0[2], a0);
-			const Vec4f core1(cRgb1[0], cRgb1[1], cRgb1[2], a1);
+			const Vec4f core0(rgb0[0], rgb0[1], rgb0[2], a0);
+			const Vec4f core1(rgb1[0], rgb1[1], rgb1[2], a1);
 
 			pushQuad(p0 - s0 * oW0, p0 - s0 * cW0, p1 - s1 * oW1, p1 - s1 * cW1, edge0, core0, edge1, core1);
 			pushQuad(p0 - s0 * cW0, p0 + s0 * cW0, p1 - s1 * cW1, p1 + s1 * cW1, core0, core0, core1, core1);
@@ -3378,192 +3367,25 @@ void Satellite::drawOrbit(StelCore *core, StelPainter& painter)
 		if (segDot < 0.5)
 			continue;
 
-		const float boost0 = (static_cast<double>(i) >= liveIdx && visibilityPoints[i] == gSatWrapper::VISIBLE) ? 0.24f : 0.f;
-		const float boost1 = (static_cast<double>(i + 1) >= liveIdx && visibilityPoints[i + 1] == gSatWrapper::VISIBLE) ? 0.24f : 0.f;
-		const Vec3f coreRgb0(
-			nodeRgb[i][0] + (1.f - nodeRgb[i][0]) * boost0,
-			nodeRgb[i][1] + (1.f - nodeRgb[i][1]) * boost0,
-			nodeRgb[i][2] + (1.f - nodeRgb[i][2]) * boost0);
-		const Vec3f coreRgb1(
-			nodeRgb[i + 1][0] + (1.f - nodeRgb[i + 1][0]) * boost1,
-			nodeRgb[i + 1][1] + (1.f - nodeRgb[i + 1][1]) * boost1,
-			nodeRgb[i + 1][2] + (1.f - nodeRgb[i + 1][2]) * boost1);
-
 		// Past trajectory (behind satellite): solid line.
 		// Future trajectory (ahead of satellite): dashed line.
 		// When a chord straddles liveArc, split cleanly at the exact satellite position.
 		if (cumArc[i + 1] <= liveArc)
 		{
-			emitOrbitSubSpan(i, 0.0, 1.0, false, coreRgb0, coreRgb1);
+			emitOrbitSubSpan(i, 0.0, 1.0, false);
 		}
 		else if (cumArc[i] >= liveArc)
 		{
-			emitOrbitSubSpan(i, 0.0, 1.0, true, coreRgb0, coreRgb1);
+			emitOrbitSubSpan(i, 0.0, 1.0, true);
 		}
 		else
 		{
 			const double segArc = cumArc[i + 1] - cumArc[i];
 			const double splitF = (segArc > 1e-12) ? qBound(0.0, (liveArc - cumArc[i]) / segArc, 1.0) : 0.5;
 			if (splitF > 1e-4)
-				emitOrbitSubSpan(i, 0.0, splitF, false, coreRgb0, coreRgb1);
+				emitOrbitSubSpan(i, 0.0, splitF, false);
 			if (1.0 - splitF > 1e-4)
-				emitOrbitSubSpan(i, splitF, 1.0, true, coreRgb0, coreRgb1);
-		}
-	}
-
-	// Selected-satellite orbital landmarks: continuously gliding direction chevrons,
-	// minute ticks, shadow transitions & culmination apex (fade out smoothly on deselect)
-	if ((orbitPreview || isFadingOut) && revealT > 0.35f)
-	{
-		const float landmarkEnv = qBound(0.f, (revealT - 0.35f) / 0.45f, 1.f) * hintBrightness * orbitFadeAlpha;
-		auto emitStroke = [&](const Vec3d& a, const Vec3d& b, double halfW, const Vec4f& col) {
-			Vec3d dir = b - a;
-			Vec3d mid = a + b;
-			Vec3d side = mid ^ dir;
-			const double sn = side.norm();
-			if (sn <= 1e-10) return;
-			side /= sn;
-			const Vec4f edgeCol(col[0], col[1], col[2], 0.f);
-			const double outW = halfW * 1.9;
-			pushQuad(a - side * outW, a - side * halfW, b - side * outW, b - side * halfW, edgeCol, col, edgeCol, col);
-			pushQuad(a - side * halfW, a + side * halfW, b - side * halfW, b + side * halfW, col, col, col, col);
-			pushQuad(a + side * halfW, a + side * outW, b + side * halfW, b + side * outW, col, edgeCol, col, edgeCol);
-		};
-		auto emitDiamond = [&](const Vec3d& center, const Vec3d& tanUnit, const Vec3d& sideUnit, double r, const Vec4f& col) {
-			const Vec3d pN = center + tanUnit * r;
-			const Vec3d pS = center - tanUnit * r;
-			const Vec3d pE = center + sideUnit * r;
-			const Vec3d pW = center - sideUnit * r;
-			const Vec4f outer(col[0], col[1], col[2], col[3] * 0.25f);
-			orbitRibbonVerts.append(center); orbitRibbonColors.append(col);
-			orbitRibbonVerts.append(pN); orbitRibbonColors.append(outer);
-			orbitRibbonVerts.append(pE); orbitRibbonColors.append(outer);
-
-			orbitRibbonVerts.append(center); orbitRibbonColors.append(col);
-			orbitRibbonVerts.append(pE); orbitRibbonColors.append(outer);
-			orbitRibbonVerts.append(pS); orbitRibbonColors.append(outer);
-
-			orbitRibbonVerts.append(center); orbitRibbonColors.append(col);
-			orbitRibbonVerts.append(pS); orbitRibbonColors.append(outer);
-			orbitRibbonVerts.append(pW); orbitRibbonColors.append(outer);
-
-			orbitRibbonVerts.append(center); orbitRibbonColors.append(col);
-			orbitRibbonVerts.append(pW); orbitRibbonColors.append(outer);
-			orbitRibbonVerts.append(pN); orbitRibbonColors.append(outer);
-		};
-
-		// Continuous arc-length sampler along the orbit polyline so forward chevrons
-		// glide smoothly ahead of the satellite every frame instead of freezing on discrete nodes.
-		auto sampleOrbitAtArc = [&](double targetArc, Vec3d& outPos, Vec3d& outFwd, Vec3d& outSide, double& outAltSin) -> bool {
-			if (targetArc <= cumArc[0] || targetArc >= cumArc[size - 1])
-				return false;
-			const auto it = std::upper_bound(cumArc.cbegin(), cumArc.cend(), targetArc);
-			int seg = static_cast<int>(it - cumArc.cbegin()) - 1;
-			seg = qBound(0, seg, size - 2);
-			const double segLen = cumArc[seg + 1] - cumArc[seg];
-			if (segLen <= 1e-12 || j2kPts[seg].dot(j2kPts[seg + 1]) < 0.5)
-				return false;
-			const double t = qBound(0.0, (targetArc - cumArc[seg]) / segLen, 1.0);
-			outPos = j2kPts[seg] * (1.0 - t) + j2kPts[seg + 1] * t;
-			const double pn = outPos.norm();
-			if (pn <= 1e-10) return false;
-			outPos /= pn;
-			Vec3d tan = j2kPts[seg + 1] - j2kPts[seg];
-			tan -= outPos * outPos.dot(tan);
-			const double tn = tan.norm();
-			if (tn <= 1e-10) return false;
-			outFwd = tan / tn;
-			outSide = outPos ^ outFwd;
-			const double sn = outSide.norm();
-			if (sn <= 1e-10) return false;
-			outSide /= sn;
-			outAltSin = altSin[seg] * (1.0 - t) + altSin[seg + 1] * t;
-			return true;
-		};
-
-		// 1. Continuously gliding forward motion chevrons ahead of the live satellite position
-		const int maxRevealIdx = qBound(0, static_cast<int>(std::floor(liveIdx + revealSpanIdx - 2.0)), size - 1);
-		const double maxFutureRevealArc = cumArc[maxRevealIdx];
-		const double chevronTargetArc = qBound(0.012, 30.0 * screenScale * radPerPx, 0.055);
-		const double chevronSpacingArc = qBound(0.045, 115.0 * screenScale * radPerPx, 0.22);
-		const double armLen = qBound(0.0014, 6.5 * screenScale * radPerPx, 0.022);
-		for (int cIdx = 0; cIdx < 3; ++cIdx)
-		{
-			const double targetArc = liveArc + chevronTargetArc + static_cast<double>(cIdx) * chevronSpacingArc;
-			if (targetArc >= maxFutureRevealArc)
-				break;
-			Vec3d pos, fwd, side;
-			double chevAltSin = 0.0;
-			if (!sampleOrbitAtArc(targetArc, pos, fwd, side, chevAltSin))
-				continue;
-			if (chevAltSin < 0.0)
-				continue;
-			const Vec3d tip = pos + fwd * (armLen * 0.45);
-			const Vec3d wingL = tip - fwd * armLen - side * (armLen * 0.68);
-			const Vec3d wingR = tip - fwd * armLen + side * (armLen * 0.68);
-			const float chevAlpha = (cIdx == 0 ? 0.94f : (cIdx == 1 ? 0.74f : 0.56f)) * landmarkEnv;
-			const Vec4f chevCol(0.84f, 0.96f, 1.0f, chevAlpha);
-			emitStroke(wingL, tip, baseCoreW * 0.95, chevCol);
-			emitStroke(wingR, tip, baseCoreW * 0.95, chevCol);
-		}
-
-		// 2. Subtle time ticks along the future above-horizon arc (every 60s for LEO, 600s for MEO/GSO)
-		const double tickIntervalSec = (orbitStepSeconds <= 12.0) ? 60.0 : 600.0;
-		const int tickStride = qMax(4, static_cast<int>(std::lround(tickIntervalSec / qMax(1.0, orbitStepSeconds))));
-		const double tickHalfLen = qBound(0.0006, 3.2 * screenScale * radPerPx, 0.011);
-		const int firstTickIdx = qMax(centerIdx + tickStride, static_cast<int>(std::ceil(liveIdx)) + 2);
-		for (int i = firstTickIdx; i < size - 2; i += tickStride)
-		{
-			if (static_cast<float>(i) - static_cast<float>(liveIdx) > revealSpanIdx - 2.0f)
-				break;
-			if (altSin[i] < 0.02 || nodeAlpha[i] < 0.12f)
-				continue;
-			const Vec3d a = j2kPts[i] - sideVecs[i] * tickHalfLen;
-			const Vec3d b = j2kPts[i] + sideVecs[i] * tickHalfLen;
-			const Vec4f tickCol(nodeRgb[i][0], nodeRgb[i][1], nodeRgb[i][2], qMin(0.85f, nodeAlpha[i] * 0.95f) * landmarkEnv);
-			emitStroke(a, b, baseCoreW * 0.62, tickCol);
-		}
-
-		// 3. Earth-shadow entry/exit marker & pass culmination (apex) diamond
-		int apexIdx = -1;
-		double bestAltSin = 0.14; // > ~8 deg altitude
-		for (int i = 1; i < size - 1; ++i)
-		{
-			const float distIdx = std::fabs(static_cast<float>(i) - static_cast<float>(centerIdx));
-			if (distIdx > revealSpanIdx - 1.5f)
-				continue;
-			if (altSin[i] > bestAltSin)
-			{
-				bestAltSin = altSin[i];
-				apexIdx = i;
-			}
-			// Sunlit <-> Eclipsed transition above horizon
-			const bool curSun = (visibilityPoints[i] == gSatWrapper::VISIBLE);
-			const bool prvSun = (visibilityPoints[i - 1] == gSatWrapper::VISIBLE);
-			const bool curShd = (visibilityPoints[i] == gSatWrapper::RADAR_NIGHT || visibilityPoints[i] == gSatWrapper::ANNULAR);
-			const bool prvShd = (visibilityPoints[i - 1] == gSatWrapper::RADAR_NIGHT || visibilityPoints[i - 1] == gSatWrapper::ANNULAR);
-			if (altSin[i] >= 0.02 && ((curSun && prvShd) || (prvSun && curShd)))
-			{
-				Vec3d tan = j2kPts[i + 1] - j2kPts[i - 1];
-				const double tn = tan.norm();
-				if (tn > 1e-10)
-				{
-					tan /= tn;
-					const double r = qBound(0.0010, 4.4 * screenScale * radPerPx, 0.016);
-					emitDiamond(j2kPts[i], tan, sideVecs[i], r, Vec4f(1.0f, 0.82f, 0.44f, 0.95f * landmarkEnv));
-				}
-			}
-		}
-		if (apexIdx > 1 && apexIdx < size - 2 && qAbs(apexIdx - centerIdx) >= 3)
-		{
-			Vec3d tan = j2kPts[apexIdx + 1] - j2kPts[apexIdx - 1];
-			const double tn = tan.norm();
-			if (tn > 1e-10)
-			{
-				tan /= tn;
-				const double r = qBound(0.0011, 4.8 * screenScale * radPerPx, 0.017);
-				emitDiamond(j2kPts[apexIdx], tan, sideVecs[apexIdx], r, Vec4f(0.86f, 0.96f, 1.0f, 0.92f * landmarkEnv));
-			}
+				emitOrbitSubSpan(i, splitF, 1.0, true);
 		}
 	}
 

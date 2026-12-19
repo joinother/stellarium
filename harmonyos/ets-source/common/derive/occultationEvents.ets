@@ -7,6 +7,10 @@ import { EclipseItem, PlanetaryTransitItem, SatelliteTransitItem, OccultationFor
 import { CalendarEclipseMapData } from '../../state/AstronomyCalendarEvent'
 import { astroEclipseIsEarth, astroEclipseSubtype, astroEclipseTitle } from './astroEclipse'
 
+// 凌掩事件跳转采用小视场特写：太阳事件 4.5°，月亮/行星/掩星事件 2.6°。
+export const OCCULTATION_SOLAR_VIEW_FOV_DEG: number = 4.5
+export const OCCULTATION_LUNAR_VIEW_FOV_DEG: number = 2.6
+
 export type OccultationEventKind =
   'solar-eclipse' | 'lunar-eclipse' | 'planetary-transit' |
   'satellite-solar-transit' | 'satellite-lunar-transit' | 'satellite-planet-transit' |
@@ -956,8 +960,9 @@ export function occultationJumpPlanForEvent(event: OccultationEvent, localOnly: 
     else if (isAsteroid) placeLabel = zh ? '预报中心点' : 'Forecast center'
     else placeLabel = zh ? '最佳观测点' : 'Best site'
   }
-  const fovDeg = isSatellite ? (isSolar ? 4.5 : 2.6)
-    : (isLunarOccultation || isPlanetSatellite ? 2.6 : (isAsteroid ? 2.6 : 4.5))
+  const fovDeg = isSatellite ? (isSolar ? OCCULTATION_SOLAR_VIEW_FOV_DEG : OCCULTATION_LUNAR_VIEW_FOV_DEG)
+    : (isLunarOccultation || isPlanetSatellite ? OCCULTATION_LUNAR_VIEW_FOV_DEG
+      : (isAsteroid ? OCCULTATION_LUNAR_VIEW_FOV_DEG : OCCULTATION_SOLAR_VIEW_FOV_DEG))
   // Simulate/jump selection targets the smaller body: the occulted star/planet/moon,
   // or the satellite itself for artificial transits.
   let selectType = ''

@@ -17,6 +17,7 @@ export interface MapTopPanelModel {
   legend: Array<MapLegendItem>
   switcherVisible: boolean
   eventSubtitle: string
+  eventTime: string
   filters: Array<string>
   activeFilter: string
 }
@@ -60,18 +61,20 @@ export function eclipseMapTopPanelModel(mapKind: string, language: string): MapT
     legend: items,
     switcherVisible: false,
     eventSubtitle: '',
+    eventTime: '',
     filters: [],
     activeFilter: ''
   }
 }
 
-export function genericMapTopPanelModel(eventSubtitle: string, filters: Array<string>,
-  activeFilter: string): MapTopPanelModel {
+export function genericMapTopPanelModel(eventSubtitle: string, eventTime: string,
+  filters: Array<string>, activeFilter: string): MapTopPanelModel {
   return {
     kind: 'generic',
     legend: [],
     switcherVisible: true,
     eventSubtitle: eventSubtitle,
+    eventTime: eventTime,
     filters: filters.slice(),
     activeFilter: activeFilter
   }

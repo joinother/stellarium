@@ -1456,7 +1456,8 @@ export struct OccultationEventsPanel {
       .onClick(() => { this.host.closeOccultationDetail() })
       Text(title)
         .fontSize(this.fs(14)).fontWeight(FontWeight.Medium).fontColor(this.c.text)
-        .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        .lineHeight(this.fs(14) * 1.35)
+        .layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
@@ -1503,7 +1504,8 @@ export struct OccultationEventsPanel {
         .alignItems(VerticalAlign.Center)
         Text(this.satelliteTitle(item))
           .fontSize(this.fs(19)).fontWeight(FontWeight.Bold).fontColor(this.c.text)
-          .width('100%')
+          .lineHeight(this.fs(19) * 1.3)
+          .width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(this.satelliteHeroSummary(item))
           .fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%')
       }

@@ -26,11 +26,15 @@ export function mapTopPanelHeight(kind: MapTopPanelKind): number {
 
 export function mapChromePadding(insetTopVp: number, insetBottomVp: number,
   dialogMode: boolean, wide: boolean, genericMode: boolean,
-  topPanelKind?: MapTopPanelKind): MapChromePadding {
+  topPanelKind?: MapTopPanelKind, measuredTopPanelHeight?: number): MapChromePadding {
   const safeTop = mapChromeSafeInset(insetTopVp, dialogMode)
   const safeBottom = mapChromeSafeInset(insetBottomVp, dialogMode)
   let topReserve = wide && !dialogMode ? 84 : 104
-  if (topPanelKind !== undefined) topReserve = mapTopPanelHeight(topPanelKind) + 24
+  if (measuredTopPanelHeight !== undefined && Number.isFinite(measuredTopPanelHeight) && measuredTopPanelHeight > 0) {
+    topReserve = measuredTopPanelHeight + 24
+  } else if (topPanelKind !== undefined) {
+    topReserve = mapTopPanelHeight(topPanelKind) + 24
+  }
   return {
     left: wide && !dialogMode ? 16 : 12,
     right: wide && !dialogMode ? 16 : 12,
