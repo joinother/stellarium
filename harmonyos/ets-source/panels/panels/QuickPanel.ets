@@ -229,6 +229,19 @@ export struct QuickPanel {
 
   build() {
     Column() {
+      // 地球观测态且非编辑态时，先展示 42vp 单行「今夜观星指数」晴空状况栏（标题栏下方、按钮上方）。
+      if (this.onEarth && !this.store.editable) {
+        StargazingIndexCard({
+          layerStore: this.layerStore,
+          layerViewStore: this.layerViewStore,
+          onEarth: this.onEarth,
+          compact: true,
+          onMatchRealisticSky: (bortle: number, enableRealistic: boolean) => {
+            this.onMatchRealisticSky(bortle, enableRealistic)
+          },
+          onOpenDetail: () => { this.onOpenStargazingDetail() }
+        })
+      }
       QuickActionGrid({
         items: this.store.items(),
         values: this.values,
@@ -283,19 +296,6 @@ export struct QuickPanel {
               .combine(TransitionEffect.translate({ x: 0, y: -8 }).animation({ duration: 150, curve: Curve.EaseIn }))
           ))
           .onClick(() => { this.onToggleArCamera() })
-      }
-      // 地球观测态且非编辑态时，展示 42vp 单行「今夜观星指数」提示与一键肉眼星等匹配。
-      if (this.onEarth && !this.store.editable) {
-        StargazingIndexCard({
-          layerStore: this.layerStore,
-          layerViewStore: this.layerViewStore,
-          onEarth: this.onEarth,
-          compact: true,
-          onMatchRealisticSky: (bortle: number, enableRealistic: boolean) => {
-            this.onMatchRealisticSky(bortle, enableRealistic)
-          },
-          onOpenDetail: () => { this.onOpenStargazingDetail() }
-        })
       }
       // 默认只有 6×2 短限位；上滚越过阻尼（或拖动顶部抓手 / 进入编辑态）后菜单框变长至有限位高度，
       // 剩余第一/二梯队扩展开关在独立 Scroll 内顺滑滚动，同时顶部 12 格保持锚定（便于编辑态拖放替换）。

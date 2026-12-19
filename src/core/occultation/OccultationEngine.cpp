@@ -286,6 +286,23 @@ Vec3d starDirectionOfDate(StelCore* core, double raJ2000Deg, double decJ2000Deg,
 	return normalized(j2000EqToDateVec(raDecUnit(raJ2000Deg, decJ2000Deg), jde));
 }
 
+Vec3d aberrationForEarth(const PlanetP& earth, double jde)
+{
+	if (!earth) return Vec3d(0.0, 0.0, 0.0);
+	Vec3d pos(0.0, 0.0, 0.0);
+	Vec3d vel(0.0, 0.0, 0.0);
+	if (!helioState(earth, jde, pos, vel)) return Vec3d(0.0, 0.0, 0.0);
+	const double cAuPerDay = SPEED_OF_LIGHT * SECONDS_PER_DAY / AU;
+	return (vsopToEqMatrix(jde) * vel) / cAuPerDay;
+}
+
+Vec3d starDateDirectionRaDec(double raDeg, double decDeg, double jde, const Vec3d& aberration)
+{
+	Vec3d dir = normalized(j2000EqToDateVec(raDecUnit(raDeg, decDeg), jde));
+	dir += aberration;
+	return normalized(dir);
+}
+
 double gmstAngle(double jd)
 {
 	// Greenwich mean sidereal angle in radians (IAU 1982 expression).
@@ -2108,7 +2125,8 @@ QJsonObject computeLunarForecastLocal(StelCore* core, const PlanetP& earth, cons
 		return result;
 	}
 	const double jde = seedJd + core->computeDeltaT(seedJd) / SECONDS_PER_DAY;
-	const Vec3d starDir = normalized(j2000EqToDateVec(raDecUnit(ra, dec), jde));
+	const Vec3d aberration = aberrationForEarth(earth, jde);
+	const Vec3d starDir = starDateDirectionRaDec(ra, dec, jde, aberration);
 	auto moonTopoAt = [&](double jd) -> Vec3d {
 		const Vec3d obs = observerGeocentricKm(site, jd);
 		return moonEphem.at(jd) - obs;
@@ -3432,16 +3450,6 @@ QString starDisplayName(const StarRecord& rec)
 	return QStringLiteral("STAR ") + QString::number(rec.id);
 }
 
-Vec3d aberrationForEarth(const PlanetP& earth, double jde)
-{
-	if (!earth) return Vec3d(0.0, 0.0, 0.0);
-	Vec3d pos(0.0, 0.0, 0.0);
-	Vec3d vel(0.0, 0.0, 0.0);
-	if (!helioState(earth, jde, pos, vel)) return Vec3d(0.0, 0.0, 0.0);
-	const double cAuPerDay = SPEED_OF_LIGHT * SECONDS_PER_DAY / AU;
-	return (vsopToEqMatrix(jde) * vel) / cAuPerDay;
-}
-
 Vec3d starJ2000Unit(const StarRecord& rec)
 {
 	Vec3d v;
@@ -3471,6 +3479,21 @@ Vec3d starDateDirectionFast(const StarRecord& rec, double jde, const Vec3d& aber
 Vec3d starDateDirection(const StarRecord& rec, double jde, const Vec3d& aberration)
 {
 	return starDateDirectionFast(rec, jde, aberration, vsopToEqMatrix(jde));
+}
+
+double equatorialPositionAngle(const Vec3d& fromUnit, const Vec3d& toUnit)
+{
+	const Vec3d from = normalized(fromUnit);
+	const double ra = std::atan2(from[1], from[0]);
+	const double dec = std::asin(clampDouble(from[2], -1.0, 1.0));
+	const Vec3d east(-std::sin(ra), std::cos(ra), 0.0);
+	const Vec3d north(-std::sin(dec) * std::cos(ra), -std::sin(dec) * std::sin(ra), std::cos(dec));
+	Vec3d offset = toUnit - from * from.dot(toUnit);
+	if (offset.norm() <= 1e-12) return 0.0;
+	double pa = std::atan2(offset.dot(east), offset.dot(north)) * RAD2DEG;
+	while (pa < 0.0) pa += 360.0;
+	while (pa >= 360.0) pa -= 360.0;
+	return pa;
 }
 
 bool findRaRange(const QVector<StarRecord>& records, quint32 lowUnit, quint32 highUnit,
@@ -3633,6 +3656,20 @@ QJsonObject buildLunarPredictionEvent(const StarIndexData& index, int starIndex,
 	const double radiusRad = std::asin(clampDouble(job.moonEphem.radiusKm / moonDist, -1.0, 1.0));
 	const double contactPa = positionAngleDeg(moonTopo, starDir);
 	const double cuspAngle = std::acos(clampDouble(sepRad / std::max(1e-9, radiusRad), -1.0, 1.0)) * RAD2DEG;
+	// Topocentric relative motion of the Moon against the star on the sky plane,
+	// expressed as celestial position angles (north through east). The diagram
+	// uses this instead of a fixed horizontal track.
+	const double skyDtDays = 60.0 / SECONDS_PER_DAY;
+	const Vec3d moonBefore = normalized(job.moonEphem.at(jd - skyDtDays) - observerGeocentricKm(job.site, jd - skyDtDays));
+	const Vec3d moonAfter = normalized(job.moonEphem.at(jd + skyDtDays) - observerGeocentricKm(job.site, jd + skyDtDays));
+	const Vec3d skyMotion = moonAfter - moonBefore;
+	double skyTrackPaDeg = equatorialPositionAngle(starDir, starDir + skyMotion);
+	double skyOffsetPaDeg = equatorialPositionAngle(starDir, normalized(moonTopo));
+	if (skyMotion.norm() <= 1e-12) skyTrackPaDeg = skyOffsetPaDeg + 90.0;
+	while (skyTrackPaDeg >= 360.0) skyTrackPaDeg -= 360.0;
+	while (skyTrackPaDeg < 0.0) skyTrackPaDeg += 360.0;
+	while (skyOffsetPaDeg >= 360.0) skyOffsetPaDeg -= 360.0;
+	while (skyOffsetPaDeg < 0.0) skyOffsetPaDeg += 360.0;
 	const double durationSec = std::max(0.0, (egressJd - ingressJd) * SECONDS_PER_DAY);
 	const QString name = starDisplayName(rec);
 	const double jdRounded = roundJdToSecond(jd);
@@ -3680,6 +3717,10 @@ QJsonObject buildLunarPredictionEvent(const StarIndexData& index, int starIndex,
 	event["subLunarLonDeg"] = subLunarLonDeg;
 	event["contactPaDeg"] = contactPa;
 	event["cuspAngleDeg"] = cuspAngle;
+	event["skyTrackPositionAngleDeg"] = skyTrackPaDeg;
+	event["skyOffsetPositionAngleDeg"] = skyOffsetPaDeg;
+	event["minimumSeparationDeg"] = sepRad * RAD2DEG;
+	event["observerAltitudeM"] = job.site.altKm * 1000.0;
 	event["nearGraze"] = nearGraze;
 	event["grazeCandidate"] = nearGraze;
 	event["localVisible"] = targetAltDeg > 0.0;

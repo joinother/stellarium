@@ -14,6 +14,7 @@ export struct OccultationTransitDiagram {
   @Prop separationDeg: number = -1
   @Prop targetDiameterArcsec: number = 0
   @Prop satelliteDiameterArcsec: number = 0
+  @Prop occulterDiameterArcsec: number = 0
   @Prop localVisible: boolean = false
   @Prop eventJd: number = 0
   @Prop skyTrackPaDeg: number = -1
@@ -24,7 +25,7 @@ export struct OccultationTransitDiagram {
   @Prop bleed: boolean = false
   @Prop showNorthBadge: boolean = false
   @Prop @Watch('onDiagramKeyChanged') diagramKey: string = ''
-  @Prop nightMode: boolean = false
+  @Prop @Watch('onDiagramKeyChanged') nightMode: boolean = false
   private settings: RenderingContextSettings = new RenderingContextSettings(true)
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings)
 
@@ -34,8 +35,9 @@ export struct OccultationTransitDiagram {
 
   private drawNorthBadge(ctx: CanvasRenderingContext2D, w: number, h: number): void {
     const r = Math.max(11.0, Math.min(14.0, h * 0.10))
-    const cx = w - r - Math.max(8.0, r * 0.7)
-    const cy = r + Math.max(8.0, r * 0.7)
+    const inset = Math.max(7.0, Math.min(11.0, h * 0.055))
+    const cx = w - r - inset
+    const cy = r + inset
     ctx.beginPath()
     ctx.arc(cx, cy, r, 0, Math.PI * 2)
     ctx.fillStyle = this.nightMode ? 'rgba(26, 6, 6, 0.72)' : 'rgba(10, 14, 28, 0.62)'
@@ -118,6 +120,7 @@ export struct OccultationTransitDiagram {
       separationDeg: this.separationDeg,
       targetDiameterArcsec: this.targetDiameterArcsec,
       satelliteDiameterArcsec: this.satelliteDiameterArcsec,
+      occulterDiameterArcsec: this.occulterDiameterArcsec,
       localVisible: this.localVisible,
       eventJd: this.eventJd,
       skyTrackPaDeg: this.skyTrackPaDeg,
@@ -191,26 +194,66 @@ export struct OccultationTransitDiagram {
     ctx.strokeStyle = model.trackColor
     ctx.lineWidth = Math.max(1.3, Math.min(w, h) * 0.014)
     ctx.lineCap = 'round'
-    ctx.beginPath()
-    ctx.moveTo(closestX - dirX * halfLen, closestY - dirY * halfLen)
-    ctx.lineTo(closestX + dirX * halfLen, closestY + dirY * halfLen)
-    ctx.stroke()
-
-    const arrow = Math.max(2.8, Math.min(w, h) * 0.05 * model.satelliteMarkerScale)
-    ctx.beginPath()
-    ctx.moveTo(closestX + dirX * arrow * 1.55, closestY + dirY * arrow * 1.55)
-    ctx.lineTo(closestX - dirX * arrow * 0.72 + normalX * arrow * 0.78,
-      closestY - dirY * arrow * 0.72 + normalY * arrow * 0.78)
-    ctx.lineTo(closestX - dirX * arrow * 0.72 - normalX * arrow * 0.78,
-      closestY - dirY * arrow * 0.72 - normalY * arrow * 0.78)
-    ctx.closePath()
-    ctx.fillStyle = model.markerColor
-    ctx.fill()
-    if (model.isTransit) {
+    if (model.isLunarOccultation) {
+      // Occultation of a star/planet by the Moon: show the Moon edge chord and
+      // the target's disappearance/reappearance points instead of a satellite arrow.
+      ctx.setLineDash([4, 4])
       ctx.beginPath()
-      ctx.arc(closestX - dirX * arrow * 1.8, closestY - dirY * arrow * 1.8, arrow * 0.38, 0, Math.PI * 2)
-      ctx.fillStyle = 'rgba(245,248,255,0.76)'
+      ctx.moveTo(closestX - dirX * halfLen, closestY - dirY * halfLen)
+      ctx.lineTo(closestX + dirX * halfLen, closestY + dirY * halfLen)
+      ctx.stroke()
+      ctx.setLineDash([])
+      const targetDiam = this.targetDiameterArcsec > 0 ? this.targetDiameterArcsec : 0
+      const occulterDiam = this.occulterDiameterArcsec > 0 ? this.occulterDiameterArcsec : 1900
+      const isTargetStar = this.targetKind.trim().toLowerCase() === 'star' || targetDiam <= 0
+      const markerRadius = isTargetStar
+        ? Math.max(1.5, Math.min(radius * 0.10, radius * 0.045))
+        : Math.max(2.0, Math.min(radius * 0.22, radius * targetDiam / Math.max(1, occulterDiam)))
+      const contactDistance = Math.max(radius * 1.05, Math.hypot(closestX - cx, closestY - cy))
+      const contactA = Math.sqrt(Math.max(0.0, contactDistance * contactDistance - signedOffset * signedOffset))
+      const dX = closestX - dirX * contactA
+      const dY = closestY - dirY * contactA
+      const rX = closestX + dirX * contactA
+      const rY = closestY + dirY * contactA
+      ctx.fillStyle = model.targetMarkerColor
+      ctx.beginPath()
+      ctx.arc(dX, dY, markerRadius, 0, Math.PI * 2)
       ctx.fill()
+      ctx.beginPath()
+      ctx.arc(rX, rY, markerRadius, 0, Math.PI * 2)
+      ctx.fill()
+      if (!isTargetStar) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)'
+        ctx.lineWidth = Math.max(0.7, markerRadius * 0.18)
+        ctx.beginPath()
+        ctx.arc(dX, dY, markerRadius, 0, Math.PI * 2)
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.arc(rX, rY, markerRadius, 0, Math.PI * 2)
+        ctx.stroke()
+      }
+    } else {
+      ctx.beginPath()
+      ctx.moveTo(closestX - dirX * halfLen, closestY - dirY * halfLen)
+      ctx.lineTo(closestX + dirX * halfLen, closestY + dirY * halfLen)
+      ctx.stroke()
+
+      const arrow = Math.max(2.8, Math.min(w, h) * 0.05 * model.satelliteMarkerScale)
+      ctx.beginPath()
+      ctx.moveTo(closestX + dirX * arrow * 1.55, closestY + dirY * arrow * 1.55)
+      ctx.lineTo(closestX - dirX * arrow * 0.72 + normalX * arrow * 0.78,
+        closestY - dirY * arrow * 0.72 + normalY * arrow * 0.78)
+      ctx.lineTo(closestX - dirX * arrow * 0.72 - normalX * arrow * 0.78,
+        closestY - dirY * arrow * 0.72 - normalY * arrow * 0.78)
+      ctx.closePath()
+      ctx.fillStyle = model.markerColor
+      ctx.fill()
+      if (model.isTransit) {
+        ctx.beginPath()
+        ctx.arc(closestX - dirX * arrow * 1.8, closestY - dirY * arrow * 1.8, arrow * 0.38, 0, Math.PI * 2)
+        ctx.fillStyle = 'rgba(245,248,255,0.76)'
+        ctx.fill()
+      }
     }
     if (this.showNorthBadge) this.drawNorthBadge(ctx, w, h)
   }

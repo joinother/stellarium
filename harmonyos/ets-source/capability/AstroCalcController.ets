@@ -15,15 +15,19 @@ import { AstroStore } from '../state/AstroStore'
 import { EphemerisStore } from '../state/EphemerisStore'
 import { WutStore } from '../state/WutStore'
 import { SearchStore } from '../state/SearchStore'
-import { astroGroupForTab, dateToJD, planetPairBodyName } from '../common/derive/astro'
+import { astroGroupForTab, currentSystemJD, dateToJD, planetPairBodyName } from '../common/derive/astro'
 import { astroPageForTab } from '../common/derive/astroHub'
 import { planetZh } from '../common/derive/labels'
 import { BehaviorHostHooks } from './ControllerHooks'
 import { CalendarEclipseMapData } from '../state/AstronomyCalendarEvent'
-import { occultationJumpPlan } from '../common/derive/occultationEvents'
+import { OccultationViewRequest, occultationViewFromEclipse, occultationViewFromPlanetaryTransit } from '../common/derive/occultationView'
 
 interface SolarEclipseMapResponse extends StellariumBridgeResponse {
   eclipseMap?: CalendarEclipseMapData
+}
+
+interface AstroProgressResponse extends StellariumBridgeResponse {
+  total?: number
 }
 
 // 宿主 → 控制器回注：UI（DatePicker / animateTo / Scroller）、壳层路由与保留宿主方法。
@@ -56,8 +60,8 @@ export interface AstroCalcHostHooks extends BehaviorHostHooks {
   // 平滑前往目标时刻（宿主 TimeTransitionController）；onFinished 在到达后回调。
   // preRollDays > 0 时宿主先落到目标前一日的星轨过场（日月食查看）。
   animateTimeToJd(targetJd: number, label: string, onFinished?: () => void, preRollDays?: number): void
-  // 日月食「查看」：按桌面端逻辑可选移动到最佳观测点，星轨过场到食甚并选中日/月。
-  viewEclipseAtLocation(jd: number, label: string, target: string, isSolar: boolean, moveObserver: boolean, lat: number, lon: number, placeLabel: string, preRollDays?: number): void
+  // 统一事件查看入口：所有事件类型均生成 OccultationViewRequest 交给宿主执行。
+  executeOccultationView(request: OccultationViewRequest): void
   // 年历加载完成后刷新桌面卡片快照（宿主 AstronomyCardService.publishAstronomyCard）。
   persistAlmanacCardSnapshot(): void
   // 切片 2：卫星凌掩 / 掩星计算控制器委托（AstroCalcController 只保留工具路由与页签缓存协调）。
@@ -445,14 +449,20 @@ export class AstroCalcController {
   // 统一事件跳转（阶段 A）：由纯函数给出跳转计划，天体/最佳点/本地/月食规则与
   // 既有 viewEclipse 保持一致；后续卫星/掩星事件复用同一入口。
   gotoOccultationEvent(e: EclipseItem, localOnly: boolean, label: string): void {
-    const plan = occultationJumpPlan(e, localOnly, label)
-    if (!plan.valid) return
-    this.hooks.viewEclipseAtLocation(plan.jd, plan.label, plan.target, plan.isSolar,
-      plan.moveObserver, plan.latitude, plan.longitude, plan.placeLabel)
+    const request = occultationViewFromEclipse(e, localOnly, label)
+    if (request === undefined) return
+    this.hooks.executeOccultationView(request)
   }
 
   viewEclipse(e: EclipseItem, localOnly: boolean, label: string): void {
     this.gotoOccultationEvent(e, localOnly, label)
+  }
+
+  // 行星凌日详情「查看」：与日月食/掩星共用统一请求与宿主执行器。
+  viewPlanetaryTransit(item: PlanetaryTransitItem, localOnly: boolean = false, phase: string = 'max'): void {
+    const request = occultationViewFromPlanetaryTransit(item, localOnly, phase)
+    if (request === undefined) return
+    this.hooks.executeOccultationView(request)
   }
 
   // 事件列表筛选：仅显示当前观测地可见的事件（日月食/行星凌日列表共用）。
@@ -546,7 +556,7 @@ export class AstroCalcController {
     this.astroStore.planetPositions = []
     this.astroStore.planetPositionsError = ''
     this.astroStore.planetPositionsLoading = true
-    this.port.requestInteractive('getObjectPositions', '', (r: StellariumBridgeResponse) => {
+    this.port.requestInteractive('getObjectPositions', JSON.stringify({ jd: currentSystemJD() }), (r: StellariumBridgeResponse) => {
       if (requestId !== this.planetPositionsRequestSequence) return
       this.astroStore.planetPositionsLoading = false
       if (r.ok === true && Array.isArray(r.items)) {
@@ -620,7 +630,7 @@ export class AstroCalcController {
       this.astroStore.rtsLoading = false
       return
     }
-    port.requestInteractive('getRTS', '', (r: StellariumBridgeResponse) => {
+    port.requestInteractive('getRTS', JSON.stringify({ jd: currentSystemJD() }), (r: StellariumBridgeResponse) => {
       if (requestId !== this.rtsRequestSequence) return
       this.astroStore.rtsLoading = false
       if (r.ok === true && r.rts !== undefined) {
@@ -710,7 +720,7 @@ export class AstroCalcController {
     }, () => {
       if (requestId !== this.rtsCalendarLoadSequence) return
       this.astroStore.rtsCalendarLoading = false
-      this.astroStore.rtsCalendarError = '无法读取当前模拟时间，请点生成日期表后重试。'
+      this.astroStore.rtsCalendarError = '无法读取当前系统时间，请点生成日期表后重试。'
     })
   }
 
@@ -729,27 +739,8 @@ export class AstroCalcController {
       onReady(dateToJD(this.astroStore.rtsCalendarStartYear, this.astroStore.rtsCalendarStartMonth, this.astroStore.rtsCalendarStartDay, 0, 0))
       return
     }
-    if (this.astroStore.rtsCalendarStartOffsetDays === 0) {
-      onReady(0)
-      return
-    }
-    const port = this.port
-    if (port === null) {
-      onFailure()
-      return
-    }
-    port.requestInteractive('getState', '', (state: StellariumBridgeResponse) => {
-      if (requestId !== this.rtsCalendarLoadSequence) return
-      const currentJD = Number(state.jd)
-      if (state.ok === true && Number.isFinite(currentJD) && currentJD > 0) {
-        onReady(currentJD + this.astroStore.rtsCalendarStartOffsetDays)
-        return
-      }
-      onFailure()
-    }, () => {
-      if (requestId !== this.rtsCalendarLoadSequence) return
-      onFailure()
-    })
+    // 起始时间以设备当前系统时间为基准，不采用星图仿真时间。
+    onReady(currentSystemJD() + this.astroStore.rtsCalendarStartOffsetDays)
   }
 
   // 星历表：桥查询选中天体（或指定天体组）的星历序列（重试档 0/100/80）。
@@ -806,7 +797,7 @@ export class AstroCalcController {
       this.astroStore.ephemerisLoading = false
       this.astroStore.ephemerisProgress = ''
       this.astroStore.ephemerisMeta = ''
-      this.astroStore.ephemerisError = '无法读取当前模拟时间，请点刷新后重试。'
+      this.astroStore.ephemerisError = '无法读取当前系统时间，请点刷新后重试。'
     })
   }
 
@@ -815,27 +806,8 @@ export class AstroCalcController {
       onReady(dateToJD(this.ephemerisStore.ephemerisStartYear, this.ephemerisStore.ephemerisStartMonth, this.ephemerisStore.ephemerisStartDay, 0, 0))
       return
     }
-    if (this.astroStore.ephemerisStartOffsetDays === 0) {
-      onReady(0)
-      return
-    }
-    const port = this.port
-    if (port === null) {
-      onFailure()
-      return
-    }
-    port.requestInteractive('getState', '', (state: StellariumBridgeResponse) => {
-      if (requestId !== this.ephemerisLoadSequence) return
-      const currentJD = Number(state.jd)
-      if (state.ok === true && Number.isFinite(currentJD) && currentJD > 0) {
-        onReady(currentJD + this.astroStore.ephemerisStartOffsetDays)
-        return
-      }
-      onFailure()
-    }, () => {
-      if (requestId !== this.ephemerisLoadSequence) return
-      onFailure()
-    })
+    // 起始时间以设备当前系统时间为基准，不采用星图仿真时间。
+    onReady(currentSystemJD() + this.astroStore.ephemerisStartOffsetDays)
   }
 
   loadPlanetCalc(): void {
@@ -848,7 +820,7 @@ export class AstroCalcController {
     this.astroStore.planetCalcData = []
     this.astroStore.planetCalcError = ''
     this.astroStore.planetCalcLoading = true
-    port.requestInteractive('getPlanetCalc', '', (r: StellariumBridgeResponse) => {
+    port.requestInteractive('getPlanetCalc', JSON.stringify({ jd: currentSystemJD() }), (r: StellariumBridgeResponse) => {
       if (requestId !== this.planetCalcRequestSequence) return
       this.astroStore.planetCalcLoading = false
       if (r.ok === true && r.planetCalc !== undefined) {
@@ -878,6 +850,7 @@ export class AstroCalcController {
     const options = JSON.stringify({
       first: this.astroStore.planetPairFirst,
       second: this.astroStore.planetPairSecond,
+      jd: currentSystemJD(),
       days: this.astroStore.planetPairDays,
       stepDays: this.astroStore.planetPairStepDays
     })
@@ -972,7 +945,7 @@ export class AstroCalcController {
       }, 1200, () => requestId !== this.graphLoadSequence)
     }, () => {
       this.astroStore.graphProgress = ''
-      this.astroStore.altAzError = '无法读取当前模拟时间，请点刷新后重试。'
+      this.astroStore.altAzError = '无法读取当前系统时间，请点刷新后重试。'
     })
   }
 
@@ -1014,7 +987,7 @@ export class AstroCalcController {
       }, 240, () => requestId !== this.graphLoadSequence)
     }, () => {
       this.astroStore.observabilityProgress = ''
-      this.astroStore.observabilityError = '无法读取当前模拟时间，请点刷新后重试。'
+      this.astroStore.observabilityError = '无法读取当前系统时间，请点刷新后重试。'
     })
   }
 
@@ -1029,7 +1002,10 @@ export class AstroCalcController {
     this.astroStore.annualElevationData = []
     this.astroStore.annualElevationError = ''
     this.astroStore.graphProgress = '正在计算全年高度曲线…'
-    port.requestLongRunning('getAnnualElevation', JSON.stringify({ hour: this.astroStore.annualElevationHour }), (r: StellariumBridgeResponse) => {
+    port.requestLongRunning('getAnnualElevation', JSON.stringify({
+      hour: this.astroStore.annualElevationHour,
+      jd: currentSystemJD()
+    }), (r: StellariumBridgeResponse) => {
       if (requestId !== this.graphLoadSequence) return
       this.finishGraphLoad(requestId)
       this.astroStore.graphProgress = ''
@@ -1090,7 +1066,7 @@ export class AstroCalcController {
       }, 1200, () => requestId !== this.graphLoadSequence)
     }, () => {
       this.astroStore.graphProgress = ''
-      this.astroStore.lunarElongationError = '无法读取当前模拟时间，请点刷新后重试。'
+      this.astroStore.lunarElongationError = '无法读取当前系统时间，请点刷新后重试。'
     })
   }
 
@@ -1139,7 +1115,7 @@ export class AstroCalcController {
       }, 1200, () => requestId !== this.graphLoadSequence)
     }, () => {
       this.astroStore.graphProgress = ''
-      this.astroStore.planetTimeSeriesError = '无法读取当前模拟时间，请点刷新后重试。'
+      this.astroStore.planetTimeSeriesError = '无法读取当前系统时间，请点刷新后重试。'
     })
   }
 
@@ -1167,30 +1143,8 @@ export class AstroCalcController {
       onReady(dateToJD(this.astroStore.graphStartYear, this.astroStore.graphStartMonth, this.astroStore.graphStartDay, 0, 0))
       return
     }
-    if (this.astroStore.graphStartOffsetDays === 0) {
-      onReady(0)
-      return
-    }
-    const port = this.port
-    if (port === null) {
-      this.finishGraphLoad(requestId)
-      onFailure()
-      return
-    }
-    port.requestInteractive('getState', '', (state: StellariumBridgeResponse) => {
-      if (requestId !== this.graphLoadSequence) return
-      const currentJD = Number(state.jd)
-      if (state.ok === true && Number.isFinite(currentJD) && currentJD > 0) {
-        onReady(currentJD + this.astroStore.graphStartOffsetDays)
-        return
-      }
-      this.finishGraphLoad(requestId)
-      onFailure()
-    }, () => {
-      if (requestId !== this.graphLoadSequence) return
-      this.finishGraphLoad(requestId)
-      onFailure()
-    })
+    // 起始时间以设备当前系统时间为基准，不采用星图仿真时间。
+    onReady(currentSystemJD() + this.astroStore.graphStartOffsetDays)
   }
 
   private updatePlanetTimeSeriesRanges(data: Array<PlanetTimeSeriesPoint>): void {
@@ -1222,8 +1176,8 @@ export class AstroCalcController {
     const ctx = this.astroStore.astroContext
     const planetKey = this.astroStore.observerPlanet || 'Earth'
     const loc = ctx !== undefined ? (ctx.observerLocation ?? '') : ''
-    const jdVal = ctx !== undefined && ctx.jd !== undefined ? ctx.jd : 0
-    const jdBucket = Number.isFinite(jdVal) && jdVal > 0 ? Math.floor(jdVal * 24).toString() : '0'
+    const jdVal = currentSystemJD()
+    const jdBucket = Math.floor(jdVal * 24).toString()
     const startKey = this.astroStore.eclipseStartOffsetDays < 0
       ? `${this.astroStore.eclipseStartYear}-${this.astroStore.eclipseStartMonth}-${this.astroStore.eclipseStartDay}`
       : this.astroStore.eclipseStartOffsetDays.toString()
@@ -1240,6 +1194,7 @@ export class AstroCalcController {
 
   private resetEclipseDetailState(): void {
     this.astroStore.eclipseDetailJd = 0
+    this.astroStore.planetaryTransitDetailJd = 0
     this.resetEclipseMapState()
   }
 
@@ -1319,6 +1274,22 @@ export class AstroCalcController {
     this.hooks.publishAstroPanelState()
   }
 
+  openPlanetaryTransitDetail(jd: number): void {
+    if (!Number.isFinite(jd) || jd <= 0) return
+    const item = this.astroStore.planetaryTransitData.find((candidate: PlanetaryTransitItem) =>
+      candidate.jd !== undefined && Math.abs(candidate.jd - jd) < 1e-5)
+    if (item === undefined) return
+    this.astroStore.planetaryTransitDetailJd = jd
+    this.hooks.scrollAstroPanelToTop()
+    this.hooks.publishAstroPanelState()
+  }
+
+  closePlanetaryTransitDetail(): void {
+    if (this.astroStore.planetaryTransitDetailJd === 0) return
+    this.astroStore.planetaryTransitDetailJd = 0
+    this.hooks.publishAstroPanelState()
+  }
+
   selectEclipseMode(mode: number): void {
     if (!Number.isInteger(mode) || mode < 0 || mode > 2) return
     if (this.astroStore.eclipseMode === mode) {
@@ -1331,8 +1302,11 @@ export class AstroCalcController {
     }
     ++this.eclipseLoadSequence
     ++this.planetaryTransitRequestSequence
+    if (this.astroStore.planetaryTransitLoading) this.cancelNativeJob('getPlanetaryTransits')
     this.astroStore.eclipseLoading = false
     this.astroStore.planetaryTransitLoading = false
+    this.astroStore.planetaryTransitProgress = 0
+    this.astroStore.planetaryTransitTotal = 0
     this.astroStore.eclipseProgress = 0
     this.astroStore.eclipseTotal = 0
     this.astroStore.eclipseError = ''
@@ -1422,7 +1396,7 @@ export class AstroCalcController {
       if (requestId !== this.eclipseLoadSequence) return
       this.astroStore.eclipseLoading = false
       this.astroStore.eclipseProgress = 0
-      this.astroStore.eclipseError = '无法读取当前模拟时间，请重试。'
+      this.astroStore.eclipseError = '无法读取当前系统时间，请重试。'
       this.hooks.publishAstroPanelState()
     })
   }
@@ -1457,6 +1431,13 @@ export class AstroCalcController {
 
   cancelAstroToolLoads(): void {
     this.cancelEclipsePolling()
+    if (this.astroStore.planetaryTransitLoading) {
+      ++this.planetaryTransitRequestSequence
+      this.cancelNativeJob('getPlanetaryTransits')
+      this.astroStore.planetaryTransitLoading = false
+      this.astroStore.planetaryTransitProgress = 0
+      this.astroStore.planetaryTransitTotal = 0
+    }
     this.resetEclipseDetailState()
     if (this.astroStore.rtsCalendarLoading) {
       ++this.rtsCalendarLoadSequence
@@ -1511,43 +1492,39 @@ export class AstroCalcController {
       onReady(dateToJD(this.astroStore.eclipseStartYear, this.astroStore.eclipseStartMonth, this.astroStore.eclipseStartDay, 0, 0))
       return
     }
-    if (this.astroStore.eclipseStartOffsetDays === 0) {
-      onReady(0)
-      return
-    }
-    const port = this.port
-    if (port === null) {
-      onFailure()
-      return
-    }
-    port.requestInteractive('getState', '', (state: StellariumBridgeResponse) => {
-      if (requestId !== this.eclipseLoadSequence) return
-      const currentJD = Number(state.jd)
-      if (state.ok === true && Number.isFinite(currentJD) && currentJD > 0) {
-        onReady(currentJD + this.astroStore.eclipseStartOffsetDays)
-        return
-      }
-      onFailure()
-    }, () => {
-      if (requestId !== this.eclipseLoadSequence) return
-      onFailure()
-    })
+    // 起始时间以设备当前系统时间为基准，不采用星图仿真时间。
+    onReady(currentSystemJD() + this.astroStore.eclipseStartOffsetDays)
   }
 
-  // 行星凌日：桥查询未来行星凌日（重试档 0/100/200）。
+  // 行星凌日：原生按合相/候选分片返回 pending/progress；requestLongRunning 轮询到完成，
+  // 避免单条命令长时间占住 QtMainThread 触发 AMS 看门狗闪退。
   loadPlanetaryTransits(): void {
     this.astroStore.updateAstroCalcSnapshot()
     const port = this.port
     if (port === null) {
       return
     }
-    if (!this.astroStore.planetaryTransitLoaded && !this.astroStore.planetaryTransitLoading) {
+    if (this.astroStore.planetaryTransitLoading) {
+      ++this.planetaryTransitRequestSequence
+      this.cancelNativeJob('getPlanetaryTransits')
+      this.astroStore.planetaryTransitLoading = false
+      this.astroStore.planetaryTransitProgress = 0
+      this.astroStore.planetaryTransitTotal = 0
+    }
+    if (!this.astroStore.planetaryTransitLoaded) {
       const requestId = ++this.planetaryTransitRequestSequence
       this.astroStore.planetaryTransitLoading = true
       this.astroStore.planetaryTransitError = ''
-      port.requestWhenReady('getPlanetaryTransits', JSON.stringify({ years: this.astroStore.planetaryTransitYears }), (r: StellariumBridgeResponse) => {
+      this.astroStore.planetaryTransitProgress = 0
+      this.astroStore.planetaryTransitTotal = 0
+      this.hooks.publishAstroPanelState()
+      port.requestLongRunning('getPlanetaryTransits', JSON.stringify({
+        years: this.astroStore.planetaryTransitYears,
+        jd: currentSystemJD()
+      }), (r: StellariumBridgeResponse) => {
         if (requestId !== this.planetaryTransitRequestSequence) return
         this.astroStore.planetaryTransitLoading = false
+        this.astroStore.planetaryTransitProgress = this.astroStore.planetaryTransitTotal
         if (typeof r.observerPlanet === 'string' && r.observerPlanet.length > 0) {
           this.astroStore.observerPlanet = r.observerPlanet
           this.astroStore.observerPlanetZh = typeof r.observerPlanetZh === 'string' && r.observerPlanetZh.length > 0
@@ -1561,12 +1538,22 @@ export class AstroCalcController {
           this.astroStore.planetaryTransitError = r.error ?? '行星凌日计算未能完成，请重试。'
         }
         this.astroStore.planetaryTransitLoaded = true
+        this.hooks.publishAstroPanelState()
       }, () => {
         if (requestId !== this.planetaryTransitRequestSequence) return
         this.astroStore.planetaryTransitLoading = false
         this.astroStore.planetaryTransitLoaded = true
         this.astroStore.planetaryTransitError = '行星凌日计算时间较长，请缩短预测范围后重试。'
-      }, 0, 100, 200)
+        this.hooks.publishAstroPanelState()
+      }, (progress: StellariumBridgeResponse) => {
+        if (requestId !== this.planetaryTransitRequestSequence) return
+        const rawProgress = progress as Object as AstroProgressResponse
+        const completed = Number(rawProgress.progress)
+        const total = Number(rawProgress.total)
+        if (Number.isFinite(completed) && completed >= 0) this.astroStore.planetaryTransitProgress = completed
+        if (Number.isFinite(total) && total > 0) this.astroStore.planetaryTransitTotal = total
+        this.hooks.publishAstroPanelState()
+      })
     }
   }
 
@@ -1586,6 +1573,7 @@ export class AstroCalcController {
       bodyA: this.astroStore.phenomenaPrimary,
       bodyB: this.astroStore.phenomenaTarget,
       days: this.astroStore.phenomenaDays,
+      jd: currentSystemJD(),
       startOffsetMonths: this.astroStore.phenomenaStartOffsetMonths,
       maxSeparation: this.astroStore.phenomenaMaxSeparation,
       includeOppositions: this.astroStore.phenomenaIncludeOppositions,
@@ -1623,7 +1611,7 @@ export class AstroCalcController {
       return
     }
     if (this.astroStore.tonightAstro === null) {
-      port.requestInteractive('getTonightEvents', '', (r: StellariumBridgeResponse) => {
+      port.requestInteractive('getTonightEvents', JSON.stringify({ jd: currentSystemJD() }), (r: StellariumBridgeResponse) => {
         if (r.ok === true && r.tonight !== undefined) {
           this.astroStore.tonightAstro = r.tonight as TonightEvents
           this.hooks.persistAlmanacCardSnapshot()
@@ -1647,7 +1635,7 @@ export class AstroCalcController {
     this.astroStore.almanacData = new Map()
     this.astroStore.almanacError = ''
     this.astroStore.almanacLoading = true
-    port.requestInteractive('getAlmanac', '', (r: StellariumBridgeResponse) => {
+    port.requestInteractive('getAlmanac', JSON.stringify({ jd: currentSystemJD() }), (r: StellariumBridgeResponse) => {
       if (requestId !== this.almanacRequestSequence) return
       this.astroStore.almanacLoading = false
       if (r.ok === true && r.almanac !== undefined) {
@@ -1709,6 +1697,7 @@ export class AstroCalcController {
       includeSelectedMinor: this.astroStore.hecIncludeSelectedMinor,
       includeBrightComets: this.astroStore.hecIncludeBrightComets,
       cometMagnitudeLimit: this.astroStore.hecCometMagnitudeLimit,
+      jd: currentSystemJD()
     }
     port.requestInteractive('getHeliocentricEclipticPositions', JSON.stringify(options), (r: StellariumBridgeResponse) => {
       if (requestId !== this.hecPositionsRequestSequence) return
@@ -1752,6 +1741,7 @@ export class AstroCalcController {
       horizontal: this.astroStore.celestialPositionHorizontal,
       magnitudeLimit: this.astroStore.celestialPositionMagnitude,
       maximumRows: 80,
+      jd: currentSystemJD()
     }
     port.requestInteractive('getCelestialPositions', JSON.stringify(options), (r: StellariumBridgeResponse) => {
       if (requestId !== this.celestialPositionsRequestSequence) return
@@ -1789,7 +1779,7 @@ export class AstroCalcController {
     }
     // 90 天会在原生线程中逐日推进天体模型，不能使用普通交互命令的
     // 1.5 秒超时；长任务通道会持续读取异步结果，避免首次点击误报超时。
-    port.requestLongRunning('getMoonPhases', JSON.stringify({ days: days }), (r: StellariumBridgeResponse) => {
+    port.requestLongRunning('getMoonPhases', JSON.stringify({ days: days, jd: currentSystemJD() }), (r: StellariumBridgeResponse) => {
       finish(() => {
         this.astroStore.moonPhaseLoading = false
         this.astroStore.moonPhaseProgress = ''
@@ -1815,14 +1805,14 @@ export class AstroCalcController {
     }, days >= 90 ? 600 : 240, () => requestId !== this.moonPhaseRequestSequence)
   }
 
-  // 天文计算上下文加载器：桥查询当前模拟时刻的观测地 / 恒星时 / 太阳月亮状态。
+  // 天文计算上下文加载器：桥查询当前系统时刻的观测地 / 恒星时 / 太阳月亮状态。
   loadAstroCalcContext(): void {
     if (this.astroContextRequestPending) return
     const port = this.port
     if (port === null) return
     this.astroContextRequestPending = true
     const requestId = ++this.astroContextRequestSequence
-    port.requestInteractive('getAstroCalcContext', '', (r: StellariumBridgeResponse) => {
+    port.requestInteractive('getAstroCalcContext', JSON.stringify({ jd: currentSystemJD() }), (r: StellariumBridgeResponse) => {
       this.astroContextRequestPending = false
       if (requestId !== this.astroContextRequestSequence) return
       if (r.ok !== true) {
@@ -1913,8 +1903,7 @@ export class AstroCalcController {
     const ctx = this.astroStore.astroContext
     const planetKey = this.astroStore.observerPlanet || 'Earth'
     const loc = ctx !== undefined ? (ctx.observerLocation ?? '') : ''
-    const jdVal = ctx !== undefined && ctx.jd !== undefined ? ctx.jd : 0
-    const jdBucket = Number.isFinite(jdVal) && jdVal > 0 ? Math.floor(jdVal * 24).toString() : '0'
+    const jdBucket = Math.floor(currentSystemJD() * 24).toString()
     const sel = this.hooks.selectedObjectName()
     const base = `${id}|${planetKey}|${loc}|${jdBucket}|${sel}`
     if (id === 0) {

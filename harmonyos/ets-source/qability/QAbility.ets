@@ -1157,6 +1157,9 @@ export default class QAbility extends UIAbility {
         satelliteId = String(parsed['satelliteId'] ?? parsed['occulter'] ?? '');
         target = String(parsed['target'] ?? parsed['targetKind'] ?? '').trim().toLowerCase();
         altKm = Number(parsed['altKm'] ?? NaN);
+        if (!Number.isFinite(altKm) && Number.isFinite(Number(parsed['altitudeM']))) {
+          altKm = Number(parsed['altitudeM']) / 1000;
+        }
       } catch (_err) {
         this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected JSON with kind, jd, lat and lon' }));
         return;
@@ -1209,8 +1212,10 @@ export default class QAbility extends UIAbility {
           this.finishCliRequest(request, JSON.stringify(response));
           return;
         }
+        const forecastBody: Record<string, Object> = { 'eventId': eventId, 'latitude': lat, 'longitude': lon };
+        if (Number.isFinite(altKm)) { forecastBody['altKm'] = altKm; forecastBody['altitudeM'] = altKm * 1000; }
         const response = this.parseNativeCommand('computeOccultationForecastLocal',
-          JSON.stringify({ eventId: eventId, latitude: lat, longitude: lon }));
+          JSON.stringify(forecastBody));
         if (response === undefined) {
           this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'occultation forecast local recompute failed' }));
           return;

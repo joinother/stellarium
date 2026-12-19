@@ -11,16 +11,16 @@ import {
 import { CommandPort } from '../bridge/CommandPort'
 import { SatelliteTransitStore } from '../state/SatelliteTransitStore'
 import { OccultationPredictStore } from '../state/OccultationPredictStore'
-import {
-  occultationEventFromSatelliteTransit,
-  occultationJumpPlanForEvent
-} from '../common/derive/occultationEvents'
+import { occultationEventFromSatelliteTransit } from '../common/derive/occultationEvents'
+import { OccultationViewRequest, occultationViewFromSatellite } from '../common/derive/occultationView'
 import { satelliteLocalLines } from '../common/derive/occultationFormat'
+import { currentSystemJD } from '../common/derive/astro'
 
 export interface SatelliteTransitContext {
   jd: number
   latitude: number
   longitude: number
+  altitudeM: number
 }
 
 export interface SatelliteTransitHostHooks {
@@ -28,9 +28,8 @@ export interface SatelliteTransitHostHooks {
   scrollAstroPanelToTop(): void
   currentContext(): SatelliteTransitContext
   isEarthObserver(): boolean
-  viewEventAtLocation(jd: number, label: string, target: string, isSolar: boolean, moveObserver: boolean,
-    latitude: number, longitude: number, placeLabel: string, preRollDays: number,
-    selectType?: string, selectId?: string): void
+  executeOccultationView(request: OccultationViewRequest): void
+  persistSatelliteTransitSettings(json: string): void
 }
 
 interface SatelliteTransitQueryPayload {
@@ -38,6 +37,7 @@ interface SatelliteTransitQueryPayload {
   toJd: number
   latitude: number
   longitude: number
+  altKm: number
   travelRadiusKm: number
   satellites: Array<string>
   targets: Array<string>
@@ -51,6 +51,7 @@ interface SatelliteLocalQueryPayload {
   jd: number
   latitude: number
   longitude: number
+  altKm: number
 }
 
 export class SatelliteTransitController {
@@ -119,13 +120,14 @@ export class SatelliteTransitController {
     return targets
   }
 
-  private payload(fromJd: number, days: number, latitude: number, longitude: number,
+  private payload(fromJd: number, days: number, latitude: number, longitude: number, altitudeM: number,
     satellites: Array<string>, targets: Array<string>): SatelliteTransitQueryPayload {
     return {
       fromJd: fromJd,
       toJd: fromJd + days,
       latitude: latitude,
       longitude: longitude,
+      altKm: altitudeM / 1000,
       travelRadiusKm: Math.max(0, Math.min(2000, this.store.radiusKm)),
       satellites: satellites,
       targets: targets,
@@ -150,7 +152,9 @@ export class SatelliteTransitController {
     const days = Math.max(0.25, Math.min(15, this.store.days))
     const satelliteIds = this.scanIds()
     const targetKinds = this.scanTargets()
-    const payload = this.payload(context.jd, days, context.latitude, context.longitude, satelliteIds, targetKinds)
+    // 扫描起始时间使用设备当前系统时间，不跟随星图仿真时间。
+    const payload = this.payload(currentSystemJD(), days, context.latitude, context.longitude, context.altitudeM,
+      satelliteIds, targetKinds)
     this.store.loading = true
     this.store.error = ''
     this.store.localResult = undefined
@@ -202,6 +206,7 @@ export class SatelliteTransitController {
       this.store.localError = ''
     }
     if (visible.length === 0) this.ui.extraDetailOpen = false
+    this.saveSettings()
     this.hooks.publishAstroPanelState()
   }
 
@@ -216,7 +221,72 @@ export class SatelliteTransitController {
     this.store.localVisibleOnly = localVisibleOnly
     this.ui.optionsOpen = false
     this.ui.extraDetailOpen = false
+    this.saveSettings()
     this.load()
+  }
+
+  settingsJson(): string {
+    return JSON.stringify({
+      selectedSats: this.store.selectedSats,
+      targets: this.store.targets,
+      customIds: this.store.customIds,
+      radiusKm: this.store.radiusKm,
+      days: this.store.days,
+      minAltitudeDeg: this.store.minAltitudeDeg,
+      localVisibleOnly: this.store.localVisibleOnly
+    })
+  }
+
+  // 从 Preferences JSON 恢复已应用的空间站凌掩界面设置；损坏数据回退默认值。
+  restoreSettingsJson(json: string): void {
+    if (json.trim().length === 0) return
+    const before = this.settingsJson()
+    try {
+      const raw = JSON.parse(json) as Record<string, Object>
+      const rawSats = raw['selectedSats']
+      if (Array.isArray(rawSats)) {
+        const sats: Array<string> = []
+        const src = rawSats as Array<Object>
+        for (let i = 0; i < src.length; i++) {
+          if (typeof src[i] === 'string') {
+            const clean = String(src[i]).trim()
+            if (clean.length > 0 && !sats.includes(clean)) sats.push(clean)
+          }
+        }
+        if (sats.length > 0) this.store.selectedSats = sats
+      }
+      const rawTargets = raw['targets']
+      if (Array.isArray(rawTargets)) {
+        const allowed = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn']
+        const targets: Array<string> = []
+        const src = rawTargets as Array<Object>
+        for (let i = 0; i < src.length; i++) {
+          if (typeof src[i] === 'string') {
+            const clean = String(src[i]).trim().toLowerCase()
+            if (allowed.includes(clean) && !targets.includes(clean)) targets.push(clean)
+          }
+        }
+        if (targets.length > 0) this.store.targets = targets
+      }
+      if (typeof raw['customIds'] === 'string') this.store.customIds = String(raw['customIds'])
+      const radius = Number(raw['radiusKm'])
+      if (Number.isFinite(radius)) this.store.radiusKm = Math.max(0, Math.min(2000, radius))
+      const days = Number(raw['days'])
+      if (Number.isFinite(days)) this.store.days = Math.max(0.25, Math.min(15, days))
+      const minAlt = Number(raw['minAltitudeDeg'])
+      if (Number.isFinite(minAlt)) this.store.minAltitudeDeg = Math.max(0, Math.min(90, minAlt))
+      if (typeof raw['localVisibleOnly'] === 'boolean') this.store.localVisibleOnly = raw['localVisibleOnly'] === true
+      const changed = this.settingsJson() !== before
+      this.hooks.publishAstroPanelState()
+      // 启动早期如果面板已经按默认设置发起过扫描，恢复设置后需要以保存参数重扫。
+      if (changed && (this.store.loaded || this.store.loading)) this.load()
+    } catch (_) {
+      // 保存内容损坏时保持默认设置。
+    }
+  }
+
+  saveSettings(): void {
+    this.hooks.persistSatelliteTransitSettings(this.settingsJson())
   }
 
   private targetKey(item: SatelliteTransitItem): string {
@@ -250,7 +320,8 @@ export class SatelliteTransitController {
       target: this.targetKey(item),
       jd: item.maxJd ?? item.jd ?? 0,
       latitude: context.latitude,
-      longitude: context.longitude
+      longitude: context.longitude,
+      altKm: context.altitudeM / 1000
     }
     const requestId = ++this.localSequence
     this.store.localLoading = true
@@ -278,11 +349,11 @@ export class SatelliteTransitController {
   }
 
   jumpToItem(item: SatelliteTransitItem, localOnly: boolean): void {
-    const event = occultationEventFromSatelliteTransit(item, 'zh')
-    const plan = occultationJumpPlanForEvent(event, localOnly, 'zh')
-    if (!plan.valid) return
-    this.hooks.viewEventAtLocation(plan.jd, plan.label, plan.target, plan.isSolar, plan.moveObserver,
-      plan.latitude, plan.longitude, plan.placeLabel, plan.preRollDays, plan.selectType, plan.selectId)
+    const context = this.hooks.currentContext()
+    const request = occultationViewFromSatellite(item, localOnly, context.latitude, context.longitude, 'zh')
+    if (request === undefined) return
+    // Unified entry with map "simulate local observation": static event time + satellite trajectory.
+    this.hooks.executeOccultationView(request)
   }
 
   selectEvent(eventId: string): void {
@@ -392,12 +463,14 @@ export class SatelliteTransitController {
       const item = this.selectedItem()
       if (item === undefined) { resolve(undefined); return }
       const probeTitle = occultationEventFromSatelliteTransit(item, 'zh').title
+      const context = this.hooks.currentContext()
       const payload: SatelliteLocalQueryPayload = {
         satelliteId: item.satelliteId ?? item.occulter ?? '',
         target: this.targetKey(item),
         jd: item.maxJd ?? item.jd ?? 0,
         latitude: latitude,
-        longitude: longitude
+        longitude: longitude,
+        altKm: context.altitudeM / 1000
       }
       port.requestInteractive('computeSatelliteTransitLocal', JSON.stringify(payload), (r: StellariumBridgeResponse) => {
         const raw = r as Object as SatelliteTransitLocalResult

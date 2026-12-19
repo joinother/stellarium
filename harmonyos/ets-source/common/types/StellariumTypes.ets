@@ -1458,6 +1458,11 @@ export interface PlanetaryTransitItem {
   middle?: string
   thirdContact?: string
   lastContact?: string
+  firstContactJd?: number
+  secondContactJd?: number
+  middleJd?: number
+  thirdContactJd?: number
+  lastContactJd?: number
   firstContactVisible?: boolean
   secondContactVisible?: boolean
   middleVisible?: boolean
@@ -1622,6 +1627,10 @@ export interface OccultationForecastItem {
   moonElongationDeg?: number
   contactPaDeg?: number
   cuspAngleDeg?: number
+  skyTrackPositionAngleDeg?: number
+  skyOffsetPositionAngleDeg?: number
+  minimumSeparationDeg?: number
+  observerAltitudeM?: number
   nearGraze?: boolean
   grazeCandidate?: boolean
   localVisible?: boolean

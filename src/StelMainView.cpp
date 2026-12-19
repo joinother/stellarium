@@ -2936,6 +2936,29 @@ struct OhosEclipseJob
 static OhosEclipseJob* s_ohosEclipseJob = nullptr;
 static constexpr qint64 OHOS_ECLIPSE_SLICE_MS = 18;
 
+// Planetary transit passes (up to 100 years) can also run thousands of core updates.
+// Keep them resumable per candidate/conjunction so each command call stays bounded.
+struct OhosPlanetaryTransitJob
+{
+	QString key;
+	QString siteKey;
+	int years = 20;
+	double startJD = 0.0;
+	double stopJD = 0.0;
+	double originalJD = 0.0;
+	bool originalTopocentric = true;
+	bool autoStart = false;
+	QString observerPlanet;
+	QString observerPlanetZh;
+	int candidateIndex = 0;
+	int conjunctionIndex = 0;
+	int totalConjunctions = 0;
+	int doneConjunctions = 0;
+	QJsonArray transits;
+};
+static OhosPlanetaryTransitJob* s_ohosPlanetaryTransitJob = nullptr;
+static constexpr qint64 OHOS_PLANETARY_TRANSIT_SLICE_MS = 18;
+
 // Resumable astro calc sampling jobs (curves, tables, moon phases, phenomena).
 // Each call advances for a short slice, restores the simulation JD and returns
 // pending/progress; ArkTS drives them with requestLongRunning.
@@ -3138,6 +3161,58 @@ struct OhosWutJob
 };
 
 static OhosWutJob* s_ohosWutJob = nullptr;
+
+// AstroCalc queries may pass an explicit starting JD (the device's current
+// system time) so results do not drift with the sky-map simulation date. The
+// calculation temporarily moves StelCore to that instant and restores both the
+// simulation JD and camera orientation on scope exit. Without an explicit JD
+// (for example the clock/status panels), behaviour stays unchanged.
+struct OhosCalculationJDScope
+{
+	StelCore* core = nullptr;
+	double originalJD = 0.0;
+	Vec3d originalView;
+	Vec3d originalUp;
+	bool switched = false;
+
+	OhosCalculationJDScope(StelCore* targetCore, double requestedJD) : core(targetCore)
+	{
+		if (!core) return;
+		originalJD = core->getJD();
+		if (!std::isfinite(requestedJD) || requestedJD <= 0.0 || std::fabs(requestedJD - originalJD) < 1e-9)
+			return;
+		StelMovementMgr* movementMgr = core->getMovementMgr();
+		if (movementMgr)
+		{
+			originalView = movementMgr->getViewDirectionJ2000();
+			originalUp = movementMgr->getViewUpVectorJ2000();
+		}
+		switched = true;
+		core->setJD(requestedJD);
+		core->update(0);
+	}
+
+	~OhosCalculationJDScope()
+	{
+		restore();
+	}
+
+	void restore()
+	{
+		if (!switched || !core) return;
+		switched = false;
+		core->setJD(originalJD);
+		core->update(0);
+		StelMovementMgr* movementMgr = core->getMovementMgr();
+		if (movementMgr)
+		{
+			// Up first: setViewDirectionJ2000() re-reads the up vector.
+			movementMgr->setViewUpVectorJ2000(originalUp);
+			movementMgr->setViewDirectionJ2000(originalView);
+		}
+	}
+};
+
 static constexpr qint64 OHOS_WUT_SLICE_MS = 18;
 // "Stars" is the only uncurated star category a what's-up-tonight pass is asked
 // for, and the full Hipparcos set is ~118k objects: every one of them costs a
@@ -15328,7 +15403,10 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 		// getAlmanac — sun/companion rise/set/transit & planetary seasons (Earth + off-Earth)
 		if (commandName == "getAlmanac")
 		{
+			QJsonDocument doc = QJsonDocument::fromJson(arg.toUtf8());
+			const QJsonObject options = doc.isObject() ? doc.object() : QJsonObject();
 			StelCore* core = StelApp::getInstance().getCore();
+			OhosCalculationJDScope queryJD(core, options.value("jd").toDouble(0.0));
 			SolarSystem* ssys = GETSTELMODULE(SolarSystem);
 			PlanetP sun = ssys ? ssys->getSun() : PlanetP();
 			PlanetP moon = ssys ? ssys->getMoon() : PlanetP();
@@ -15558,7 +15636,10 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 		// getObjectPositions — all planet positions
 		if (commandName == "getObjectPositions")
 		{
-			const StelCore* core = StelApp::getInstance().getCore();
+			QJsonDocument doc = QJsonDocument::fromJson(arg.toUtf8());
+			const QJsonObject options = doc.isObject() ? doc.object() : QJsonObject();
+			StelCore* core = StelApp::getInstance().getCore();
+			OhosCalculationJDScope queryJD(core, options.value("jd").toDouble(0.0));
 			SolarSystem* ssys = GETSTELMODULE(SolarSystem);
 			// getAllPlanetEnglishNames() also contains catalogued minor bodies,
 			// comets and satellites. The AstroCalc position table is deliberately
@@ -15623,6 +15704,7 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				result["error"] = "solar system unavailable";
 				return result;
 			}
+			OhosCalculationJDScope queryJD(core, options.value("jd").toDouble(0.0));
 
 			QSet<QString> includedNames;
 			QJsonArray positions;
@@ -15695,6 +15777,7 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				result["error"] = "celestial data unavailable";
 				return result;
 			}
+			OhosCalculationJDScope queryJD(core, options.value("jd").toDouble(0.0));
 
 			PlanetP sun = solarSystem->getSun();
 			QList<QJsonObject> positions;
@@ -20042,14 +20125,17 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			}
 			StelCore* core = StelApp::getInstance().getCore();
 			const StelObjectP object = sel.first();
-			const double currentJD = core->getJD();
+			QJsonDocument doc = QJsonDocument::fromJson(arg.toUtf8());
+			const double requestedJD = doc.isObject() ? doc.object().value("jd").toDouble(0.0) : 0.0;
+			const double originalJD = core->getJD();
+			const double currentJD = (std::isfinite(requestedJD) && requestedJD > 0.0) ? requestedJD : originalJD;
 			double previous[3] = { 0.0, 0.0, 0.0 };
 			double next[3] = { 0.0, 0.0, 0.0 };
 			StelMovementMgr* movementMgr = core->getMovementMgr();
 			const Vec3d originalView = movementMgr->getViewDirectionJ2000();
 			const Vec3d originalUp = movementMgr->getViewUpVectorJ2000();
 			const auto restoreQueryState = [&]() {
-				core->setJD(currentJD);
+				core->setJD(originalJD);
 				core->update(0);
 				// Rise/transit/set is a read-only query. It must not leave the
 				// camera in a different orientation after probing neighbouring
@@ -23560,8 +23646,13 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 		{
 			QElapsedTimer tnTimer;
 			tnTimer.start();
-			const bool liteMode = (arg.trimmed().compare(QStringLiteral("lite"), Qt::CaseInsensitive) == 0);
+			QJsonDocument doc = QJsonDocument::fromJson(arg.toUtf8());
+			const bool jsonArgs = doc.isObject();
+			const QJsonObject options = jsonArgs ? doc.object() : QJsonObject();
+			const bool liteMode = jsonArgs ? options.value("lite").toBool(false)
+				: arg.trimmed().compare(QStringLiteral("lite"), Qt::CaseInsensitive) == 0;
 			StelCore* core = StelApp::getInstance().getCore();
+			OhosCalculationJDScope queryJD(core, jsonArgs ? options.value("jd").toDouble(0.0) : 0.0);
 			SolarSystem* ssys = GETSTELMODULE(SolarSystem);
 			// 暗夜开始时刻（天文暮光结束），供流星雨等事件的跳转时间基准
 			double darkStartJd = 0;
@@ -24200,14 +24291,19 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			}
 
 			// Key the job on the semantic parameters only, so an unrelated payload
-			// difference cannot restart work that is already running.
-			const QString requestKey = QStringLiteral("%1|%2|%3|%4|%5|%6|%7")
+			// difference cannot restart work that is already running. The civil
+			// day of the requested calculation instant is part of the key so a
+			// system-date change cannot reuse stale twilight targets.
+			const double requestedJD = options.value("jd").toDouble(0.0);
+			const double baseJD = (std::isfinite(requestedJD) && requestedJD > 0.0) ? requestedJD : core->getJD();
+			const QString requestKey = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8")
 				.arg(category, period, direction)
 				.arg(minimumAltitude)
 				.arg(maximumMagnitude)
 				.arg(limitAngularSize ? 1 : 0)
 				.arg(minimumAngularSizeArcmin)
-				.arg(maximumAngularSizeArcmin);
+				.arg(maximumAngularSizeArcmin)
+				.arg(static_cast<qint64>(std::floor(baseJD)));
 			if (s_ohosWutJob && s_ohosWutJob->key != requestKey)
 			{
 				// A request for a different job while one is running is a stale poll
@@ -24234,8 +24330,16 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				s_ohosWutJob->minimumAngularSizeArcmin = minimumAngularSizeArcmin;
 				s_ohosWutJob->maximumAngularSizeArcmin = maximumAngularSizeArcmin;
 				s_ohosWutJob->angularSizeAvailable = angularSizeAvailable;
-				s_ohosWutJob->originalJD = core->getJD();
+				const double originalJD = core->getJD();
+				s_ohosWutJob->originalJD = originalJD;
+				if (std::fabs(baseJD - originalJD) > 1e-9)
+				{
+					core->setJD(baseJD);
+					core->update(0);
+				}
 				const Vec4d civilTwilight = sun->getRTSTime(core, -6.0);
+				core->setJD(originalJD);
+				core->update(0);
 				s_ohosWutJob->evening = civilTwilight[2];
 				s_ohosWutJob->morning = civilTwilight[0];
 				if (s_ohosWutJob->evening <= 0.0 || s_ohosWutJob->morning <= 0.0)
@@ -24946,6 +25050,9 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				result["error"] = "core unavailable";
 				return result;
 			}
+			QJsonDocument doc = QJsonDocument::fromJson(arg.toUtf8());
+			const QJsonObject options = doc.isObject() ? doc.object() : QJsonObject();
+			OhosCalculationJDScope queryJD(core, options.value("jd").toDouble(0.0));
 			const StelLocation& location = core->getCurrentLocation();
 			const double currentJD = core->getJD();
 			const double longitude = static_cast<double>(location.getLongitude());
@@ -25865,11 +25972,13 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			}
 
 			const double originalJD = core->getJD();
-			const double originalOffset = core->getUTCOffset(originalJD) / 24.0;
+			const double requestedJD = options.value("jd").toDouble(originalJD);
+			const double referenceJD = std::isfinite(requestedJD) && requestedJD > 0.0 ? requestedJD : originalJD;
+			const double referenceOffset = core->getUTCOffset(referenceJD) / 24.0;
 			int year = 0;
 			int month = 0;
 			int day = 0;
-			StelUtils::getDateFromJulianDay(originalJD + originalOffset, &year, &month, &day);
+			StelUtils::getDateFromJulianDay(referenceJD + referenceOffset, &year, &month, &day);
 			const StelLocation& location = core->getCurrentLocation();
 			const QString requestKey = QStringLiteral("annualElevation|%1|%2|%3|%4|%5|%6|%7")
 				.arg(arg).arg(object->getEnglishName()).arg(core->getCurrentPlanet()->getEnglishName())
@@ -26082,6 +26191,9 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 		// getPlanetCalc — 行星计算器：各行星距离/相位/距角/星等/高度/升落
 		if (commandName == "getPlanetCalc")
 		{
+			QJsonDocument doc = QJsonDocument::fromJson(arg.toUtf8());
+			const QJsonObject options = doc.isObject() ? doc.object() : QJsonObject();
+			OhosCalculationJDScope queryJD(core, options.value("jd").toDouble(0.0));
 			SolarSystem* ssys = GETSTELMODULE(SolarSystem);
 			QStringList planetNames = QStringList() << "Mercury" << "Venus" << "Earth" << "Mars" << "Jupiter"
 													   << "Saturn" << "Uranus" << "Neptune" << "Pluto" << "Sun" << "Moon";
@@ -26869,12 +26981,54 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 
 			if (observerPlanet != earth)
 			{
+				if (options.value(QStringLiteral("cancel")).toBool(false))
+				{
+					delete s_ohosPlanetaryTransitJob;
+					s_ohosPlanetaryTransitJob = nullptr;
+					result["ok"] = true;
+					result["cancelled"] = true;
+					return result;
+				}
 				const double originalJD = core->getJD();
-				double startJD = options.value("jd").toDouble(originalJD);
-				if (startJD <= 0.0 || !std::isfinite(startJD)) startJD = originalJD;
+				const bool originalTopocentric = core->getUseTopocentricCoordinates();
 				const int years = qBound(1, options.value("years").toInt(20), 100);
-				const double stopJD = startJD + static_cast<double>(years) * 365.2425;
 				const StelLocation& loc = core->getCurrentLocation();
+				const double requestedStart = options.value(QStringLiteral("jd")).toDouble(0.0);
+				const bool autoStart = !(std::isfinite(requestedStart) && requestedStart > 0.0);
+				const QString offSiteKey = QStringLiteral("pto-job|%1|%2|%3|%4|%5|%6")
+					.arg(obsEn).arg(years)
+					.arg(loc.getLatitude(), 0, 'f', 4)
+					.arg(loc.getLongitude(), 0, 'f', 4)
+					.arg(loc.altitude)
+					.arg(originalTopocentric ? 1 : 0);
+				double startJD = autoStart ? originalJD : requestedStart;
+				if (autoStart && s_ohosPlanetaryTransitJob && s_ohosPlanetaryTransitJob->siteKey == offSiteKey &&
+					s_ohosPlanetaryTransitJob->years == years && s_ohosPlanetaryTransitJob->autoStart)
+				{
+					startJD = s_ohosPlanetaryTransitJob->startJD;
+				}
+				const double stopJD = startJD + static_cast<double>(years) * 365.2425;
+				const QString offJobKey = QStringLiteral("%1|%2").arg(offSiteKey).arg(startJD, 0, 'f', 6);
+				if (s_ohosPlanetaryTransitJob && s_ohosPlanetaryTransitJob->key != offJobKey)
+				{
+					delete s_ohosPlanetaryTransitJob;
+					s_ohosPlanetaryTransitJob = nullptr;
+				}
+				if (!s_ohosPlanetaryTransitJob)
+				{
+					s_ohosPlanetaryTransitJob = new OhosPlanetaryTransitJob;
+					s_ohosPlanetaryTransitJob->key = offJobKey;
+					s_ohosPlanetaryTransitJob->siteKey = offSiteKey;
+					s_ohosPlanetaryTransitJob->years = years;
+					s_ohosPlanetaryTransitJob->startJD = startJD;
+					s_ohosPlanetaryTransitJob->stopJD = stopJD;
+					s_ohosPlanetaryTransitJob->originalJD = originalJD;
+					s_ohosPlanetaryTransitJob->originalTopocentric = originalTopocentric;
+					s_ohosPlanetaryTransitJob->autoStart = autoStart;
+					s_ohosPlanetaryTransitJob->observerPlanet = obsEn;
+					s_ohosPlanetaryTransitJob->observerPlanetZh = obsZh;
+				}
+				OhosPlanetaryTransitJob& offJob = *s_ohosPlanetaryTransitJob;
 				auto formatLocal = [&](double jd) -> QString {
 					if (jd <= 0.0 || !std::isfinite(jd)) return QString();
 					return StelUtils::julianDayToISO8601String(jd + core->getUTCOffset(jd) / 24.0);
@@ -26910,7 +27064,7 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 					return result;
 				}
 				const double pObs = 365.25636 * std::pow(std::max(0.2, obsMeta.semiMajorAxisAU), 1.5);
-				QList<QJsonObject> transitList;
+				if (offJob.totalConjunctions <= 0) offJob.totalConjunctions = std::max(1, static_cast<int>(innerCandidates.size()));
 				constexpr double invPhi = 0.6180339887498949;
 				// Fast geometric (no light-time loop) planetocentric separation for coarse scanning (~10x faster on mobile ARM64).
 				auto fastGeomSepAndNear = [&](const PlanetP& body, double jd, bool& isInferior) -> double {
@@ -26938,8 +27092,11 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 						return 10.0;
 					return dBody.angle(dSun);
 				};
-				for (const auto& cand : innerCandidates)
+				QElapsedTimer offSliceTimer;
+				offSliceTimer.start();
+				while (offJob.candidateIndex < innerCandidates.size())
 				{
+					const QPair<PlanetP, QString>& cand = innerCandidates.at(offJob.candidateIndex);
 					const PlanetP body = cand.first;
 					const auto& cMeta = PlanetaryCalendarHelper::metaForPlanet(body->getEnglishName().toStdString());
 					const double pIn = 365.25636 * std::pow(std::max(0.2, cMeta.semiMajorAxisAU), 1.5);
@@ -26960,7 +27117,13 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 							firstConjJD = jd;
 						}
 					}
-					if (firstConjJD < 0.0) continue;
+					if (firstConjJD < 0.0)
+					{
+						++offJob.candidateIndex;
+						++offJob.doneConjunctions;
+						if (offSliceTimer.elapsed() >= OHOS_PLANETARY_TRANSIT_SLICE_MS) break;
+						continue;
+					}
 					// Refine first conjunction coarsely to anchor synodic jumps
 					auto refineFast = [&](double centerJD, double halfWin) -> double {
 						double left = centerJD - halfWin;
@@ -27046,10 +27209,13 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 									QJsonObject item;
 									item["planet"] = cand.second;
 									item["jd"] = midJD;
+									item["middleJd"] = midJD;
 									item["date"] = formatLocal(midJD);
 									item["firstContact"] = formatLocal(c1JD);
+									item["firstContactJd"] = c1JD;
 									item["middle"] = formatLocal(midJD);
 									item["lastContact"] = formatLocal(c4JD);
+									item["lastContactJd"] = c4JD;
 									item["firstContactVisible"] = c1Vis;
 									item["middleVisible"] = midVis;
 									item["lastContactVisible"] = c4Vis;
@@ -27078,20 +27244,40 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 										const double c2JD = findContact(-1.0, innerLimit);
 										const double c3JD = findContact(1.0, innerLimit);
 										item["secondContact"] = formatLocal(c2JD);
+										item["secondContactJd"] = c2JD;
 										item["thirdContact"] = formatLocal(c3JD);
+										item["thirdContactJd"] = c3JD;
 										const double a2 = ohosCalendarTopocentricAlt(core, observerPlanet, loc, sun, c2JD);
 										const double a3 = ohosCalendarTopocentricAlt(core, observerPlanet, loc, sun, c3JD);
 										item["secondContactVisible"] = std::isfinite(a2) && a2 >= -0.3;
 										item["thirdContactVisible"] = std::isfinite(a3) && a3 >= -0.3;
 									}
-									transitList.append(item);
+									offJob.transits.append(item);
 									++foundForBody;
 								}
 							}
 						}
 						conjJD = fastMid + synodic;
 					}
+					++offJob.candidateIndex;
+					++offJob.doneConjunctions;
+					if (offSliceTimer.elapsed() >= OHOS_PLANETARY_TRANSIT_SLICE_MS) break;
 				}
+				core->setJD(offJob.originalJD);
+				core->setUseTopocentricCoordinates(offJob.originalTopocentric);
+				core->update(0);
+				if (offJob.candidateIndex < innerCandidates.size())
+				{
+					result["ok"] = false;
+					result["pending"] = true;
+					result["progress"] = offJob.doneConjunctions;
+					result["total"] = offJob.totalConjunctions;
+					result["observerPlanet"] = offJob.observerPlanet;
+					result["observerPlanetZh"] = offJob.observerPlanetZh;
+					return result;
+				}
+				QList<QJsonObject> transitList;
+				for (const QJsonValue& value : offJob.transits) transitList.append(value.toObject());
 				std::sort(transitList.begin(), transitList.end(), [](const QJsonObject& a, const QJsonObject& b) {
 					return a.value("jd").toDouble() < b.value("jd").toDouble();
 				});
@@ -27099,15 +27285,61 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				for (const QJsonObject& item : transitList) transits.append(item);
 				result["ok"] = true;
 				result["planetaryTransits"] = transits;
+				result["observerPlanet"] = offJob.observerPlanet;
+				result["observerPlanetZh"] = offJob.observerPlanetZh;
+				delete s_ohosPlanetaryTransitJob;
+				s_ohosPlanetaryTransitJob = nullptr;
 				return result;
 			}
 
 			const double originalJD = core->getJD();
 			const bool originalTopocentric = core->getUseTopocentricCoordinates();
-			double startJD = options.value("jd").toDouble(originalJD);
-			if (startJD <= 0.0) startJD = originalJD;
+			if (options.value(QStringLiteral("cancel")).toBool(false))
+			{
+				delete s_ohosPlanetaryTransitJob;
+				s_ohosPlanetaryTransitJob = nullptr;
+				result["ok"] = true;
+				result["cancelled"] = true;
+				return result;
+			}
 			const int years = qBound(1, options.value("years").toInt(20), 100);
+			const StelLocation& siteLoc = core->getCurrentLocation();
+			const QString siteKey = QStringLiteral("pt-job|%1|%2|%3|%4|%5|%6")
+				.arg(obsEn).arg(years)
+				.arg(siteLoc.getLatitude(), 0, 'f', 4)
+				.arg(siteLoc.getLongitude(), 0, 'f', 4)
+				.arg(siteLoc.altitude)
+				.arg(originalTopocentric ? 1 : 0);
+			const double requestedStart = options.value(QStringLiteral("jd")).toDouble(0.0);
+			const bool autoStart = !(std::isfinite(requestedStart) && requestedStart > 0.0);
+			double startJD = autoStart ? originalJD : requestedStart;
+			if (autoStart && s_ohosPlanetaryTransitJob && s_ohosPlanetaryTransitJob->siteKey == siteKey &&
+				s_ohosPlanetaryTransitJob->years == years && s_ohosPlanetaryTransitJob->autoStart)
+			{
+				startJD = s_ohosPlanetaryTransitJob->startJD;
+			}
 			const double stopJD = startJD + static_cast<double>(years) * 365.2425;
+			const QString jobKey = QStringLiteral("%1|%2").arg(siteKey).arg(startJD, 0, 'f', 6);
+			if (s_ohosPlanetaryTransitJob && s_ohosPlanetaryTransitJob->key != jobKey)
+			{
+				delete s_ohosPlanetaryTransitJob;
+				s_ohosPlanetaryTransitJob = nullptr;
+			}
+			if (!s_ohosPlanetaryTransitJob)
+			{
+				s_ohosPlanetaryTransitJob = new OhosPlanetaryTransitJob;
+				s_ohosPlanetaryTransitJob->key = jobKey;
+				s_ohosPlanetaryTransitJob->siteKey = siteKey;
+				s_ohosPlanetaryTransitJob->years = years;
+				s_ohosPlanetaryTransitJob->startJD = startJD;
+				s_ohosPlanetaryTransitJob->stopJD = stopJD;
+				s_ohosPlanetaryTransitJob->originalJD = originalJD;
+				s_ohosPlanetaryTransitJob->originalTopocentric = originalTopocentric;
+				s_ohosPlanetaryTransitJob->autoStart = autoStart;
+				s_ohosPlanetaryTransitJob->observerPlanet = obsEn;
+				s_ohosPlanetaryTransitJob->observerPlanetZh = obsZh;
+			}
+			OhosPlanetaryTransitJob& ptJob = *s_ohosPlanetaryTransitJob;
 
 			auto computeElements = [&](PlanetP object) -> TransitElements {
 				core->setUseTopocentricCoordinates(false);
@@ -27257,114 +27489,167 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				return jd > 0.0 ? StelUtils::julianDayToISO8601String(jd + core->getUTCOffset(jd) / 24.0) : QString();
 			};
 
-			QJsonArray transits;
 			const QList<QPair<QString, QPair<double, double>>> candidates = {
 				qMakePair(QStringLiteral("Mercury"), qMakePair(2451612.023, 115.8774771)),
 				qMakePair(QStringLiteral("Venus"), qMakePair(2451996.706, 583.921361))
 			};
-			for (const QPair<QString, QPair<double, double>>& candidate : candidates)
+			if (ptJob.totalConjunctions <= 0)
 			{
-				PlanetP object = ssys->searchByEnglishName(candidate.first);
-				if (!object) continue;
+				int total = 0;
+				for (const QPair<QString, QPair<double, double>>& candidate : candidates)
+				{
+					const double referenceJD = candidate.second.first;
+					const double synodicPeriod = candidate.second.second;
+					const int conjunctions = static_cast<int>(std::ceil((ptJob.stopJD - ptJob.startJD) / synodicPeriod)) + 3;
+					total += conjunctions;
+				}
+				ptJob.totalConjunctions = std::max(1, total);
+			}
+			auto processPlanetaryConjunction = [&](const QPair<QString, QPair<double, double>>& candidate,
+				int firstIndex, int index) -> bool
+			{
+				const QString planetEn = candidate.first;
 				const double referenceJD = candidate.second.first;
 				const double synodicPeriod = candidate.second.second;
-				const int firstIndex = static_cast<int>(std::floor((startJD - referenceJD) / synodicPeriod)) - 1;
-				const int conjunctions = static_cast<int>(std::ceil((stopJD - startJD) / synodicPeriod)) + 3;
-				for (int index = 0; index < conjunctions; ++index)
+				PlanetP object = ssys->searchByEnglishName(planetEn);
+				if (!object) return true;
+				double jd = referenceJD + (firstIndex + index) * synodicPeriod;
+				if (jd < ptJob.startJD - 2.0 || jd > ptJob.stopJD + 2.0) return true;
+				double deltaHours = 1.0;
+				for (int iteration = 0; iteration < 20 && std::fabs(deltaHours) > 0.1 / 86400.0; ++iteration)
 				{
-					double jd = referenceJD + (firstIndex + index) * synodicPeriod;
-					if (jd < startJD - 2.0 || jd > stopJD + 2.0) continue;
-					double deltaHours = 1.0;
-					for (int iteration = 0; iteration < 20 && std::fabs(deltaHours) > 0.1 / 86400.0; ++iteration)
-					{
-						core->setUseTopocentricCoordinates(false);
-						core->setJD(jd);
-						core->update(0);
-						const TransitElements current = computeElements(object);
-						core->setJD(jd - 5.0 / 1440.0);
-						core->update(0);
-						const TransitElements before = computeElements(object);
-						core->setJD(jd + 5.0 / 1440.0);
-						core->update(0);
-						const TransitElements after = computeElements(object);
-						const double xdot = (after.x - before.x) * 6.0;
-						const double ydot = (after.y - before.y) * 6.0;
-						const double rateSquared = xdot * xdot + ydot * ydot;
-						deltaHours = -(current.x * xdot + current.y * ydot) / rateSquared;
-						jd += deltaHours / 24.0;
-					}
+					core->setUseTopocentricCoordinates(false);
 					core->setJD(jd);
 					core->update(0);
-					const TransitElements geocentric = computeElements(object);
-					if (std::sqrt(geocentric.x * geocentric.x + geocentric.y * geocentric.y) > 0.9972 + geocentric.L1 || jd < startJD || jd > stopJD)
-						continue;
-
-					const QPair<double, LocalTransitParams> middle = refineLocalTransit(jd, 0, false, object);
-					if (middle.second.magnitude <= 0.0) continue;
-					const QPair<double, LocalTransitParams> first = refineLocalTransit(middle.first, -1, false, object);
-					const QPair<double, LocalTransitParams> last = refineLocalTransit(middle.first, 1, false, object);
-					const double firstJD = std::min(first.first, last.first);
-					const double lastJD = std::max(first.first, last.first);
-					const QPair<double, LocalTransitParams> second = refineLocalTransit(middle.first, -1, true, object);
-					const QPair<double, LocalTransitParams> third = refineLocalTransit(middle.first, 1, true, object);
-					const bool hasInteriorContacts = second.second.ce > 0.0 && third.second.ce > 0.0;
-					const double visibleMinutes = localVisibilityMinutes(firstJD, lastJD, object);
-
-					core->setUseTopocentricCoordinates(true);
-					core->setJD(middle.first);
+					const TransitElements current = computeElements(object);
+					core->setJD(jd - 5.0 / 1440.0);
 					core->update(0);
-					double azimuth = 0.0;
-					double altitude = 0.0;
-					StelUtils::rectToSphe(&azimuth, &altitude, object->getAltAzPosAuto(core));
-					const double minimumSeparation = object->getElongation(core->getObserverHeliocentricEclipticPos()) * M_180_PI;
-					QJsonObject item;
-					item["planet"] = candidate.first == QStringLiteral("Mercury") ? QStringLiteral("水星") : QStringLiteral("金星");
-					item["jd"] = middle.first;
-					item["date"] = formatLocal(middle.first);
-					item["firstContact"] = formatLocal(firstJD);
-					item["middle"] = formatLocal(middle.first);
-					item["lastContact"] = formatLocal(lastJD);
-					item["firstContactVisible"] = first.second.altitude >= -0.3;
-					item["middleVisible"] = altitude * M_180_PI >= -0.3;
-					item["lastContactVisible"] = last.second.altitude >= -0.3;
-					item["magnitude"] = middle.second.magnitude;
-					item["minimumSeparation"] = minimumSeparation;
-					item["durationMin"] = (lastJD - firstJD) * 1440.0;
-					item["observableDurationMin"] = visibleMinutes;
-					item["localVisible"] = visibleMinutes > 0.0;
-					item["sunAltitude"] = altitude * M_180_PI;
-					const Vec3d earthSunDir = ohosCalendarDirectionFrom(core, observerPlanet, sun, middle.first);
-					const Vec3d earthBodyDir = ohosCalendarDirectionFrom(core, observerPlanet, object, middle.first);
-					if (std::isfinite(earthSunDir.norm()) && std::isfinite(earthBodyDir.norm()) &&
-						earthSunDir.norm() > 1e-9 && earthBodyDir.norm() > 1e-9)
-					{
-						item["targetAngularDiameterArcsec"] = 2.0 * std::atan(
-							sun->getEquatorialRadius() / earthSunDir.norm()) * M_180_PI * 3600.0;
-						item["occulterAngularDiameterArcsec"] = 2.0 * std::atan(
-							object->getEquatorialRadius() / earthBodyDir.norm()) * M_180_PI * 3600.0;
-					}
-					double earthOffPa = 0.0;
-					double earthTrkPa = 0.0;
-					if (ohosPlanetaryTransitSkyDirection(core, observerPlanet, sun, object, middle.first, earthOffPa, earthTrkPa))
-					{
-						item["skyOffsetPositionAngleDeg"] = earthOffPa;
-						item["skyTrackPositionAngleDeg"] = earthTrkPa;
-					}
-					if (hasInteriorContacts)
-					{
-						item["secondContact"] = formatLocal(std::min(second.first, third.first));
-						item["thirdContact"] = formatLocal(std::max(second.first, third.first));
-						item["secondContactVisible"] = second.second.altitude >= -0.3;
-						item["thirdContactVisible"] = third.second.altitude >= -0.3;
-					}
-					transits.append(item);
+					const TransitElements before = computeElements(object);
+					core->setJD(jd + 5.0 / 1440.0);
+					core->update(0);
+					const TransitElements after = computeElements(object);
+					const double xdot = (after.x - before.x) * 6.0;
+					const double ydot = (after.y - before.y) * 6.0;
+					const double rateSquared = xdot * xdot + ydot * ydot;
+					deltaHours = -(current.x * xdot + current.y * ydot) / rateSquared;
+					jd += deltaHours / 24.0;
 				}
+				core->setJD(jd);
+				core->update(0);
+				const TransitElements geocentric = computeElements(object);
+				if (std::sqrt(geocentric.x * geocentric.x + geocentric.y * geocentric.y) > 0.9972 + geocentric.L1 ||
+					jd < ptJob.startJD || jd > ptJob.stopJD)
+					return true;
+
+				const QPair<double, LocalTransitParams> middle = refineLocalTransit(jd, 0, false, object);
+				if (middle.second.magnitude <= 0.0) return true;
+				const QPair<double, LocalTransitParams> first = refineLocalTransit(middle.first, -1, false, object);
+				const QPair<double, LocalTransitParams> last = refineLocalTransit(middle.first, 1, false, object);
+				const double firstJD = std::min(first.first, last.first);
+				const double lastJD = std::max(first.first, last.first);
+				const QPair<double, LocalTransitParams> second = refineLocalTransit(middle.first, -1, true, object);
+				const QPair<double, LocalTransitParams> third = refineLocalTransit(middle.first, 1, true, object);
+				const bool hasInteriorContacts = second.second.ce > 0.0 && third.second.ce > 0.0;
+				const double visibleMinutes = localVisibilityMinutes(firstJD, lastJD, object);
+
+				core->setUseTopocentricCoordinates(true);
+				core->setJD(middle.first);
+				core->update(0);
+				double azimuth = 0.0;
+				double altitude = 0.0;
+				StelUtils::rectToSphe(&azimuth, &altitude, object->getAltAzPosAuto(core));
+				const double minimumSeparation = object->getElongation(core->getObserverHeliocentricEclipticPos()) * M_180_PI;
+				QJsonObject item;
+				item["planet"] = planetEn == QStringLiteral("Mercury") ? QStringLiteral("水星") : QStringLiteral("金星");
+				item["observerPlanet"] = ptJob.observerPlanet;
+				item["observerPlanetZh"] = ptJob.observerPlanetZh;
+				item["jd"] = middle.first;
+				item["middleJd"] = middle.first;
+				item["date"] = formatLocal(middle.first);
+				item["firstContact"] = formatLocal(firstJD);
+				item["firstContactJd"] = firstJD;
+				item["middle"] = formatLocal(middle.first);
+				item["lastContact"] = formatLocal(lastJD);
+				item["lastContactJd"] = lastJD;
+				item["firstContactVisible"] = first.second.altitude >= -0.3;
+				item["middleVisible"] = altitude * M_180_PI >= -0.3;
+				item["lastContactVisible"] = last.second.altitude >= -0.3;
+				item["magnitude"] = middle.second.magnitude;
+				item["minimumSeparation"] = minimumSeparation;
+				item["durationMin"] = (lastJD - firstJD) * 1440.0;
+				item["observableDurationMin"] = visibleMinutes;
+				item["localVisible"] = visibleMinutes > 0.0;
+				item["sunAltitude"] = altitude * M_180_PI;
+				const Vec3d earthSunDir = ohosCalendarDirectionFrom(core, observerPlanet, sun, middle.first);
+				const Vec3d earthBodyDir = ohosCalendarDirectionFrom(core, observerPlanet, object, middle.first);
+				if (std::isfinite(earthSunDir.norm()) && std::isfinite(earthBodyDir.norm()) &&
+					earthSunDir.norm() > 1e-9 && earthBodyDir.norm() > 1e-9)
+				{
+					item["targetAngularDiameterArcsec"] = 2.0 * std::atan(
+						sun->getEquatorialRadius() / earthSunDir.norm()) * M_180_PI * 3600.0;
+					item["occulterAngularDiameterArcsec"] = 2.0 * std::atan(
+						object->getEquatorialRadius() / earthBodyDir.norm()) * M_180_PI * 3600.0;
+				}
+				double earthOffPa = 0.0;
+				double earthTrkPa = 0.0;
+				if (ohosPlanetaryTransitSkyDirection(core, observerPlanet, sun, object, middle.first, earthOffPa, earthTrkPa))
+				{
+					item["skyOffsetPositionAngleDeg"] = earthOffPa;
+					item["skyTrackPositionAngleDeg"] = earthTrkPa;
+				}
+				if (hasInteriorContacts)
+				{
+					const double secondJD = std::min(second.first, third.first);
+					const double thirdJD = std::max(second.first, third.first);
+					item["secondContact"] = formatLocal(secondJD);
+					item["secondContactJd"] = secondJD;
+					item["thirdContact"] = formatLocal(thirdJD);
+					item["thirdContactJd"] = thirdJD;
+					item["secondContactVisible"] = second.second.altitude >= -0.3;
+					item["thirdContactVisible"] = third.second.altitude >= -0.3;
+				}
+				ptJob.transits.append(item);
+				return true;
+			};
+			QElapsedTimer ptSliceTimer;
+			ptSliceTimer.start();
+			while (ptJob.candidateIndex < candidates.size())
+			{
+				const QPair<QString, QPair<double, double>>& candidate = candidates.at(ptJob.candidateIndex);
+				const double referenceJD = candidate.second.first;
+				const double synodicPeriod = candidate.second.second;
+				const int firstIndex = static_cast<int>(std::floor((ptJob.startJD - referenceJD) / synodicPeriod)) - 1;
+				const int conjunctions = static_cast<int>(std::ceil((ptJob.stopJD - ptJob.startJD) / synodicPeriod)) + 3;
+				if (ptJob.conjunctionIndex >= conjunctions)
+				{
+					++ptJob.candidateIndex;
+					ptJob.conjunctionIndex = 0;
+					continue;
+				}
+				processPlanetaryConjunction(candidate, firstIndex, ptJob.conjunctionIndex);
+				++ptJob.conjunctionIndex;
+				++ptJob.doneConjunctions;
+				if (ptSliceTimer.elapsed() >= OHOS_PLANETARY_TRANSIT_SLICE_MS) break;
 			}
-			core->setJD(originalJD);
-			core->setUseTopocentricCoordinates(originalTopocentric);
+			core->setJD(ptJob.originalJD);
+			core->setUseTopocentricCoordinates(ptJob.originalTopocentric);
 			core->update(0);
+			if (ptJob.candidateIndex < candidates.size())
+			{
+				result["ok"] = false;
+				result["pending"] = true;
+				result["progress"] = ptJob.doneConjunctions;
+				result["total"] = ptJob.totalConjunctions;
+				result["observerPlanet"] = ptJob.observerPlanet;
+				result["observerPlanetZh"] = ptJob.observerPlanetZh;
+				return result;
+			}
 			result["ok"] = true;
-			result["planetaryTransits"] = transits;
+			result["planetaryTransits"] = ptJob.transits;
+			result["observerPlanet"] = ptJob.observerPlanet;
+			result["observerPlanetZh"] = ptJob.observerPlanetZh;
+			delete s_ohosPlanetaryTransitJob;
+			s_ohosPlanetaryTransitJob = nullptr;
 			return result;
 		}
 

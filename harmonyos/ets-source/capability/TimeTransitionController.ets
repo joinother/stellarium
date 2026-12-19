@@ -27,6 +27,7 @@ export class TimeTransitionController {
   private lastPushMs: number = 0
   private usesNativeRate: boolean = false
   private targetJd: number = 0
+  private holdPaused: boolean = false
   // 时间导航（指定时间 / 时间标记）进行中：抑制选中详情等刷新，避免与过渡打架。
   private navigationRequestActive: boolean = false
 
@@ -59,6 +60,7 @@ export class TimeTransitionController {
     }
     this.usesNativeRate = false
     this.targetJd = 0
+    this.holdPaused = false
     const restore = this.restoreRate
     this.restoreRate = 0
     if (restoreRate && Number.isFinite(restore) && Math.abs(restore) > 1e-12) {
@@ -69,12 +71,14 @@ export class TimeTransitionController {
 
   // 平滑前往 targetJd；完成后回调 onFinished。
   // preRollDays > 0：先直接落到目标前一日，再用短星轨过场推进最后一日（日月食「查看」）。
-  animate(targetJd: number, label: string, onFinished?: () => void, preRollDays: number = 0): void {
+  animate(targetJd: number, label: string, onFinished?: () => void, preRollDays: number = 0,
+    holdPaused: boolean = false): void {
     if (!Number.isFinite(targetJd) || targetJd <= 0) {
       this.hooks.flashHint('没有可用的目标时刻。')
       return
     }
     this.stop(false)
+    this.holdPaused = holdPaused
     const serial = this.serial
     this.hooks.getSimulationTime((startJd: number, currentRate: number) => {
       if (serial !== this.serial) return
@@ -95,6 +99,10 @@ export class TimeTransitionController {
       const distanceSeconds = Math.abs(targetJd - animationStartJd) * 86400.0
       if (distanceSeconds < 1.0) {
         this.port.fire('setTimeToJD', targetJd.toFixed(8))
+        if (holdPaused) {
+          this.hooks.setTimeRate(0)
+          this.hooks.syncTimeRateState(0)
+        }
         this.hooks.refreshTimeNow()
         if (onFinished !== undefined) onFinished()
         return
@@ -147,10 +155,14 @@ export class TimeTransitionController {
   }
 
   private finish(targetJd: number, label: string, onFinished?: () => void): void {
+    const holdPaused = this.holdPaused
     const rateToRestore = this.restoreRate
     this.stop(false)
     this.port.fire('setTimeToJD', targetJd.toFixed(8))
-    if (Number.isFinite(rateToRestore) && Math.abs(rateToRestore) > 1e-12) {
+    if (holdPaused) {
+      this.hooks.setTimeRate(0)
+      this.hooks.syncTimeRateState(0)
+    } else if (Number.isFinite(rateToRestore) && Math.abs(rateToRestore) > 1e-12) {
       this.hooks.setTimeRate(rateToRestore)
       this.hooks.syncTimeRateState(rateToRestore)
     }

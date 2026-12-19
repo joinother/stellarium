@@ -28,7 +28,7 @@ import {
   astroEclipseCalendarEvent,
   astroEclipseIsEarth
 } from '../../../common/derive/astroEclipse'
-import { occultationEventFromEclipse } from '../../../common/derive/occultationEvents'
+import { occultationEventFromEclipse, occultationEventFromPlanetaryTransit, occultationVisibilityHint } from '../../../common/derive/occultationEvents'
 
 export interface AstroEclipseTransitHost {
   selectEclipseMode: (mode: number) => void
@@ -43,6 +43,9 @@ export interface AstroEclipseTransitHost {
   openEclipseDetail: (jd: number) => void
   closeEclipseDetail: () => void
   viewEclipse: (e: EclipseItem, localOnly: boolean, label: string) => void
+  openPlanetaryTransitDetail: (jd: number) => void
+  closePlanetaryTransitDetail: () => void
+  viewPlanetaryTransit: (item: PlanetaryTransitItem, localOnly: boolean, phase?: string) => void
   queryEclipseAtLocation: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number) => Promise<EclipseLocalProbeResult | undefined>
   describePlace: (lat: number, lon: number) => string
   simulateEclipseAtLocation: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean) => void
@@ -62,6 +65,9 @@ function noopAstroEclipseTransitHost(): AstroEclipseTransitHost {
     openEclipseDetail: () => {},
     closeEclipseDetail: () => {},
     viewEclipse: () => {},
+    openPlanetaryTransitDetail: () => {},
+    closePlanetaryTransitDetail: () => {},
+    viewPlanetaryTransit: () => {},
     queryEclipseAtLocation: () => Promise.resolve(undefined),
     describePlace: () => '',
     simulateEclipseAtLocation: () => {}
@@ -74,6 +80,7 @@ export struct AstroEclipseTransit {
   @Prop language: string = 'zh'
   @Prop earthMapUri: string = ''
   @Prop onlineMapAllowed: boolean = false
+  @Prop localGlobeAllowed: boolean = false
   @StorageProp('stellariumReadableUi') readableUi: boolean = false
   @StorageProp('stellariumUiFontScale') uiFontScale: number = 1.0
   @StorageProp('stellariumControlScale') controlScale: number = 1.0
@@ -546,6 +553,7 @@ export struct AstroEclipseTransit {
             observerLon: this.observerLon(),
             earthMapUri: this.earthMapUri,
             onlineMapAllowed: this.onlineMapAllowed,
+            localGlobeAllowed: this.localGlobeAllowed,
             onQueryEclipseAtLocation: this.host.queryEclipseAtLocation,
             onDescribePlace: this.host.describePlace,
             onSimulateEclipseAtLocation: this.host.simulateEclipseAtLocation
@@ -570,10 +578,124 @@ export struct AstroEclipseTransit {
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
 
+  private detailTransit(): PlanetaryTransitItem | undefined {
+    const jd = this.store.planetaryTransitDetailJd
+    if (jd <= 0) return undefined
+    return this.store.planetaryTransitData.find((item: PlanetaryTransitItem) =>
+      item.jd !== undefined && Math.abs(item.jd - jd) < 1e-5)
+  }
+
+  private detailTransitSafe(): PlanetaryTransitItem {
+    const found = this.detailTransit()
+    if (found !== undefined) return found
+    return this.store.planetaryTransitData.length > 0 ? this.store.planetaryTransitData[0] : {}
+  }
+
+  private transitTitle(item: PlanetaryTransitItem): string {
+    return (item.planet ?? '行星') + '凌日'
+  }
+
+  private transitDetailLines(item: PlanetaryTransitItem): Array<string> {
+    const lines: Array<string> = []
+    lines.push('观测星体：' + (item.observerPlanetZh ?? this.store.observerPlanetZh))
+    lines.push('C1 ' + this.host.fmtClock(item.firstContact) +
+      (item.secondContact !== undefined ? '   C2 ' + this.host.fmtClock(item.secondContact) : '') +
+      '   食甚 ' + this.host.fmtClock(item.middle) +
+      (item.thirdContact !== undefined ? '   C3 ' + this.host.fmtClock(item.thirdContact) : '') +
+      '   C4 ' + this.host.fmtClock(item.lastContact))
+    lines.push('食分 ' + (item.magnitude ?? 0).toFixed(3) +
+      '   最小角距 ' + (item.minimumSeparation ?? 0).toFixed(3) + '°' +
+      '   持续 ' + (item.durationMin ?? 0).toFixed(1) + ' 分' +
+      (item.observableDurationMin !== undefined ? '   本地可见 ' + item.observableDurationMin.toFixed(1) + ' 分' : ''))
+    lines.push(item.localVisible === true
+      ? '当前观测点可见（太阳高度约 ' + (item.sunAltitude ?? 0).toFixed(1) + '°）'
+      : '当前观测点不可见（太阳位于地平线下或未满足可见条件）')
+    const hint = occultationVisibilityHint(occultationEventFromPlanetaryTransit(item, this.language), this.language)
+    if (hint.length > 0) lines.push(hint)
+    return lines
+  }
+
+  @Builder
+  transitDetailContent(item: PlanetaryTransitItem) {
+    Column({ space: 12 }) {
+      Row({ space: 8 }) {
+        Button({ type: ButtonType.Normal }) {
+          Text(this.t('‹ 返回', '‹ Back'))
+            .fontSize(this.fs(12.5)).fontColor(this.c.text)
+        }
+        .height(this.ch(34)).padding({ left: 12, right: 12 })
+        .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_PILL)
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+        .onClick(() => { this.host.closePlanetaryTransitDetail() })
+        Text(this.t('行星凌日详情', 'Planetary Transit Detail'))
+          .fontSize(this.fs(14)).fontWeight(FontWeight.Medium).fontColor(this.c.text)
+          .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }.width('100%').alignItems(VerticalAlign.Center).margin({ top: 4, bottom: 2 })
+
+      OccultationTransitDiagram({
+        kind: 'planetary-transit',
+        targetKind: 'sun',
+        separationDeg: item.minimumSeparation ?? -1,
+        targetDiameterArcsec: item.targetAngularDiameterArcsec ?? 0,
+        satelliteDiameterArcsec: item.occulterAngularDiameterArcsec ?? 0,
+        localVisible: item.localVisible === true,
+        eventJd: item.jd ?? 0,
+        skyTrackPaDeg: item.skyTrackPositionAngleDeg ?? -1,
+        skyOffsetPaDeg: item.skyOffsetPositionAngleDeg ?? -1,
+        seed: this.planetaryDiagramSeed(item),
+        diagramHeight: 156,
+        diagramRadius: UI_RADIUS_CARD,
+        showNorthBadge: true,
+        nightMode: this.c.isNight,
+        diagramKey: (item.planet ?? 'planet') + ':' + (item.jd ?? 0).toFixed(4) + ':hero'
+      }).width('100%')
+
+      Column({ space: 6 }) {
+        Row({ space: 6 }) {
+          Text(this.planetaryStatusLabel(item))
+            .fontSize(this.fs(10.5)).fontColor(this.planetaryStatusColor(item))
+            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+            .backgroundColor(this.planetaryStatusBg(item)).borderRadius(UI_RADIUS_PILL)
+          Text(this.host.fmtDateTime(item.date))
+            .fontSize(this.fs(11.5)).fontColor(this.c.sub).layoutWeight(1)
+        }.width('100%').alignItems(VerticalAlign.Center)
+        Text(this.transitTitle(item))
+          .fontSize(this.fs(19)).fontWeight(FontWeight.Bold).fontColor(this.c.text).width('100%')
+      }
+      .width('100%').padding(14).backgroundColor(this.c.soft)
+      .borderRadius(UI_RADIUS_CARD).border({ width: 0.8, color: this.c.border })
+      .alignItems(HorizontalAlign.Start)
+
+      Column({ space: 4 }) {
+        ForEach(this.transitDetailLines(item), (line: string, index: number) => {
+          Text(line).fontSize(this.fs(11.5)).lineHeight(this.fs(11.5) * 1.55).fontColor(this.c.sub).width('100%')
+        }, (line: string, index: number) => 'pt:' + index.toString() + ':' + line)
+      }.width('100%').padding(12).backgroundColor(this.c.soft).borderRadius(UI_RADIUS_CONTROL)
+
+      Row({ space: 8 }) {
+        Button(this.t('查看开始', 'View start'), { type: ButtonType.Capsule })
+          .id('astro-planetary-transit-view-start')
+          .layoutWeight(1).height(this.ch(42)).fontSize(this.fs(12.5))
+          .backgroundColor(this.c.softStrong).fontColor(this.c.text)
+          .clickEffect({ level: ClickEffectLevel.LIGHT })
+          .onClick(() => { this.host.viewPlanetaryTransit(item, false, 'start') })
+        Button(this.t('查看', 'View'), { type: ButtonType.Capsule })
+          .id('astro-planetary-transit-view')
+          .layoutWeight(1).height(this.ch(42)).fontSize(this.fs(12.5))
+          .backgroundColor(this.c.accent).fontColor(this.c.onAccent)
+          .clickEffect({ level: ClickEffectLevel.LIGHT })
+          .onClick(() => { this.host.viewPlanetaryTransit(item, false, 'max') })
+      }.width('100%').alignItems(VerticalAlign.Center)
+    }.width('100%').alignItems(HorizontalAlign.Start)
+  }
+
   build() {
     Column({ space: 0 }) {
       if (this.store.eclipseDetailJd > 0 && this.detailEclipse() !== undefined) {
         this.detailContent(this.detailEclipseSafe())
+      } else if (this.store.eclipseMode === 2 && this.store.planetaryTransitDetailJd > 0 &&
+        this.detailTransit() !== undefined) {
+        this.transitDetailContent(this.detailTransitSafe())
       } else {
               Row({ space: 6 }) {
                 Text(this.eclipseModeTitle())
@@ -687,7 +809,10 @@ export struct AstroEclipseTransit {
                 if (this.store.planetaryTransitLoading) {
                   Row({ space: 8 }) {
                     LoadingProgress().width(22).height(22).color(this.c.accent)
-                    Text('正在推算' + this.store.observerPlanetZh + '视角内行星凌日…').fontSize(this.fs(11.5)).fontColor(this.c.sub)
+                    Text('正在推算' + this.store.observerPlanetZh + '视角内行星凌日…' +
+                      (this.store.planetaryTransitTotal > 0
+                        ? ' ' + this.store.planetaryTransitProgress.toString() + '/' + this.store.planetaryTransitTotal.toString()
+                        : '')).fontSize(this.fs(11.5)).fontColor(this.c.sub)
                   }.width('100%').padding({ left: 8 }).margin({ top: 6, bottom: 6 })
                 } else if (!this.store.planetaryTransitLoaded) {
                   Text('点击上方按钮推算内行星凌日（如在火星可推算水星、金星与地球凌日）。').fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 }).margin({ top: 6 })
@@ -794,7 +919,7 @@ export struct AstroEclipseTransit {
                   .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.985 })
                   .accessibilityText((transit.planet ?? '行星') + '凌日 ' + this.host.fmtDateTime(transit.date))
                   .onClick(() => {
-                    if (transit.jd !== undefined) this.host.jumpToJdSmooth(transit.jd, (transit.planet ?? '行星') + '凌日')
+                    if (transit.jd !== undefined) this.host.openPlanetaryTransitDetail(transit.jd)
                   })
                 }, (transit: PlanetaryTransitItem, index: number) => transit.jd !== undefined ? transit.jd.toFixed(6) : index.toString())
               }

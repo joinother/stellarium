@@ -142,12 +142,13 @@ test('controller owns request sequencing, payload filters, cancel and per-site c
   assert.match(controller, /loadDataStatus\(\): void/);
   assert.match(controller, /getOccultationPredictorDataStatus/);
   for (const field of ['kind: this.nativePredictKind(this.store.predictKind)', 'latitude: context.latitude',
-    'longitude: context.longitude', 'altitudeM: context.altitudeM', 'fromJd: context.jd',
-    'toJd: context.jd + this.store.predictDays', 'magLimit: this.store.predictMagLimit',
+    'longitude: context.longitude', 'altitudeM: context.altitudeM', 'const fromJd = currentSystemJD()',
+    'fromJd: fromJd', 'toJd: fromJd + this.store.predictDays', 'magLimit: this.store.predictMagLimit',
     'minAltitudeDeg: this.store.predictMinAltitudeDeg',
     'maxSunAltitudeDeg: this.store.predictMaxSunAltitudeDeg']) {
     assert.ok(controller.includes(field), field);
   }
+  assert.ok(controller.includes("currentSystemJD } from '../common/derive/astro'"), 'prediction start must use system time');
   for (const kind of ["'asteroid'", "'lunar-planet'", "'planet-satellite'", "'lunar-occultation'",
     "'lunar-planet-occultation'", "'planet-satellite-occultation'"]) {
     assert.ok(controller.includes(kind), kind);
@@ -157,6 +158,10 @@ test('controller owns request sequencing, payload filters, cancel and per-site c
   assert.match(controller, /JSON\.stringify\(\{ cancel: true \}\)/);
   assert.match(controller, /invalidateForSiteChange/);
   assert.match(controller, /this\.localCache\.clear\(\)/);
+  assert.match(controller, /altitudeM: context\.altitudeM, altKm: context\.altitudeM \/ 1000/);
+  assert.match(coreSource, /starDateDirectionRaDec/);
+  assert.match(coreSource, /skyTrackPositionAngleDeg/);
+  assert.match(coreSource, /observerAltitudeM/);
   assert.match(controller, /list\[i\]\.sourceKind = 'local'/);
   assert.match(controller, /useLocalResults = true/);
   assert.match(controller, /useLocalResults = false/);

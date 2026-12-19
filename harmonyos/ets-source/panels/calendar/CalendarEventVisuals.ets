@@ -9,7 +9,7 @@ import { buildLunarEclipseVectorLayers, buildSolarEclipseVectorLayersForMap, Geo
 
 // 日食 / 月食全球可见区域地图卡片（基于真实贝塞尔食带网格与月下点球面几何绘制：
 // 内嵌卡采用纯自然地貌 earth_cmap.png 离线秒开预览，点击全屏后在线态优先挂载华为花瓣地图支持缩放至城市查看，
-// 离线/未授权/异常时无缝回退至双指缩放全球平图）。
+// 离线/未授权/网络异常时在 3D 花瓣地球上贴本地地球贴图并叠加矢量食带）。
 @Component
 export struct CalendarEclipseMapCard {
   @Prop event: AstronomyCalendarEvent | undefined = undefined
@@ -19,6 +19,7 @@ export struct CalendarEclipseMapCard {
   @Prop observerLon: number = 116.4
   @Prop earthMapUri: string = ''
   @Prop onlineMapAllowed: boolean = false
+  @Prop localGlobeAllowed: boolean = false
   onQueryEclipseAtLocation?: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number) => Promise<EclipseLocalProbeResult | undefined>
   onDescribePlace?: (lat: number, lon: number) => string
   onSimulateEclipseAtLocation?: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean) => void
@@ -225,6 +226,7 @@ export struct CalendarEclipseMapCard {
       observerLon: this.observerLon,
       earthMapUri: this.earthMapUri,
       onlineMapAllowed: this.onlineMapAllowed,
+      localGlobeAllowed: this.localGlobeAllowed,
       onQueryEclipseAtLocation: this.onQueryEclipseAtLocation,
       onDescribePlace: this.onDescribePlace,
       onSimulateEclipseAtLocation: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean) => {

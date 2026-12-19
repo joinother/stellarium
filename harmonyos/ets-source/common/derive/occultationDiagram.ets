@@ -8,6 +8,7 @@ export interface OccultationDiagramInput {
   separationDeg: number
   targetDiameterArcsec: number
   satelliteDiameterArcsec: number
+  occulterDiameterArcsec?: number
   localVisible: boolean
   eventJd: number
   skyTrackPaDeg: number
@@ -31,10 +32,12 @@ export interface OccultationDiagramModel {
   moonIllumination: number
   moonWaxing: boolean
   isLunar: boolean
+  isLunarOccultation: boolean
   isPlanet: boolean
   showStars: boolean
   isTransit: boolean
   isAsteroid: boolean
+  targetMarkerColor: string
 }
 
 export interface MoonPhaseInfo {
@@ -112,27 +115,37 @@ export function occultationDiagramModel(input: OccultationDiagramInput): Occulta
   const seed = positiveMod(input.seed, 997)
   const isAsteroid = kind === 'asteroid-occultation'
   const isPlanetaryTransit = kind === 'planetary-transit'
-  const isLunar = kind === 'lunar-occultation' || kind === 'lunar-planet-occultation' ||
-    target === 'moon' || kind === 'satellite-lunar-transit'
-  const isPlanet = kind === 'satellite-planet-transit' || kind === 'planet-satellite-occultation' ||
+  const isLunarOccultation = kind === 'lunar-occultation' || kind === 'lunar-planet-occultation'
+  const isLunar = isLunarOccultation || target === 'moon' || kind === 'satellite-lunar-transit'
+  const isPlanet = !isLunarOccultation && (kind === 'satellite-planet-transit' || kind === 'planet-satellite-occultation' ||
     target === 'jupiter' || target === 'saturn' || target === 'uranus' || target === 'neptune' ||
-    target === 'pluto' || target === 'venus' || target === 'mars' || target === 'mercury'
-  const isStar = isAsteroid || target === 'star'
+    target === 'pluto' || target === 'venus' || target === 'mars' || target === 'mercury')
+  const isStar = (isAsteroid || target === 'star') && !isLunarOccultation
   const isSolar = !isLunar && !isPlanet && !isStar
+  const occulterDiameter = isLunarOccultation
+    ? (input.occulterDiameterArcsec !== undefined && input.occulterDiameterArcsec > 0
+      ? input.occulterDiameterArcsec : 1900.0)
+    : 0.0
+  const occultationMoonRadiusDeg = occulterDiameter > 0.0 ? occulterDiameter / 7200.0 : 0.264
 
   const nominalDiameter = nominalTargetDiameterArcsec(target)
   const actualDiameter = input.targetDiameterArcsec > 0.0 ? input.targetDiameterArcsec : nominalDiameter
   const targetRadiusDeg = actualDiameter > 0.0 ? actualDiameter / 7200.0 : 0.266
   let angularScale = 1.0
-  if (!isStar && nominalDiameter > 0.0 && input.targetDiameterArcsec > 0.0) {
+  if (!isStar && !isLunarOccultation && nominalDiameter > 0.0 && input.targetDiameterArcsec > 0.0) {
     angularScale = clampValue(Math.sqrt(input.targetDiameterArcsec / nominalDiameter), 0.72, 1.22)
   }
 
   let rawRatio = 0.35
   let transit = input.localVisible || isPlanetaryTransit
-  if (kind === 'lunar-occultation' || kind === 'lunar-planet-occultation') {
-    rawRatio = 0.42
-    transit = true
+  if (isLunarOccultation) {
+    if (input.separationDeg >= 0.0 && occultationMoonRadiusDeg > 0.0) {
+      rawRatio = input.separationDeg / occultationMoonRadiusDeg
+      transit = input.separationDeg <= occultationMoonRadiusDeg * 1.05
+    } else {
+      rawRatio = 0.42
+      transit = true
+    }
   } else if (isAsteroid) {
     rawRatio = 0.18
     transit = true
@@ -222,6 +235,10 @@ export function occultationDiagramModel(input: OccultationDiagramInput): Occulta
     diskColor = isLunar ? '#D8705E' : (isPlanet ? '#D97858' : (isAsteroid ? '#A85C7E' : '#FF9470'))
   }
 
+  const markerColor = input.nightMode === true ? '#FF8A70' : '#F8FAFF'
+  const targetMarkerColor = isLunarOccultation
+    ? (target === 'star' ? (input.nightMode === true ? '#FFE1B0' : '#FFF4C2') : planetDiskColor(target))
+    : markerColor
   return {
     skyTop: skyTop,
     skyBottom: skyBottom,
@@ -232,14 +249,16 @@ export function occultationDiagramModel(input: OccultationDiagramInput): Occulta
     trackOffsetRatio: boundedRatio * side,
     trackAngleDeg: screenTrackAngleDeg,
     trackColor: input.nightMode === true ? 'rgba(255,130,104,0.86)' : 'rgba(232,236,255,0.82)',
-    markerColor: input.nightMode === true ? '#FF8A70' : '#F8FAFF',
+    markerColor: markerColor,
     satelliteMarkerScale: satelliteMarkerScale,
     moonIllumination: isLunar ? phase.illumination : 0.5,
     moonWaxing: isLunar ? phase.waxing : true,
     isLunar: isLunar,
+    isLunarOccultation: isLunarOccultation,
     isPlanet: isPlanet,
     showStars: isLunar || !isSolar,
     isTransit: transit,
-    isAsteroid: isAsteroid
+    isAsteroid: isAsteroid,
+    targetMarkerColor: targetMarkerColor
   }
 }

@@ -89,6 +89,10 @@ export interface OccultationEvent {
   sunAltitudeDeg?: number
   moonAltitudeDeg?: number
   contactPaDeg?: number
+  skyTrackPositionAngleDeg?: number
+  skyOffsetPositionAngleDeg?: number
+  minimumSeparationDeg?: number
+  observerAltitudeM?: number
   dataEpoch?: string
   subLunarLatDeg?: number
   subLunarLonDeg?: number
@@ -117,10 +121,13 @@ export interface OccultationNativeEclipseQuery {
   unsupportedKinds: Array<string>
 }
 
+export type OccultationJumpPhase = 'start' | 'end' | 'max'
+
 export interface OccultationJumpPlan {
   valid: boolean
   jd: number
   startJd: number
+  endJd: number
   label: string
   target: string
   isSolar: boolean
@@ -133,19 +140,6 @@ export interface OccultationJumpPlan {
   selectType: string
   selectId: string
   selectName: string
-}
-
-export interface OccultationSimulateRequest {
-  latitude: number
-  longitude: number
-  placeLabel: string
-  eventTitle: string
-  jd: number
-  target: string
-  selectType: string
-  selectId: string
-  fovDeg: number
-  isSolar: boolean
 }
 
 function eclipseSource(): OccultationEventSource {
@@ -247,13 +241,32 @@ export function occultationEventFromEclipse(e: EclipseItem, language: string = '
   return event
 }
 
+function planetaryTransitSearchId(planet: string): string {
+  const clean = planet.trim()
+  const lower = clean.toLowerCase()
+  if (lower === 'mercury' || clean === '水星') return 'Mercury'
+  if (lower === 'venus' || clean === '金星') return 'Venus'
+  if (lower === 'earth' || clean === '地球') return 'Earth'
+  if (lower === 'mars' || clean === '火星') return 'Mars'
+  if (lower === 'jupiter' || clean === '木星') return 'Jupiter'
+  if (lower === 'saturn' || clean === '土星') return 'Saturn'
+  if (lower === 'uranus' || clean === '天王星') return 'Uranus'
+  if (lower === 'neptune' || clean === '海王星') return 'Neptune'
+  return clean
+}
+
 export function occultationEventFromPlanetaryTransit(t: PlanetaryTransitItem, language: string = 'zh'): OccultationEvent {
   const jd = t.jd ?? 0
   const zh = language.toLowerCase().startsWith('zh')
   const planet = t.planet !== undefined && t.planet.length > 0 ? t.planet : (zh ? '行星' : 'Planet')
   const observerPlanet = t.observerPlanet !== undefined && t.observerPlanet.length > 0 ? t.observerPlanet : 'Earth'
   const token = occultationUtcToken(jd)
-  const key = planet.trim().toLowerCase().replace(/\s+/g, '-') || 'planet'
+  const searchId = planetaryTransitSearchId(planet)
+  const key = searchId.trim().toLowerCase().replace(/\s+/g, '-') || 'planet'
+  const firstJd = t.firstContactJd !== undefined && Number.isFinite(t.firstContactJd) && t.firstContactJd > 0
+    ? t.firstContactJd : 0
+  const lastJd = t.lastContactJd !== undefined && Number.isFinite(t.lastContactJd) && t.lastContactJd > 0
+    ? t.lastContactJd : 0
   const event: OccultationEvent = {
     id: 'occl:planetary-transit:sun:' + key + ':' + token,
     kind: 'planetary-transit',
@@ -263,10 +276,18 @@ export function occultationEventFromPlanetaryTransit(t: PlanetaryTransitItem, la
     observerPlanet: observerPlanet,
     target: 'Sun',
     occulter: planet,
+    occulterId: searchId,
+    targetId: 'sun',
     localVisible: t.localVisible === true,
     magnitude: t.magnitude,
     localMax: t.middle,
     localAltitude: t.sunAltitude,
+    durationSec: t.durationMin !== undefined && Number.isFinite(t.durationMin) ? t.durationMin * 60 : undefined,
+    ingressJd: firstJd > 0 ? firstJd : undefined,
+    egressJd: lastJd > 0 ? lastJd : undefined,
+    minimumSeparationDeg: t.minimumSeparation,
+    skyOffsetPositionAngleDeg: t.skyOffsetPositionAngleDeg,
+    skyTrackPositionAngleDeg: t.skyTrackPositionAngleDeg,
     geometryAvailable: false,
     supportsLocalRecompute: false,
     source: transitSource(),
@@ -274,6 +295,12 @@ export function occultationEventFromPlanetaryTransit(t: PlanetaryTransitItem, la
     confidence: 'high',
     legacyKind: 'planetary-transit',
     legacyJd: jd
+  }
+  if (t.firstContactJd !== undefined && Number.isFinite(t.firstContactJd) && t.firstContactJd > 0) {
+    event.ingressJd = t.firstContactJd
+  }
+  if (t.lastContactJd !== undefined && Number.isFinite(t.lastContactJd) && t.lastContactJd > 0) {
+    event.egressJd = t.lastContactJd
   }
   return event
 }
@@ -520,7 +547,7 @@ export function occultationJumpPlan(e: EclipseItem, localOnly: boolean, label: s
   const title = label.length > 0 ? label : astroEclipseTitle(e, 'zh')
   if (!Number.isFinite(jd) || jd <= 0) {
     return {
-      valid: false, jd: jd, startJd: jd, label: title, target: target, isSolar: isSolar,
+      valid: false, jd: jd, startJd: jd, endJd: jd, label: title, target: target, isSolar: isSolar,
       moveObserver: false, latitude: 0, longitude: 0, placeLabel: '',
       fovDeg: isSolar ? 4.5 : 2.6, preRollDays: 1.0,
       selectType: 'Planet', selectId: target, selectName: target
@@ -546,6 +573,7 @@ export function occultationJumpPlan(e: EclipseItem, localOnly: boolean, label: s
     valid: true,
     jd: jd,
     startJd: jd,
+    endJd: jd,
     label: title,
     target: target,
     isSolar: isSolar,
@@ -813,6 +841,11 @@ export function occultationEventFromForecast(item: OccultationForecastItem, lang
     sunAltitudeDeg: item.sunAltitudeDeg,
     moonAltitudeDeg: item.moonAltitudeDeg,
     contactPaDeg: item.contactPaDeg,
+    skyTrackPositionAngleDeg: item.skyTrackPositionAngleDeg,
+    skyOffsetPositionAngleDeg: item.skyOffsetPositionAngleDeg,
+    minimumSeparationDeg: item.minimumSeparationDeg ?? (item.separationArcsec !== undefined && Number.isFinite(item.separationArcsec)
+      ? item.separationArcsec / 3600 : undefined),
+    observerAltitudeM: item.observerAltitudeM,
     dataEpoch: item.dataEpoch,
     subLunarLatDeg: item.subLunarLatDeg,
     subLunarLonDeg: item.subLunarLonDeg
@@ -839,12 +872,62 @@ export function occultationEventStartJd(event: OccultationEvent): number {
   return jd
 }
 
+export function occultationEventEndJd(event: OccultationEvent): number {
+  const egress = event.egressJd
+  if (egress !== undefined && Number.isFinite(egress) && egress > 0) return egress
+  const jd = event.jdUtc
+  if (!Number.isFinite(jd) || jd <= 0) return 0
+  const duration = event.durationSec ?? 0
+  if (Number.isFinite(duration) && duration > 0) return jd + duration / 2 / 86400
+  return jd
+}
+
+export function occultationJumpJd(plan: OccultationJumpPlan, phase: OccultationJumpPhase = 'max'): number {
+  if (!plan.valid) return 0
+  if (phase === 'start') return plan.startJd > 0 ? plan.startJd : plan.jd
+  if (phase === 'end') return plan.endJd > 0 ? plan.endJd : plan.jd
+  return plan.jd
+}
+
+export function occultationIsGloballyVisible(event: OccultationEvent): boolean {
+  if (event.kind === 'lunar-occultation' || event.kind === 'lunar-planet-occultation') {
+    return Number.isFinite(event.jdUtc) && event.jdUtc > 0
+  }
+  if (event.kind === 'asteroid-occultation' || event.kind === 'planet-satellite-occultation' ||
+    event.kind === 'planetary-transit') {
+    return Number.isFinite(event.jdUtc) && event.jdUtc > 0
+  }
+  if (event.kind.startsWith('satellite-')) {
+    return event.geometryAvailable === true
+  }
+  return event.localVisible === true || event.bestPoint !== undefined || event.geometryAvailable === true
+}
+
+export function occultationVisibilityHint(event: OccultationEvent, language: string = 'zh'): string {
+  if (!occultationIsGloballyVisible(event)) return ''
+  if (event.localVisible !== false) return ''
+  const zh = language.toLowerCase().startsWith('zh')
+  if (event.kind === 'lunar-occultation' || event.kind === 'lunar-planet-occultation') {
+    return zh ? '全球可见（当前地点不可见：目标位于地平线下或太阳高度不满足观测条件）'
+      : 'Globally visible; not visible at this site (target below horizon or sun too high)'
+  }
+  if (event.kind === 'planetary-transit') {
+    return zh ? '全球可见（当前地点太阳位于地平线下，可前往可见地点）'
+      : 'Globally visible; the Sun is below the horizon at this site (view from a visible site)'
+  }
+  if (event.kind === 'asteroid-occultation' || event.kind === 'planet-satellite-occultation') {
+    return zh ? '全球可见（当前地点不在可见带内或目标位于地平线下）'
+      : 'Globally visible; this site is outside the visibility band or below the horizon'
+  }
+  return zh ? '全球可见（当前地点不可见）' : 'Globally visible; not visible at this site'
+}
+
 export function occultationJumpPlanForEvent(event: OccultationEvent, localOnly: boolean,
   language: string = 'zh'): OccultationJumpPlan {
   const zh = language.toLowerCase().startsWith('zh')
   const jd = event.jdUtc
   if (!Number.isFinite(jd) || jd <= 0) {
-    return { valid: false, jd: 0, startJd: 0, label: '', target: '', isSolar: false, moveObserver: false,
+    return { valid: false, jd: 0, startJd: 0, endJd: 0, label: '', target: '', isSolar: false, moveObserver: false,
       latitude: 0, longitude: 0, placeLabel: '', fovDeg: 2.6, preRollDays: 0,
       selectType: '', selectId: '', selectName: '' }
   }
@@ -855,6 +938,7 @@ export function occultationJumpPlanForEvent(event: OccultationEvent, localOnly: 
   const isLunarStar = event.kind === 'lunar-occultation'
   const isPlanetSatellite = event.kind === 'planet-satellite-occultation'
   const isAsteroid = event.kind === 'asteroid-occultation'
+  const isPlanetaryTransit = event.kind === 'planetary-transit'
   const best = event.bestPoint
   const bestValid = best !== undefined && Number.isFinite(best.latitude) && Number.isFinite(best.longitude) &&
     best.latitude >= -90 && best.latitude <= 90 && best.longitude >= -180 && best.longitude <= 180
@@ -885,6 +969,11 @@ export function occultationJumpPlanForEvent(event: OccultationEvent, localOnly: 
       ? (event.satelliteId ?? '').trim()
       : ((event.occulterId ?? '').trim().length > 0 ? (event.occulterId ?? '').trim() : event.occulter)
     selectName = event.occulter.length > 0 ? event.occulter : selectId
+  } else if (isPlanetaryTransit) {
+    selectType = 'Planet'
+    const rawId = (event.occulterId ?? '').trim()
+    selectId = rawId.length > 0 ? rawId : event.occulter
+    selectName = event.occulter.length > 0 ? event.occulter : selectId
   } else if (isLunarPlanet) {
     selectType = 'Planet'
     const rawId = (event.targetId ?? '').trim()
@@ -909,10 +998,12 @@ export function occultationJumpPlanForEvent(event: OccultationEvent, localOnly: 
     selectName = event.target
   }
   const startJd = occultationEventStartJd(event)
+  const endJd = occultationEventEndJd(event)
   return {
     valid: true,
     jd: jd,
     startJd: startJd > 0 ? startJd : jd,
+    endJd: endJd > 0 ? endJd : jd,
     label: event.title,
     target: target,
     isSolar: isSolar,
@@ -921,7 +1012,7 @@ export function occultationJumpPlanForEvent(event: OccultationEvent, localOnly: 
     longitude: bestValid && best !== undefined ? best.longitude : 0,
     placeLabel: placeLabel,
     fovDeg: fovDeg,
-    preRollDays: isSatellite || isLunarOccultation || isPlanetSatellite || isAsteroid ? 0 : 1,
+    preRollDays: isSatellite || isLunarOccultation || isPlanetSatellite || isAsteroid || isPlanetaryTransit ? 0 : 1,
     selectType: selectType,
     selectId: selectId,
     selectName: selectName

@@ -194,55 +194,67 @@ export struct StargazingIndexCard {
         .width('100%')
         .height(42)
         .padding({ left: 12, right: 8 })
-        .margin({ top: 10 })
+        .margin({ top: 10, bottom: 8 })
         .borderRadius(UI_RADIUS_PILL)
         .backgroundColor(this.c.input)
         .border({ width: 0.5, color: this.c.border })
         .alignItems(VerticalAlign.Center)
     } else {
       Column({ space: 6 }) {
-        Row({ space: 6 }) {
-          Row()
-            .width(8)
-            .height(8)
-            .borderRadius(4)
-            .backgroundColor(this.gradeAccentColor(this.activeGrade()))
-          Text(this.hasOnlineScore() ? '今夜观星指数' : '暗空条件（离线）')
-            .fontSize(panelFontSize(13, this.readableUi))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.c.text)
-          InfoTipButton({
-            title: this.hasOnlineScore() ? '今夜观星指数' : '暗空条件（离线）',
-            tip: '与「今夜星」完全同源：联网时实时拉取云量、湿度、露点、风速与空气质量，结合 NASA VIIRS 实测光污染与月相按「天气分 × 暗空分 ÷ 100」算出今夜最佳观星总分；离线时自动回落本地 VIIRS 暗空评分。'
-          })
-          Blank()
-          if (this.onEarth) {
-            Text(this.layerViewStore.onlineScoreLoading ? '更新中…' : '刷新')
-              .fontSize(10.5)
-              .fontColor(this.c.sub)
-              .padding({ left: 6, right: 6, top: 3, bottom: 3 })
-              .borderRadius(UI_RADIUS_TAG)
-              .backgroundColor(this.c.soft)
-              .onClick(() => {
-                if (!this.layerViewStore.onlineScoreLoading) {
-                  this.onRefreshOnlineScore()
-                }
-              })
+        Column({ space: 4 }) {
+          Row({ space: 6 }) {
+            Row()
+              .width(8)
+              .height(8)
+              .borderRadius(4)
+              .backgroundColor(this.gradeAccentColor(this.activeGrade()))
+            Text(this.hasOnlineScore() ? '今夜观星指数' : '暗空条件（离线）')
+              .fontSize(panelFontSize(13, this.readableUi))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.c.text)
+            InfoTipButton({
+              title: this.hasOnlineScore() ? '今夜观星指数' : '暗空条件（离线）',
+              tip: '与「今夜星」完全同源：联网时实时拉取云量、湿度、露点、风速与空气质量，结合 NASA VIIRS 实测光污染与月相按「天气分 × 暗空分 ÷ 100」算出今夜最佳观星总分；离线时自动回落本地 VIIRS 暗空评分。'
+            })
+            Blank()
+            if (this.onEarth) {
+              Text(this.layerViewStore.onlineScoreLoading ? '更新中…' : '刷新')
+                .fontSize(10.5)
+                .fontColor(this.c.sub)
+                .padding({ left: 6, right: 6, top: 3, bottom: 3 })
+                .borderRadius(UI_RADIUS_TAG)
+                .backgroundColor(this.c.soft)
+                .onClick(() => {
+                  if (!this.layerViewStore.onlineScoreLoading) {
+                    this.onRefreshOnlineScore()
+                  }
+                })
+            }
           }
-          Text(this.hasOnlineScore()
-            ? (this.layerViewStore.onlineScoreTotal.toString() + ' 分 · ' + this.onlineGradeLabel())
-            : (this.summary().grade === 'daylight'
-              ? this.summary().gradeLabel
-              : (this.summary().score.toString() + ' 分 · ' + this.summary().gradeLabel)))
-            .fontSize(11)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.gradeAccentColor(this.activeGrade()))
-            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-            .borderRadius(UI_RADIUS_TAG)
-            .backgroundColor(this.c.softStrong)
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+          // 晴空评分徽标放到标题下方左对齐，避免长评分文案在右侧挤压面板宽度。
+          Row({ space: 6 }) {
+            Text(this.hasOnlineScore()
+              ? (this.layerViewStore.onlineScoreTotal.toString() + ' 分 · ' + this.onlineGradeLabel())
+              : (this.summary().grade === 'daylight'
+                ? this.summary().gradeLabel
+                : (this.summary().score.toString() + ' 分 · ' + this.summary().gradeLabel)))
+              .fontSize(11)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.gradeAccentColor(this.activeGrade()))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .constraintSize({ maxWidth: '100%' })
+              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+              .borderRadius(UI_RADIUS_TAG)
+              .backgroundColor(this.c.softStrong)
+          }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
         }
           .width('100%')
-          .alignItems(VerticalAlign.Center)
+          .alignItems(HorizontalAlign.Start)
 
         Text(this.cardHeadline())
           .fontSize(panelFontSize(13, this.readableUi))
@@ -352,6 +364,7 @@ export struct StargazingIndexCard {
         .borderRadius(UI_RADIUS_CARD)
         .backgroundColor(this.c.input)
         .border({ width: 0.5, color: this.c.border })
+        .margin({ bottom: 6 })
     }
   }
 }

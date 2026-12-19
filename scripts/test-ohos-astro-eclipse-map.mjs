@@ -187,7 +187,7 @@ test('eclipse contour builder traces adaptive continuous Bessel-field contours',
   assert.match(builderSrc, /buildSolarEclipseVectorLayersForMap/);
   assert.match(modal, /private solarLayersFor\(data: CalendarEclipseMapData\): SolarVectorLayers/);
   assert.match(modal, /this\.solarLayersFor\(data\)/);
-  assert.match(modal, /buildLunarEclipseVectorLayers\(data\.subLunarPoints\)/);
+  assert.match(modal, /buildLunarEclipseVectorLayers\(data\.subLunarPoints \?\? \[\]\)/);
   assert.match(cardPreview, /private solarLayersFor\(data: CalendarEclipseMapData\): SolarVectorLayers/);
   assert.match(cardPreview, /this\.solarLayersFor\(data\)/);
   assert.match(cardPreview, /buildLunarEclipseVectorLayers\(subPts\)/);
@@ -213,10 +213,31 @@ test('eclipse contour builder traces adaptive continuous Bessel-field contours',
   assert.ok(!modal.includes('0x99FFD54F'));
   assert.ok(!modal.includes('fillColor: 0xFFFFD54F'));
   assert.ok(!modal.includes('dotRadiusKm'));
-  assert.match(modal, /ctx\.fillStyle = 'rgba\(255, 213, 79, 0\.58\)'/);
-  assert.match(modal, /ctx\.strokeStyle = 'rgba\(255, 255, 255, 0\.95\)'/);
   assert.match(cardPreview, /ctx\.fillStyle = 'rgba\(255, 213, 79, 0\.58\)'/);
   assert.match(cardPreview, /ctx\.strokeStyle = 'rgba\(255, 255, 255, 0\.95\)'/);
+  // Full-screen eclipse/occultation map always uses the 3D Petal globe; offline
+  // reuses the shared local Earth texture support and the map-picker glass header.
+  const localGlobe = read('harmonyos/ets-source/panels/location/LocalGlobeMapSupport.ets');
+  const glassHeader = read('harmonyos/ets-source/common/ui/MapGlassHeader.ets');
+  assert.match(modal, /LocalGlobeMapSupport/);
+  assert.match(modal, /localGlobeAllowed/);
+  assert.match(modal, /enableOfflineGlobe/);
+  assert.match(modal, /sync2DOverlay/);
+  assert.match(modal, /MapHeaderRow/);
+  assert.match(modal, /topGlassPanel\(\)/);
+  assert.match(modal, /legendContent\(\)/);
+  assert.doesNotMatch(modal, /safeTop\(\) \+ 64/);
+  const presentation = read('harmonyos/ets-source/common/derive/mapPresentation.ets');
+  assert.match(presentation, /eclipseMapTopPanelModel/);
+  assert.match(presentation, /genericMapTopPanelModel/);
+  assert.match(modal, /eclipseMapTopPanelModel/);
+  assert.doesNotMatch(modal, /全球平图|Offline flat map|drawOfflineCanvas|\$rawfile\('stellarium\/textures\/earth_cmap\.png'\)/);
+  assert.match(localGlobe, /earth_cmap\.png/);
+  assert.match(localGlobe, /earth_cmap_mercator/);
+  assert.match(localGlobe, /setSphereMapEnabled/);
+  assert.match(glassHeader, /onBack/);
+  assert.match(glassHeader, /panelGlassStrong/);
+  assert.match(glassHeader, /borderRadius\(UI_RADIUS_PANEL\)/);
 
   const src = stripTypeScriptTypes(builderSrc).replaceAll('export ', '');
   const api = new Function(src + '; return { buildSolarEclipseVectorLayers, buildSolarEclipseVectorLayersFromEvaluator, buildSolarEclipseVectorLayersFromField, buildSolarEclipseVectorLayersForMap, buildLunarEclipseVectorLayers, encodeSolarMagnitudeSqrt64, SOLAR_GRID_ENCODING_MAG_SQRT64 };')();
@@ -300,10 +321,13 @@ test('eclipse View follows desktop best-point / local / lunar rules with one-day
   assert.match(feature, /查看最佳点/);
   assert.match(feature, /本地查看/);
   assert.match(controller, /viewEclipse\(e: EclipseItem, localOnly: boolean, label: string\): void/);
-  assert.match(host, /private viewEclipseAtLocation\(jd: number/);
-  assert.match(host, /this\.locationCtl\(\)\.applyTransientObserverLocation\(safeLabel, lat, lon, 0, 'Earth', 'named', '', \(\) => \{/);
-  assert.match(host, /this\.timeTransitionCtl\(\)\.animate\(jd, label, \(\) => \{[\s\S]*?\}, preRollDays\)/);
-  assert.match(host, /setFOV', isSolar \? '4\.5' : '2\.6'/);
+  assert.match(controller, /gotoOccultationEvent\(e: EclipseItem, localOnly: boolean, label: string\): void \{[\s\S]{0,220}occultationViewFromEclipse\(e, localOnly, label\)/);
+  assert.match(controller, /this\.hooks\.executeOccultationView\(request\)/);
+  assert.match(host, /private executeOccultationView\(request: OccultationViewRequest\): void/);
+  assert.match(host, /request\.timeMode === 'animated'/);
+  assert.match(host, /this\.timeTransitionCtl\(\)\.animate\(jd,[\s\S]{0,180}selectAndFrame, request\.preRollDays, true\)/);
+  assert.match(host, /request\.fovDeg\.toFixed\(1\)/);
+  assert.match(host, /this\.locationCtl\(\)\.applyTransientObserverLocation\(locationLabel, request\.latitude, request\.longitude/);
   assert.match(host, /commandName === 'viewAstroEclipse'/);
   assert.match(host, /commandName === 'gotoOccultationEvent'/);
   assert.match(ability, /viewAstroEclipse/);
@@ -313,31 +337,51 @@ test('eclipse View follows desktop best-point / local / lunar rules with one-day
 
   const names = ['isEarthEclipseItem', 'gotoOccultationEvent', 'viewEclipse'];
   const source = 'class Controller {\n' + names.map(ctlMethod).join('\n') + '\n}';
-  const deriveSource = read('harmonyos/ets-source/common/derive/occultationEvents.ets')
-    .replace(/^import .*\r?\n/gm, '').replaceAll('export ', '');
+  const stripImports = (src) => src
+    .replace(/import\s*\{[\s\S]*?\}\s*from\s*'[^']*'\s*;?\r?\n/g, '')
+    .replace(/^import .*\r?\n/gm, '')
+    .replaceAll('export ', '');
+  const deriveSource = stripImports(read('harmonyos/ets-source/common/derive/occultationEvents.ets'));
+  const viewSource = stripImports(read('harmonyos/ets-source/common/derive/occultationView.ets'));
   const planFns = new Function('astroEclipseIsEarth', 'astroEclipseSubtype', 'astroEclipseTitle',
-    stripTypeScriptTypes(deriveSource) + '; return { occultationJumpPlan, occultationEventFromEclipse };')(
+    stripTypeScriptTypes(deriveSource + '\n' + viewSource) + '; return { occultationViewFromEclipse };')(
     (e) => (e.occulter === undefined || e.occulter.length === 0) &&
       ((e.observerPlanet ?? '').toLowerCase() === '' || (e.observerPlanet ?? '').toLowerCase() === 'earth'),
     (e) => e.kind === 'lunar' ? 'total' : 'total', (e, lang) => e.kind === 'lunar' ? '月全食' : '日全食');
-  const Controller = new Function('occultationJumpPlan', stripTypeScriptTypes(source) + '; return Controller;')(
-    planFns.occultationJumpPlan);
+  const Controller = new Function('occultationViewFromEclipse', stripTypeScriptTypes(source) + '; return Controller;')(
+    planFns.occultationViewFromEclipse);
   const ctl = new Controller();
   const calls = [];
   ctl.astroStore = {};
-  ctl.hooks = { viewEclipseAtLocation: (...args) => { calls.push(args); } };
+  ctl.hooks = { executeOccultationView: (request) => { calls.push(request); } };
   const solar = { kind: 'solar', jd: 123.5, centralLat: 25.5, centralLng: 33.2, occulter: undefined };
   ctl.viewEclipse(solar, false, '日全食');
-  assert.deepEqual(calls[0], [123.5, '日全食', 'Sun', true, true, 25.5, 33.2, '最佳观测点']);
+  assert.equal(calls[0].jd, 123.5);
+  assert.equal(calls[0].eventTitle, '日全食');
+  assert.equal(calls[0].target, 'Sun');
+  assert.equal(calls[0].isSolar, true);
+  assert.equal(calls[0].siteMode, 'event-best');
+  assert.equal(calls[0].latitude, 25.5);
+  assert.equal(calls[0].longitude, 33.2);
+  assert.equal(calls[0].placeLabel, '最佳观测点');
+  assert.equal(calls[0].timeMode, 'animated');
+  assert.equal(calls[0].preRollDays, 1);
+  assert.equal(calls[0].selectType, 'Planet');
+  assert.equal(calls[0].selectId, 'Sun');
   ctl.viewEclipse(solar, true, '日全食');
-  assert.equal(calls[1][4], false);
-  assert.equal(calls[1][5], 0);
+  assert.equal(calls[1].siteMode, 'stay');
+  assert.equal(calls[1].placeLabel, '');
+  assert.equal(calls[1].latitude, 0);
   const lunar = { kind: 'lunar', jd: 124.5, centralLat: 10, centralLng: 20 };
   ctl.viewEclipse(lunar, false, '月全食');
-  assert.deepEqual(calls[2], [124.5, '月全食', 'Moon', false, false, 0, 0, '']);
+  assert.equal(calls[2].jd, 124.5);
+  assert.equal(calls[2].target, 'Moon');
+  assert.equal(calls[2].isSolar, false);
+  assert.equal(calls[2].siteMode, 'stay');
+  assert.equal(calls[2].latitude, 0);
   const offEarth = { kind: 'solar', jd: 125.5, occulter: '木卫一', observerPlanet: 'Jupiter', centralLat: 1, centralLng: 2 };
   ctl.viewEclipse(offEarth, false, '木星日食');
-  assert.equal(calls[3][4], false);
+  assert.equal(calls[3].siteMode, 'stay');
   ctl.viewEclipse({ kind: 'solar', jd: 0 }, false, 'x');
   assert.equal(calls.length, 4);
 });

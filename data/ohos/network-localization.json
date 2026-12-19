@@ -217,6 +217,17 @@
       "nextAction": "不做内容镜像；应用内保留结构化简介和来源链接"
     },
     {
+      "id": "query.online.iota",
+      "sourceId": "query.online.iota",
+      "name": "IOTA 掩星观测指引外部网页",
+      "state": "user-online-pending",
+      "localFallback": "built-in-iota-guidance",
+      "mirrorEligible": "not-recommended",
+      "trigger": "用户主动点击掩星详情中的 IOTA 官网或月掩星手册链接",
+      "outboundFields": [],
+      "nextAction": "仅打开系统浏览器，不自动联网或发送观测位置；应用内保留离线观测指引"
+    },
+    {
       "id": "query.plate-solver.astrometry",
       "sourceId": "query.plate-solver.astrometry",
       "name": "照片上传解算",

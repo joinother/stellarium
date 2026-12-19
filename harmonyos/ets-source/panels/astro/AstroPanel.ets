@@ -6,8 +6,8 @@
 // 标签/几何助手）全部通过注入的 AstroPanelHost 回调驱动，避免把桥接依赖搬进组件。
 // 本文件不含 @BuilderParam，不含参数化 @Builder。
 
-import { WutTarget, EphemerisRow, RtsCalendarDay, ObservabilityDay, PhenomenonItem, EclipseItem, MoonPhaseItem, SeasonEvent, HeliocentricPosition, CelestialPosition, SatelliteTransitItem, OccultationForecastItem, OccultationGenericProbe } from '../../pages/StellariumTypes'
-import { OccultationSimulateRequest } from '../../common/derive/occultationEvents'
+import { WutTarget, EphemerisRow, RtsCalendarDay, ObservabilityDay, PhenomenonItem, EclipseItem, PlanetaryTransitItem, MoonPhaseItem, SeasonEvent, HeliocentricPosition, CelestialPosition, SatelliteTransitItem, OccultationForecastItem, OccultationGenericProbe } from '../../pages/StellariumTypes'
+import { OccultationViewRequest } from '../../common/derive/occultationView'
 import { I18n } from '../../pages/I18n'
 import { UI_RADIUS_CONTROL, UI_RADIUS_PILL } from '../../common/ui/UiTokens'
 import { uiFadeUpTransition } from '../../common/ui/UiMotion'
@@ -142,6 +142,9 @@ export interface AstroPanelHost {
   openEclipseDetail: (jd: number) => void
   closeEclipseDetail: () => void
   viewEclipse: (e: EclipseItem, localOnly: boolean, label: string) => void
+  openPlanetaryTransitDetail: (jd: number) => void
+  closePlanetaryTransitDetail: () => void
+  viewPlanetaryTransit: (item: PlanetaryTransitItem, localOnly: boolean, phase?: string) => void
   queryEclipseAtLocation: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number) => Promise<EclipseLocalProbeResult | undefined>
   describePlace: (lat: number, lon: number) => string
   simulateEclipseAtLocation: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean) => void
@@ -150,7 +153,7 @@ export interface AstroPanelHost {
   pickOccultationForecast: () => void
   removeImportedForecastData: () => void
   openExternalMap: (name: string, latitude: number, longitude: number) => void
-  simulateOccultationAtLocation: (request: OccultationSimulateRequest) => void
+  executeOccultationView: (request: OccultationViewRequest) => void
   computeSatelliteLocal: () => void
   computeForecastLocal: () => void
   selectOccultationEvent: (id: string) => void
@@ -158,7 +161,7 @@ export interface AstroPanelHost {
   setOccultationMapFilter: (filter: string) => void
   toggleOccultationMapLayer: (layer: string) => void
   jumpToSatelliteTransit: (item: SatelliteTransitItem, localOnly: boolean) => void
-  jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean) => void
+  jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean, phase?: string) => void
   probeOccultationLocalAt: (lat: number, lon: number) => Promise<OccultationGenericProbe | undefined>
   applySatelliteSearchOptions: (satellites: Array<string>, targets: Array<string>, customIds: string,
     radiusKm: number, days: number, minAltitudeDeg: number, localVisibleOnly: boolean) => void
@@ -173,6 +176,7 @@ export interface AstroPanelHost {
   closeOccultationDetail: () => void
   openOccultationOptions: () => void
   closeOccultationOptions: () => void
+  openExternalUrl: (url: string) => void
   switchObserverPlanet: (planetEn: string) => void
   openCalendarsPanel: () => void
   openAstroHub: () => void
@@ -283,6 +287,9 @@ function noopAstroPanelHost(): AstroPanelHost {
     openEclipseDetail: () => {},
     closeEclipseDetail: () => {},
     viewEclipse: () => {},
+    openPlanetaryTransitDetail: () => {},
+    closePlanetaryTransitDetail: () => {},
+    viewPlanetaryTransit: () => {},
     queryEclipseAtLocation: () => Promise.resolve(undefined),
     describePlace: () => '',
     simulateEclipseAtLocation: () => {},
@@ -291,7 +298,7 @@ function noopAstroPanelHost(): AstroPanelHost {
     pickOccultationForecast: () => {},
     removeImportedForecastData: () => {},
     openExternalMap: () => {},
-    simulateOccultationAtLocation: () => {},
+    executeOccultationView: () => {},
     computeSatelliteLocal: () => {},
     computeForecastLocal: () => {},
     selectOccultationEvent: () => {},
@@ -311,6 +318,7 @@ function noopAstroPanelHost(): AstroPanelHost {
     closeOccultationDetail: () => {},
     openOccultationOptions: () => {},
     closeOccultationOptions: () => {},
+    openExternalUrl: () => {},
     switchObserverPlanet: () => {},
     openCalendarsPanel: () => {},
     openAstroHub: () => {},
@@ -328,6 +336,7 @@ export struct AstroPanel {
   @Prop language: string = 'zh'
   @Prop earthMapUri: string = ''
   @Prop onlineMapAllowed: boolean = false
+  @Prop localGlobeAllowed: boolean = false
   @ObjectLink store: AstroStore
   @ObjectLink satelliteTransitStore: SatelliteTransitStore
   @ObjectLink occultationPredictStore: OccultationPredictStore
@@ -767,6 +776,7 @@ export struct AstroPanel {
                 language: this.language,
                 earthMapUri: this.earthMapUri,
                 onlineMapAllowed: this.onlineMapAllowed,
+                localGlobeAllowed: this.localGlobeAllowed,
                 host: {
                   selectEclipseMode: (mode: number) => { this.host.selectEclipseMode(mode) },
                   setOccultationLocalVisibleOnly: (enabled: boolean) => { this.host.setOccultationLocalVisibleOnly(enabled) },
@@ -780,6 +790,11 @@ export struct AstroPanel {
                   openEclipseDetail: (jd: number) => { this.host.openEclipseDetail(jd) },
                   closeEclipseDetail: () => { this.host.closeEclipseDetail() },
                   viewEclipse: (e: EclipseItem, localOnly: boolean, label: string) => { this.host.viewEclipse(e, localOnly, label) },
+                  openPlanetaryTransitDetail: (jd: number) => { this.host.openPlanetaryTransitDetail(jd) },
+                  closePlanetaryTransitDetail: () => { this.host.closePlanetaryTransitDetail() },
+                  viewPlanetaryTransit: (item: PlanetaryTransitItem, localOnly: boolean, phase?: string) => {
+                    this.host.viewPlanetaryTransit(item, localOnly, phase)
+                  },
                   queryEclipseAtLocation: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number) => this.host.queryEclipseAtLocation(kind, jd, lat, lon),
                   describePlace: (lat: number, lon: number) => this.host.describePlace(lat, lon),
                   simulateEclipseAtLocation: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean) => { this.host.simulateEclipseAtLocation(lat, lon, label, jd, target, isSolar) }
@@ -794,6 +809,7 @@ export struct AstroPanel {
                 observerLon: this.observerLon(),
                 earthMapUri: this.earthMapUri,
                 onlineMapAllowed: this.onlineMapAllowed,
+                localGlobeAllowed: this.localGlobeAllowed,
                 host: {
                   setOccultationLocalVisibleOnly: (enabled: boolean) => { this.host.setOccultationLocalVisibleOnly(enabled) },
                   loadSatelliteTransits: () => { this.host.loadSatelliteTransits() },
@@ -813,11 +829,12 @@ export struct AstroPanel {
                       minAltitudeDeg, localVisibleOnly)
                   },
                   openExternalMap: (name: string, lat: number, lon: number) => { this.host.openExternalMap(name, lat, lon) },
-                  simulateOccultationAtLocation: (request: OccultationSimulateRequest) => { this.host.simulateOccultationAtLocation(request) },
+                  executeOccultationView: (request: OccultationViewRequest) => { this.host.executeOccultationView(request) },
                   openOccultationDetail: (eventId: string) => { this.host.openOccultationDetail(eventId) },
                   closeOccultationDetail: () => { this.host.closeOccultationDetail() },
                   openOccultationOptions: () => { this.host.openOccultationOptions() },
-                  closeOccultationOptions: () => { this.host.closeOccultationOptions() }
+                  closeOccultationOptions: () => { this.host.closeOccultationOptions() },
+                  openExternalUrl: (url: string) => { this.host.openExternalUrl(url) }
                 }
               })
             } else if (this.store.astroTab === 11) {
@@ -829,19 +846,20 @@ export struct AstroPanel {
                 observerLon: this.observerLon(),
                 earthMapUri: this.earthMapUri,
                 onlineMapAllowed: this.onlineMapAllowed,
+                localGlobeAllowed: this.localGlobeAllowed,
                 host: {
                   setOccultationLocalVisibleOnly: (enabled: boolean) => { this.host.setOccultationLocalVisibleOnly(enabled) },
                   loadOccultationForecasts: () => { this.host.loadOccultationForecasts() },
                   pickOccultationForecast: () => { this.host.pickOccultationForecast() },
                   removeImportedForecastData: () => { this.host.removeImportedForecastData() },
                   openExternalMap: (name: string, lat: number, lon: number) => { this.host.openExternalMap(name, lat, lon) },
-                  simulateOccultationAtLocation: (request: OccultationSimulateRequest) => { this.host.simulateOccultationAtLocation(request) },
+                  executeOccultationView: (request: OccultationViewRequest) => { this.host.executeOccultationView(request) },
                   computeForecastLocal: () => { this.host.computeForecastLocal() },
                   selectOccultationEvent: (id: string) => { this.host.selectOccultationEvent(id) },
                   cycleOccultationEvent: (direction: number) => { this.host.cycleOccultationEvent(direction) },
                   setOccultationMapFilter: (filter: string) => { this.host.setOccultationMapFilter(filter) },
                   toggleOccultationMapLayer: (layer: string) => { this.host.toggleOccultationMapLayer(layer) },
-                  jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean) => { this.host.jumpToForecastEvent(item, localOnly) },
+                  jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean, phase?: string) => { this.host.jumpToForecastEvent(item, localOnly, phase) },
                   probeOccultationLocalAt: (lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {
                     return this.host.probeOccultationLocalAt(lat, lon)
                   },
@@ -859,7 +877,8 @@ export struct AstroPanel {
                   openOccultationDetail: (eventId: string) => { this.host.openOccultationDetail(eventId) },
                   closeOccultationDetail: () => { this.host.closeOccultationDetail() },
                   openOccultationOptions: () => { this.host.openOccultationOptions() },
-                  closeOccultationOptions: () => { this.host.closeOccultationOptions() }
+                  closeOccultationOptions: () => { this.host.closeOccultationOptions() },
+                  openExternalUrl: (url: string) => { this.host.openExternalUrl(url) }
                 }
               })
             } else if (this.store.astroTab === 8) {

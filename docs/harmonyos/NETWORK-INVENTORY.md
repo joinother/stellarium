@@ -1,5 +1,12 @@
 # HarmonyOS 联网功能台账
 
+## 2026-12-18 日月食/掩凌全屏地图离线 3D 本地地球（复用地图选点）
+
+- **触发方式：** 用户在天文计算食凌现象/掩星计算/天象日历中主动打开日食、月食或掩凌详情全屏地图；在线允许且网络可用时加载花瓣标准底图；离线、无网络、隐私仅允许本地底图或在线底图加载失败时，复用地图选点共享的 `LocalGlobeMapSupport`，在 Map Kit 中以 `MapType.NONE` + `setSphereMapEnabled` 贴 `earth_cmap.png` 到 3D 花瓣地球，并在 zoom ≥ 4 叠加本地 `earth_cmap_mercator.jpg`；不再进入旧的平面 Canvas 平图模式。
+- **外发字段：** 不新增服务器端点、SDK、AppKey 或权限，不发送 SN/UDID/账号；本地地球贴图、食带/掩凌带矢量与选点探测均在端侧；在线 Map Kit 仍可能处理当前视口/用户主动点按坐标，沿用既有地图登记。
+- **门禁与回退：** 在线底图沿用 `onlineMapAllowed = privacyNativeStartupAllowed && applicationInForeground && cachedPrivacyConsent`；本地 3D 地球沿用 `localGlobeAllowed = applicationInForeground && cachedPrivacyConsent`；未同意隐私或非前台时显示可重试的不可用提示。在线失败自动切本地 3D 地球，本地贴图失败显示重试卡片，不静默回退平面图。
+- **国内镜像评估：** 复用华为 Map Kit 本地球体能力与捆绑地球贴图，不新增第三方 SDK、地图密钥或自建镜像。
+
 ## 2026-12-17 掩星全屏地图「外部导航」入口（复用地点出站）
 
 - **触发方式：** 用户在天文计算 → 掩星计算/空间站凌掩全屏地图中点选地图或查看观测点后，主动点击「外部导航」按钮；先关闭应用内全屏地图，再打开既有宿主「地图与导航」选择面板（系统路线规划、花瓣/百度/geo 查看地点）。
@@ -39,7 +46,7 @@
 
 - **触发方式：** 用户在天文计算 → 食凌现象（日食/月食模式）点击日历样式结果卡进入详情；详情内嵌食域图只使用应用内 `earth_cmap.png` 与端侧计算的贝塞尔网格/月下点（`getSolarEclipseMap` / `getLunarEclipseMap`），完全离线。只有用户再点击地图卡打开全屏沙盘时才与天象日历食域地图使用同一套在线门禁，在线状态下可挂载华为花瓣地图 3D 底图并支持用户主动点选位置按本地 `getEclipseAtLocation` 计算当地食况。
 - **外发字段：** 不新增外发字段或服务器端点。在线全屏地图沿用既有 Map Kit 组件的视口/用户主动点按坐标处理；食带网格、中心路径、食甚点、月下点与选点探测均由 `getSolarEclipseMap` / `getLunarEclipseMap` / `getEclipseAtLocation` 端侧计算，不发送 SN、UDID、账号、观测位置或观测列表。
-- **门禁与回退：** `onlineMapAllowed = privacyNativeStartupAllowed && applicationInForeground && cachedPrivacyConsent`（与日历一致）；未授权、离线或网络不可用时全屏回退本地 Canvas 全球平图（缩放/平移/选点仍可用），不阻塞地图卡片显示。
+- **门禁与回退：** `onlineMapAllowed = privacyNativeStartupAllowed && applicationInForeground && cachedPrivacyConsent`；`localGlobeAllowed = applicationInForeground && cachedPrivacyConsent`。未授权、离线或网络不可用时全屏不再回退 Canvas 平图，而是复用 `LocalGlobeMapSupport` 在 3D 花瓣地球上贴本地地球贴图并叠加食带/掩凌带（缩放/点选仍可用），不阻塞地图卡片显示（2026-12-18 更新）。
 - **国内镜像评估：** 沿用华为 Map Kit 国内服务与现有配置，不新增第三方 SDK、AppKey、权限或自建镜像。
 
 
@@ -429,3 +436,11 @@ SIMBAD、AAVSO/GCVS/Wikipedia、实时飞机数据目前没有在本项目中验
 - 本轮没有把地图、天气、在线巡天、飞机 ADS-B、深空图像下载或望远镜局域网连接宣称为“已全部打通”；它们仍由各自的主动入口、隐私说明、来源许可、超时回退和 AGC/Profile 状态单独管理。
 - 构建机已在 2026-09-30 更新并校验内置卫星目录：3134 条目录、3134 条有效 TLE，SHA-256 `522577d2ffbe3e37ca30690f8c0a3ccfda06cd8dd30faf2f131edd5b9713e841`；构建发布应优先使用这一随包快照，并显示数据历元和过期提示。
 - 本地化/国内化路线：构建机按 `local → mirror → upstream` 选择数据源，统一生成带来源、抓取时间、历元、条数、哈希和 `partial` 标记的清单；应用运行时优先读随包资源，用户主动更新后写入缓存，失败回退到最近一次有效快照。尚未部署经过授权的国内 TLE 镜像端点，不把官网静态站点冒充数据 API。
+
+## 2026-12-19 IOTA 掩星观测指引外链
+
+- 新增入口：掩星预报详情中的「IOTA 官网」与「月掩星手册」按钮，仅在用户主动点击时通过既有 `openExternalUrl`（`checkExternalUrlSafety` + 系统 `Want viewData`）交给系统浏览器打开；应用不请求网页内容、不自动打开、不缓存网页。
+- 完整 URL：`https://occultations.org/`、`https://occultations.org/publications/rasc/2026/lunar26.pdf`；`occultations.org` 已加入 `UrlSafetyGuard` 可信内置天文域名，避免额外触发设备安全云查询。
+- 外发字段：仅外链 URL 本身；不携带观测位置、设备序列号、账号或掩星事件数据。应用内保留离线观测指引文字与月缘模型说明，离线也可查看；链接不可用或用户不点击时功能不受影响。
+- 国内镜像评估：仅官方参考网页，不做内容镜像或程序化下载；不可访问时用户仍可使用应用内指引与本地预报。
+- 数据源登记：`data/ohos/network-sources.json` 的 `query.online.iota` 与 `data/ohos/network-localization.json` 对应能力条目；测试覆盖见 `scripts/test-ohos-occultation-bands.mjs` 与网络注册表检查脚本。

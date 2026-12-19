@@ -32,7 +32,8 @@ const TRUSTED_HOST_SUFFIXES: string[] = [
   'qt.io',
   'amsat.org',
   'mmccants.org',
-  'db.satnogs.org'
+  'db.satnogs.org',
+  'occultations.org'
 ]
 
 function extractHostname(rawUrl: string): string {

@@ -3,7 +3,7 @@
 // 通过窄接口 AstroSatelliteTransitsHost 与宿主隔离，不依赖旧食凌现象页。
 
 import { SatelliteTransitItem, OccultationGenericProbe } from '../../../pages/StellariumTypes'
-import { OccultationSimulateRequest } from '../../../common/derive/occultationEvents'
+import { OccultationViewRequest } from '../../../common/derive/occultationView'
 import { SatelliteTransitStore } from '../../../state/SatelliteTransitStore'
 import { OccultationPredictStore } from '../../../state/OccultationPredictStore'
 import { OccultationEventsPanel } from '../OccultationEventsPanel'
@@ -22,11 +22,12 @@ export interface AstroSatelliteTransitsHost {
   applySatelliteSearchOptions: (satellites: Array<string>, targets: Array<string>, customIds: string,
     radiusKm: number, days: number, minAltitudeDeg: number, localVisibleOnly: boolean) => void
   openExternalMap: (name: string, latitude: number, longitude: number) => void
-  simulateOccultationAtLocation: (request: OccultationSimulateRequest) => void
+  executeOccultationView: (request: OccultationViewRequest) => void
   openOccultationDetail: (eventId: string) => void
   closeOccultationDetail: () => void
   openOccultationOptions: () => void
   closeOccultationOptions: () => void
+  openExternalUrl: (url: string) => void
 }
 
 function noopAstroSatelliteTransitsHost(): AstroSatelliteTransitsHost {
@@ -43,11 +44,12 @@ function noopAstroSatelliteTransitsHost(): AstroSatelliteTransitsHost {
     describePlace: () => '',
     applySatelliteSearchOptions: () => {},
     openExternalMap: () => {},
-    simulateOccultationAtLocation: () => {},
+    executeOccultationView: () => {},
     openOccultationDetail: () => {},
     closeOccultationDetail: () => {},
     openOccultationOptions: () => {},
-    closeOccultationOptions: () => {}
+    closeOccultationOptions: () => {},
+    openExternalUrl: () => {}
   }
 }
 
@@ -60,6 +62,7 @@ export struct AstroSatelliteTransits {
   @Prop observerLon: number = 116.4
   @Prop earthMapUri: string = ''
   @Prop onlineMapAllowed: boolean = false
+  @Prop localGlobeAllowed: boolean = false
   host: AstroSatelliteTransitsHost = noopAstroSatelliteTransitsHost()
 
   build() {
@@ -72,6 +75,7 @@ export struct AstroSatelliteTransits {
       observerLon: this.observerLon,
       earthMapUri: this.earthMapUri,
       onlineMapAllowed: this.onlineMapAllowed,
+      localGlobeAllowed: this.localGlobeAllowed,
       detailOpen: this.occultationStore.extraDetailOpen,
       optionsOpen: this.occultationStore.optionsOpen,
       host: {
@@ -81,7 +85,7 @@ export struct AstroSatelliteTransits {
         pickOccultationForecast: () => {},
         removeImportedForecastData: () => {},
         openExternalMap: (name: string, lat: number, lon: number) => { this.host.openExternalMap(name, lat, lon) },
-        simulateOccultationAtLocation: (request: OccultationSimulateRequest) => { this.host.simulateOccultationAtLocation(request) },
+        executeOccultationView: (request: OccultationViewRequest) => { this.host.executeOccultationView(request) },
         computeSatelliteLocal: () => { this.host.computeSatelliteLocal() },
         computeForecastLocal: () => {},
         selectOccultationEvent: (id: string) => { this.host.selectOccultationEvent(id) },
@@ -107,7 +111,8 @@ export struct AstroSatelliteTransits {
         openOccultationDetail: (eventId: string) => { this.host.openOccultationDetail(eventId) },
         closeOccultationDetail: () => { this.host.closeOccultationDetail() },
         openOccultationOptions: () => { this.host.openOccultationOptions() },
-        closeOccultationOptions: () => { this.host.closeOccultationOptions() }
+        closeOccultationOptions: () => { this.host.closeOccultationOptions() },
+        openExternalUrl: (url: string) => { this.host.openExternalUrl(url) }
       }
     })
   }

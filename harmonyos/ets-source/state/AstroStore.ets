@@ -169,7 +169,10 @@ export class AstroStore {
   planetaryTransitYears: number = 20
   planetaryTransitLoaded: boolean = false
   planetaryTransitLoading: boolean = false
+  planetaryTransitProgress: number = 0
+  planetaryTransitTotal: number = 0
   planetaryTransitError: string = ''
+  planetaryTransitDetailJd: number = 0
   moonPhaseData: Array<MoonPhaseItem> = []
   moonPhaseDays: number = 30
   moonPhaseLoading: boolean = false
@@ -620,6 +623,9 @@ export class AstroStore {
     this.planetaryTransitError = ''
     this.planetaryTransitNote = ''
     this.planetaryTransitLoaded = false
+    this.planetaryTransitProgress = 0
+    this.planetaryTransitTotal = 0
+    this.planetaryTransitDetailJd = 0
     this.phenomenaData = []
     this.phenomenaHint = ''
     if (this.phenomenaPrimary.toLowerCase() === nextPlanetEn.toLowerCase()) {

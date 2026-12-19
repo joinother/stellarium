@@ -401,3 +401,12 @@ await controller.setSphereMapEnabled(true, {
 - 真机最终验收（按用户要求，全部开发完成后由用户参与执行）。
 - 面板 3D 球在无 Map Kit 时的正式回退形态（当前全屏 raster 为等距圆柱；面板仍使用原位置地图）。
 - 若需要全屏离线精细缩放，为 `coverageImage` 按缩放分级加载更高分辨率纹理。
+
+## 15. 共享地图 Chrome 与全屏弹窗布局更新（2026-12-19）
+
+- **大底框顶栏共用：** `common/ui/MapGlassHeader.ets` 统一为 `UI_RADIUS_PANEL` 大玻璃卡，内部使用 `MapHeaderRow`（32×32 返回圆钮 + 标题 + 来源徽标）；地点选点 `floatingHeaderCard()` 也使用同一 `MapHeaderRow`。关闭钮始终在卡内。
+- **工具圆钮共用：** `common/ui/MapChrome.ets` 的 `MapToolIconButton`（40×40、忙态 spinner、active accent）用于地点地图 GPS/图层与掩凌地图重置/图层及日月食地图最佳点/我的位置；不再通过整颗按钮透明度表示加载。
+- **安全区与相机 padding：** `common/derive/mapChrome.ets` 统一 `safeTop/safeBottom` 与 `controller.setPadding()` 计算；日月食/掩凌弹窗启用 MapKit 原生指南针并在加载后调用 `applyMapPadding()`，指南针与顶栏右下侧工具列对齐。
+- **日月食弹窗布局：** 顶部唯一 `topGlassPanel()` 玻璃卡（`MapHeaderRow` + 图例）；底部由食况/空提示卡占据；最佳观测点（或月下中心）与我的位置移入右侧竖排图标列；底边及左右留白使用安全区。
+- **通用掩凌/空间站弹窗：** 顶部同一玻璃卡内包含事件计数、“点击按钮切换事件”提示、上一/下一按钮与筛选 chips；底部卡与右侧工具列按安全区和标准间距排布；模拟观测按钮日/夜统一使用主题 accent/onAccent（日间为主题蓝），金色仅用于最佳点图例与标记。
+- **顶部面板与统一查看架构（2026-12-19）：** `common/derive/mapPresentation.ets` 提供 `MapTopPanelModel` 与日月食图例模型；`common/derive/occultationView.ets` 提供 `OccultationViewRequest` 及统一 builders，所有事件查看/地图模拟经 `executeOccultationView` hook 收敛到宿主单一 `executeOccultationView(request)`；`mapChromePadding()` 新增顶部面板形态参数（header/eclipse/generic），图例和事件切换不再放在玻璃面板外的固定 `position` 浮层。

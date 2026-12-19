@@ -1,0 +1,40 @@
+// 全屏地图共用 Chrome 尺寸计算（纯函数，无 UI/NAPI/store 依赖）。
+// 地点选点地图、日月食地图与掩凌地图共用同一安全区与相机 padding 规则，
+// 以保持顶部大底框、原生指南针、右侧工具列和底部卡片位置一致。
+
+export interface MapChromePadding {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+export function mapChromeSafeInset(insetVp: number, dialogMode: boolean = false): number {
+  if (dialogMode) return 12
+  const safe = Number.isFinite(insetVp) ? Math.max(0, insetVp) : 0
+  return Math.max(safe, 24) + 8
+}
+
+export type MapTopPanelKind = 'header' | 'eclipse' | 'generic'
+
+// 顶部玻璃卡实际高度（vp）：header-only 约 56，含图例约 84，含事件切换+筛选约 128。
+export function mapTopPanelHeight(kind: MapTopPanelKind): number {
+  if (kind === 'generic') return 128
+  if (kind === 'eclipse') return 84
+  return 56
+}
+
+export function mapChromePadding(insetTopVp: number, insetBottomVp: number,
+  dialogMode: boolean, wide: boolean, genericMode: boolean,
+  topPanelKind?: MapTopPanelKind): MapChromePadding {
+  const safeTop = mapChromeSafeInset(insetTopVp, dialogMode)
+  const safeBottom = mapChromeSafeInset(insetBottomVp, dialogMode)
+  let topReserve = wide && !dialogMode ? 84 : 104
+  if (topPanelKind !== undefined) topReserve = mapTopPanelHeight(topPanelKind) + 24
+  return {
+    left: wide && !dialogMode ? 16 : 12,
+    right: wide && !dialogMode ? 16 : 12,
+    top: safeTop + topReserve,
+    bottom: safeBottom + (genericMode ? 232 : (wide && !dialogMode ? 204 : 212))
+  }
+}

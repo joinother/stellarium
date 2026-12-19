@@ -76,6 +76,7 @@ export struct LocationPickerPanel {
   onSelectRegion: (r: string) => void = () => {}
   onSelectCity: (c: string) => void = () => {}
   onOpenFullMap: () => void = () => {}
+  onGpsAutoFollowChange: (enabled: boolean) => void = () => {}
 
   private columnScrollers: Array<Scroller> = [new Scroller(), new Scroller(), new Scroller(), new Scroller()]
 
@@ -269,13 +270,39 @@ export struct LocationPickerPanel {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .margin({ top: 9 })
         if (this.isEarth() && this.pickerStore.locationSource === 'gps') {
-          Text(I18n.t('loc_auto_follow_active'))
-            .fontSize(10)
-            .fontColor(this.c.accent)
+          Row({ space: 8 }) {
+            Column({ space: 1 }) {
+              Text(I18n.t('loc_move_follow_title'))
+                .fontSize(12)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.c.text)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+              Text(this.pickerStore.gpsAutoFollowEnabled
+                ? I18n.t('loc_move_follow_on')
+                : I18n.t('loc_move_follow_off'))
+                .fontSize(10)
+                .fontColor(this.pickerStore.gpsAutoFollowEnabled ? this.c.accent : this.c.sub)
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+            }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start)
+            Toggle({ type: ToggleType.Switch, isOn: this.pickerStore.gpsAutoFollowEnabled })
+              .width(46)
+              .height(28)
+              .selectedColor(this.c.accent)
+              .id('location-gps-follow-toggle')
+              .accessibilityText(I18n.t('loc_move_follow_title'))
+              .onChange((value: boolean) => {
+                if (value !== this.pickerStore.gpsAutoFollowEnabled) this.onGpsAutoFollowChange(value)
+              })
+          }
             .width('100%')
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .margin({ top: 4 })
+            .alignItems(VerticalAlign.Center)
+            .margin({ top: 8 })
         }
       }
     }

@@ -21,6 +21,12 @@ export function dateToJD(year: number, month: number, day: number, hour: number,
   return jdDay + hour / 24.0 + minute / 1440.0
 }
 
+// 天文计算起始时间统一使用设备当前系统时间（UTC JD），不跟随星图仿真时间。
+export function currentSystemJD(nowMs: number = Date.now()): number {
+  const ms = Number.isFinite(nowMs) ? nowMs : Date.now()
+  return ms / 86400000 + 2440587.5
+}
+
 /** 儒略日 -> 'YYYY-MM-DD HH:mm:ss' 本地显示文本（入参需已含 UTC 偏移）。 */
 export function jdToLocalTimeText(jd: number): string {
   // 用 UTC 取值避免设备时区二次偏移（jd 已带观测地偏移）

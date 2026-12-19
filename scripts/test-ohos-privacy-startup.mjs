@@ -39,14 +39,14 @@ function ability(accepted = false) {
     MaximizePresentation: { ENTER_IMMERSIVE: 1 },
     AvoidAreaType: { TYPE_SYSTEM: 1, TYPE_CUTOUT: 2, TYPE_NAVIGATION_INDICATOR: 3 }
   };
-  const Class = new Function('UIAbility', 'QAbilityStage', 'hasCurrentPrivacyConsent', 'qpa', 'hilog', 'LOG_DOMAIN', 'LOG_TAG', 'AppStorage', 'setInterval', 'clearInterval', 'setDeepSkyImageExtractionForeground', 'LocalStorage', 'QtWindowStageAdapter', 'canIUse', 'notifyLifecycle', 'command', 'deviceInfo', 'BuildProfile', 'Window',
+  const Class = new Function('UIAbility', 'QAbilityStage', 'hasCurrentPrivacyConsent', 'qpa', 'hilog', 'LOG_DOMAIN', 'LOG_TAG', 'AppStorage', 'setInterval', 'clearInterval', 'setDeepSkyImageExtractionForeground', 'LocalStorage', 'QtWindowStageAdapter', 'canIUse', 'notifyLifecycle', 'command', 'deviceInfo', 'BuildProfile', 'Window', 'OccultationEventService',
     plain(source) + ';return QAbility;')(class {}, Stage, () => accepted, qpa, logger, 0, 'test',
       { setOrCreate: (key, value) => storage.set(key, value) },
       (callback, delay) => { const key = nextTimer++; timers.set(key, { callback, delay }); return key; },
       key => timers.delete(key), enabled => effects.push(['extraction', enabled]), class extends Map {}, class {}, () => false,
       enabled => effects.push(['lifecycle', enabled]), (name, payload) => effects.push([name, payload]),
       // 真机（非模拟器）release 配置：engineLessEmulatorUiOnly() 必须保持为 false。
-      { productModel: 'phone', abiList: 'arm64-v8a' }, { DEBUG: false }, WindowStub);
+      { productModel: 'phone', abiList: 'arm64-v8a' }, { DEBUG: false }, WindowStub, class {});
   const instance = new Class();
   instance.context = { getApplicationContext: () => ({}) };
   instance.pendingWant = {};

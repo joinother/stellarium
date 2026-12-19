@@ -13,12 +13,10 @@ import {
 } from '../pages/StellariumTypes'
 import { CommandPort } from '../bridge/CommandPort'
 import { OccultationPredictStore } from '../state/OccultationPredictStore'
-import {
-  OccultationEventSource,
-  occultationEventFromForecast,
-  occultationJumpPlanForEvent
-} from '../common/derive/occultationEvents'
+import { OccultationEventSource } from '../common/derive/occultationEvents'
+import { OccultationViewRequest, occultationViewFromForecast } from '../common/derive/occultationView'
 import { forecastLocalLines } from '../common/derive/occultationFormat'
+import { currentSystemJD } from '../common/derive/astro'
 
 export interface OccultationPredictContext {
   jd: number
@@ -58,9 +56,7 @@ export interface OccultationPredictHostHooks {
   publishAstroPanelState(): void
   scrollAstroPanelToTop(): void
   currentContext(): OccultationPredictContext
-  viewEventAtLocation(jd: number, label: string, target: string, isSolar: boolean, moveObserver: boolean,
-    latitude: number, longitude: number, placeLabel: string, preRollDays: number,
-    selectType?: string, selectId?: string): void
+  executeOccultationView(request: OccultationViewRequest): void
 }
 
 export class OccultationPredictController {
@@ -229,13 +225,14 @@ export class OccultationPredictController {
     if (port === null) return
     this.invalidateForSiteChange()
     const context = this.hooks.currentContext()
+    const fromJd = currentSystemJD()
     const payload: LocalPredictRequestPayload = {
       kind: this.nativePredictKind(this.store.predictKind),
       latitude: context.latitude,
       longitude: context.longitude,
       altitudeM: context.altitudeM,
-      fromJd: context.jd,
-      toJd: context.jd + this.store.predictDays,
+      fromJd: fromJd,
+      toJd: fromJd + this.store.predictDays,
       magLimit: this.store.predictMagLimit,
       minAltitudeDeg: this.store.predictMinAltitudeDeg,
       maxSunAltitudeDeg: this.store.predictMaxSunAltitudeDeg,
@@ -504,7 +501,8 @@ export class OccultationPredictController {
     this.store.localResult = undefined
     this.hooks.publishAstroPanelState()
     port.requestInteractive('computeOccultationForecastLocal', JSON.stringify({
-      eventId: eventId, latitude: context.latitude, longitude: context.longitude
+      eventId: eventId, latitude: context.latitude, longitude: context.longitude,
+      altitudeM: context.altitudeM, altKm: context.altitudeM / 1000
     }), (r: StellariumBridgeResponse) => {
       if (requestId !== this.localSequence) return
       this.store.localLoading = false
@@ -524,12 +522,10 @@ export class OccultationPredictController {
     })
   }
 
-  jumpToItem(item: OccultationForecastItem, localOnly: boolean): void {
-    const event = occultationEventFromForecast(item, 'zh', this.forecastSource())
-    const plan = occultationJumpPlanForEvent(event, localOnly, 'zh')
-    if (!plan.valid) return
-    this.hooks.viewEventAtLocation(plan.jd, plan.label, plan.target, plan.isSolar, plan.moveObserver,
-      plan.latitude, plan.longitude, plan.placeLabel, plan.preRollDays, plan.selectType, plan.selectId)
+  jumpToItem(item: OccultationForecastItem, localOnly: boolean, phase: string = 'start'): void {
+    const request = occultationViewFromForecast(item, localOnly, phase, this.forecastSource(), 'zh')
+    if (request === undefined) return
+    this.hooks.executeOccultationView(request)
   }
 
   selectEvent(eventId: string): void {
@@ -656,8 +652,10 @@ export class OccultationPredictController {
       const eventId = item.id ?? ''
       const kind = item.kind ?? ''
       const targetName = item.target ?? ''
+      const context = this.hooks.currentContext()
       port.requestInteractive('computeOccultationForecastLocal', JSON.stringify({
-        eventId: eventId, latitude: latitude, longitude: longitude
+        eventId: eventId, latitude: latitude, longitude: longitude,
+        altitudeM: context.altitudeM, altKm: context.altitudeM / 1000
       }), (r: StellariumBridgeResponse) => {
         const raw = r as Object as OccultationForecastLocalResult
         if (raw.ok !== true) { resolve(undefined); return }

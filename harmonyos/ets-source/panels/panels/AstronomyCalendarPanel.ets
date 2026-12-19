@@ -120,6 +120,7 @@ export struct AstronomyCalendarPanel {
   @Prop bortleScale: number = 4
   @Prop earthMapUri: string = ''
   @Prop onlineMapAllowed: boolean = false
+  @Prop localGlobeAllowed: boolean = false
   @Prop activeLiveViewEventId: string = ''
   @Prop liveViewStatusText: string = ''
   @Prop remoteFeedStatus: string = ''
@@ -1301,6 +1302,7 @@ export struct AstronomyCalendarPanel {
                 observerLon: this.observerLongitude,
                 earthMapUri: this.earthMapUri,
                 onlineMapAllowed: this.onlineMapAllowed,
+                localGlobeAllowed: this.localGlobeAllowed,
                 onQueryEclipseAtLocation: this.host.queryEclipseAtLocation,
                 onDescribePlace: this.host.describePlace,
                 onSimulateEclipseAtLocation: this.host.simulateEclipseAtLocation

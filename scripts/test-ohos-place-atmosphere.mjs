@@ -138,6 +138,8 @@ test('full-screen picker labels non-Earth sites and selects them on tap', () => 
 })
 
 test('3D globe background uses the generated starfield for offline bodies', () => {
+  const localGlobe = readFileSync(new URL(
+    '../harmonyos/ets-source/panels/location/LocalGlobeMapSupport.ets', import.meta.url), 'utf8')
   const imagePath = new URL('../harmonyos/ets-source/resources/base/media/space_starfield.png', import.meta.url)
   assert.ok(existsSync(imagePath), 'space_starfield.png is missing')
   const png = readFileSync(imagePath)
@@ -145,9 +147,10 @@ test('3D globe background uses the generated starfield for offline bodies', () =
   assert.equal(png.readUInt32BE(16), 2048)
   assert.equal(png.readUInt32BE(20), 1024)
   assert.ok(statSync(imagePath).size < 4 * 1024 * 1024, 'starfield should stay small enough for the HAP')
-  assert.match(map, /getMediaContent\(\$r\('app\.media\.space_starfield'\)\)/)
-  assert.match(map, /params\.backgroundImage = starPixelMap/)
-  assert.match(map, /coverageImage: pixelMap/)
+  assert.match(localGlobe, /getMediaContent\(starfieldResource\)/)
+  assert.match(localGlobe, /params\.backgroundImage = starPixelMap/)
+  assert.match(localGlobe, /coverageImage: pixelMap/)
+  assert.match(map, /\$r\('app\.media\.space_starfield'\)/)
   const generator = readFileSync(new URL('../scripts/build-ohos-starfield-background.mjs', import.meta.url), 'utf8')
   assert.match(generator, /const WIDTH = 2048/)
   assert.match(generator, /const HEIGHT = 1024/)

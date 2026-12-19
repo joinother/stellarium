@@ -34,7 +34,7 @@ test('time wheel haptic attempts are gated by speed and inertia cadence', () => 
   assert.match(wheel, /now - this\.lastInertiaHapticMs >= 100/);
 });
 test('eclipse star-trail pre-roll lands one day before target and skips multi-year native rate', () => {
-  assert.match(astro, /animate\(targetJd: number, label: string, onFinished\?: \(\) => void, preRollDays: number = 0\)/);
+  assert.match(astro, /animate\(targetJd: number, label: string, onFinished\?: \(\) => void, preRollDays: number = 0,\s*holdPaused: boolean = false\)/);
   assert.match(astro, /const preJd = targetJd - preRollDays/);
   assert.match(astro, /if \(preJd > 0 && \(startJd <= preJd \|\| startJd >= targetJd\)\)/);
   assert.match(astro, /animationStartJd = preJd/);
@@ -44,4 +44,7 @@ test('eclipse star-trail pre-roll lands one day before target and skips multi-ye
   assert.match(astro, /const jd = animationStartJd \+ \(targetJd - animationStartJd\) \* eased/);
   // 一日星轨沿用 <3 天的 eased 路径而非原生高速推进。
   assert.match(astro, /const useNativeRate = distanceDays >= 3\.0/);
+  // Event views can hold time paused after landing instead of restoring the old rate.
+  assert.match(ctl, /holdPaused: boolean = false/);
+  assert.match(ctl, /if \(holdPaused\) \{\s*\r?\n\s*this\.hooks\.setTimeRate\(0\)/);
 });

@@ -181,7 +181,8 @@ import { AstroCalcController, AstroCalcHostHooks } from '../capability/AstroCalc
 import { SatelliteTransitController, SatelliteTransitContext, SatelliteTransitHostHooks } from '../capability/SatelliteTransitController'
 import { OccultationPredictController, OccultationPredictContext, OccultationPredictHostHooks } from '../capability/OccultationPredictController'
 import { OccultationEventService } from '../capability/OccultationEventService'
-import { OccultationEvent, OccultationSimulateRequest, occultationEventFromEclipse, occultationJdFromId } from '../common/derive/occultationEvents'
+import { OccultationEvent, occultationEventFromEclipse, occultationJdFromId } from '../common/derive/occultationEvents'
+import { OccultationViewRequest, occultationViewFromEclipseMap, occultationViewFromLegacyParams } from '../common/derive/occultationView'
 import { ObservingPlannerController } from '../capability/ObservingPlannerController'
 import { ObservationReplayController, ObservationReplayHostHooks } from '../capability/ObservationReplayController'
 import { ObservingShareController, ObservingShareHostHooks } from '../capability/ObservingShareController'
@@ -378,6 +379,7 @@ import {
   HeliocentricOrbit, ConfigurationOption, SkyCultureVisualColors, CelestialPositionOptions,
   CelestialPositionCategory, PhenomenaOptions, PhenomenaStartOption, EphemerisOptions, RtsCalendarOptions, EclipseOptions,
   LayerPresetState, LayerPresetDefinition, LayerPresetSnapshot, LAYER_PRESET_STORE, SATELLITE_SOURCE_TITLE_STORE,
+  SATELLITE_TRANSIT_SETTINGS_STORE,
   MARKING_LAYER_ACTION_IDS, CONTENT_LAYER_ACTION_IDS, AstroCsvExport, CELESTIAL_POSITION_CATEGORIES, HELIOCENTRIC_PLANET_ORBITS,
   HELIOCENTRIC_DISTANCE_GUIDES, PHENOMENA_START_OPTIONS,
   GyroGuideProjection, SkyUiObstacle,
@@ -1409,6 +1411,7 @@ export struct WindowNativeNode {
     this.loadPersistedUiSettings()
     this.startSoftKeyboardWatcher()
     this.loadSatelliteSourceTitles()
+    this.loadSatelliteTransitSettings()
     // 把宿主桥注入 ToolsStore。ToolsStore 消费方均为 @ObjectLink，字段赋值即刷新，
     // 故此处 onChanged 注入等价空实现（该域无 publish* 发布点）。
     const hostPort = this.commandPort()
@@ -2111,6 +2114,10 @@ export struct WindowNativeNode {
               this.astroStore.occultationLocalVisibleOnly = enabled
             }
           }
+        }
+        if (reloadSatellite || (raw.indexOf('localVisible=') >= 0 &&
+          (this.astroStore.astroPage === 'satelliteTransits' || this.astroStore.astroTab === 10))) {
+          this.satelliteTransitCtl().saveSettings()
         }
         if (reloadSatellite && (this.astroStore.astroPage === 'satelliteTransits' || this.astroStore.astroTab === 10)) {
           this.satelliteTransitCtl().load()
@@ -4295,14 +4302,15 @@ export struct WindowNativeNode {
             ? ctx.jd : Date.now() / 86400000 + 2440587.5
           const lat = ctx !== undefined && ctx.latitude !== undefined && Number.isFinite(ctx.latitude) ? ctx.latitude : 39.9
           const lon = ctx !== undefined && ctx.longitude !== undefined && Number.isFinite(ctx.longitude) ? ctx.longitude : 116.4
-          return { jd: jd, latitude: lat, longitude: lon }
+          const alt = ctx !== undefined && ctx.altitude !== undefined && Number.isFinite(ctx.altitude) ? ctx.altitude : 0
+          return { jd: jd, latitude: lat, longitude: lon, altitudeM: alt }
         },
         isEarthObserver: (): boolean => this.astroStore.isEarthObserver(),
-        viewEventAtLocation: (jd: number, label: string, target: string, isSolar: boolean, moveObserver: boolean,
-          lat: number, lon: number, placeLabel: string, preRollDays: number,
-          selectType?: string, selectId?: string): void => {
-          this.viewEclipseAtLocation(jd, label, target, isSolar, moveObserver, lat, lon, placeLabel, preRollDays,
-            selectType ?? '', selectId ?? '')
+        executeOccultationView: (request: OccultationViewRequest): void => {
+          this.executeOccultationView(request)
+        },
+        persistSatelliteTransitSettings: (json: string): void => {
+          this.persistSatelliteTransitSettings(json)
         }
       }
       this.satelliteTransitControllerImpl = new SatelliteTransitController(
@@ -4329,11 +4337,8 @@ export struct WindowNativeNode {
           const alt = ctx !== undefined && ctx.altitude !== undefined && Number.isFinite(ctx.altitude) ? ctx.altitude : 0
           return { jd: jd, latitude: lat, longitude: lon, altitudeM: alt }
         },
-        viewEventAtLocation: (jd: number, label: string, target: string, isSolar: boolean, moveObserver: boolean,
-          lat: number, lon: number, placeLabel: string, preRollDays: number,
-          selectType?: string, selectId?: string): void => {
-          this.viewEclipseAtLocation(jd, label, target, isSolar, moveObserver, lat, lon, placeLabel, preRollDays,
-            selectType ?? '', selectId ?? '')
+        executeOccultationView: (request: OccultationViewRequest): void => {
+          this.executeOccultationView(request)
         }
       }
       this.occultationPredictControllerImpl = new OccultationPredictController(
@@ -4392,8 +4397,8 @@ export struct WindowNativeNode {
         animateTimeToJd: (targetJd: number, label: string, onFinished?: () => void, preRollDays?: number): void => {
           this.timeTransitionCtl().animate(targetJd, label, onFinished, preRollDays ?? 0)
         },
-        viewEclipseAtLocation: (jd: number, label: string, target: string, isSolar: boolean, moveObserver: boolean, lat: number, lon: number, placeLabel: string, preRollDays?: number): void => {
-          this.viewEclipseAtLocation(jd, label, target, isSolar, moveObserver, lat, lon, placeLabel, preRollDays ?? 1.0)
+        executeOccultationView: (request: OccultationViewRequest): void => {
+          this.executeOccultationView(request)
         },
         persistAlmanacCardSnapshot: (): void => { this.persistAlmanacCardSnapshot() },
         loadSatelliteTransits: (): void => { this.satelliteTransitCtl().load() },
@@ -4833,7 +4838,8 @@ export struct WindowNativeNode {
   // 存在独立 Preferences 里，只清 stellarium_ui 会让下次启动继续用夜间首帧主题。
   private async clearUiBehaviorPreferences(): Promise<void> {
     const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext
-    const storeNames: string[] = [NIGHT_MODE_STORE, QUICK_PANEL_STORE, INFO_WINDOW_STORE]
+    const storeNames: string[] = [NIGHT_MODE_STORE, QUICK_PANEL_STORE, INFO_WINDOW_STORE,
+      SATELLITE_TRANSIT_SETTINGS_STORE]
     for (let index = 0; index < storeNames.length; index++) {
       try {
         const store = await preferences.getPreferences(ctx, storeNames[index])
@@ -5649,46 +5655,10 @@ export struct WindowNativeNode {
     }
   }
 
+  // 旧入口兼容：薄适配到统一事件执行器。
   private simulateEclipseAtLocation(lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean): void {
-    this.clearMeteorShowcase()
-    // 首次进入试看时备份用户真实观测点，确保连续点选多个城市试看后仍能一键恢复原位置。
-    if (!this.eclipsePreviewActive) {
-      this.eclipsePreviewSavedLat = Number.isFinite(this.observerLatLive) ? this.observerLatLive : 39.9
-      this.eclipsePreviewSavedLon = Number.isFinite(this.observerLonLive) ? this.observerLonLive : 116.4
-      this.eclipsePreviewSavedAlt = Number.isFinite(this.locationPickerStore.locationPickerAltitude)
-        ? this.locationPickerStore.locationPickerAltitude
-        : 44
-      this.eclipsePreviewSavedName = this.locationPickerStore.locationPickerName || ''
-      this.eclipsePreviewSavedPlanet = this.sessionToolStore.observerPlanet || 'Earth'
-      this.eclipsePreviewSavedSource = this.locationPickerStore.locationSource || 'named'
-      this.eclipsePreviewSavedGpsDetail = this.locationPickerStore.gpsPlaceDetail || ''
-    }
-    this.eclipsePreviewActive = true
-    this.eclipsePreviewLabel = label
-    this.eclipsePreviewResetWasLocation = false
-    this.closePanel(true)
-    const safeLabel = label.replace(/\|/g, ' ').trim() || 'Eclipse Site'
-    this.locationCtl().applyTransientObserverLocation(safeLabel, lat, lon, 0, 'Earth', 'named', '', () => {
-      this.callInteractive('setJD', jd.toString(), () => {
-        this.refreshDockClock()
-        this.syncSimulatedDateLabel(jd)
-        const searchArg = `object|Planet|${target}`
-        this.callInteractive('searchObject', searchArg, (response: StellariumBridgeResponse) => {
-          this.applySelectedObject(response, false, '', true)
-          if (!this.gyroStore.gyroscopeEnabled && response.found !== false) {
-            this.callInteractive('moveToSelected', '', () => {
-              this.callInteractive('setFOV', isSolar ? '4.5' : '2.6', () => {
-                this.refreshState()
-              })
-            })
-          } else {
-            this.refreshState()
-          }
-        })
-      })
-    })
-    const eventAtIso = new Date((jd - 2440587.5) * 86400000).toISOString()
-    this.showLandingBanner(safeLabel, 'eclipse_preview', target, true, '', eventAtIso)
+    const request = occultationViewFromEclipseMap(lat, lon, label, jd, target, isSolar)
+    if (request !== undefined) this.executeOccultationView(request)
   }
 
   private objectSelectionArg(selectType: string, selectId: string, fallbackTarget: string): string {
@@ -5698,65 +5668,18 @@ export struct WindowNativeNode {
     return `object|Planet|${fallbackTarget}`
   }
 
-  // 掩凌详情地图「模拟此地观测」：瞬态切换观测点、跳到事件开始时间，并选中较小天体。
-  private simulateOccultationAtLocation(request: OccultationSimulateRequest): void {
-    const lat = request.latitude
-    const lon = request.longitude
+  // 统一事件查看执行器：所有事件类型（日月食/行星凌日/掩星预报/卫星凌掩/地图模拟）共用。
+  private executeOccultationView(request: OccultationViewRequest): void {
     const jd = request.jd
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(jd) || jd <= 0) return
-    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return
-    this.clearMeteorShowcase()
-    if (!this.eclipsePreviewActive) {
-      this.eclipsePreviewSavedLat = Number.isFinite(this.observerLatLive) ? this.observerLatLive : 39.9
-      this.eclipsePreviewSavedLon = Number.isFinite(this.observerLonLive) ? this.observerLonLive : 116.4
-      this.eclipsePreviewSavedAlt = Number.isFinite(this.locationPickerStore.locationPickerAltitude)
-        ? this.locationPickerStore.locationPickerAltitude
-        : 44
-      this.eclipsePreviewSavedName = this.locationPickerStore.locationPickerName || ''
-      this.eclipsePreviewSavedPlanet = this.sessionToolStore.observerPlanet || 'Earth'
-      this.eclipsePreviewSavedSource = this.locationPickerStore.locationSource || 'named'
-      this.eclipsePreviewSavedGpsDetail = this.locationPickerStore.gpsPlaceDetail || ''
-    }
-    this.eclipsePreviewActive = true
-    this.eclipsePreviewLabel = request.placeLabel
-    this.eclipsePreviewResetWasLocation = false
-    this.closePanel(true)
-    const safeLabel = request.placeLabel.replace(/\|/g, ' ').trim() || 'Observing Site'
-    this.locationCtl().applyTransientObserverLocation(safeLabel, lat, lon, 0, 'Earth', 'named', '', () => {
-      this.callInteractive('setJD', jd.toString(), () => {
-        this.refreshDockClock()
-        this.syncSimulatedDateLabel(jd)
-        const searchArg = this.objectSelectionArg(request.selectType, request.selectId, request.target)
-        this.callInteractive('searchObject', searchArg, (response: StellariumBridgeResponse) => {
-          this.applySelectedObject(response, false, '', true)
-          if (!this.gyroStore.gyroscopeEnabled && response.found !== false) {
-            this.callInteractive('moveToSelected', '', () => {
-              this.callInteractive('setFOV', request.fovDeg.toFixed(1), () => {
-                this.refreshState()
-              })
-            })
-          } else {
-            this.refreshState()
-          }
-        })
-      })
-    })
-    const eventAtIso = new Date((jd - 2440587.5) * 86400000).toISOString()
-    const bannerTitle = request.eventTitle.length > 0
-      ? request.eventTitle + (safeLabel.length > 0 ? ' · ' + safeLabel : '')
-      : safeLabel
-    this.showLandingBanner(bannerTitle, 'eclipse_preview', request.target, true, '', eventAtIso)
-  }
-
-  // 日月食详情「查看」：可选移动到最佳观测点，直接落到食前一天后做短星轨过场，
-  // 到达食甚后选中并居中太阳/月亮；保留与选点试看一致的落地横幅与恢复观测点能力。
-  private viewEclipseAtLocation(jd: number, label: string, target: string, isSolar: boolean,
-    moveObserver: boolean, lat: number, lon: number, placeLabel: string, preRollDays: number = 1.0,
-    selectType: string = '', selectId: string = ''): void {
     if (!Number.isFinite(jd) || jd <= 0) return
+    const shouldMove = request.siteMode !== 'stay'
+    if (shouldMove && (!Number.isFinite(request.latitude) || !Number.isFinite(request.longitude) ||
+      request.latitude < -90 || request.latitude > 90 ||
+      request.longitude < -180 || request.longitude > 180)) return
     this.clearMeteorShowcase()
-    const place = placeLabel.replace(/\|/g, ' ').trim()
-    if (moveObserver) {
+    const rawPlace = request.placeLabel.replace(/\|/g, ' ').trim()
+    const safePlace = rawPlace.length > 0 ? rawPlace : (shouldMove ? 'Observing Site' : '')
+    if (shouldMove) {
       if (!this.eclipsePreviewActive) {
         this.eclipsePreviewSavedLat = Number.isFinite(this.observerLatLive) ? this.observerLatLive : 39.9
         this.eclipsePreviewSavedLon = Number.isFinite(this.observerLonLive) ? this.observerLonLive : 116.4
@@ -5769,43 +5692,69 @@ export struct WindowNativeNode {
         this.eclipsePreviewSavedGpsDetail = this.locationPickerStore.gpsPlaceDetail || ''
       }
       this.eclipsePreviewActive = true
-      this.eclipsePreviewLabel = place
+      this.eclipsePreviewLabel = safePlace
       this.eclipsePreviewResetWasLocation = false
     }
     this.closePanel(true)
     const eventAtIso = new Date((jd - 2440587.5) * 86400000).toISOString()
-    const bannerTitle = moveObserver && place.length > 0 ? (label + ' · ' + place) : label
-    this.showLandingBanner(bannerTitle.length > 0 ? bannerTitle : target, 'eclipse_preview', target, true, '', eventAtIso)
-    const startTravel = (): void => {
-      this.timeTransitionCtl().animate(jd, label, () => {
-        if (target.length === 0) {
-          this.callInteractive('setFOV', isSolar ? '4.5' : '2.6', () => {
-            this.refreshState()
-          })
-          return
+    const bannerTitle = (request.bannerTitle.length > 0 ? request.bannerTitle : request.eventTitle)
+      .replace(/\|/g, ' ').trim()
+    this.showLandingBanner(bannerTitle.length > 0 ? bannerTitle : (safePlace.length > 0 ? safePlace : request.target),
+      'eclipse_preview', request.target, true, '', eventAtIso)
+    const selectAndFrame = (): void => {
+      if (request.satelliteTrajectory) {
+        this.satelliteCtl().setSatelliteFlag('hints', true)
+        if (this.satelliteStore !== undefined && !this.satelliteStore.satOrbitLines) {
+          this.satelliteCtl().setSatelliteFlag('orbitLines', true)
         }
-        this.callInteractive('searchObject', this.objectSelectionArg(selectType, selectId, target), (response: StellariumBridgeResponse) => {
+      }
+      if (request.target.length === 0 &&
+        (request.selectType.length === 0 || request.selectId.length === 0)) {
+        this.callInteractive('setFOV', request.fovDeg.toFixed(1), () => { this.refreshState() })
+        return
+      }
+      this.callInteractive('searchObject', this.objectSelectionArg(request.selectType, request.selectId, request.target),
+        (response: StellariumBridgeResponse) => {
           this.applySelectedObject(response, false, '', true)
           if (!this.gyroStore.gyroscopeEnabled && response.found !== false) {
             this.callInteractive('moveToSelected', '', () => {
-              this.callInteractive('setFOV', isSolar ? '4.5' : '2.6', () => {
-                this.refreshState()
-              })
+              this.callInteractive('setFOV', request.fovDeg.toFixed(1), () => { this.refreshState() })
             })
           } else {
             this.refreshState()
           }
         })
-      }, preRollDays)
     }
-    if (moveObserver) {
-      const safeLabel = place.length > 0 ? place : 'Eclipse Best Point'
-      this.locationCtl().applyTransientObserverLocation(safeLabel, lat, lon, 0, 'Earth', 'named', '', () => {
-        startTravel()
+    const enterView = (): void => {
+      if (request.timeMode === 'animated') {
+        this.timeTransitionCtl().animate(jd, request.eventTitle.length > 0 ? request.eventTitle : request.target,
+          selectAndFrame, request.preRollDays, true)
+        return
+      }
+      this.callInteractive('setJD', jd.toString(), () => {
+        this.timeCtl().setTimeRate(0)
+        this.timeCtl().syncTimeRateState(0)
+        this.refreshDockClock()
+        this.syncSimulatedDateLabel(jd)
+        selectAndFrame()
       })
-    } else {
-      startTravel()
     }
+    if (shouldMove) {
+      const locationLabel = safePlace.length > 0 ? safePlace : 'Observing Site'
+      this.locationCtl().applyTransientObserverLocation(locationLabel, request.latitude, request.longitude,
+        0, 'Earth', 'named', '', enterView)
+    } else {
+      enterView()
+    }
+  }
+
+  // 兼容旧 hook 参数：转换后走统一执行器（当前控制器已改用 OccultationViewRequest）。
+  private viewEclipseAtLocation(jd: number, label: string, target: string, isSolar: boolean,
+    moveObserver: boolean, lat: number, lon: number, placeLabel: string, preRollDays: number = 1.0,
+    selectType: string = '', selectId: string = ''): void {
+    const request = occultationViewFromLegacyParams(jd, label, target, isSolar, moveObserver, lat, lon,
+      placeLabel, preRollDays, selectType, selectId)
+    if (request !== undefined) this.executeOccultationView(request)
   }
 
   private returnToNowFromLanding(): void {
@@ -8380,8 +8329,8 @@ export struct WindowNativeNode {
     const editableExtra = this.quickPanelStore.editable ? (8 + 28) : 0
     // 开启转动手机（陀螺仪）且非编辑态时，下方伸出 38vp 的「AR 实景相机」快捷标签（受 AR_FEATURE_ENABLED 门控）。
     const arTabExtra = (AR_FEATURE_ENABLED && this.gyroStore.gyroscopeVisualEnabled() && !this.quickPanelStore.editable) ? (10 + 38) : 0
-    // 地球观测态且非编辑态时，下方展示 42vp 的「今夜观星指数」轻提示条。
-    const stargazingStripExtra = (this.sessionToolStore.observerPlanet === 'Earth' && !this.quickPanelStore.editable) ? (10 + 42) : 0
+    // 地球观测态且非编辑态时，标题栏下方 / 图标网格上方展示 42vp 的「今夜观星指数」晴空状况栏。
+    const stargazingStripExtra = (this.sessionToolStore.observerPlanet === 'Earth' && !this.quickPanelStore.editable) ? (10 + 42 + 8) : 0
     const grid = slots + arTabExtra + stargazingStripExtra + candidates + editableExtra + this.getUIContext().px2vp(4)
     const header = this.timeStore.panelSubtitle(this.activePanel).length > 0 ? 56 : 44
     const damp = this.quickPanelStore.editable ? 0 : this.quickDampOffset
@@ -8623,6 +8572,39 @@ export struct WindowNativeNode {
 
   private persistSatelliteSourceTitles(json: string): void {
     void this.writeSatelliteSourceTitles(json)
+  }
+
+  // ---- 空间站凌掩界面设置：Preferences 持久化 ----
+
+  private async readSatelliteTransitSettings(): Promise<string> {
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext
+    const store = await preferences.getPreferences(ctx, SATELLITE_TRANSIT_SETTINGS_STORE)
+    return (await store.get('settings', '')) as string
+  }
+
+  private async writeSatelliteTransitSettings(json: string): Promise<void> {
+    try {
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext
+      const store = await preferences.getPreferences(ctx, SATELLITE_TRANSIT_SETTINGS_STORE)
+      await store.put('settings', json)
+      await store.flush()
+    } catch (error) {
+      hilog.warn(0x0000, 'StellariumArkUI', 'save satellite transit settings failed')
+    }
+  }
+
+  private persistSatelliteTransitSettings(json: string): void {
+    void this.writeSatelliteTransitSettings(json)
+  }
+
+  private loadSatelliteTransitSettings(attempt: number = 0): void {
+    this.readSatelliteTransitSettings().then((json: string) => {
+      this.satelliteTransitCtl().restoreSettingsJson(json)
+    }).catch(() => {
+      if (attempt < 12) {
+        setTimeout(() => { this.loadSatelliteTransitSettings(attempt + 1) }, 150)
+      }
+    })
   }
 
   // 启动早期 UIAbility 上下文可能尚未就绪；与图层预设同样做有限重试。
@@ -13554,6 +13536,8 @@ export struct WindowNativeNode {
         locationStore: this.locationStore,
         sessionToolStore: this.sessionToolStore,
         atmosphereStore: this.atmosphereStore,
+        layerStore: this.layerStore,
+        layerViewStore: this.layerViewStore,
         locationText: this.locationText,
         coordinateText: this.coordinateText,
         altitudeText: this.altitudeText,
@@ -13583,6 +13567,7 @@ export struct WindowNativeNode {
           this.locationCtl().selectCityByName(c)
           setTimeout(() => { this.scheduleSpacetimeCultureSuggest('location') }, 550)
         },
+        onGpsAutoFollowChange: (enabled: boolean) => { this.locationCtl().setGpsAutoFollow(enabled) },
         onSaveCurrent: () => { this.locationStore.saveCurrentLocation() },
         onApplyLocation: (name: string, lat: number, lon: number, alt: number, planet: string) => { this.locationCtl().setLocation(name, lat, lon, alt, planet) },
         onDeleteLocation: (key: string) => { this.locationStore.deleteSavedLocation(key) },
@@ -13596,6 +13581,28 @@ export struct WindowNativeNode {
         onSelectPlanet: (name: string) => { this.locationCtl().setObserverPlanet(name) },
         onApplyEnvironment: (pressure: number, temperature: number) => {
           this.astroCalcCtl().applyAtmosphere(pressure, temperature, this.atmosphereStore.atmoExtinction)
+        },
+        onSetSkyDisplay: (setting: string, value: boolean | number) => {
+          if (setting === 'realisticStarVisibility' && value === true) {
+            this.clearStarBrightnessHudTimer()
+            this.starBrightnessHudVisible = false
+            this.starBrightnessValue = 0.5
+          }
+          this.layerCtl().setSkyDisplaySetting(setting, value)
+        },
+        onOpenNightWindow: () => {
+          void this.hostPlatformPort.openNightWindow(
+            this.observerLatLive,
+            this.observerLonLive,
+            this.locationPickerStore.locationPickerName
+          ).then((ok: boolean) => {
+            if (!ok) {
+              this.flashHint('未检测到「今夜星」，可在应用市场安装后查看实时云量与 7 天窗口')
+            }
+          })
+        },
+        onRefreshOnlineScore: () => {
+          void this.stargazingWeatherCtl().refreshForLocation(this.observerLatLive, this.observerLonLive, true)
         },
         onLoadAtmosphere: () => { this.loadAtmosphereParams() },
         onRefreshTonight: () => { this.sessionToolStore.refreshTonight(true) },
@@ -14026,6 +14033,7 @@ export struct WindowNativeNode {
         bortleScale: this.layerViewStore.bortleScale,
         earthMapUri: this.stellariumFilesDir().length > 0 ? ('file://' + this.stellariumFilesDir() + '/stellarium/textures/earth_cmap.png') : '',
         onlineMapAllowed: this.privacyNativeStartupAllowed && this.applicationInForeground && this.cachedPrivacyConsent,
+        localGlobeAllowed: this.applicationInForeground && this.cachedPrivacyConsent,
         activeLiveViewEventId: this.liveViewActiveEventId,
         liveViewStatusText: this.liveViewStatusText,
         remoteFeedStatus: this.remoteCalendarFeedStatus,
@@ -14173,6 +14181,7 @@ export struct WindowNativeNode {
         language: this.i18nLang,
         earthMapUri: this.stellariumFilesDir().length > 0 ? ('file://' + this.stellariumFilesDir() + '/stellarium/textures/earth_cmap.png') : '',
         onlineMapAllowed: this.privacyNativeStartupAllowed && this.applicationInForeground && this.cachedPrivacyConsent,
+        localGlobeAllowed: this.applicationInForeground && this.cachedPrivacyConsent,
         host: {
           almanacHoursLabel: (key: string) => this.astroStore.almanacHoursLabel(key),
           altAzMaxLabel: () => this.astroStore.altAzMaxLabel(),
@@ -14281,6 +14290,11 @@ export struct WindowNativeNode {
           openEclipseDetail: (jd: number) => { this.astroCalcCtl().openEclipseDetail(jd) },
           closeEclipseDetail: () => { this.astroCalcCtl().closeEclipseDetail() },
           viewEclipse: (e: EclipseItem, localOnly: boolean, label: string) => { this.astroCalcCtl().viewEclipse(e, localOnly, label) },
+          openPlanetaryTransitDetail: (jd: number) => { this.astroCalcCtl().openPlanetaryTransitDetail(jd) },
+          closePlanetaryTransitDetail: () => { this.astroCalcCtl().closePlanetaryTransitDetail() },
+          viewPlanetaryTransit: (item: PlanetaryTransitItem, localOnly: boolean, phase?: string) => {
+            this.astroCalcCtl().viewPlanetaryTransit(item, localOnly, phase ?? 'max')
+          },
           queryEclipseAtLocation: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number): Promise<EclipseLocalProbeResult | undefined> => {
             return this.queryEclipseAtLocation(kind, jd, lat, lon)
           },
@@ -14291,8 +14305,8 @@ export struct WindowNativeNode {
           simulateEclipseAtLocation: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean): void => {
             this.simulateEclipseAtLocation(lat, lon, label, jd, target, isSolar)
           },
-          simulateOccultationAtLocation: (request: OccultationSimulateRequest): void => {
-            this.simulateOccultationAtLocation(request)
+          executeOccultationView: (request: OccultationViewRequest): void => {
+            this.executeOccultationView(request)
           },
           loadSatelliteTransits: () => { this.satelliteTransitCtl().load() },
           loadOccultationForecasts: () => { this.occultationPredictCtl().load() },
@@ -14342,8 +14356,9 @@ export struct WindowNativeNode {
             else this.occultationPredictCtl().openOptions()
           },
           closeOccultationOptions: () => { this.occultationPredictCtl().closeOptions() },
+          openExternalUrl: (url: string) => { this.openExternalUrl(url) },
           jumpToSatelliteTransit: (item: SatelliteTransitItem, localOnly: boolean) => { this.satelliteTransitCtl().jumpToItem(item, localOnly) },
-          jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean) => { this.occultationPredictCtl().jumpToItem(item, localOnly) },
+          jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean, phase?: string) => { this.occultationPredictCtl().jumpToItem(item, localOnly, phase ?? 'start') },
           probeOccultationLocalAt: (lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {
             if (this.astroStore.astroTab === 10) return this.satelliteTransitCtl().probeLocalAt(lat, lon)
             return this.occultationPredictCtl().probeLocalAt(lat, lon)

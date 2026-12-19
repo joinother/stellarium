@@ -16,7 +16,8 @@ const api = new Function('astroEclipseIsEarth', 'astroEclipseSubtype', 'astroEcl
     occultationEventsFromEclipses, occultationEventWithGeometry,
     occultationGeometryFromMap, occultationMapLayers,
     occultationEventMatchesTypeFilter, occultationEclipseMatchesFilter,
-    queryOccultationEvents, occultationNativeEclipseQuery, occultationJumpPlan
+    queryOccultationEvents, occultationNativeEclipseQuery, occultationJumpPlan,
+    occultationJumpPlanForEvent, occultationJumpJd, occultationVisibilityHint
   };`)(
   (e) => (e.occulter === undefined || e.occulter.length === 0) &&
     ((e.observerPlanet ?? '').trim().toLowerCase() === '' ||
@@ -89,6 +90,22 @@ test('eclipse and transit results adapt to a unified event model', () => {
   assert.equal(transit.title, 'Venus凌日');
   assert.equal(transit.localVisible, true);
   assert.match(transit.id, /^occl:planetary-transit:sun:venus:/);
+  const zhTransit = api.occultationEventFromPlanetaryTransit({
+    planet: '水星', jd: 2460003.5, firstContactJd: 2460003.3, lastContactJd: 2460003.7,
+    localVisible: false, sunAltitude: -5
+  }, 'zh');
+  assert.equal(zhTransit.occulterId, 'Mercury');
+  assert.equal(zhTransit.ingressJd, 2460003.3);
+  assert.equal(zhTransit.egressJd, 2460003.7);
+  const transitPlan = api.occultationJumpPlanForEvent(zhTransit, false, 'zh');
+  assert.equal(transitPlan.valid, true);
+  assert.equal(transitPlan.selectType, 'Planet');
+  assert.equal(transitPlan.selectId, 'Mercury');
+  assert.equal(transitPlan.selectName, '水星');
+  assert.ok(Math.abs(api.occultationJumpJd(transitPlan, 'start') - 2460003.3) < 1e-9);
+  assert.ok(Math.abs(api.occultationJumpJd(transitPlan, 'end') - 2460003.7) < 1e-9);
+  assert.ok(api.occultationVisibilityHint(zhTransit, 'zh').includes('全球可见'));
+  assert.equal(api.occultationVisibilityHint(transit, 'zh'), '');
 });
 
 test('event geometry and map layer plan are driven by one generic interface', () => {
@@ -184,7 +201,8 @@ test('stage A wiring reuses existing eclipse service, map layers, controller and
   assert.match(serviceSource, /eventsFromEclipses/);
   assert.match(serviceSource, /occultationEventWithGeometry/);
   assert.match(controller, /gotoOccultationEvent\(e: EclipseItem/);
-  assert.match(controller, /const plan = occultationJumpPlan\(e, localOnly, label\)/);
+  assert.match(controller, /occultationViewFromEclipse\(e, localOnly, label\)/);
+  assert.match(controller, /this\.hooks\.executeOccultationView\(request\)/);
   assert.match(controller, /setOccultationLocalVisibleOnly\(enabled: boolean\)/);
   assert.match(store, /occultationLocalVisibleOnly: boolean = false/);
   assert.match(store, /occultationEclipseMatchesFilter\(eclipse, this\.eclipseTypeFilter, this\.occultationLocalVisibleOnly\)/);
@@ -222,10 +240,12 @@ test('eclipse preview location is committed through transient observer helper so
   assert.match(locationController, /applyTransientObserverLocation\(name: string/);
   assert.match(locationController, /this\.commitLocation\(appliedName, appliedLat, appliedLon, appliedAlt,\s*\n\s*appliedPlanet, safeSource, false, false\)/);
   assert.match(locationController, /if \(persist\) this\.saveObserverLocationToStorage\(\)/);
-  assert.match(host, /this\.locationCtl\(\)\.applyTransientObserverLocation\(safeLabel, lat, lon, 0, 'Earth', 'named', '', \(\) => \{/);
+  assert.match(host, /this\.locationCtl\(\)\.applyTransientObserverLocation\(locationLabel, request\.latitude, request\.longitude/);
   assert.match(host, /this\.locationCtl\(\)\.applyTransientObserverLocation\(safeName, this\.eclipsePreviewSavedLat/);
   assert.match(host, /eclipsePreviewSavedSource/);
   assert.match(host, /eclipsePreviewSavedGpsDetail/);
-  assert.doesNotMatch(host.slice(host.indexOf('private viewEclipseAtLocation('), host.indexOf('private returnToNowFromLanding(')),
+  const execStart = host.indexOf('private executeOccultationView(');
+  assert.ok(execStart >= 0);
+  assert.doesNotMatch(host.slice(execStart, host.indexOf('private returnToNowFromLanding(')),
     /callInteractive\('setObserverPlanet'/);
 });

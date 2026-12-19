@@ -390,7 +390,7 @@ L2' = L2 - ζ tan f2
 | --- | --- | --- |
 | 月掩星（本机 V1） | 时间范围（7/30/90 天默认 30）；极限星等 6–11（默认建议 9.0/10.0，待确认）；最低目标高度 0/10/20/30/45°（默认 10°）；太阳高度上限 ≤−12°/−6°/0°/不限（默认 −6°）；仅本地可见/包含近旁 | 平均月缘标注；掠掩候选单独提示；月相反馈 |
 | 小行星掩星（本机 V1） | 时间范围；极限星等 8–12°；站点距带中心 100/300/500 km（默认 300）；最短持续时间 ≥0/1/2/5 s；最小直径 ≥10/20/50/100 km；最小星等下降 ≥0.2/0.5/1.0 mag；编号/名称过滤；最低目标高度；太阳高度上限；仅本地可见/包含带外 | 无 σ 不显示概率/Rank；数据包历元/年龄/覆盖窗提示 |
-| 空间站凌掩（已落地） | 卫星/目标多选、自定义 TLE、可见半径挡位（默认 50 km）、天数 1/3/7/15、最低目标高度 0–60°、本地可见开关、最小角直径（CLI/可选） | 近旁事件（`durationSec:0`）保留并显示；TLE 年龄/置信度 |
+| 空间站凌掩（已落地） | 卫星/目标多选、自定义 TLE、可见半径挡位（默认 50 km）、天数 1/3/7/15、最低目标高度 0–60°、本地可见开关、最小角直径（CLI/可选）；已应用设置持久化到 Preferences（`stellarium_satellite_transit_settings`），重启恢复并自动重扫 | 近旁事件（`durationSec:0`）保留并显示；TLE 年龄/置信度 |
 | 日月食/行星凌日（已落地） | 现有日期/类型/食分/本地可见筛选、非地球模式 | 不回归 |
 
 - **本地可见性因素**：目标高度、太阳高度、月光/月相、卫星地影/受照、持续时间/食分/星等下降/带宽/距中心线/带内/不确定区、数据年龄/置信度、地形/折射（低空提示）。
@@ -1127,7 +1127,7 @@ skyinstrument://occultation/reminder/<eventId>?lead=10
 4. 计算目标（太阳/月亮/恒星/行星）站心方位/高度；目标在地平线下返回 `belowHorizon:true`，不移动视角并提示改站点/时间。
 5. `moveToAltAzi` 指向目标；设置 FOV（日/月食 1–3° 或沿用 4.5°/2.6°，卫星 1–2°，小行星/月掩 0.5–2°）；选中目标；开启跟踪；卫星凌日临时显示卫星标记。
 6. 返回 `{ok, eventId, jd, site, azimuth, altitude, fov, selected}`；UI 显示“事件预览”横幅，退出恢复原时间/地点/速率/图层（用户确认后）。
-7. 不用多个独立命令由 ArkTS 拼接（避免时间已跳/地点未跳/视角指向旧地点的中间态）；新事件可复用现有 `viewEclipseAtLocation` 宿主流程，但 CLI/UI 必须共享同一语义实现。
+7. 不用多个独立命令由 ArkTS 拼接（避免时间已跳/地点未跳/视角指向旧地点的中间态）；新事件复用统一 `executeOccultationView` 宿主流程（兼容旧名 `viewEclipseAtLocation`），CLI/UI 必须共享同一语义实现。
 
 ### 13.3 星图预览模式
 
@@ -1687,3 +1687,20 @@ skyinstrument://occultation/reminder/<eventId>?lead=10
 - [ ] 太阳安全提示/望远镜禁指（如接入）；通知/卡片/日程/详情均覆盖太阳事件。
 - [ ] `node scripts/check-ohos-ui-contract.mjs`、`scripts/check-ohos-command-catalog.mjs`、`scripts/check-ohos-i18n.mjs`、相关 `scripts/test-ohos-*` 与构建/真机语义走查通过。
 - [ ] 中国地图/地名/边界与民族/文化表述合规评审。
+
+## 附录 D：2026-12-19 行星凌日分片、统一跳转与月掩星/IOTA 对齐
+
+- **行星凌日分片：** `src/StelMainView.cpp` 的 `getPlanetaryTransits`（Earth 与非 Earth 分支）改为可恢复 `OhosPlanetaryTransitJob`，按候选/合相处理并以 slice timer 返回 `pending/progress/total`；ArkTS `AstroCalcController.loadPlanetaryTransits()` 改用 `requestLongRunning` 并显示进度，切换范围/离开面板时取消原生任务。
+- **统一事件接口：** 行星凌日经 `occultationEventFromPlanetaryTransit()` 补齐 `firstContactJd/middleJd/lastContactJd`、`ingressJd/egressJd` 与行星搜索 id，详情页复用事件跳转计划 `occultationJumpPlanForEvent`；点击列表进入详情，不再走 `jumpToJdSmooth` 旧路径。
+- **事件跳转暂停时间：** `TimeTransitionController.animate()` 新增完成时 `holdPaused` 模式；空间站凌日、月掩星/预报、行星凌日查看与模拟观测在到达事件时刻后显式 `setTimeRate(0)`，不再恢复旧速率导致越过事件。月掩星默认查看跳到 `startJd`（掩始优先），详情提供“查看开始/查看结束”。
+- **统一事件查看架构：** 新增 `common/derive/occultationView.ets` 的 `OccultationViewRequest` 及 builders（日月食/行星凌日/掩星预报/卫星/地图点选/食相模拟）；三个控制器和地图模拟统一走 `executeOccultationView` hook，宿主单一 `executeOccultationView(request)` 统一处理 static/animated 时间、stay/event-best/map-point 地点、对象选择/视场、卫星轨迹与落地横幅；旧 `viewEclipseAtLocation`/`simulateEclipseAtLocation` 为薄兼容适配。
+- **空间站凌掩统一查看入口：** 详情“当前地点/前往走廊点”与地图“模拟此地观测”经 `occultationViewFromSatellite()`/`occultationViewFromMapSelection()` 生成同一请求形状，进入静态事件时刻并暂停、按需瞬态切换观测点、开启卫星提示与轨道线（`orbitLines`）、选中卫星居中并设置视场，使静态时间下可见卫星轨迹。
+- **月掩星海拔与 IOTA 对齐：** `computeOccultationForecastLocal`、probe、CLI 与卫星本地重算统一传 `altitudeM/altKm`；站心几何保持 WGS84 椭球+站高；本机局部重算恒星方向补上周年光行差（与主预报路径一致），月缘仍为平均月缘并在近掠事件提示需月缘地形确认。
+- **可见性提示与图示：** 新增 `occultationVisibilityHint()`，对全球可见但当前地点不可见的月掩/凌日事件在列表状态与详情提示；本机月掩星事件输出 `skyTrackPositionAngleDeg/skyOffsetPositionAngleDeg/minimumSeparationDeg/observerAltitudeM`，`occultationDiagramModel()` 按真实最小角距/月视直径/轨迹角绘制月掩轨迹（遮挡虚线 + D/R 目标点），不再固定 90°/0.42 或套用卫星箭头。
+- **IOTA 指引与外链：** 掩星详情提供离线 IOTA 观测指引及“IOTA 官网/月掩星手册”按钮，用户点击后经既有 `openExternalUrl` 交给系统浏览器；`occultations.org` 加入 `UrlSafetyGuard` 可信域名，并登记 `network-sources.json`、`network-localization.json` 与 `NETWORK-INVENTORY.md`。
+
+## 附录 E：2026-12-19 天文计算系统时间起点与空间站凌掩设置持久化
+
+- **系统时间起点：** 新增 `currentSystemJD()`（`common/derive/astro.ets`）；`AstroCalcController` 的 RTS 日期表/星历/曲线/可观测/食相/行星凌日/天象/月相/行星距离，以及物体位置、行星实时数据、年历、今夜/WUT、日心/目录位置、天文上下文全部将 `jd` 设为设备当前系统时间，不再读取星图仿真时间 `getState`。原生 `getAlmanac/getObjectPositions/getRTS/getPlanetCalc/getTonightEvents/getWutTargets/getHeliocentricEclipticPositions/getCelestialPositions/getAstroCalcContext` 支持可选 `jd` 并在 `OhosCalculationJDScope` 内临时切换、结束恢复星图 JD 与视角；未传 `jd` 的既有调用（时间栏等）保持原语义。
+- **空间站凌掩设置持久化：** `SatelliteTransitController` 输出/恢复设置快照（`selectedSats/targets/customIds/radiusKm/days/minAltitudeDeg/localVisibleOnly`）并经 `persistSatelliteTransitSettings` hook 写入 Preferences；宿主启动异步恢复，若面板已按默认设置加载则自动重扫；筛选弹窗确认与本地可见开关均保存；修正卫星页筛选弹窗草稿读取 `satelliteStore.localVisibleOnly` 而非共享预报 store。
+- **统一入口回归：** 详情跳转（`occultationViewFromSatellite`）与地图“模拟此地观测”（`occultationViewFromMapSelection`）继续统一经宿主 `executeOccultationView` 进入静态事件时刻 + 暂停 + 卫星轨迹（`hints`、`orbitLines`）。

@@ -3,7 +3,7 @@
 // 通过窄接口 AstroOccultationCalcHost 与宿主隔离，不依赖旧食凌现象页。
 
 import { OccultationForecastItem, OccultationGenericProbe } from '../../../pages/StellariumTypes'
-import { OccultationSimulateRequest } from '../../../common/derive/occultationEvents'
+import { OccultationViewRequest } from '../../../common/derive/occultationView'
 import { SatelliteTransitStore } from '../../../state/SatelliteTransitStore'
 import { OccultationPredictStore } from '../../../state/OccultationPredictStore'
 import { OccultationEventsPanel } from '../OccultationEventsPanel'
@@ -14,13 +14,13 @@ export interface AstroOccultationCalcHost {
   pickOccultationForecast: () => void
   removeImportedForecastData: () => void
   openExternalMap: (name: string, latitude: number, longitude: number) => void
-  simulateOccultationAtLocation: (request: OccultationSimulateRequest) => void
+  executeOccultationView: (request: OccultationViewRequest) => void
   computeForecastLocal: () => void
   selectOccultationEvent: (id: string) => void
   cycleOccultationEvent: (direction: number) => void
   setOccultationMapFilter: (filter: string) => void
   toggleOccultationMapLayer: (layer: string) => void
-  jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean) => void
+  jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean, phase?: string) => void
   probeOccultationLocalAt: (lat: number, lon: number) => Promise<OccultationGenericProbe | undefined>
   describePlace: (lat: number, lon: number) => string
   setOccultationForecastKindFilter: (filter: string) => void
@@ -34,6 +34,7 @@ export interface AstroOccultationCalcHost {
   closeOccultationDetail: () => void
   openOccultationOptions: () => void
   closeOccultationOptions: () => void
+  openExternalUrl: (url: string) => void
 }
 
 function noopAstroOccultationCalcHost(): AstroOccultationCalcHost {
@@ -43,7 +44,7 @@ function noopAstroOccultationCalcHost(): AstroOccultationCalcHost {
     pickOccultationForecast: () => {},
     removeImportedForecastData: () => {},
     openExternalMap: () => {},
-    simulateOccultationAtLocation: () => {},
+    executeOccultationView: () => {},
     computeForecastLocal: () => {},
     selectOccultationEvent: () => {},
     cycleOccultationEvent: () => {},
@@ -60,7 +61,8 @@ function noopAstroOccultationCalcHost(): AstroOccultationCalcHost {
     openOccultationDetail: () => {},
     closeOccultationDetail: () => {},
     openOccultationOptions: () => {},
-    closeOccultationOptions: () => {}
+    closeOccultationOptions: () => {},
+    openExternalUrl: () => {}
   }
 }
 
@@ -73,6 +75,7 @@ export struct AstroOccultationCalc {
   @Prop observerLon: number = 116.4
   @Prop earthMapUri: string = ''
   @Prop onlineMapAllowed: boolean = false
+  @Prop localGlobeAllowed: boolean = false
   host: AstroOccultationCalcHost = noopAstroOccultationCalcHost()
 
   build() {
@@ -85,6 +88,7 @@ export struct AstroOccultationCalc {
       observerLon: this.observerLon,
       earthMapUri: this.earthMapUri,
       onlineMapAllowed: this.onlineMapAllowed,
+      localGlobeAllowed: this.localGlobeAllowed,
       detailOpen: this.occultationStore.extraDetailOpen,
       optionsOpen: this.occultationStore.optionsOpen,
       host: {
@@ -94,7 +98,7 @@ export struct AstroOccultationCalc {
         pickOccultationForecast: () => { this.host.pickOccultationForecast() },
         removeImportedForecastData: () => { this.host.removeImportedForecastData() },
         openExternalMap: (name: string, lat: number, lon: number) => { this.host.openExternalMap(name, lat, lon) },
-        simulateOccultationAtLocation: (request: OccultationSimulateRequest) => { this.host.simulateOccultationAtLocation(request) },
+        executeOccultationView: (request: OccultationViewRequest) => { this.host.executeOccultationView(request) },
         computeSatelliteLocal: () => {},
         computeForecastLocal: () => { this.host.computeForecastLocal() },
         selectOccultationEvent: (id: string) => { this.host.selectOccultationEvent(id) },
@@ -102,7 +106,7 @@ export struct AstroOccultationCalc {
         setOccultationMapFilter: (filter: string) => { this.host.setOccultationMapFilter(filter) },
         toggleOccultationMapLayer: (layer: string) => { this.host.toggleOccultationMapLayer(layer) },
         jumpToSatelliteTransit: () => {},
-        jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean) => { this.host.jumpToForecastEvent(item, localOnly) },
+        jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean, phase?: string) => { this.host.jumpToForecastEvent(item, localOnly, phase) },
         probeOccultationLocalAt: (lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {
           return this.host.probeOccultationLocalAt(lat, lon)
         },
@@ -121,7 +125,8 @@ export struct AstroOccultationCalc {
         openOccultationDetail: (eventId: string) => { this.host.openOccultationDetail(eventId) },
         closeOccultationDetail: () => { this.host.closeOccultationDetail() },
         openOccultationOptions: () => { this.host.openOccultationOptions() },
-        closeOccultationOptions: () => { this.host.closeOccultationOptions() }
+        closeOccultationOptions: () => { this.host.closeOccultationOptions() },
+        openExternalUrl: (url: string) => { this.host.openExternalUrl(url) }
       }
     })
   }

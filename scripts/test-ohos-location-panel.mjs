@@ -39,6 +39,8 @@ const reverseName = readFileSync(
   new URL('../harmonyos/ets-source/common/location/ReverseGeocodeName.ets', import.meta.url), 'utf8');
 const models = readFileSync(
   new URL('../harmonyos/ets-source/common/types/MainWindowModels.ets', import.meta.url), 'utf8');
+const i18n = readFileSync(
+  new URL('../harmonyos/ets-source/capability/I18n.ets', import.meta.url), 'utf8');
 
 test('GPS asks for a precise single fix so altitude is available', () => {
   assert.match(locationImpl, /locatingPriority: geoLocationManager\.LocatingPriority\.PRIORITY_ACCURACY/);
@@ -127,6 +129,28 @@ test('picker uses search/map/region tabs and removes duplicate coordinates', () 
   assert.match(shellHeader, /this\.headerActionAccent \? this\.c\.accent : \(this\.hoveredAction \? this\.c\.overlayButton : this\.c\.input\)/);
   assert.match(shellHeader, /this\.headerActionAccent \? this\.c\.onAccent : this\.c\.text/);
   assert.match(shellHeader, /id\('panel-header-action'\)[\s\S]{0,3000}id\('panel-close'\)/);
+});
+
+test('GPS auto-follow is opt-in, single locate is one-shot, and the locate button stays accented', () => {
+  assert.match(pickerStore, /gpsAutoFollowEnabled: boolean = false/);
+  assert.match(picker, /loc_move_follow_title/);
+  assert.match(picker, /id\('location-gps-follow-toggle'\)/);
+  assert.match(picker, /onGpsAutoFollowChange/);
+  assert.doesNotMatch(picker, /loc_auto_follow_active/);
+  assert.match(place, /onGpsAutoFollowChange: \(enabled: boolean\) => void/);
+  assert.match(host, /onGpsAutoFollowChange: \(enabled: boolean\) => \{ this\.locationCtl\(\)\.setGpsAutoFollow\(enabled\) \}/);
+  assert.match(controller, /isGpsAutoTrackEligible\(\): boolean \{[\s\S]{0,300}gpsAutoFollowEnabled/);
+  assert.match(controller, /setGpsAutoFollow\(enabled: boolean\): void/);
+  assert.match(controller, /if \(this\.pickerStore\.gpsAutoFollowEnabled && this\.gpsAltitudeUnavailable/);
+  assert.match(controller, /else \{\s*this\.pickerStore\.gpsAutoFollowEnabled = false\s*this\.restoreAutoRefreshPending = false\s*this\.stopForegroundLocationWatch\(\)/);
+  // Auto-locate is explicitly a single GPS fix; it stays accent-colored after completion.
+  assert.match(i18n, /'i0052': \{ 'en': 'Locate once', 'zh_CN': '单次定位'/);
+  assert.match(host, /headerActionAccent: this\.activePanel === 'place'/);
+  assert.match(shellHeader, /this\.headerActionAccent \? this\.c\.accent : \(this\.hoveredAction \? this\.c\.overlayButton : this\.c\.input\)/);
+  assert.doesNotMatch(fullScreen, /opacity\(this\.gpsBusy \? 0\.6 : 1\)/);
+  assert.match(fullScreen, /MapToolIconButton\(/)
+  assert.match(readFileSync(new URL('../harmonyos/ets-source/common/ui/MapChrome.ets', import.meta.url), 'utf8'),
+    /LoadingProgress\(\)\.width\(18\)\.height\(18\)\.color\(this\.c\.accent\)/);
 });
 
 test('non-Earth altitude is read-only and Earth altitude is clamped', () => {

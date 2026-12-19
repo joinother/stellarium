@@ -22,11 +22,11 @@ import { calendarText } from '../../state/AstronomyCalendarText'
 import {
   OccultationEvent,
   OccultationEventSource,
-  OccultationSimulateRequest,
   occultationEventFromForecast,
   occultationEventFromSatelliteTransit,
-  occultationJumpPlanForEvent
+  occultationVisibilityHint
 } from '../../common/derive/occultationEvents'
+import { OccultationViewRequest, occultationViewFromMapSelection } from '../../common/derive/occultationView'
 import {
   OccultationMapLayerFlags,
   OccultationMapOverlay,
@@ -90,7 +90,7 @@ export interface OccultationEventsHost {
   pickOccultationForecast: () => void
   removeImportedForecastData: () => void
   openExternalMap: (name: string, latitude: number, longitude: number) => void
-  simulateOccultationAtLocation: (request: OccultationSimulateRequest) => void
+  executeOccultationView: (request: OccultationViewRequest) => void
   computeSatelliteLocal: () => void
   computeForecastLocal: () => void
   selectOccultationEvent: (id: string) => void
@@ -98,7 +98,7 @@ export interface OccultationEventsHost {
   setOccultationMapFilter: (filter: string) => void
   toggleOccultationMapLayer: (layer: string) => void
   jumpToSatelliteTransit: (item: SatelliteTransitItem, localOnly: boolean) => void
-  jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean) => void
+  jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean, phase?: string) => void
   probeOccultationLocalAt: (lat: number, lon: number) => Promise<OccultationGenericProbe | undefined>
   describePlace: (lat: number, lon: number) => string
   applySatelliteSearchOptions: (satellites: Array<string>, targets: Array<string>, customIds: string,
@@ -114,6 +114,7 @@ export interface OccultationEventsHost {
   closeOccultationDetail: () => void
   openOccultationOptions: () => void
   closeOccultationOptions: () => void
+  openExternalUrl: (url: string) => void
 }
 
 function noopOccultationEventsHost(): OccultationEventsHost {
@@ -124,7 +125,7 @@ function noopOccultationEventsHost(): OccultationEventsHost {
     pickOccultationForecast: () => {},
     removeImportedForecastData: () => {},
     openExternalMap: () => {},
-    simulateOccultationAtLocation: () => {},
+    executeOccultationView: () => {},
     computeSatelliteLocal: () => {},
     computeForecastLocal: () => {},
     selectOccultationEvent: () => {},
@@ -144,7 +145,8 @@ function noopOccultationEventsHost(): OccultationEventsHost {
     openOccultationDetail: () => {},
     closeOccultationDetail: () => {},
     openOccultationOptions: () => {},
-    closeOccultationOptions: () => {}
+    closeOccultationOptions: () => {},
+    openExternalUrl: () => {}
   }
 }
 
@@ -158,6 +160,7 @@ export struct OccultationEventsPanel {
   @Prop observerLon: number = 116.4
   @Prop earthMapUri: string = ''
   @Prop onlineMapAllowed: boolean = false
+  @Prop localGlobeAllowed: boolean = false
   @Prop @Watch('onDetailOpenChanged') detailOpen: boolean = false
   @Prop @Watch('onOptionsOpenChanged') optionsOpen: boolean = false
   @StorageProp('stellariumReadableUi') readableUi: boolean = false
@@ -229,7 +232,8 @@ export struct OccultationEventsPanel {
     this.draftRadiusKm = this.satelliteStore.radiusKm
     this.draftDays = this.satelliteStore.days
     this.draftMinAltDeg = this.satelliteStore.minAltitudeDeg
-    this.draftLocalVisibleOnly = this.occultationStore.localVisibleOnly
+    this.draftLocalVisibleOnly = this.isSatelliteMode()
+      ? this.satelliteStore.localVisibleOnly : this.occultationStore.localVisibleOnly
     this.draftKindFilter = this.occultationStore.kindFilter.length > 0
       ? this.occultationStore.kindFilter : 'all'
     this.draftPredictDays = this.occultationStore.predictDays
@@ -466,6 +470,12 @@ export struct OccultationEventsPanel {
   }
 
   private forecastSkyTrackPa(item: OccultationForecastItem): number {
+    if (item.skyTrackPositionAngleDeg !== undefined && Number.isFinite(item.skyTrackPositionAngleDeg) &&
+      item.skyTrackPositionAngleDeg >= 0) {
+      let pa = item.skyTrackPositionAngleDeg % 360.0
+      if (pa < 0) pa += 360.0
+      return pa
+    }
     if (item.kind === 'lunar-occultation' || item.kind === 'lunar-planet-occultation') return 90.0
     if (item.kind === 'planet-satellite-occultation') {
       return item.contactPaDeg !== undefined && Number.isFinite(item.contactPaDeg) ? item.contactPaDeg : 90.0
@@ -552,7 +562,8 @@ export struct OccultationEventsPanel {
   }
 
   private forecastDiagramTargetKind(item: OccultationForecastItem): string {
-    if (this.isLunarKind(item.kind)) return 'moon'
+    if (item.kind === 'lunar-occultation') return 'star'
+    if (item.kind === 'lunar-planet-occultation') return (item.target ?? '').trim().toLowerCase()
     if (item.kind === 'planet-satellite-occultation') return (item.occulter ?? '').trim().toLowerCase()
     return 'star'
   }
@@ -568,9 +579,20 @@ export struct OccultationEventsPanel {
     return 0
   }
 
+  private forecastDiagramOcculterDiameter(item: OccultationForecastItem): number {
+    if (item.kind === 'lunar-occultation' || item.kind === 'lunar-planet-occultation') {
+      return item.occulterAngularDiameterArcsec ?? 0
+    }
+    return 0
+  }
+
   private forecastDiagramSeparationDeg(item: OccultationForecastItem): number {
-    if (item.kind === 'planet-satellite-occultation' && item.separationArcsec !== undefined &&
-      Number.isFinite(item.separationArcsec)) {
+    if (item.minimumSeparationDeg !== undefined && Number.isFinite(item.minimumSeparationDeg)) {
+      return item.minimumSeparationDeg
+    }
+    if ((item.kind === 'planet-satellite-occultation' || item.kind === 'lunar-occultation' ||
+      item.kind === 'lunar-planet-occultation' || item.kind === 'asteroid-occultation') &&
+      item.separationArcsec !== undefined && Number.isFinite(item.separationArcsec)) {
       return item.separationArcsec / 3600.0
     }
     return -1
@@ -761,14 +783,17 @@ export struct OccultationEventsPanel {
       return item.localVisible === true ? this.t('本地可见', 'Local visible') : this.t('本地不可见', 'Below horizon')
     }
     if (item.kind === 'lunar-planet-occultation') {
+      if (item.localVisible === false) return this.t('全球可见', 'Globally visible')
       return item.nearGraze === true ? this.t('近掠候选', 'Near-graze') : this.t('月掩行星', 'Planet')
     }
+    if (item.localVisible === false) return this.t('全球可见', 'Globally visible')
     return item.nearGraze === true ? this.t('近掠候选', 'Near-graze') : this.t('本地可见', 'Local visible')
   }
 
   private forecastLocalStatusColor(item: OccultationForecastItem): string {
     if (item.kind === 'asteroid-occultation') return item.inBand === true ? '#A9E9BC' : '#FFD59A'
     if (item.kind === 'planet-satellite-occultation') return item.localVisible === true ? '#A9E9BC' : '#FFD59A'
+    if (item.localVisible === false) return '#9ADBFF'
     return item.nearGraze === true ? '#FFD59A' : '#A9E9BC'
   }
 
@@ -779,7 +804,47 @@ export struct OccultationEventsPanel {
     if (item.kind === 'planet-satellite-occultation') {
       return item.localVisible === true ? 'rgba(123,214,148,0.18)' : 'rgba(255,193,103,0.18)'
     }
+    if (item.localVisible === false) return 'rgba(120,180,255,0.18)'
     return item.nearGraze === true ? 'rgba(255,193,103,0.18)' : 'rgba(123,214,148,0.18)'
+  }
+
+  private forecastVisibilityHint(item: OccultationForecastItem): string {
+    const event = occultationEventFromForecast(item, this.language, this.forecastSource())
+    return occultationVisibilityHint(event, this.language)
+  }
+
+  private openIotaGuide(handbook: boolean): void {
+    this.host.openExternalUrl(handbook
+      ? 'https://occultations.org/publications/rasc/2026/lunar26.pdf'
+      : 'https://occultations.org/')
+  }
+
+  @Builder
+  iotaGuideCard() {
+    Column({ space: 6 }) {
+      Text(this.t('IOTA 观测指引', 'IOTA Observation Guide'))
+        .fontSize(this.fs(12.5)).fontWeight(FontWeight.Medium).fontColor(this.c.text).width('100%')
+      Text(this.t('• 使用带 GPS 时间同步的视频/CCD 记录掩始 D 与掩终 R，并尽量精确到 0.1 秒。\n• 按预报站点与站点海拔观测；接触时刻按 WGS84 站心几何和平均月缘计算，近掠事件需月缘地形确认。\n• 观测后将带时间标记的记录与站点信息报送给 IOTA，参与掩星数据库与后续预报改进。',
+        '• Record disappearance (D) and reappearance (R) with GPS-time-synchronised video/CCD, preferably to 0.1 s.\n• Observe from the forecast site and altitude; contacts use WGS84 topocentric geometry and the mean limb (near-grazing events need limb profile confirmation).\n• Report timed records and site information to IOTA to improve the occultation database.'))
+        .fontSize(this.fs(11)).lineHeight(this.fs(11) * 1.55).fontColor(this.c.sub).width('100%')
+      Row({ space: 6 }) {
+        Button(this.t('IOTA 官网', 'IOTA website'), { type: ButtonType.Capsule })
+          .id('occultation-iota-site')
+          .layoutWeight(1).height(this.ch(34)).fontSize(this.fs(11))
+          .backgroundColor(this.c.softStrong).fontColor(this.c.text)
+          .clickEffect({ level: ClickEffectLevel.LIGHT })
+          .onClick(() => { this.openIotaGuide(false) })
+        Button(this.t('月掩星手册', 'Lunar handbook'), { type: ButtonType.Capsule })
+          .id('occultation-iota-handbook')
+          .layoutWeight(1).height(this.ch(34)).fontSize(this.fs(11))
+          .backgroundColor(this.c.softStrong).fontColor(this.c.text)
+          .clickEffect({ level: ClickEffectLevel.LIGHT })
+          .onClick(() => { this.openIotaGuide(true) })
+      }.width('100%').alignItems(VerticalAlign.Center)
+    }
+      .id('occultation-iota-guide')
+      .width('100%').padding(12).backgroundColor(this.c.soft)
+      .borderRadius(UI_RADIUS_CONTROL).alignItems(HorizontalAlign.Start)
   }
 
   private satelliteDetailTextLines(item: SatelliteTransitItem): Array<string> {
@@ -921,23 +986,9 @@ export struct OccultationEventsPanel {
   private simulateAtLocation(lat: number, lon: number, label: string): void {
     const event = this.selectedMapEvent()
     if (event === undefined) return
-    const plan = occultationJumpPlanForEvent(event, true, this.language)
-    if (!plan.valid) return
-    const startJd = plan.startJd > 0 ? plan.startJd : plan.jd
-    if (!Number.isFinite(startJd) || startJd <= 0) return
-    const request: OccultationSimulateRequest = {
-      latitude: lat,
-      longitude: lon,
-      placeLabel: label,
-      eventTitle: event.title,
-      jd: startJd,
-      target: plan.selectName.length > 0 ? plan.selectName : plan.target,
-      selectType: plan.selectType,
-      selectId: plan.selectId,
-      fovDeg: plan.fovDeg,
-      isSolar: plan.isSolar
-    }
-    this.host.simulateOccultationAtLocation(request)
+    const request = occultationViewFromMapSelection(event, lat, lon, label, this.language)
+    if (request === undefined) return
+    this.host.executeOccultationView(request)
   }
 
   private satelliteNeedsSolarWarning(item: SatelliteTransitItem): boolean {
@@ -1089,10 +1140,11 @@ export struct OccultationEventsPanel {
         separationDeg: this.forecastDiagramSeparationDeg(item),
         targetDiameterArcsec: this.forecastDiagramTargetDiameter(item),
         satelliteDiameterArcsec: this.forecastDiagramSatelliteDiameter(item),
-        localVisible: true,
+        occulterDiameterArcsec: this.forecastDiagramOcculterDiameter(item),
+        localVisible: item.localVisible !== false,
         eventJd: item.jd ?? 0,
         skyTrackPaDeg: this.forecastSkyTrackPa(item),
-        skyOffsetPaDeg: -1,
+        skyOffsetPaDeg: item.skyOffsetPositionAngleDeg ?? -1,
         seed: this.diagramSeed(item.id ?? ''),
         diagramHeight: 132,
         diagramRadius: 0,
@@ -1561,10 +1613,11 @@ export struct OccultationEventsPanel {
         separationDeg: this.forecastDiagramSeparationDeg(item),
         targetDiameterArcsec: this.forecastDiagramTargetDiameter(item),
         satelliteDiameterArcsec: this.forecastDiagramSatelliteDiameter(item),
-        localVisible: true,
+        occulterDiameterArcsec: this.forecastDiagramOcculterDiameter(item),
+        localVisible: item.localVisible !== false,
         eventJd: item.jd ?? 0,
         skyTrackPaDeg: this.forecastSkyTrackPa(item),
-        skyOffsetPaDeg: -1,
+        skyOffsetPaDeg: item.skyOffsetPositionAngleDeg ?? -1,
         seed: this.diagramSeed(item.id ?? ''),
         diagramHeight: 136,
         diagramRadius: UI_RADIUS_CARD,
@@ -1631,22 +1684,29 @@ export struct OccultationEventsPanel {
       }
 
       Row({ space: 6 }) {
+        Button(this.t('查看开始', 'View start'), { type: ButtonType.Capsule })
+          .id('occultation-forecast-jump')
+          .layoutWeight(1).height(this.ch(40)).padding({ left: 4, right: 4 }).fontSize(this.fs(11.5))
+          .backgroundColor(this.c.accent).fontColor(this.c.onAccent)
+          .clickEffect({ level: ClickEffectLevel.LIGHT })
+          .onClick(() => { this.host.jumpToForecastEvent(item, false, 'start') })
+        Button(this.t('查看结束', 'View end'), { type: ButtonType.Capsule })
+          .id('occultation-forecast-jump-end')
+          .layoutWeight(1).height(this.ch(40)).padding({ left: 4, right: 4 }).fontSize(this.fs(11.5))
+          .backgroundColor(this.c.softStrong).fontColor(this.c.text)
+          .clickEffect({ level: ClickEffectLevel.LIGHT })
+          .onClick(() => { this.host.jumpToForecastEvent(item, false, 'end') })
+      }.width('100%').alignItems(VerticalAlign.Center)
+
+      Row({ space: 6 }) {
         if (this.forecastHasBestPoint(item)) {
           Button(this.t('本地查看', 'Local view'), { type: ButtonType.Capsule })
             .id('occultation-forecast-local-view')
             .layoutWeight(1).height(this.ch(40)).padding({ left: 4, right: 4 }).fontSize(this.fs(11.5))
             .backgroundColor(this.c.softStrong).fontColor(this.c.text)
             .clickEffect({ level: ClickEffectLevel.LIGHT })
-            .onClick(() => { this.host.jumpToForecastEvent(item, true) })
+            .onClick(() => { this.host.jumpToForecastEvent(item, true, 'start') })
         }
-        Button(this.forecastHasBestPoint(item)
-          ? this.t('前往预报点', 'Go to forecast site') : this.t('查看', 'View'),
-          { type: ButtonType.Capsule })
-          .id('occultation-forecast-jump')
-          .layoutWeight(1).height(this.ch(40)).padding({ left: 4, right: 4 }).fontSize(this.fs(11.5))
-          .backgroundColor(this.c.accent).fontColor(this.c.onAccent)
-          .clickEffect({ level: ClickEffectLevel.LIGHT })
-          .onClick(() => { this.host.jumpToForecastEvent(item, false) })
         if (item.sourceKind !== 'local') {
           Button(this.occultationStore.localLoading ? '…' : this.t('本地重算', 'Local'), { type: ButtonType.Capsule })
             .id('occultation-forecast-local')
@@ -1656,6 +1716,15 @@ export struct OccultationEventsPanel {
             .onClick(() => { this.host.computeForecastLocal() })
         }
       }.width('100%').alignItems(VerticalAlign.Center)
+
+      if (this.forecastVisibilityHint(item).length > 0) {
+        Text(this.forecastVisibilityHint(item))
+          .id('occultation-forecast-global-hint')
+          .fontSize(this.fs(11)).lineHeight(this.fs(11) * 1.5).fontColor(this.c.warning)
+          .width('100%').padding({ left: 4, right: 4 })
+      }
+
+      this.iotaGuideCard()
 
       if (this.occultationStore.localLoading) {
         Row({ space: 8 }) {
@@ -2336,6 +2405,7 @@ export struct OccultationEventsPanel {
       observerLon: this.observerLon,
       earthMapUri: this.earthMapUri,
       onlineMapAllowed: this.onlineMapAllowed,
+      localGlobeAllowed: this.localGlobeAllowed,
       genericOverlay: this.mapOverlay(),
       genericLayerFlags: this.mapLayerFlags(),
       genericFilters: this.mapFilters(),

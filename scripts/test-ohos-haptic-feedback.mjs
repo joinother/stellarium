@@ -58,12 +58,12 @@ function hostFixture(model) {
     return { async clear() { clearedStores.push(name); }, async flush() {} };
   } };
   const Host = new Function('preferences', 'hilog', 'AppStorage', 'I18n', 'Date', 'setTimeout',
-    'NIGHT_MODE_STORE', 'QUICK_PANEL_STORE', 'INFO_WINDOW_STORE',
+    'NIGHT_MODE_STORE', 'QUICK_PANEL_STORE', 'INFO_WINDOW_STORE', 'SATELLITE_TRANSIT_SETTINGS_STORE',
     'DEFAULT_HAPTIC_ENABLED', 'DEFAULT_HAPTIC_INTENSITY', 'AudioEngine',
     stripTypeScriptTypes(`class Host { ${methods} };`) + 'return Host;')(
     preferences, { info() {}, warn() {} }, { setOrCreate() {} }, { t: key => key, getLanguage: () => 'zh_CN' },
     { now: () => model.state.now }, callback => { timers.push(callback); return timers.length; },
-    'night', 'quick', 'info', true, 100, { getInstance: () => ({ playUiCue() {} }) }
+    'night', 'quick', 'info', 'satelliteTransitSettings', true, 100, { getInstance: () => ({ playUiCue() {} }) }
   );
   const host = new Host();
   const calls = { hints: [], panels: [], selections: [], resets: 0, terminations: 0, systemSettings: [], dialogs: [] };
@@ -170,7 +170,7 @@ test('host restore-defaults awaits durable haptic defaults before terminating', 
   const model = fixture();
   await model.ready();
   model.state.intensity = 90;
-  const { host, calls, timers } = hostFixture(model);
+  const { host, calls, timers, clearedStores } = hostFixture(model);
   const write = deferred();
   model.preferences.writeEnabled = async value => {
     model.state.writes.push(value);
@@ -188,6 +188,7 @@ test('host restore-defaults awaits durable haptic defaults before terminating', 
   await settle();
   assert.equal(calls.resets, 1);
   assert.equal(calls.terminations, 1);
+  assert.ok(clearedStores.includes('satelliteTransitSettings'), 'restore defaults also clears saved satellite transit settings');
   assert.equal(model.state.stored, true);
   assert.equal(model.state.intensity, 100, 'reset also restores the default maximum strength');
   const recreated = new HapticFeedback(model.driver, model.preferences, model.guard);

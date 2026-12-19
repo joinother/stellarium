@@ -275,6 +275,41 @@ test('online weather controller and full-screen map heatmap enforce privacy gate
   assert.match(wxPortSrc, /headers\['X-NW-App'\] = NW_APP_ID/)
 })
 
+test('stargazing strip/card layout and location-panel embedding follow panel conventions', () => {
+  const quick = readFileSync(resolve(root, 'harmonyos/ets-source/panels/panels/QuickPanel.ets'), 'utf8')
+  const card = readFileSync(resolve(root, 'harmonyos/ets-source/panels/layers/StargazingIndexCard.ets'), 'utf8')
+  const layerTabs = readFileSync(resolve(root, 'harmonyos/ets-source/panels/layers/LayerViewTabs.ets'), 'utf8')
+  const place = readFileSync(resolve(root, 'harmonyos/ets-source/panels/panels/PlacePanel.ets'), 'utf8')
+  const hostSrc = readFileSync(resolve(root, 'harmonyos/ets-source/pages/MainWindowNativeNode.ets'), 'utf8')
+  // Quick panel: clear-sky strip sits between the title bar and action grid.
+  const quickCard = quick.indexOf('StargazingIndexCard({')
+  const quickGrid = quick.indexOf('QuickActionGrid({')
+  assert.ok(quickCard >= 0 && quickGrid > quickCard, 'quick panel clear-sky strip must precede action grid')
+  assert.match(quick, /compact: true/)
+  assert.match(card, /\.margin\(\{ top: 10, bottom: 8 \}\)/)
+  assert.match(hostSrc, /stargazingStripExtra =[\s\S]{0,180}\(10 \+ 42 \+ 8\)/)
+  // Layer/Location card: score badge moved below the title row, with standard bottom gap.
+  const titleIdx = card.indexOf("Text(this.hasOnlineScore() ? '今夜观星指数'")
+  const refreshIdx = card.indexOf("Text(this.layerViewStore.onlineScoreLoading ? '更新中…' : '刷新')")
+  const scoreIdx = card.indexOf("this.layerViewStore.onlineScoreTotal.toString() + ' 分 · ' + this.onlineGradeLabel()", refreshIdx)
+  assert.ok(titleIdx > 0 && refreshIdx > titleIdx, 'title/refresh row expected')
+  assert.ok(scoreIdx > refreshIdx, 'score badge should render below the title row')
+  assert.match(card, /\.margin\(\{ bottom: 6 \}\)/)
+  const layerCardIdx = layerTabs.indexOf('StargazingIndexCard({')
+  const bortleIdx = layerTabs.indexOf("Text('光污染等级')")
+  assert.ok(layerCardIdx >= 0 && bortleIdx > layerCardIdx, 'stargazing card must precede Bortle row')
+  // Location panel: card embeds between location picker and observing environment section.
+  const placePicker = place.indexOf('LocationPickerPanel({')
+  const placeCard = place.indexOf('StargazingIndexCard({')
+  const placeEnv = place.indexOf('PlaceEnvironmentSection({')
+  assert.ok(placePicker >= 0 && placeCard > placePicker && placeEnv > placeCard,
+    'location panel must place the stargazing card below the location picker and above environment')
+  assert.match(place, /@ObjectLink layerStore: LayerStore/)
+  assert.match(place, /@ObjectLink layerViewStore: LayerViewStore/)
+  assert.match(place, /onSetSkyDisplay: \(setting: string, value: boolean \| number\) => void/)
+  assert.match(hostSrc, /onSetSkyDisplay:[\s\S]{0,700}layerCtl\(\)\.setSkyDisplaySetting\(setting, value\)/)
+})
+
 test('cross-repo score parity with NightWindow Score.ets + Astro.ets stays at zero drift', () => {
   const parityScript = resolve(root, 'scripts/check-ohos-nightwindow-score-parity.mjs')
   assert.equal(existsSync(parityScript), true)
