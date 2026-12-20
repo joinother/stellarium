@@ -39,7 +39,7 @@
 
 7. **坐标与时间基准唯一且一致：** WGS84 为唯一存储/计算基准；UTC 瞬时 + IANA 时区展示；星历计算用 TT/TDB（复用 Stellarium ΔT）；视位置统一考虑自行、岁差、章动、周年光行差、光行时与顶心视差；月球/小行星/恒星比较必须采用同一参考架口径。花瓣地图大陆按 GCJ-02 转换（港澳台/海外按官方文档实测），绝不把 GCJ-02 写回 store/Stellarium/事件几何。
 
-8. **空间站/卫星凌掩已落地能力与边界：** 复用本地 TLE 目录与 SGP4/TEME 传播；TEME→平赤道/平春分点 of date（IAU-2000B 章动 + 分点差 EqEq）；WGS84 Vincenty 测地线、WGS84 子午/卯酉圈偏移；走廊中心线约 30 s 采样、约 21 个关键点求南北界后插值，最近点/时刻黄金分割；在观测点计算最小角距、高度/方位、距离/速度、实际见凌时长与 `localVisible`，搜索半径内近旁事件保留并给距中心线距离/最近中心线点；目标支持太阳/月球/水星/金星/火星/木星/土星；输出 `skyOffsetPositionAngleDeg/skyTrackPositionAngleDeg`（天球北起向东量）。TLE 越旧误差越大：high≤2d / medium≤7d / low≤14d / stale>14d；OEM 官方星历未接入且不伪造；缺少尺寸不生成伪带。
+8. **空间站/卫星凌掩已落地能力与边界：** 复用本地 TLE 目录与 SGP4/TEME 传播；TEME→平赤道/平春分点 of date（IAU-2000B 章动 + 分点差 EqEq）；WGS84 Vincenty 测地线、WGS84 子午/卯酉圈偏移；走廊中心线约 30 s 采样、约 21 个关键点求南北界后插值，最近点/时刻黄金分割；在观测点计算最小角距、高度/方位、距离/速度、实际见凌时长与 `localVisible`，搜索半径内近旁事件保留并给距中心线距离/最近中心线点；目标支持太阳/月球/水星/金星/火星/木星/土星；输出 `skyOffsetPositionAngleDeg/skyTrackPositionAngleDeg`（天球北起向东量）。已接入官方在线与用户导入 CCSDS OEM（CSS/ISS 等；用户导入 > 官方在线 > SGP4/TLE），事件或采样时刻处于 OEM 有效窗口内时优先用五次 Hermite OEM 递推，窗口外或其他卫星自动回退 TLE/SGP4，并在事件/本地重算中输出 `propagationSource`（`oem|tle|hybrid`）、`oemSource/oemFrame/oemTimeSystem/oemValidFromUtc/oemValidUntilUtc/oemUserImported` 等真实来源字段；OEM 覆盖事件置信度为 `high`、跨边界 `medium`，TLE 越旧误差越大：high≤2d / medium≤7d / low≤14d / stale>14d；不伪造来源；缺少尺寸不生成伪带。
 
 9. **示意图、卡片与地图（已落地）：** 列表项为 132vp 沉浸式 `OccultationTransitDiagram` 卡片（底图右侧目标圆盘 + 轨迹，左侧渐变遮罩信息与状态徽章置入卡内，无外部分组）；圆盘按目标视直径/角距自适应缩放，近旁经过缩小圆盘并移动轨迹，卫星标记按角直径比缩放；月球按事件 `jd` 绘制真实月相（残月/弦月/凸月/满月）；统一天球北向上、东向左，轨迹/偏移用真实 PA（无 seed 随机斜率），列表不标北向，详情题图右上角 `↑N` 徽章且不附说明；行星凌日卡同款（太阳/水星/金星视直径与偏移/轨迹 PA）。全屏/内嵌地图复用 `CalendarEclipsePetalModal` 在线花瓣底图 + 离线 Canvas 平图；卫星当前搜索半径用 `MapController.addCircle` 品红半透明填充 `0x24FF66CC` + 高对比描边 `0xF0FF8ADF`（6 px），图例统一「品红圈=当前搜索半径」；跨反经线走廊环用经度裁剪拆成闭合多边形。
 
@@ -83,7 +83,7 @@
 | --- | --- | --- |
 | 日月食计算/详情/食域地图/最佳点与本地查看/星轨过场 | **已落地** | 原 Stellarium 风格索引项（tab 7）继续保留 |
 | 行星凌日列表/示意的真实方向与尺度 | **已落地** | 留在 tab 7 |
-| 卫星凌日/凌月/凌行星走廊、筛选弹窗、沉浸式卡片、详情、内嵌/全屏地图、本地重算 | **已落地（切片 1/2：tab 10 空间站凌掩天体）** | 不新增网络端点，复用本地 TLE |
+| 卫星凌日/凌月/凌行星走廊、筛选弹窗、沉浸式卡片、详情、内嵌/全屏地图、本地重算 | **已落地（切片 1/2：tab 10 空间站凌掩天体）** | 不新增网络端点，复用本地 TLE + CSS/ISS OEM 优先（窗口外回退 TLE） |
 | 统一事件模型/适配/CLI 查询/地图覆盖物/跨反经线修复 | **已落地** | 切片 1/2 完成边界整理 |
 | 外部掩星预报导入 + 站点重算 | **已落地但降级为可选对照** | 收进 tab 11 筛选弹窗「外部预报（可选）」 |
 | Hub 拆分（tab 7/10/11）与状态/控制器整理 | **已落地（切片 1/2）** | tab 7 只留日/月食/行星凌日；tab 10/11 独立 store/controller |
@@ -104,7 +104,7 @@
 | 统一事件层 | `common/derive/occultationEvents.ets`（`OccultationEventKind` 含 solar/lunar/planetary/satellite-*/lunar-occultation/asteroid-occultation）、`OccultationEventService.ets`、`occultationMap.ets`、`occultationFormat.ets`、`AstroStore`/`AstroCalcController` 混合状态 | 继续复用统一事件模型；切片 2 把卫星/掩星状态与动作拆到独立 store/controller；`AstroStore.eclipseMode` 收缩为 0/1/2 |
 | 日月食链路 | `getEclipses`（按月分片 `OhosEclipseJob` 进度/取消）、`getEclipseAtLocation`、`getSolarEclipseMap`/`getLunarEclipseMap`；`CalendarEclipseItemCard`/`CalendarEclipseMapCard`/`CalendarEclipsePetalModal`；统一事件 ID 详情 `openOccultationDetail`/`closeOccultationDetail` 与跳转 `gotoOccultationEvent`（旧 `viewAstroEclipse` 等已移除） | 保持并作为回归基线；tab 7 只保留日/月食 + 行星凌日；行星凌日详情/地图已接入统一事件模型与接触条 |
 | 行星凌日 | `getPlanetaryTransits` + `AstroEclipseTransit` 列表卡；原生补充 `targetAngularDiameterArcsec/occulterAngularDiameterArcsec/skyOffsetPositionAngleDeg/skyTrackPositionAngleDeg`（`ohosPlanetaryTransitSkyDirection`） | 卡片样式与卫星/预报卡统一（沉浸式飞掠示意图）；留在 tab 7 |
-| 卫星凌掩 | `src/StelOhosOccultationEngine.cpp/.hpp`（3154 行）原生命令 `getSatelliteTransits`/`computeSatelliteTransitLocal`/`getOccultationBand`；`OccultationEventsPanel` 卫星分支（列表/详情/筛选弹窗/全屏地图/本地重算） | 切片 1 抽为 `AstroSatelliteTransits.ets` + tab 10；切片 2 核心改中性命名 `SatelliteTransitEngine`，经适配层读取 `Satellites` 插件 TLE，不再直接 include 插件内部；保留命令与 UI 契约 |
+| 卫星凌掩 | `src/StelOhosOccultationEngine.cpp/.hpp` 原生命令 `getSatelliteTransits`/`computeSatelliteTransitLocal`/`getOccultationBand`；`OccultationEventsPanel` 卫星分支（列表/详情/筛选弹窗/全屏地图/本地重算） | 切片 1 抽为 `AstroSatelliteTransits.ets` + tab 10；切片 2 核心改中性命名 `SatelliteTransitEngine`，经适配层读取 `Satellites` 插件 TLE/OEM（OEM 优先，窗口外 TLE 回退），不再直接 include 插件内部；保留命令与 UI 契约 |
 | 掩星导入/重算 | `importOccultationData`/`getOccultationForecasts`/`computeOccultationForecastLocal`/`getOccultationDataStatus`、`ohos-occultation-forecast-v1` schema、`OccultationEventsPanel` forecast 分支 | 过渡到 `AstroOccultationCalc.ets`（tab 11）；切片 3/4 替换为主计算 UI，导入降级到筛选弹窗「外部预报（可选）」；schema 中性化并兼容旧格式 |
 | 本地预报资产 | `stars/hip_gaia3/stars_0..4`（V≈−2～12，合计约 229 万条）；`EphemWrapper.cpp` ELP2000-82B 月球历表；`data/asteroid_elements.json`（Ceres/Pallas/Juno/Vesta 多历元快照）；`data/ssystem_minor.ini`（344 颗小行星根数/H/G/部分半径） | 已生成 `data/ohos/occultation/lunar-stars-v1.bin/.json`（244,494 颗，sha256）、`sky-stars-v1.bin/.json`（932,359 颗，到 11 等）与 `asteroid-pack-v1.json/.meta.json`（344 颗）；资源引导按 revision 标记分发；详见 §7.2 |
 | 核心引擎 | `src/StelOhosOccultationEngine.cpp` 直接 include `../plugins/Satellites/src/...`，调用 `getRcs()/isIssPlatform()`（本分支 `d768cbd89a` 加入 `plugins/Satellites/src/Satellite.hpp`）；含硬编码中文标题、`STELLARIUM_OHOS_OFFLINE`、`ohos-*` schema/函数名 | **切片 2 跨平台化**：`src/core/occultation/` 中性模块 + OHOS 薄适配；解耦 Satellites 插件内部；详细方案见 §4.2 |
@@ -223,7 +223,7 @@ plugins/Satellites                                      ← 数据源：TLE 目�
 
 **日月食（保持）：** `AstroCalcController` 按月分片 `getEclipses` → `AstroStore.eclipseData` → tab 7 `AstroEclipseTransit` 复用 `CalendarEclipseItemCard`/详情；详情 `ensureEclipseMap` 请求 `getSolarEclipseMap`/`getLunarEclipseMap` 缓存；`CalendarEclipseMapCard`/`CalendarEclipsePetalModal` 展示；`viewAstroEclipse` 按最佳点/本地/月食规则跳转（先到前一天星轨过场，再选目标/FOV）。
 
-**空间站凌掩（已落地，切片 1/2 整理）：** tab 10 `AstroSatelliteTransits` → `loadSatelliteTransits` → `getSatelliteTransits`（原生核心 `SatelliteTransitEngine`，从本地 TLE 目录/导入取数，SGP4/TEME → 走廊/本地量/天球方向）→ 列表沉浸式卡片 → 详情 `OccultationTransitDiagram` + `OccultationMapPreview` → 全屏 `CalendarEclipsePetalModal` 通用覆盖物；本地重算 `computeSatelliteTransitLocal`；跳转保持当前点或走廊点（`gotoOccultationEvent`）；不新增网络。
+**空间站凌掩（已落地，切片 1/2 整理）：** tab 10 `AstroSatelliteTransits` → `loadSatelliteTransits` → `getSatelliteTransits`（原生核心 `SatelliteTransitEngine`，从本地 TLE 目录/导入与 OEM 缓存/用户导入取数，OEM 优先/TLE 回退 → 走廊/本地量/天球方向）→ 列表沉浸式卡片 → 详情 `OccultationTransitDiagram` + `OccultationMapPreview` → 全屏 `CalendarEclipsePetalModal` 通用覆盖物；本地重算 `computeSatelliteTransitLocal`；跳转保持当前点或走廊点（`gotoOccultationEvent`）；不新增网络。
 
 **掩星计算（目标）：** tab 11 `AstroOccultationCalc` → 类型切换（月掩星/小行星掩星）→ 「计算预报」/取消/进度 → 原生 `OccultationPredictor`（月掩星：星表条带索引 + ELP82 + 站点视差；小行星：数据包 + 受摄传播 + 全天星索引 + 带形/站点条件）→ 结果写入独立 store 并缓存 → 列表/详情/地图；`computeLocalOccultation…`（单事件站点重算）；跳转（恒星/月球/事件时刻）；筛选弹窗含「外部预报（可选）」导入/对照，来源徽标区分 `本机计算` vs `外部预报`；外部事件保留 `computeOccultationForecastLocal` 站点重算。
 
@@ -334,14 +334,14 @@ L2' = L2 - ζ tan f2
 
 #### 5.4.3 带形与置信度
 
-- 标称带宽度≈投影直径但严格三维求交；不确定区=横向 σ 扩展（UI 虚线/斜线，标“概率区，不是保证可见”）；无 σ 不生成伪不确定带。
+- 标称带宽度≈投影直径但严格三维求交；不确定区=横向 σ 扩展（UI 半透明填充 + 实线描边，标“概率区，不是保证可见”）；无 σ 不生成伪不确定带。
 - 置信度 `high|medium|low|stale` 综合轨道包历元年龄、数据窗口、数据误差（若有）、高度/太阳高度条件；`stale` 不用于推荐/可靠提醒。
 
 ### 5.5 空间站/人造卫星凌日与凌月（已落地）
 
 #### 5.5.1 数据与传播
 
-- 本地 TLE 目录/导入（3LE/2LE/OMM 解析/来源配置/快照）经 `Satellites` 插件提供；`SatContext` 用 `gSatTEME`（SGP4）传播得到 TEME 位置/速度（km, km/s）。
+- 本地 TLE 目录/导入（3LE/2LE/OMM 解析/来源配置/快照）与 CCSDS OEM（官方在线缓存/用户导入，`StationOemEphemeris`）经 `Satellites` 插件提供；`SatContext` 由适配层经 `propagateTeme` 优先使用 OEM 五次 Hermite（`EME2000→TEME`），窗口外回退 `gSatTEME`（SGP4）传播得到 TEME 位置/速度（km, km/s）；核心仅接收中立 `SatelliteInput`/`SatelliteOemInfo` 与 `oemCoversJd` 回调，不 include 插件头文件。
 - **TEME→MOD**：用 IAU-2000B 章动与分点差 EqEq 构造 `N * zrotation(EqEq)` 矩阵，转到平赤道/平春分点 of date 后再与太阳系星历、站点几何比较（与现有 `StelOhosOccultationEngine` 实现一致；独立测试验证）。
 - 目标太阳/月球/水星/金星/火星/木星/土星：目标历表共享缓存，按目标类型设置采样步长（月球 600s、太阳 900s、行星 3600s，区间前后余量）；对任意站点计算站心方向，不用 `gSatWrapper::getAltAz()` 全局站点缓存。
 - 卫星角半径 `θ_sat=asin(R_sat/d)`，目标角半径 `θ_target` 由视距离/半径给出；凌条件 `sep(t) < θ_target + θ_sat`；中心线为最小化 `sep(t)=0`（数值/根求解）。
@@ -370,7 +370,7 @@ L2' = L2 - ζ tan f2
 #### 5.5.4 TLE 年龄与精度
 
 - SGP4 简化模型 + 低轨阻力：几天沿轨误差可达数十公里；事件前数小时中心线约 100 m 级、时间零点几秒级；UI 必须显示 TLE 历元/年龄、数据获取时间、置信度（high≤2d、medium≤7d、low≤14d、stale>14d）与“事件前重新更新并复核”。
-- 规则：>7 天低置信度；>14 天停止可靠提醒/只留参考；OEM 官方星历（OEM/OPM）明确未接入且不伪造该来源；精度继续细化需更新 TLE 或接入 OEM/OPM。
+- 规则：>7 天低置信度；>14 天停止可靠提醒/只留参考；已接入 CSS/ISS 官方及用户导入 CCSDS OEM：事件/接触时刻在 OEM 有效窗口内优先 OEM（高精度、`confidence:high`），跨边界为 `hybrid`（`medium`），窗口外或其他卫星回退 TLE/SGP4 并保留 TLE 年龄置信度；不伪造 OEM 来源；精度继续细化需更新 TLE 或导入 OEM。
 
 #### 5.5.5 搜索参数（已落地）
 
@@ -390,7 +390,7 @@ L2' = L2 - ζ tan f2
 | --- | --- | --- |
 | 月掩星（本机 V1） | 时间范围（7/30/90 天默认 30）；极限星等 6–11（默认建议 9.0/10.0，待确认）；最低目标高度 0/10/20/30/45°（默认 10°）；太阳高度上限 ≤−12°/−6°/0°/不限（默认 −6°）；仅本地可见/包含近旁 | 平均月缘标注；掠掩候选单独提示；月相反馈 |
 | 小行星掩星（本机 V1） | 时间范围；极限星等 8–12°；站点距带中心 100/300/500 km（默认 300）；最短持续时间 ≥0/1/2/5 s；最小直径 ≥10/20/50/100 km；最小星等下降 ≥0.2/0.5/1.0 mag；编号/名称过滤；最低目标高度；太阳高度上限；仅本地可见/包含带外 | 无 σ 不显示概率/Rank；数据包历元/年龄/覆盖窗提示 |
-| 空间站凌掩（已落地） | 卫星/目标多选、自定义 TLE、可见半径挡位（默认 50 km）、天数 1/3/7/15、最低目标高度 0–60°、本地可见开关、最小角直径（CLI/可选）；已应用设置持久化到 Preferences（`stellarium_satellite_transit_settings`），重启恢复并自动重扫 | 近旁事件（`durationSec:0`）保留并显示；TLE 年龄/置信度 |
+| 空间站凌掩（已落地） | 卫星/目标多选、自定义 TLE、可见半径挡位（默认 50 km）、天数 1/3/7/15、最低目标高度 0–60°、本地可见开关、最小角直径（CLI/可选）；已应用设置持久化到 Preferences（`stellarium_satellite_transit_settings`），重启恢复并自动重扫 | 近旁事件（`durationSec:0`）保留并显示；轨道来源（OEM/TLE/混合）/置信度 |
 | 日月食/行星凌日（已落地） | 现有日期/类型/食分/本地可见筛选、非地球模式 | 不回归 |
 
 - **本地可见性因素**：目标高度、太阳高度、月光/月相、卫星地影/受照、持续时间/食分/星等下降/带宽/距中心线/带内/不确定区、数据年龄/置信度、地形/折射（低空提示）。
@@ -403,7 +403,7 @@ L2' = L2 - ζ tan f2
 | 日食 | 接触 ±1 s 量级 | 路径边缘 ±0.5–2 km | ΔT、月缘、地形 | “平均月缘/路径可能偏移” |
 | 月掩星（本机 V1） | 中心掩 D/R 亚秒～1 s 级；掠掩秒级 | 掠掩带 V2 ±0.5–1 km 级 | 星位/自行、ELP82 截断、平均月缘 | “平均月缘”；掠掩候选需边缘地形 |
 | 小行星掩星（本机 V1） | 视数据包轨道精度 ±1–10 s 级 | 0.1–2 个带宽度 | 轨道历元/误差、星位、等效圆形状 | 数据包历元/年龄、置信度；σ 存在时不确定区/概率；无 σ 不显示 Rank/百分比 |
-| 卫星凌日/凌月 | 事件前数小时 <1 s 级 | 数小时 ~100 m 级；数天 km 级 | TLE 年龄、SGP4、姿态/尺寸 | TLE 年龄/置信度、事件前复核 |
+| 卫星凌日/凌月 | 事件前数小时 <1 s 级 | 数小时 ~100 m 级；数天 km 级 | OEM 有效期、TLE 年龄/置信度、姿态/尺寸 | 轨道来源/置信度、事件前复核 |
 | 行星凌日/月食 | 秒级 | 全球可见/无窄带 | 星历 | 高 |
 | 外部外部预报 | 取决于源 | 取决于源/协方差 | 源数据/算法 | 来源/版本/许可/rank 原样标注，与本机事件区分 |
 
@@ -507,7 +507,7 @@ export interface LocalOccultationPredictionItem {
 
 ### 6.2 事件 ID 与版本
 
-- 稳定 ID（见 §3.2）；`revision` 为几何/数据版本哈希；TLE/预报/星历/数据包变化改变 `revision`，ID 不变。
+- 稳定 ID（见 §3.2）；`revision` 为几何/数据版本哈希；TLE/预报/星历/OEM/数据包变化改变 `revision`（OEM 为 `oem-<validUntil>|geom-1`，TLE 为 `tle-<epoch>|geom-1`），ID 不变。
 - 提醒/日历/围栏/卡片绑定 ID，更新按 ID 替换不重复；本机事件 ID 标记 `generation:"local"` 与数据包/星表版本（`source`）。
 
 ### 6.3 存储
@@ -1009,12 +1009,12 @@ const event: calendarManager.Event = {
 | --- | --- |
 | 浅色全屏底图 | 复用现有花瓣地图全屏模态（在线 `MapComponent`）与离线 Canvas 平图回退；卫星规划模式默认浅色底图（接近参考图），夜间模式切换深色；`dayNightMode` 可跟随应用/系统 |
 | 多条红/蓝半透明带 | 太阳事件暖红/橙，月亮事件蓝/青，小行星紫；未选中低透明度，选中提高透明度 + 描边；日食沿用 `EclipseContourBuilder` 现有偏食区/全食带/最佳点图层 |
-| 中心线 | 实线/虚线可切换；默认只显示选中事件，多事件时避免蜘蛛网 |
+| 中心线 | 实线（较粗）；默认只显示选中事件，多事件时避免蜘蛛网 |
 | 绿色观测点 + 虚线圆 | 观测点 marker + 当前搜索半径圈：在线用 `MapController.addCircle` 品红半透明填充 `0x24FF66CC` + 高对比描边 `0xF0FF8ADF`（宽 6 px），离线/内嵌 Canvas 同步品红加粗；图例「品红圈=当前搜索半径」；复用现有观测点 marker 与定位逻辑 |
 | 顶部 HIDE CENTER LINES / HIDE OBSERVER / CLOSE MAP | 图层开关 + 关闭按钮；保留现有全屏模态关闭与观测点/最佳点定位按钮 |
 | 底部 ALL / ONLY LUNAR / ONLY SOLAR / ONLY SELECTED | 全部/仅凌日/仅凌月/仅选中；扩展为按事件类型与卫星目标过滤 |
 | 弹窗 3/14、上一/下一、角直径、时刻、方位/高度、持续时间、坐标、距离、重算 | 事件 callout/底部弹窗同字段；上一/下一切换；复用现有食况卡/阶段 chip 样式与本地查询动作 |
-| 带边界 | 标称带边界 + 不确定区（虚线/斜线）；日食已有本影/伪本影真宽度轮廓 |
+| 带边界 | 标称带南北界与掠界一律实线描边（按事件类型着色、线宽区分中心线/界限）；不确定区与昼夜线也用实线/描边区分；日食已有本影/伪本影真宽度轮廓 |
 
 #### 颜色与透明度
 
@@ -1024,12 +1024,12 @@ const event: calendarManager.Event = {
 | 月掩/凌月 | `#6EC6FF` 填充 0.16–0.24；`#9ADBFF` 中心线 |
 | 小行星掩星 | `#B58CFF` 填充 0.16–0.24 |
 | 行星凌日/月食 | `#FFD166` 可见区/昼夜线 |
-| 不确定区 | 同色 0.08 填充 + 虚线边界；不要用实心高饱和 |
+| 不确定区 | 同色 0.08 填充 + 实线边界；不要用实心高饱和 |
 | 观测点 | `#5BE49B` 图钉 + 白色描边 |
 | 当前搜索半径圈 | 品红 `#FF66CC` 半透明填充（0x24）+ 亮描边 `#FF8ADF`（0xF0，6 px）；离线 Canvas 同步品红加粗；旧绿色虚线圆已移除 |
 | 危险/过期 | `#FF6B6B` 文字/角标，不用于大面积填充 |
 
-- 不依赖颜色区分：带标签/线型/图例；色弱模式下用蓝/橙/紫 + 不同虚线。
+- 不依赖单一颜色区分：带标签/线宽/图例；可观测带界限与不确定区一律实线描边，不使用虚线（虚线拆分在窄带高缩放下容易与填充边偏离）；色弱模式下用蓝/橙/紫 + 不同线宽/透明度。
 - 底图压暗：夜间模式使用深色地图样式；日间规划模式保证带与道路对比度。
 - 不复制参考站的品牌、字体、图标；只借鉴信息结构。
 
@@ -1056,7 +1056,7 @@ const event: calendarManager.Event = {
 - 过滤：全部/仅太阳/仅月亮/仅选中；卫星模式再按卫星过滤（ISS/CSS/HST）。
 - 重叠带：低透明度 + 选中高亮；不要用不透明填充遮住底图。
 - 事件太多时：先按“距中心线/可见性/角直径”筛选，再显示；列表仍可查看全部。
-- 图例说明“红/橙=太阳事件、蓝=月亮事件、紫=小行星；虚线=不确定区；品红圈=当前搜索半径”。
+- 图例说明“红/橙=太阳事件、蓝=月亮事件、紫=小行星；粗实线=中心线、实线=界限/不确定区/昼夜线；品红圈=当前搜索半径”。
 
 ### 12.7 坐标转换与地图数据
 
@@ -1152,7 +1152,7 @@ skyinstrument://occultation/reminder/<eventId>?lead=10
 
 **已实现的卫星/掩星/统一事件命令：**
 
-- 卫星：`getSatelliteTransits`（payload 支持 `satellites/targets/fromJd/toJd/lat/lon/travelRadiusKm/minTargetAltitudeDeg/limit/minDiameterArcsec` 等，扫描上限 15 天；返回事件含带形、本地量、天球 PA、TLE 年龄/置信度/来源；默认 25544/48274/20580；近旁事件 `durationSec:0/localVisible:false`；“缺尺寸不生成伪带”）；`computeSatelliteTransitLocal`；`getOccultationBand`。
+- 卫星：`getSatelliteTransits`（payload 支持 `satellites/targets/fromJd/toJd/lat/lon/travelRadiusKm/minTargetAltitudeDeg/limit/minDiameterArcsec` 等，扫描上限 15 天；返回事件含带形、本地量、天球 PA、轨道来源 `propagationSource`/OEM 元数据/置信度/来源；默认 25544/48274/20580；近旁事件 `durationSec:0/localVisible:false`；“缺尺寸不生成伪带”；OEM 优先、窗口外 TLE 回退）；`computeSatelliteTransitLocal`；`getOccultationBand`。
 - 外部预报（过渡/可选）：`importOccultationData`（`ohos-occultation-forecast-v1`，本地 `<userDir>/occultation-forecasts.json`，`failed[]` 校验失败，全部失败不写库）；`getOccultationForecasts`；`computeOccultationForecastLocal`；`getOccultationDataStatus`。
 - 统一查询/重算：`getOccultationEvents`（solar/lunar 食、satellite-*、lunar/asteroid 预报混查排序，limit 截断）、`getOccultationEvent`、`computeOccultationLocal`（按 eventId/kind 自动路由）。
 - 地图/详情/选项：`getOccultationMapState`、`setOccultationMapFilter`、`setOccultationMapLayer`、`selectOccultationEvent`、`cycleOccultationEvent`、`openOccultationDetail`、`closeOccultationDetail`、`openOccultationOptions`、`closeOccultationOptions`、`setOccultationSearch`、`setOccultationFilter`、`gotoOccultationEvent`、`probeOccultationLocalAt`、`getAstroPanelState` 回读卫星/预报状态（`satelliteTransit*`、`occultationForecast*`、`occultationExtraDetailOpen/OptionsOpen/MapFilter` 等）。
@@ -1364,7 +1364,7 @@ skyinstrument://occultation/reminder/<eventId>?lead=10
 
 - 抽离 `state/SatelliteTransitStore.ets` + `capability/SatelliteTransitController.ets`、`state/OccultationPredictStore.ets` + `capability/OccultationPredictController.ets`（最终命名实现定）；迁移 `AstroStore` 卫星/预报字段与 `AstroCalcController` 对应方法/命令；`AstroStore.eclipseMode` 收缩 0–2；`AstroCalcController` 保留工具路由与轻量上下文；`MainWindowNativeNode` 仅控制器接线，不新增私有业务方法簇（目标 ≤12,000 行，当前 14,401 行，需下降/至少不增）。
 - 纯派生（筛选/卡片格式化/事件适配/参数摘要/默认值）进 `common/derive/`；控制器不 import ArkUI/`@ohos.*`/`getUIContext()`、不接收整 store、自持计时/取消；host 接口最小化；遵守 `AGENTS.md` 边界规则。
-- 原生：新 `src/core/occultation/` 共享/引擎模块（见 §4.2）：把 `StelOhosOccultationEngine` 的几何/卫星凌掩/预报存储重算改为跨平台中性实现；`SatelliteTransitEngine` 接收 TLE/卫星参数输入，不再 include `plugins/Satellites/src/*`；OHOS 薄适配在 `StelMainView.cpp`/`StelOhosCommandCatalog.hpp`；命令名/JSON 输出兼容；去掉中文硬编码、`STELLARIUM_OHOS_OFFLINE`、`ohos` 前缀（适配层除外）；schema/source 中性化并兼容旧格式读取；为共享工具添加独立单测，`Satellites` 所需访问器经适配/单独上游小改动。
+- 原生：新 `src/core/occultation/` 共享/引擎模块（见 §4.2）：把 `StelOhosOccultationEngine` 的几何/卫星凌掩/预报存储重算改为跨平台中性实现；`SatelliteTransitEngine` 接收 TLE/OEM/卫星参数中性输入，不再 include `plugins/Satellites/src/*`；OHOS 薄适配在 `StelMainView.cpp`/`StelOhosCommandCatalog.hpp`；命令名/JSON 输出兼容；去掉中文硬编码、`STELLARIUM_OHOS_OFFLINE`、`ohos` 前缀（适配层除外）；schema/source 中性化并兼容旧格式读取；为共享工具添加独立单测，`Satellites` 所需访问器经适配/单独上游小改动。
 - 清理 `OccultationEventsPanel.ets` 残留（若已抽空则删除）；理顺共享 UI 依赖。
 
 **验收：** 现有 occultation/eclipse/astro/卫星测试全过；新增控制器/派生/核心单测；真机三页功能、全屏地图、详情深链无回归；宿主行数不增或下降；UI contract/命令目录/i18n 通过；核心模块无插件/OHOS 头文件依赖（代码检查断言）。
@@ -1457,7 +1457,7 @@ skyinstrument://occultation/reminder/<eventId>?lead=10
 | 现有食域地图通用覆盖物/多事件性能超限 | 地图卡顿/超限 | 中 | 沿用双态/离线回退；限制同时显示事件数、简化几何、选中高亮；真机实测上限 |
 | 跨境坐标转换错误 | 带形整体偏移 | 中 | WGS84 唯一源；现有转换边界 + 跨境/反经线回归；必要时分段裁剪 |
 | WorkScheduler 不按日执行/代理提醒权益未批 | 数据不更新/后台提醒不可靠 | 高/中高 | 前台补偿；卡片过期提示；服务端可选；普通通知预览/明示限制/不伪造 |
-| TLE 过期/路径偏移 | 用户去错地点 | 高 | 年龄/置信度；事件前复核；过期停止提醒；OEM 未接入不伪造 |
+| TLE 过期/路径偏移 | 用户去错地点 | 高 | CSS/ISS OEM 优先，窗口外回退 TLE；年龄/置信度与轨道来源标注；事件前复核；过期停止提醒；不伪造 OEM |
 | 地理围栏仅圆形/后台定位被拒 | 无法精确带内/围栏不工作 | 高 | 站点围栏优先；走廊圆链近似并明示；权限解释/降级/不反复弹 |
 | 日历重复/用户删除/地图覆盖物过多/网络隐私合规/太阳安全/中国地图地名合规 | 重复提醒/脏数据/卡顿/审核或安全风险 | 中～高 | 映射表/更新删除/not found 清理；过滤/简化/实测；NETWORK-INVENTORY/隐私/数据最小化；强太阳警告/禁指；官方底图/表述/评审 |
 

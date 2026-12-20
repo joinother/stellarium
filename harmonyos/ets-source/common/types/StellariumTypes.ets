@@ -1564,6 +1564,18 @@ export interface SatelliteTransitLocalResult {
   satelliteLit?: boolean
   shadowState?: string
   tleAgeDays?: number
+  propagationSource?: string
+  oemAvailable?: boolean
+  oemActive?: boolean
+  oemSource?: string
+  oemOriginator?: string
+  oemFrame?: string
+  oemTimeSystem?: string
+  oemValidFromUtc?: string
+  oemValidUntilUtc?: string
+  oemPoints?: number
+  oemSegments?: number
+  oemUserImported?: boolean
   confidence?: string
   localRecompute?: boolean
   eventId?: string
@@ -1610,6 +1622,21 @@ export interface SatelliteTransitItem {
   tleAgeDays?: number
   tleEpoch?: string
   tleEpochJD?: number
+  propagationSource?: string
+  oemAvailable?: boolean
+  oemActive?: boolean
+  oemSource?: string
+  oemOriginator?: string
+  oemFrame?: string
+  oemTimeSystem?: string
+  oemValidFromUtc?: string
+  oemValidUntilUtc?: string
+  oemValidFromJd?: number
+  oemValidUntilJd?: number
+  oemPoints?: number
+  oemSegments?: number
+  oemUserImported?: boolean
+  oemImportedAt?: string
   diameterM?: number
   sizeKnown?: boolean
   confidence?: string
@@ -1619,6 +1646,26 @@ export interface SatelliteTransitItem {
   local?: SatelliteTransitLocalResult
   source?: Record<string, Object>
   revision?: string
+}
+
+export interface SatelliteTransitSourceStatus {
+  satelliteId?: string
+  name?: string
+  tleEpoch?: string
+  tleEpochJD?: number
+  oemAvailable?: boolean
+  oemActiveNow?: boolean
+  propagationSourceAtNow?: string
+  confidenceAtNow?: string
+  oemSource?: string
+  oemOriginator?: string
+  oemFrame?: string
+  oemTimeSystem?: string
+  oemValidFromUtc?: string
+  oemValidUntilUtc?: string
+  oemPoints?: number
+  oemSegments?: number
+  oemUserImported?: boolean
 }
 
 export interface OccultationForecastItem {
@@ -1816,6 +1863,7 @@ export interface SatelliteTransitListResponse {
   ok?: boolean
   error?: string
   events?: Array<SatelliteTransitItem>
+  satellites?: Array<SatelliteTransitSourceStatus>
   count?: number
   fromJd?: number
   toJd?: number

@@ -518,6 +518,8 @@ struct SatContext
 	QDateTime lastUpdated;
 	QByteArray line1;
 	QByteArray line2;
+	occultation::SatelliteOemInfo oem;
+	std::function<bool(double jd)> oemCoversJd;
 	std::function<bool(double jd, Vec3d& posTeme, Vec3d& velTeme)> propagateTeme;
 
 	bool propagate(double jd, Vec3d& pos, Vec3d& vel)
@@ -550,6 +552,8 @@ bool initSatContext(const occultation::SatelliteInput& sat, SatContext& out)
 	out.line2 = sat.tleLine2.toLatin1();
 	out.line1.truncate(130);
 	out.line2.truncate(130);
+	out.oem = sat.oem;
+	out.oemCoversJd = sat.oemCoversJd;
 	out.propagateTeme = sat.propagateTeme;
 	out.valid = true;
 	return true;
@@ -578,6 +582,129 @@ QString confidenceForAge(double ageDays)
 	if (age <= 7.0) return QStringLiteral("medium");
 	if (age <= 14.0) return QStringLiteral("low");
 	return QStringLiteral("stale");
+}
+
+bool satUsesOemAt(const SatContext& sat, double jd)
+{
+	if (!sat.oem.available || !std::isfinite(jd)) return false;
+	if (sat.oemCoversJd) return sat.oemCoversJd(jd);
+	return jd >= sat.oem.validFromJd && jd <= sat.oem.validUntilJd;
+}
+
+bool satInputUsesOemAt(const occultation::SatelliteInput& sat, double jd)
+{
+	if (!sat.oem.available || !std::isfinite(jd)) return false;
+	if (sat.oemCoversJd) return sat.oemCoversJd(jd);
+	return jd >= sat.oem.validFromJd && jd <= sat.oem.validUntilJd;
+}
+
+QString propagationSourceForTimes(const SatContext& sat, const QVector<double>& times)
+{
+	bool anyOem = false;
+	bool anyTle = false;
+	for (double t : times)
+	{
+		if (!std::isfinite(t)) continue;
+		if (satUsesOemAt(sat, t)) anyOem = true;
+		else anyTle = true;
+		if (anyOem && anyTle) return QStringLiteral("hybrid");
+	}
+	return anyOem ? QStringLiteral("oem") : QStringLiteral("tle");
+}
+
+QString confidenceForSource(const SatContext& sat, const QString& propagationSource, double jd)
+{
+	if (propagationSource == QLatin1String("oem")) return QStringLiteral("high");
+	if (propagationSource == QLatin1String("hybrid")) return QStringLiteral("medium");
+	return confidenceForAge(jd - sat.tleEpochJD);
+}
+
+QString satelliteRevision(const SatContext& sat, const QString& propagationSource)
+{
+	if (propagationSource != QLatin1String("tle") && sat.oem.available)
+	{
+		const QString stamp = std::isfinite(sat.oem.validUntilJd) && sat.oem.validUntilJd > 0.0
+			? QString::number(sat.oem.validUntilJd, 'f', 6)
+			: (sat.oem.validUntilUtc.isEmpty() ? QStringLiteral("window") : sat.oem.validUntilUtc);
+		return QStringLiteral("oem-") + stamp + QStringLiteral("|geom-1");
+	}
+	return QStringLiteral("tle-") + QString::number(sat.tleEpochJD, 'f', 6) + QStringLiteral("|geom-1");
+}
+
+void appendSatelliteOemFields(QJsonObject& out, const SatContext& sat, const QString& propagationSource)
+{
+	out["propagationSource"] = propagationSource;
+	out["oemAvailable"] = sat.oem.available;
+	out["oemActive"] = sat.oem.available && propagationSource != QLatin1String("tle");
+	if (!sat.oem.available) return;
+	out["oemSource"] = sat.oem.source;
+	if (!sat.oem.originator.isEmpty()) out["oemOriginator"] = sat.oem.originator;
+	out["oemFrame"] = sat.oem.frame;
+	out["oemTimeSystem"] = sat.oem.timeSystem;
+	out["oemValidFromUtc"] = sat.oem.validFromUtc;
+	out["oemValidUntilUtc"] = sat.oem.validUntilUtc;
+	out["oemValidFromJd"] = sat.oem.validFromJd;
+	out["oemValidUntilJd"] = sat.oem.validUntilJd;
+	out["oemPoints"] = sat.oem.points;
+	out["oemSegments"] = sat.oem.segments;
+	out["oemUserImported"] = sat.oem.userImported;
+	if (!sat.oem.importedAt.isEmpty()) out["oemImportedAt"] = sat.oem.importedAt;
+}
+
+QJsonObject satelliteSourceJson(const SatContext& sat, const QString& propagationSource)
+{
+	QJsonObject source;
+	if (propagationSource != QLatin1String("tle") && sat.oem.available)
+	{
+		const bool hybrid = propagationSource == QLatin1String("hybrid");
+		const QString frame = sat.oem.frame.isEmpty() ? QStringLiteral("EME2000") : sat.oem.frame;
+		const QString timeSystem = sat.oem.timeSystem.isEmpty() ? QStringLiteral("UTC") : sat.oem.timeSystem;
+		QString attribution = sat.oem.source;
+		if (attribution.isEmpty()) attribution = sat.oem.originator;
+		if (attribution.isEmpty()) attribution = QStringLiteral("CCSDS OEM official ephemeris");
+		source["provider"] = hybrid ? QStringLiteral("oem-hermite+tle-fallback") : QStringLiteral("oem-hermite");
+		source["product"] = hybrid
+			? QStringLiteral("CCSDS OEM high-precision ephemeris (with SGP4/TLE fallback)")
+			: QStringLiteral("CCSDS OEM high-precision ephemeris");
+		source["version"] = QStringLiteral("oem-hermite|") + frame + QLatin1Char('|') + timeSystem;
+		source["license"] = QStringLiteral("CCSDS OEM official ephemeris");
+		source["attribution"] = attribution;
+		source["oemSource"] = sat.oem.source;
+		source["oemOriginator"] = sat.oem.originator;
+		source["oemFrame"] = frame;
+		source["oemTimeSystem"] = timeSystem;
+		source["oemValidFromUtc"] = sat.oem.validFromUtc;
+		source["oemValidUntilUtc"] = sat.oem.validUntilUtc;
+		source["oemUserImported"] = sat.oem.userImported;
+		source["dataFetchedAt"] = sat.lastUpdated.isValid() ? sat.lastUpdated.toUTC().toString(Qt::ISODate) : QString();
+		if (hybrid) source["tleEpoch"] = sat.tleEpoch;
+		return source;
+	}
+	source["provider"] = QStringLiteral("local-tle-sgp4");
+	source["product"] = QStringLiteral("Stellarium satellite transit");
+	source["version"] = QStringLiteral("sgp4");
+	source["license"] = QStringLiteral("TLE catalog terms");
+	source["attribution"] = QStringLiteral("Satellite TLE catalog (configured sources / local import)");
+	source["tleEpoch"] = sat.tleEpoch;
+	source["dataFetchedAt"] = sat.lastUpdated.isValid() ? sat.lastUpdated.toUTC().toString(Qt::ISODate) : QString();
+	return source;
+}
+
+QJsonObject satelliteMetaJson(const SatContext& sat, const QString& propagationSource)
+{
+	QJsonObject meta;
+	meta["satelliteId"] = sat.id;
+	meta["satelliteName"] = sat.name;
+	meta["satelliteEnglishName"] = sat.name;
+	meta["tleEpoch"] = sat.tleEpoch;
+	meta["tleEpochJD"] = sat.tleEpochJD;
+	meta["tleLine1"] = QString::fromLatin1(sat.line1);
+	meta["tleLine2"] = QString::fromLatin1(sat.line2);
+	meta["diameterM"] = sat.diameterM;
+	meta["sizeKnown"] = sat.sizeKnown;
+	appendSatelliteOemFields(meta, sat, propagationSource);
+	meta["dataSource"] = satelliteSourceJson(sat, propagationSource);
+	return meta;
 }
 
 double evalSatTargetSeparation(SatContext& sat, const TargetEphemeris& ephem, const Site& site, double jd,
@@ -882,8 +1009,18 @@ QJsonObject buildSatelliteLocalResult(StelCore* core, const PlanetP& earth, SatC
 	out["durationSec"] = durationSec;
 	for (auto it = stats.constBegin(); it != stats.constEnd(); ++it)
 		out[it.key()] = it.value();
+	QVector<double> localSourceTimes;
+	localSourceTimes.append(tMin);
+	if (occurs)
+	{
+		localSourceTimes.append(ingressJd);
+		localSourceTimes.append(egressJd);
+	}
+	const QString localSource = propagationSourceForTimes(sat, localSourceTimes);
+	appendSatelliteOemFields(out, sat, localSource);
 	out["tleAgeDays"] = tMin - sat.tleEpochJD;
-	out["confidence"] = confidenceForAge(tMin - sat.tleEpochJD);
+	out["confidence"] = confidenceForSource(sat, localSource, tMin);
+	out["revision"] = satelliteRevision(sat, localSource);
 	if (includeGeometry)
 	{
 		// The site's angular offset from the transit center line is not required by
@@ -1321,35 +1458,6 @@ QJsonObject eventGeometryJson(const QVector<GeoPoint>& center, const QVector<Geo
 	return geometry;
 }
 
-QJsonObject satelliteSourceJson(const SatContext& sat)
-{
-	QJsonObject source;
-	source["provider"] = QStringLiteral("local-tle-sgp4");
-	source["product"] = QStringLiteral("Stellarium satellite transit");
-	source["version"] = QStringLiteral("sgp4");
-	source["license"] = QStringLiteral("TLE catalog terms");
-	source["attribution"] = QStringLiteral("Satellite TLE catalog (configured sources / local import)");
-	source["tleEpoch"] = sat.tleEpoch;
-	source["dataFetchedAt"] = sat.lastUpdated.isValid() ? sat.lastUpdated.toUTC().toString(Qt::ISODate) : QString();
-	return source;
-}
-
-QJsonObject satelliteMetaJson(const SatContext& sat)
-{
-	QJsonObject meta;
-	meta["satelliteId"] = sat.id;
-	meta["satelliteName"] = sat.name;
-	meta["satelliteEnglishName"] = sat.name;
-	meta["tleEpoch"] = sat.tleEpoch;
-	meta["tleEpochJD"] = sat.tleEpochJD;
-	meta["tleLine1"] = QString::fromLatin1(sat.line1);
-	meta["tleLine2"] = QString::fromLatin1(sat.line2);
-	meta["diameterM"] = sat.diameterM;
-	meta["sizeKnown"] = sat.sizeKnown;
-	meta["dataSource"] = satelliteSourceJson(sat);
-	return meta;
-}
-
 QString targetKindFromString(const QString& raw)
 {
 	const QString kind = raw.trimmed().toLower();
@@ -1629,6 +1737,18 @@ void appendSatelliteEventsForTarget(StelCore* core, const PlanetP& earth, SatCon
 		const double tleAge = maxJd - sat.tleEpochJD;
 		const bool occurs = local.value("geometricTransit").toBool();
 		if (!observerSite && !occurs) continue;
+		QVector<double> sourceTimes;
+		sourceTimes.append(interval.startJd);
+		sourceTimes.append(interval.endJd);
+		sourceTimes.append(bestAroundJd);
+		sourceTimes.append(maxJd);
+		for (double t : geometry.times) sourceTimes.append(t);
+		if (occurs)
+		{
+			sourceTimes.append(local.value("ingressJd").toDouble());
+			sourceTimes.append(local.value("egressJd").toDouble());
+		}
+		const QString propagationSource = propagationSourceForTimes(sat, sourceTimes);
 		const QString kind = satelliteKindForTarget(targetKind);
 		const QString id = QStringLiteral("occl:") + kind + QStringLiteral(":") + targetKind +
 			QStringLiteral(":") + sat.id + QStringLiteral(":") + utcToken(eventJd);
@@ -1670,14 +1790,15 @@ void appendSatelliteEventsForTarget(StelCore* core, const PlanetP& earth, SatCon
 		event["satelliteLit"] = local.value("satelliteLit").toBool();
 		event["shadowState"] = local.value("shadowState").toString();
 		event["tleAgeDays"] = tleAge;
-		event["confidence"] = confidenceForAge(tleAge);
+		appendSatelliteOemFields(event, sat, propagationSource);
+		event["confidence"] = confidenceForSource(sat, propagationSource, maxJd);
 		event["supportsLocalRecompute"] = true;
 		event["geometryAvailable"] = true;
 		event["geometry"] = eventGeometryJson(geometry.center, geometry.north, geometry.south, &bestPoint);
 		event["local"] = local;
-		event["source"] = satelliteSourceJson(sat);
-		event["revision"] = QStringLiteral("tle-") + QString::number(sat.tleEpochJD, 'f', 6) + QStringLiteral("|geom-1");
-		const QJsonObject meta = satelliteMetaJson(sat);
+		event["source"] = satelliteSourceJson(sat, propagationSource);
+		event["revision"] = satelliteRevision(sat, propagationSource);
+		const QJsonObject meta = satelliteMetaJson(sat, propagationSource);
 		for (auto it = meta.constBegin(); it != meta.constEnd(); ++it)
 			if (!event.contains(it.key())) event[it.key()] = it.value();
 		events.append(event);
@@ -2910,6 +3031,35 @@ QJsonObject computeSatelliteTransitEvents(StelCore* core, const QString& arg, co
 		result["site"] = QJsonObject{{"latitude", observerSite.lat}, {"longitude", observerSite.lon}, {"altKm", observerSite.altKm}};
 	}
 	result["skippedSatellites"] = skippedSatellites;
+	QJsonArray satelliteStatus;
+	const double statusJd = core ? core->getJD() : fromJd;
+	for (const SatelliteInput& input : satellites)
+	{
+		QJsonObject item;
+		item["satelliteId"] = input.id;
+		item["name"] = input.name;
+		item["tleEpoch"] = input.tleEpoch;
+		item["tleEpochJD"] = input.tleEpochJD;
+		item["oemAvailable"] = input.oem.available;
+		const bool oemActiveNow = satInputUsesOemAt(input, statusJd);
+		item["oemActiveNow"] = oemActiveNow;
+		item["propagationSourceAtNow"] = oemActiveNow ? QStringLiteral("oem") : QStringLiteral("tle");
+		item["confidenceAtNow"] = oemActiveNow ? QStringLiteral("high") : confidenceForAge(statusJd - input.tleEpochJD);
+		if (input.oem.available)
+		{
+			item["oemSource"] = input.oem.source;
+			if (!input.oem.originator.isEmpty()) item["oemOriginator"] = input.oem.originator;
+			item["oemFrame"] = input.oem.frame;
+			item["oemTimeSystem"] = input.oem.timeSystem;
+			item["oemValidFromUtc"] = input.oem.validFromUtc;
+			item["oemValidUntilUtc"] = input.oem.validUntilUtc;
+			item["oemPoints"] = input.oem.points;
+			item["oemSegments"] = input.oem.segments;
+			item["oemUserImported"] = input.oem.userImported;
+		}
+		satelliteStatus.append(item);
+	}
+	result["satellites"] = satelliteStatus;
 	result["skippedNoSizeCount"] = skippedSizeCount;
 	result["elapsedMs"] = timer.elapsed();
 	QJsonArray warnings;
@@ -3010,15 +3160,17 @@ QJsonObject computeSatelliteTransitLocal(StelCore* core, const QString& arg, con
 		: eventId;
 	result["eventKind"] = kind;
 	result["localRecompute"] = true;
+	const QString propagationSource = local.value("propagationSource").toString(QStringLiteral("tle"));
 	result["satelliteId"] = ctx.id;
 	result["satelliteName"] = ctx.name;
 	result["targetName"] = targetDisplayName(targetKind);
 	result["tleAgeDays"] = local.value("tleAgeDays").toDouble();
+	result["propagationSource"] = propagationSource;
 	result["confidence"] = local.value("confidence").toString();
 	result["tleEpoch"] = ctx.tleEpoch;
 	result["tleEpochJD"] = ctx.tleEpochJD;
-	result["source"] = satelliteSourceJson(ctx);
-	result["revision"] = QStringLiteral("tle-") + QString::number(ctx.tleEpochJD, 'f', 6) + QStringLiteral("|geom-1");
+	result["source"] = satelliteSourceJson(ctx, propagationSource);
+	result["revision"] = satelliteRevision(ctx, propagationSource);
 	result["elapsedMs"] = timer.elapsed();
 	return result;
 }
@@ -3609,11 +3761,23 @@ QJsonObject getBand(StelCore* core, const QString& arg, const SatelliteResolver&
 					if (d < bestDelta) { bestDelta = d; bestIdx = i; }
 				}
 				const GeoPoint best = geometry.center.at(bestIdx);
+				QVector<double> sourceTimes;
+				sourceTimes.append(jd);
+				for (double t : geometry.times) sourceTimes.append(t);
+				const QString propagationSource = propagationSourceForTimes(ctx, sourceTimes);
 				result["ok"] = true;
 				result["eventId"] = eventId;
 				result["kind"] = satelliteKindForTarget(targetKind);
 				result["geometry"] = eventGeometryJson(geometry.center, geometry.north, geometry.south, &best);
-				result["source"] = QStringLiteral("local-tle-sgp4");
+				result["source"] = propagationSource == QLatin1String("tle")
+					? QStringLiteral("local-tle-sgp4")
+					: (propagationSource == QLatin1String("hybrid")
+						? QStringLiteral("oem-hermite+tle-fallback") : QStringLiteral("oem-hermite"));
+				result["propagationSource"] = propagationSource;
+				appendSatelliteOemFields(result, ctx, propagationSource);
+				result["confidence"] = confidenceForSource(ctx, propagationSource, jd);
+				result["revision"] = satelliteRevision(ctx, propagationSource);
+				result["dataSource"] = satelliteSourceJson(ctx, propagationSource);
 				return result;
 			}
 			result["error"] = QStringLiteral("no satellite transit corridor near this event time");

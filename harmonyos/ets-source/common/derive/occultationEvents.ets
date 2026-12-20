@@ -80,6 +80,18 @@ export interface OccultationEvent {
   targetAngularDiameterArcsec?: number
   occulterAngularDiameterArcsec?: number
   tleAgeDays?: number
+  propagationSource?: string
+  oemAvailable?: boolean
+  oemActive?: boolean
+  oemSource?: string
+  oemOriginator?: string
+  oemFrame?: string
+  oemTimeSystem?: string
+  oemValidFromUtc?: string
+  oemValidUntilUtc?: string
+  oemPoints?: number
+  oemSegments?: number
+  oemUserImported?: boolean
   rank?: number
   uncertaintyKm?: number
   dropMag?: number
@@ -498,6 +510,18 @@ export function occultationEventWithGeometry(event: OccultationEvent,
     targetAngularDiameterArcsec: event.targetAngularDiameterArcsec,
     occulterAngularDiameterArcsec: event.occulterAngularDiameterArcsec,
     tleAgeDays: event.tleAgeDays,
+    propagationSource: event.propagationSource,
+    oemAvailable: event.oemAvailable,
+    oemActive: event.oemActive,
+    oemSource: event.oemSource,
+    oemOriginator: event.oemOriginator,
+    oemFrame: event.oemFrame,
+    oemTimeSystem: event.oemTimeSystem,
+    oemValidFromUtc: event.oemValidFromUtc,
+    oemValidUntilUtc: event.oemValidUntilUtc,
+    oemPoints: event.oemPoints,
+    oemSegments: event.oemSegments,
+    oemUserImported: event.oemUserImported,
     rank: event.rank,
     uncertaintyKm: event.uncertaintyKm,
     dropMag: event.dropMag,
@@ -857,6 +881,18 @@ export function occultationEventFromSatelliteTransit(item: SatelliteTransitItem,
     maxJd: maxJd,
     targetAngularDiameterArcsec: item.targetAngularDiameterArcsec,
     tleAgeDays: item.tleAgeDays,
+    propagationSource: item.propagationSource,
+    oemAvailable: item.oemAvailable,
+    oemActive: item.oemActive,
+    oemSource: item.oemSource,
+    oemOriginator: item.oemOriginator,
+    oemFrame: item.oemFrame,
+    oemTimeSystem: item.oemTimeSystem,
+    oemValidFromUtc: item.oemValidFromUtc,
+    oemValidUntilUtc: item.oemValidUntilUtc,
+    oemPoints: item.oemPoints,
+    oemSegments: item.oemSegments,
+    oemUserImported: item.oemUserImported,
     satelliteId: satelliteId,
     occulterId: satelliteId,
     supportsLocalRecompute: item.supportsLocalRecompute === true,

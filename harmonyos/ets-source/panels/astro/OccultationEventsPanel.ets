@@ -974,13 +974,63 @@ export struct OccultationEventsPanel {
       .borderRadius(UI_RADIUS_CONTROL).alignItems(HorizontalAlign.Start)
   }
 
+  private satelliteOrbitSourceText(item: SatelliteTransitItem): string {
+    const raw = (item.propagationSource ?? '').trim().toLowerCase()
+    const propagationSource = raw.length > 0 ? raw : (item.oemActive === true ? 'oem' : 'tle')
+    if (propagationSource === 'oem' || propagationSource === 'hybrid') {
+      const oemSource = (item.oemSource ?? '').trim().length > 0
+        ? (item.oemSource ?? '').trim() : (item.oemOriginator ?? '').trim()
+      const frame = (item.oemFrame ?? '').trim()
+      const timeSystem = (item.oemTimeSystem ?? '').trim()
+      const validUntil = (item.oemValidUntilUtc ?? '').trim()
+      const label = propagationSource === 'hybrid'
+        ? this.t('OEM 高精度 + TLE 回退', 'OEM high precision + TLE fallback')
+        : this.t('OEM 高精度', 'OEM high precision')
+      let text = label
+      if (oemSource.length > 0) text += ' · ' + oemSource
+      if (frame.length > 0 || timeSystem.length > 0) {
+        text += ' · ' + (frame.length > 0 ? frame : 'EME2000') +
+          (timeSystem.length > 0 ? '/' + timeSystem : '')
+      }
+      if (validUntil.length > 0) text += this.t(' · 有效至 ', ' · valid until ') + validUntil
+      return text
+    }
+    return this.t('本地 TLE / SGP4', 'Local TLE / SGP4')
+  }
+
+  private satelliteOemStatusSummary(): string {
+    const status = this.satelliteStore.oemStatus
+    if (status.length === 0) {
+      return this.t('未检测到 OEM 状态；将按时刻自动回退 TLE/SGP4',
+        'No OEM status detected; automatically falls back to TLE/SGP4')
+    }
+    const parts: Array<string> = []
+    for (let i = 0; i < status.length; i++) {
+      const s = status[i]
+      const sid = (s.satelliteId ?? '').trim()
+      if (sid.length === 0) continue
+      const label = sid === '48274' ? 'CSS' : (sid === '25544' ? 'ISS' : (s.name ?? sid))
+      const until = (s.oemValidUntilUtc ?? '').trim()
+      if (s.oemAvailable === true) {
+        const state = s.oemActiveNow === true
+          ? this.t('OEM 有效', 'OEM active')
+          : this.t('OEM 超出窗口，回退 TLE', 'OEM outside window, TLE fallback')
+        parts.push(label + ' ' + state + (until.length > 0 ? this.t('（至 ', ' (until ') + until + '）' : ''))
+      } else {
+        parts.push(label + this.t(' 未加载 OEM，回退 TLE', ' no OEM, TLE fallback'))
+      }
+    }
+    return parts.length > 0 ? parts.join(' · ') : this.t('未检测到 OEM 状态；将按时刻自动回退 TLE/SGP4',
+      'No OEM status detected; automatically falls back to TLE/SGP4')
+  }
+
   private satelliteDetailTextLines(item: SatelliteTransitItem): Array<string> {
     const lines: Array<string> = []
     const base = satelliteTransitDetailLines(item, this.language)
     for (let i = 0; i < base.length; i++) lines.push(base[i])
     if ((item.satelliteId ?? '').length > 0) {
       lines.push(this.t('NORAD 编号 ', 'NORAD ID ') + String(item.satelliteId) +
-        this.t('   轨道数据：本地 TLE / SGP4', '   Orbit data: local TLE / SGP4'))
+        this.t('   轨道数据：', '   Orbit data: ') + this.satelliteOrbitSourceText(item))
     }
     const best = item.bestPoint
     if (best !== undefined) {
@@ -1417,8 +1467,8 @@ export struct OccultationEventsPanel {
           .fontSize(this.fs(14)).fontWeight(FontWeight.Medium).fontColor(this.c.text).layoutWeight(1)
         InfoTipButton({
           title: this.t('卫星走廊', 'Satellite corridors'),
-          tip: this.t('使用本地卫星目录/导入的 TLE 按 SGP4/TEME 推算任意地面点的凌日、凌月与行星凌走廊；不联网。可在「搜寻选项」中选择卫星、目标天体、可见半径、天数与高度角。TLE 越旧误差越大：>7 天低置信度，>14 天仅供参考。',
-            'Uses local TLE catalog/imported TLEs with SGP4/TEME to compute solar/lunar/planet transit corridors for ground sites; offline. Use Search options to pick satellites, targets, visible radius, days and altitude. Older TLEs drift: >7 d low confidence, >14 d reference only.')
+          tip: this.t('CSS/ISS 等已接入有效 OEM 时优先用 OEM 高精度星历，OEM 窗口外或其他卫星自动回退 TLE/SGP4，并在事件中标注实际轨道来源；不联网。可在「搜寻选项」中选择卫星、目标天体、可见半径、天数与高度角。TLE 越旧误差越大：>7 天低置信度，>14 天仅供参考。',
+            'When an effective OEM ephemeris is available for CSS/ISS, transit corridors use OEM high-precision propagation first; outside the OEM window or for other satellites it falls back to TLE/SGP4 and labels the actual source. Offline. Use Search options to pick satellites, targets, visible radius, days and altitude. Older TLEs drift: >7 d low confidence, >14 d reference only.')
         })
       }.width('100%').alignItems(VerticalAlign.Center)
       Row({ space: 8 }) {
@@ -1445,7 +1495,7 @@ export struct OccultationEventsPanel {
       if (this.satelliteStore.loading) {
         Row({ space: 8 }) {
           LoadingProgress().width(20).height(20).color(this.c.accent)
-          Text(this.t('正在按本地 TLE 扫描凌日/凌月/凌行星走廊…', 'Scanning transit corridors from local TLEs…'))
+          Text(this.t('正在优先使用 OEM / 回退 TLE 扫描凌日/凌月/凌行星走廊…', 'Scanning transit corridors (OEM first, TLE fallback)…'))
             .fontSize(this.fs(11.5)).fontColor(this.c.sub)
         }.width('100%').padding({ left: 8 })
       } else if (this.satelliteStore.error.length > 0) {
@@ -1455,8 +1505,8 @@ export struct OccultationEventsPanel {
           'Tap Scan satellite transits, or adjust satellites, targets, visible radius, days and altitude in Options first.'))
           .fontSize(this.fs(11.5)).lineHeight(this.fs(11.5) * 1.5).fontColor(this.c.sub).width('100%').padding({ left: 8 })
       } else if (this.satelliteStore.filtered().length === 0) {
-        Text(this.t('所选范围内没有满足条件的卫星凌日/凌月/凌行星走廊。可在「搜寻选项」中增大可见半径/天数或选择其他目标天体，并在卫星面板导入较新 TLE。',
-          'No matching satellite transit corridors in this range. Increase visible radius/days or choose other targets in Options, and import newer TLEs in the Satellites panel.'))
+        Text(this.t('所选范围内没有满足条件的卫星凌日/凌月/凌行星走廊。可在「搜寻选项」中增大可见半径/天数或选择其他目标天体；CSS/ISS 请确认 OEM 星历已加载，其他卫星可导入较新 TLE。',
+          'No matching satellite transit corridors in this range. Increase visible radius/days or choose other targets in Options; confirm OEM ephemerides are loaded for CSS/ISS, or import newer TLEs for other satellites.'))
           .fontSize(this.fs(11.5)).lineHeight(this.fs(11.5) * 1.5).fontColor(this.c.sub).width('100%').padding({ left: 8 })
       } else {
         ForEach(this.satelliteStore.filtered(), (item: SatelliteTransitItem) => {
@@ -2098,7 +2148,7 @@ export struct OccultationEventsPanel {
               Row({ space: 6 }) {
                 Text(this.t('轨道数据', 'Orbit data'))
                   .fontSize(this.fs(12.5)).fontColor(this.c.text).layoutWeight(1)
-                Text(this.t('本地 TLE (SGP4)', 'Local TLE (SGP4)') + '  ›')
+                Text(this.t('OEM 优先（自动回退 TLE）', 'OEM first (TLE fallback)') + '  ›')
                   .fontSize(this.fs(12)).fontColor(this.c.text)
               }
               .id('occultation-options-row-orbit')
@@ -2110,18 +2160,19 @@ export struct OccultationEventsPanel {
               })
               if (this.expandedOptionRow === 'orbit') {
                 Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(6) } }) {
-                  Text(this.t('本地 TLE (SGP4)', 'Local TLE (SGP4)'))
+                  Text(this.t('OEM 优先（用户导入 > 官方在线）', 'OEM first (user > official)'))
                     .fontSize(this.fs(11.5)).fontColor(this.c.onAccent).fontWeight(FontWeight.Medium)
                     .padding({ left: 11, right: 11, top: this.pv(6), bottom: this.pv(6) })
                     .backgroundColor(this.c.accent).borderRadius(UI_RADIUS_PILL)
-                  Text(this.t('官方星历 (OEM) · 未接入', 'Official ephemeris (OEM) · not connected'))
+                  Text(this.t('TLE / SGP4 回退', 'TLE / SGP4 fallback'))
                     .fontSize(this.fs(11.5)).fontColor(this.c.sub)
                     .padding({ left: 11, right: 11, top: this.pv(6), bottom: this.pv(6) })
                     .backgroundColor(this.c.bg).borderRadius(UI_RADIUS_PILL)
-                    .opacity(0.7)
                 }.width('100%')
-                Text(this.t('当前使用本地卫星目录/导入的 TLE 按 SGP4/TEME 推算；官方星历 (OEM) 尚未接入，不会伪造该数据源。TLE 越旧误差越大：>7 天低置信度，>14 天仅供参考。',
-                  'Uses local catalog/imported TLEs with SGP4/TEME. Official ephemeris (OEM) is not connected and is never faked. Older TLEs drift: >7 d low confidence, >14 d reference only.'))
+                Text(this.satelliteOemStatusSummary())
+                  .fontSize(this.fs(10.5)).lineHeight(this.fs(10.5) * 1.45).fontColor(this.c.text).width('100%')
+                Text(this.t('CSS/ISS 等已绑定有效 OEM 时按事件时刻优先用 OEM 高精度递推；超出 OEM 有效期或其他卫星自动回退本地 TLE/SGP4，并在事件与详情中标注实际轨道来源。TLE 越旧误差越大：>7 天低置信度，>14 天仅供参考。',
+                  'When an effective OEM is bound for CSS/ISS, events inside its validity window use OEM high-precision propagation first; outside the window or for other satellites it falls back to local TLE/SGP4, and the actual source is labelled on events and details. Older TLEs drift: >7 d low confidence, >14 d reference only.'))
                   .fontSize(this.fs(10.5)).lineHeight(this.fs(10.5) * 1.45).fontColor(this.c.sub).width('100%')
               }
             }.width('100%').alignItems(HorizontalAlign.Start)
@@ -2147,8 +2198,8 @@ export struct OccultationEventsPanel {
                     .padding({ left: 11, right: 11, top: this.pv(6), bottom: this.pv(6) })
                     .backgroundColor(this.c.accent).borderRadius(UI_RADIUS_PILL)
                 }.width('100%')
-                Text(this.t('自动选择本地卫星目录与导入 TLE 的最新历元；不进行联网下载。',
-                  'Automatically uses the latest epoch in the local satellite catalog/imported TLEs; no network download.'))
+                Text(this.t('自动使用已加载的 OEM（用户导入优先于官方在线）及其有效期，窗口外回退本地卫星目录/导入 TLE 的最新历元；扫描本身不进行联网下载。',
+                  'Automatically uses loaded OEM (user import over official online) and its validity window, falling back outside the window to the latest local catalog/imported TLE epoch; scanning itself does not download.'))
                   .fontSize(this.fs(10.5)).lineHeight(this.fs(10.5) * 1.45).fontColor(this.c.sub).width('100%')
               }
             }.width('100%').alignItems(HorizontalAlign.Start)

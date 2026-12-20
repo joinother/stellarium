@@ -20,6 +20,7 @@
 
 #include "../plugins/Satellites/src/Satellite.hpp"
 #include "../plugins/Satellites/src/Satellites.hpp"
+#include "../plugins/Satellites/src/StationOemEphemeris.hpp"
 #include "../plugins/Satellites/src/gsatellite/gSatTEME.hpp"
 
 namespace
@@ -63,6 +64,30 @@ bool buildSatelliteInput(const SatelliteP& sat, occultation::SatelliteInput& out
 	out.diameterM = satelliteDiameterMeters(sat);
 	out.sizeKnown = out.diameterM > 0.0 && std::isfinite(out.diameterM);
 
+	// OEM priority: Satellites plugin already merges user-imported over official online
+	// tracks in Satellite::stationOemTracks and syncs them to Satellite::oemTrack.
+	// Use OEM whenever the requested epoch is covered; otherwise fall back to SGP4/TLE.
+	const StationOemTrackP oemTrack = sat->getOemTrack();
+	if (oemTrack && oemTrack->isValid())
+	{
+		out.oem.available = true;
+		out.oem.source = oemTrack->source;
+		out.oem.originator = oemTrack->originator;
+		out.oem.frame = oemTrack->originalFrame.isEmpty() ? QStringLiteral("EME2000") : oemTrack->originalFrame;
+		out.oem.timeSystem = oemTrack->originalTimeSystem.isEmpty() ? QStringLiteral("UTC") : oemTrack->originalTimeSystem;
+		out.oem.importedAt = oemTrack->importedAt;
+		out.oem.validFromUtc = StationOemEphemeris::formatUtcTimestamp(oemTrack->validFromJd);
+		out.oem.validUntilUtc = StationOemEphemeris::formatUtcTimestamp(oemTrack->validUntilJd);
+		out.oem.validFromJd = oemTrack->validFromJd;
+		out.oem.validUntilJd = oemTrack->validUntilJd;
+		out.oem.points = oemTrack->totalPoints();
+		out.oem.segments = oemTrack->segments.size();
+		out.oem.userImported = oemTrack->userImported;
+		out.oemCoversJd = [oemTrack](double jd) -> bool {
+			return oemTrack && oemTrack->coversJd(jd);
+		};
+	}
+
 	auto holder = std::make_shared<TemeHolder>();
 	holder->idBytes = out.id.toLatin1();
 	holder->line1 = line1.toLatin1();
@@ -71,7 +96,11 @@ bool buildSatelliteInput(const SatelliteP& sat, occultation::SatelliteInput& out
 	holder->line2.truncate(130);
 	holder->teme.reset(new gSatTEME(holder->idBytes.data(), holder->line1.data(), holder->line2.data()));
 	auto shared = holder;
-	out.propagateTeme = [shared](double jd, Vec3d& pos, Vec3d& vel) -> bool {
+	out.propagateTeme = [shared, oemTrack](double jd, Vec3d& pos, Vec3d& vel) -> bool {
+		if (oemTrack && oemTrack->coversJd(jd))
+		{
+			if (StationOemEphemeris::evaluateTeme(*oemTrack, jd, pos, vel)) return true;
+		}
 		if (!shared || !shared->teme) return false;
 		shared->teme->setEpoch(jd);
 		if (QString::fromLatin1(shared->teme->getPropagationStatus()) != QLatin1String("valid")) return false;
@@ -124,9 +153,35 @@ QString confidenceForAge(double ageDays)
 	return QStringLiteral("stale");
 }
 
-QJsonObject satelliteSourceJson(const occultation::SatelliteInput& sat)
+QJsonObject satelliteSourceJson(const occultation::SatelliteInput& sat, const QString& propagationSource)
 {
 	QJsonObject source;
+	if (propagationSource != QLatin1String("tle") && sat.oem.available)
+	{
+		const bool hybrid = propagationSource == QLatin1String("hybrid");
+		const QString frame = sat.oem.frame.isEmpty() ? QStringLiteral("EME2000") : sat.oem.frame;
+		const QString timeSystem = sat.oem.timeSystem.isEmpty() ? QStringLiteral("UTC") : sat.oem.timeSystem;
+		QString attribution = sat.oem.source;
+		if (attribution.isEmpty()) attribution = sat.oem.originator;
+		if (attribution.isEmpty()) attribution = QStringLiteral("CCSDS OEM official ephemeris");
+		source["provider"] = hybrid ? QStringLiteral("oem-hermite+tle-fallback") : QStringLiteral("oem-hermite");
+		source["product"] = hybrid
+			? QStringLiteral("CCSDS OEM high-precision ephemeris (with SGP4/TLE fallback)")
+			: QStringLiteral("CCSDS OEM high-precision ephemeris");
+		source["version"] = QStringLiteral("oem-hermite|") + frame + QLatin1Char('|') + timeSystem;
+		source["license"] = QStringLiteral("CCSDS OEM official ephemeris");
+		source["attribution"] = attribution;
+		source["oemSource"] = sat.oem.source;
+		source["oemOriginator"] = sat.oem.originator;
+		source["oemFrame"] = frame;
+		source["oemTimeSystem"] = timeSystem;
+		source["oemValidFromUtc"] = sat.oem.validFromUtc;
+		source["oemValidUntilUtc"] = sat.oem.validUntilUtc;
+		source["oemUserImported"] = sat.oem.userImported;
+		source["dataFetchedAt"] = sat.lastUpdated.isValid() ? sat.lastUpdated.toUTC().toString(Qt::ISODate) : QString();
+		if (hybrid) source["tleEpoch"] = sat.tleEpoch;
+		return source;
+	}
 	source["provider"] = QStringLiteral("local-tle-sgp4");
 	source["product"] = QStringLiteral("Stellarium satellite transit");
 	source["version"] = QStringLiteral("sgp4");
@@ -137,7 +192,7 @@ QJsonObject satelliteSourceJson(const occultation::SatelliteInput& sat)
 	return source;
 }
 
-QJsonObject satelliteMetaJson(const occultation::SatelliteInput& sat)
+QJsonObject satelliteMetaJson(const occultation::SatelliteInput& sat, const QString& propagationSource)
 {
 	QJsonObject meta;
 	meta["satelliteId"] = sat.id;
@@ -149,7 +204,24 @@ QJsonObject satelliteMetaJson(const occultation::SatelliteInput& sat)
 	meta["tleLine2"] = sat.tleLine2;
 	meta["diameterM"] = sat.diameterM;
 	meta["sizeKnown"] = sat.sizeKnown;
-	meta["dataSource"] = satelliteSourceJson(sat);
+	meta["propagationSource"] = propagationSource;
+	meta["oemAvailable"] = sat.oem.available;
+	if (sat.oem.available)
+	{
+		meta["oemSource"] = sat.oem.source;
+		if (!sat.oem.originator.isEmpty()) meta["oemOriginator"] = sat.oem.originator;
+		meta["oemFrame"] = sat.oem.frame;
+		meta["oemTimeSystem"] = sat.oem.timeSystem;
+		meta["oemValidFromUtc"] = sat.oem.validFromUtc;
+		meta["oemValidUntilUtc"] = sat.oem.validUntilUtc;
+		meta["oemValidFromJd"] = sat.oem.validFromJd;
+		meta["oemValidUntilJd"] = sat.oem.validUntilJd;
+		meta["oemPoints"] = sat.oem.points;
+		meta["oemSegments"] = sat.oem.segments;
+		meta["oemUserImported"] = sat.oem.userImported;
+		if (!sat.oem.importedAt.isEmpty()) meta["oemImportedAt"] = sat.oem.importedAt;
+	}
+	meta["dataSource"] = satelliteSourceJson(sat, propagationSource);
 	return meta;
 }
 
@@ -205,9 +277,14 @@ QJsonObject ohosGetOccultationDataStatus(StelCore* core, const QString& arg)
 		{
 			occultation::SatelliteInput input;
 			if (!buildSatelliteInput(sats->getById(id), input)) continue;
-			QJsonObject item = satelliteMetaJson(input);
-			item["ageDaysAtNow"] = core ? (core->getJD() - input.tleEpochJD) : 0.0;
-			item["confidenceAtNow"] = confidenceForAge(core ? (core->getJD() - input.tleEpochJD) : 0.0);
+			const double nowJd = core ? core->getJD() : 0.0;
+			const bool oemActiveNow = input.oem.available && input.oemCoversJd && input.oemCoversJd(nowJd);
+			const QString propagationSource = oemActiveNow ? QStringLiteral("oem") : QStringLiteral("tle");
+			QJsonObject item = satelliteMetaJson(input, propagationSource);
+			item["oemActiveNow"] = oemActiveNow;
+			item["propagationSourceAtNow"] = propagationSource;
+			item["ageDaysAtNow"] = nowJd - input.tleEpochJD;
+			item["confidenceAtNow"] = oemActiveNow ? QStringLiteral("high") : confidenceForAge(nowJd - input.tleEpochJD);
 			tracked.append(item);
 		}
 		satellites["tracked"] = tracked;
@@ -222,8 +299,8 @@ QJsonObject ohosGetOccultationDataStatus(StelCore* core, const QString& arg)
 	result["offline"] = false;
 #endif
 	QJsonObject sources;
-	sources["satellite"] = QJsonObject{{"provider", "local-tle-sgp4"}, {"product", "Satellites plugin bundled/imported TLE catalog"},
-		{"license", "TLE catalog terms"}, {"attribution", "CelesTrak mirror / configured sources"}};
+	sources["satellite"] = QJsonObject{{"provider", "oem-hermite / local-tle-sgp4"}, {"product", "Satellites OEM (user > official) + TLE fallback"},
+		{"license", "CCSDS OEM / TLE catalog terms"}, {"attribution", "NASA JSC TOPO / CMSE BACC OEM or TLE catalog / configured sources"}};
 	const QJsonObject forecast = result.value("forecast").toObject();
 	sources["forecast"] = QJsonObject{{"provider", forecast.value("provider")}, {"product", forecast.value("product")},
 		{"license", forecast.value("license")}, {"attribution", forecast.value("attribution")}};

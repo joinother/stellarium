@@ -297,6 +297,124 @@ export function splitOccultationRingAtDateline(
   return parts.length > 0 ? parts : [points]
 }
 
+interface GeodesicVector3 {
+  x: number
+  y: number
+  z: number
+}
+
+function latLonToUnitVector(p: OccultationGeoPoint): GeodesicVector3 {
+  const latRad = p.latitude * Math.PI / 180
+  const lonRad = p.longitude * Math.PI / 180
+  const cosLat = Math.cos(latRad)
+  return {
+    x: cosLat * Math.cos(lonRad),
+    y: cosLat * Math.sin(lonRad),
+    z: Math.sin(latRad)
+  }
+}
+
+function geodesicArcDegrees(a: OccultationGeoPoint, b: OccultationGeoPoint): number {
+  const lat1 = a.latitude * Math.PI / 180
+  const lat2 = b.latitude * Math.PI / 180
+  const dLat = lat2 - lat1
+  const dLon = (b.longitude - a.longitude) * Math.PI / 180
+  const sinLat = Math.sin(dLat / 2)
+  const sinLon = Math.sin(dLon / 2)
+  const h = Math.max(0, Math.min(1, sinLat * sinLat + Math.cos(lat1) * Math.cos(lat2) * sinLon * sinLon))
+  return 2 * Math.asin(Math.sqrt(h)) * 180 / Math.PI
+}
+
+function interpolateGeodesic(a: OccultationGeoPoint, b: OccultationGeoPoint, t: number): OccultationGeoPoint {
+  const va = latLonToUnitVector(a)
+  const vb = latLonToUnitVector(b)
+  const dot = Math.max(-1, Math.min(1, va.x * vb.x + va.y * vb.y + va.z * vb.z))
+  const omega = Math.acos(dot)
+  let x = 0
+  let y = 0
+  let z = 0
+  if (omega < 1e-7) {
+    x = va.x + (vb.x - va.x) * t
+    y = va.y + (vb.y - va.y) * t
+    z = va.z + (vb.z - va.z) * t
+  } else {
+    const sinOmega = Math.sin(omega)
+    const f0 = Math.sin((1 - t) * omega) / sinOmega
+    const f1 = Math.sin(t * omega) / sinOmega
+    x = f0 * va.x + f1 * vb.x
+    y = f0 * va.y + f1 * vb.y
+    z = f0 * va.z + f1 * vb.z
+  }
+  const norm = Math.sqrt(x * x + y * y + z * z)
+  if (norm < 1e-12) return { latitude: t <= 0.5 ? a.latitude : b.latitude, longitude: t <= 0.5 ? a.longitude : b.longitude }
+  x /= norm
+  y /= norm
+  z /= norm
+  return {
+    latitude: Math.asin(Math.max(-1, Math.min(1, z))) * 180 / Math.PI,
+    longitude: Math.atan2(y, x) * 180 / Math.PI
+  }
+}
+
+// Split a dashed map path into short runs. When the source line is drawn with
+// geodesic=true, interpolation MUST follow the great-circle arc between source
+// vertices: linear lat/lon interpolation is up to ~0.4 km off on a 2° segment,
+// which is huge compared with a narrow satellite-planet transit band (~tens of
+// metres) and makes the dashed bounds visibly drift away from the filled band.
+export function dashedGeodesicRuns(points: Array<OccultationGeoPoint>, geodesic: boolean,
+  dashDeg: number = 2.0, gapDeg: number = 1.4): Array<Array<OccultationGeoPoint>> {
+  const runs: Array<Array<OccultationGeoPoint>> = []
+  if (points.length < 2) return runs
+  let current: Array<OccultationGeoPoint> = []
+  let drawing = true
+  let remaining = dashDeg
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i]
+    const b = points[i + 1]
+    let segLen = 0
+    if (geodesic) {
+      segLen = geodesicArcDegrees(a, b)
+    } else {
+      const dLat = b.latitude - a.latitude
+      const dLon = b.longitude - a.longitude
+      segLen = Math.sqrt(dLat * dLat + dLon * dLon)
+    }
+    if (segLen < 1e-6) continue
+    if (drawing && current.length === 0) {
+      current.push({ latitude: a.latitude, longitude: a.longitude })
+    }
+    let pos = 0
+    let guard = 0
+    while (pos < segLen - 1e-6 && guard < 4000) {
+      guard++
+      const step = Math.min(remaining, segLen - pos)
+      pos += step
+      remaining -= step
+      const t = segLen > 1e-9 ? pos / segLen : 1
+      const p: OccultationGeoPoint = geodesic
+        ? interpolateGeodesic(a, b, t)
+        : {
+            latitude: a.latitude + (b.latitude - a.latitude) * t,
+            longitude: a.longitude + (b.longitude - a.longitude) * t
+          }
+      if (drawing) current.push(p)
+      if (remaining <= 1e-6) {
+        if (drawing) {
+          if (current.length >= 2) runs.push(current)
+          current = []
+        }
+        drawing = !drawing
+        remaining = drawing ? dashDeg : gapDeg
+        if (drawing && pos < segLen - 1e-6) {
+          current.push({ latitude: p.latitude, longitude: p.longitude })
+        }
+      }
+    }
+  }
+  if (drawing && current.length >= 2) runs.push(current)
+  return runs
+}
+
 export function splitOccultationPathAtDateline(points: Array<OccultationGeoPoint>): Array<Array<OccultationGeoPoint>> {
   const parts: Array<Array<OccultationGeoPoint>> = []
   let current: Array<OccultationGeoPoint> = []
@@ -511,20 +629,21 @@ export function occultationMapOverlay(events: Array<OccultationEvent>, selectedI
     }
     if (flags.bounds) {
       if (band.north.length >= 2) {
+        // 可观测带界限一律使用实线描边（颜色区分事件类型，线宽区分中心线/界限/掠界）。
         pushOverlayPolyline(polylines, 'north-' + event.id, band.north,
-          colors.stroke, 2, true, 'bounds', true, 8)
+          colors.stroke, 2.5, false, 'bounds', true, 8)
       }
       if (band.south.length >= 2) {
         pushOverlayPolyline(polylines, 'south-' + event.id, band.south,
-          colors.stroke, 2, true, 'bounds', true, 8)
+          colors.stroke, 2.5, false, 'bounds', true, 8)
       }
       if (band.grazeNorth.length >= 2) {
         pushOverlayPolyline(polylines, 'graze-n-' + event.id, band.grazeNorth,
-          '#FFFFE082', 2, true, 'bounds', true, 8)
+          '#FFFFE082', 2, false, 'bounds', true, 8)
       }
       if (band.grazeSouth.length >= 2) {
         pushOverlayPolyline(polylines, 'graze-s-' + event.id, band.grazeSouth,
-          '#FFFFE082', 2, true, 'bounds', true, 8)
+          '#FFFFE082', 2, false, 'bounds', true, 8)
       }
     }
     // Satellite transit maps intentionally omit the legacy golden best-point
@@ -574,7 +693,7 @@ export function occultationMapOverlay(events: Array<OccultationEvent>, selectedI
       const termPath = occultationDayNightTerminator(selected.jdUtc)
       if (termPath.length >= 2) {
         pushOverlayPolyline(terminator, 'terminator-' + selected.id, termPath,
-          '#99FFD166', 1.5, true, 'dayNight', true, 7)
+          '#99FFD166', 1.5, false, 'dayNight', true, 7)
       }
     }
   }
@@ -625,8 +744,8 @@ export function occultationMapOverlay(events: Array<OccultationEvent>, selectedI
     ? (zh ? ' · 品红圈=当前搜索半径' : ' · Magenta = search radius')
     : ''
   const legend = zh
-    ? '橙=太阳事件 · 蓝=月球事件/可见区 · 黄=行星事件 · 紫=小行星掩星 · 虚线=界限/不确定区/昼夜线 · 蓝点=观测点' + radiusLegend
-    : 'Orange = solar · Blue = lunar/visible region · Yellow = planet · Purple = asteroid · Dashed = limits/uncertainty/terminator · Blue dot = observer' + radiusLegend
+    ? '橙=太阳事件 · 蓝=月球事件/可见区 · 黄=行星事件 · 紫=小行星掩星 · 粗实线=中心线 · 实线=界限/不确定区/昼夜线 · 蓝点=观测点' + radiusLegend
+    : 'Orange = solar · Blue = lunar/visible region · Yellow = planet · Purple = asteroid · Thick solid = centerline · Solid = limits/uncertainty/terminator · Blue dot = observer' + radiusLegend
   const result: OccultationMapOverlay = {
     title: title,
     subtitle: subtitle,

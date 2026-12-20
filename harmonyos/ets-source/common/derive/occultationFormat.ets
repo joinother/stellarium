@@ -52,6 +52,39 @@ function satelliteShadowLabel(item: SatelliteTransitItem, language: string): str
   return t('卫星受照状态未知', 'Satellite illumination unknown', language)
 }
 
+function normalizedPropagationSource(source: string | undefined, oemActive: boolean | undefined): string {
+  const clean = (source ?? '').trim().toLowerCase()
+  if (clean === 'oem' || clean === 'hybrid' || clean === 'tle') return clean
+  return oemActive === true ? 'oem' : 'tle'
+}
+
+function satelliteOemSourceText(source: string | undefined, originator: string | undefined,
+  userImported: boolean | undefined, language: string): string {
+  const cleanSource = (source ?? '').trim()
+  if (cleanSource.length > 0) return cleanSource
+  const cleanOriginator = (originator ?? '').trim()
+  if (cleanOriginator.length > 0) return cleanOriginator
+  return userImported === true
+    ? t('用户导入 CCSDS OEM', 'User-imported CCSDS OEM', language)
+    : t('官方 CCSDS OEM', 'Official CCSDS OEM', language)
+}
+
+function satelliteOemWindowText(frame: string | undefined, timeSystem: string | undefined,
+  validUntilUtc: string | undefined, language: string): string {
+  const parts: Array<string> = []
+  const cleanFrame = (frame ?? '').trim()
+  const cleanTimeSystem = (timeSystem ?? '').trim()
+  if (cleanFrame.length > 0 || cleanTimeSystem.length > 0) {
+    parts.push((cleanFrame.length > 0 ? cleanFrame : 'EME2000') +
+      (cleanTimeSystem.length > 0 ? '/' + cleanTimeSystem : ''))
+  }
+  const validUntil = (validUntilUtc ?? '').trim()
+  if (validUntil.length > 0) {
+    parts.push(t('有效至 ', 'valid until ', language) + validUntil)
+  }
+  return parts.join(' · ')
+}
+
 function satelliteTargetKindLabel(item: SatelliteTransitItem, language: string): string {
   const rank = occultationKindLabel(item.kind ?? 'satellite-solar-transit', language)
   const target = (item.target ?? item.subtype ?? '').trim().toLowerCase()
@@ -115,14 +148,28 @@ export function satelliteTransitDetailLines(item: SatelliteTransitItem, language
     lines.push(t('距走廊中心线 ', 'Distance to corridor centerline ', language) +
       Math.max(0, item.nearestDistanceKm).toFixed(1) + ' km')
   }
-  if (item.tleEpoch !== undefined || item.tleAgeDays !== undefined) {
+  const propagationSource = normalizedPropagationSource(item.propagationSource, item.oemActive)
+  if (propagationSource === 'oem') {
+    const oemText = satelliteOemSourceText(item.oemSource, item.oemOriginator, item.oemUserImported, language)
+    const windowText = satelliteOemWindowText(item.oemFrame, item.oemTimeSystem, item.oemValidUntilUtc, language)
+    lines.push(t('轨道数据：OEM 高精度 · ', 'Orbit data: OEM high precision · ', language) + oemText +
+      (windowText.length > 0 ? ' · ' + windowText : '') +
+      '   ' + occultationConfidenceLabel(item.confidence ?? 'high', language))
+  } else if (propagationSource === 'hybrid') {
+    const oemText = satelliteOemSourceText(item.oemSource, item.oemOriginator, item.oemUserImported, language)
+    const windowText = satelliteOemWindowText(item.oemFrame, item.oemTimeSystem, item.oemValidUntilUtc, language)
+    lines.push(t('轨道数据：OEM + TLE 混合（事件跨越 OEM 有效期边界，窗口内用 OEM、窗口外回退 TLE/SGP4）',
+      'Orbit data: OEM + TLE hybrid (event crosses the OEM validity boundary; OEM inside window, TLE/SGP4 fallback outside)', language) +
+      ' · ' + oemText + (windowText.length > 0 ? ' · ' + windowText : '') +
+      '   ' + occultationConfidenceLabel(item.confidence ?? 'medium', language))
+  } else if (item.tleEpoch !== undefined || item.tleAgeDays !== undefined) {
     const age = Math.abs(item.tleAgeDays ?? 0).toFixed(1)
     lines.push(t('TLE 历元 ', 'TLE epoch ', language) + (item.tleEpoch ?? '--') +
       t('   年龄 ', '   age ', language) + age + t(' 天', ' d', language) +
       '   ' + occultationConfidenceLabel(item.confidence ?? 'medium', language))
   }
   lines.push(satelliteShadowLabel(item, language))
-  if ((item.confidence ?? '') === 'low' || (item.confidence ?? '') === 'stale') {
+  if (propagationSource === 'tle' && ((item.confidence ?? '') === 'low' || (item.confidence ?? '') === 'stale')) {
     lines.push(t('TLE 较旧，走廊位置可能偏移；事件前请更新 TLE 并复核。',
       'TLE is old; corridor position may shift. Refresh TLE and verify before the event.', language))
   }
@@ -154,8 +201,23 @@ export function satelliteLocalLines(local: SatelliteTransitLocalResult | undefin
   const shadow = (local.shadowState ?? '').trim().toLowerCase()
   const shadowText = shadow === 'umbra' ? t('地影', 'umbra', language)
     : (shadow === 'penumbra' ? t('半影', 'penumbra', language) : t('受照', 'sunlit', language))
-  lines.push(t('卫星光照：', 'Satellite illumination: ', language) + shadowText +
-    '   ' + t('TLE 年龄 ', 'TLE age ', language) + Math.abs(local.tleAgeDays ?? 0).toFixed(1) + t(' 天', ' d', language))
+  const propagationSource = normalizedPropagationSource(local.propagationSource, local.oemActive)
+  if (propagationSource === 'oem') {
+    const oemText = satelliteOemSourceText(local.oemSource, local.oemOriginator, local.oemUserImported, language)
+    const windowText = satelliteOemWindowText(local.oemFrame, local.oemTimeSystem, local.oemValidUntilUtc, language)
+    lines.push(t('卫星光照：', 'Satellite illumination: ', language) + shadowText +
+      '   轨道数据：OEM 高精度 · ' + oemText + (windowText.length > 0 ? ' · ' + windowText : '') +
+      '   ' + occultationConfidenceLabel(local.confidence ?? 'high', language))
+  } else if (propagationSource === 'hybrid') {
+    const oemText = satelliteOemSourceText(local.oemSource, local.oemOriginator, local.oemUserImported, language)
+    const windowText = satelliteOemWindowText(local.oemFrame, local.oemTimeSystem, local.oemValidUntilUtc, language)
+    lines.push(t('卫星光照：', 'Satellite illumination: ', language) + shadowText +
+      '   轨道数据：OEM + TLE 混合 · ' + oemText + (windowText.length > 0 ? ' · ' + windowText : '') +
+      '   ' + occultationConfidenceLabel(local.confidence ?? 'medium', language))
+  } else {
+    lines.push(t('卫星光照：', 'Satellite illumination: ', language) + shadowText +
+      '   ' + t('TLE 年龄 ', 'TLE age ', language) + Math.abs(local.tleAgeDays ?? 0).toFixed(1) + t(' 天', ' d', language))
+  }
   return lines
 }
 

@@ -19,7 +19,7 @@ import {
   SolarVectorLayers
 } from './EclipseContourBuilder'
 import { OccultationEvent, OccultationGeoPoint, occultationEventFromCalendarMap, occultationGeometryFromMap, occultationMapLayers } from '../../common/derive/occultationEvents'
-import { OccultationMapLayerFlags, OccultationMapOverlay, OccultationOverlayPolygon, OccultationOverlayPolyline } from '../../common/derive/occultationMap'
+import { OccultationMapLayerFlags, OccultationMapOverlay, OccultationOverlayPolygon, OccultationOverlayPolyline, dashedGeodesicRuns } from '../../common/derive/occultationMap'
 import { occultationFormatClock, occultationFormatDateTime } from '../../common/derive/occultationFormat'
 import { OccultationContact, OccultationContactRole, occultationContactLabel, occultationContactsSorted } from '../../common/derive/occultationContacts'
 import { OccultationContactStrip } from '../../common/ui/OccultationContactStrip'
@@ -195,44 +195,13 @@ function overlayPointsToLatLngs(points: Array<OccultationGeoPoint>): mapCommon.L
 }
 
 // MapKit 折线不支持虚线段样式：按固定长度把虚线拆成多段短折线绘制。
-function dashedOverlayRuns(points: Array<mapCommon.LatLng>, dashDeg: number = 2.0,
+// 虚线段必须与源折线使用同一测地/平面插值方式，否则窄带边界会偏离填充带。
+function dashedOverlayRuns(points: Array<OccultationGeoPoint>, geodesic: boolean, dashDeg: number = 2.0,
   gapDeg: number = 1.4): Array<Array<mapCommon.LatLng>> {
-  const runs: Array<Array<mapCommon.LatLng>> = []
-  if (points.length < 2) return runs
-  let current: Array<mapCommon.LatLng> = []
-  let drawing = true
-  let remaining = dashDeg
-  for (let i = 0; i < points.length - 1; i++) {
-    const a = points[i]
-    const b = points[i + 1]
-    const dLat = b.latitude - a.latitude
-    const dLon = b.longitude - a.longitude
-    const segLen = Math.sqrt(dLat * dLat + dLon * dLon)
-    if (segLen < 1e-6) continue
-    if (drawing && current.length === 0) current.push(a)
-    let pos = 0
-    let guard = 0
-    while (pos < segLen - 1e-6 && guard < 4000) {
-      guard++
-      const step = Math.min(remaining, segLen - pos)
-      pos += step
-      remaining -= step
-      const t = pos / segLen
-      const p: mapCommon.LatLng = { latitude: a.latitude + dLat * t, longitude: a.longitude + dLon * t }
-      if (drawing) current.push(p)
-      if (remaining <= 1e-6) {
-        if (drawing) {
-          if (current.length >= 2) runs.push(current)
-          current = []
-        }
-        drawing = !drawing
-        remaining = drawing ? dashDeg : gapDeg
-        if (drawing && pos < segLen - 1e-6) current.push(p)
-      }
-    }
-  }
-  if (drawing && current.length >= 2) runs.push(current)
-  return runs
+  const geoRuns = dashedGeodesicRuns(points, geodesic, dashDeg, gapDeg)
+  const out: Array<Array<mapCommon.LatLng>> = []
+  for (let i = 0; i < geoRuns.length; i++) out.push(overlayPointsToLatLngs(geoRuns[i]))
+  return out
 }
 
 @Component
@@ -1018,7 +987,7 @@ export struct CalendarEclipsePetalModal {
       if (line.points.length < 2) continue
       if (stale()) return
       const pts = overlayPointsToLatLngs(line.points)
-      const runs = line.dashed ? dashedOverlayRuns(pts) : [pts]
+      const runs = line.dashed ? dashedOverlayRuns(line.points, line.geodesic) : [pts]
       for (let r = 0; r < runs.length; r++) {
         if (runs[r].length < 2) continue
         if (stale()) return

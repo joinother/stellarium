@@ -170,12 +170,12 @@ inline QJsonObject item(const QString& name)
 		value["executionLayer"] = QStringLiteral("native");
 		if (name == "getSatelliteTransits")
 		{
-			value["description"] = QStringLiteral("按本地 TLE 与 SGP4/TEME 扫描卫星凌日/凌月/凌行星走廊：JSON satellites/fromJd/toJd/lat/lon/travelRadiusKm/targets=[sun|moon|mercury|venus|mars|jupiter|saturn]/minTargetAltitudeDeg/limit（最长 15 天）；返回稳定事件 ID、中心线/南北界、持续时间、角直径、受照/地影、TLE 年龄与置信度；不联网。");
+			value["description"] = QStringLiteral("扫描卫星凌日/凌月/凌行星走廊：JSON satellites/fromJd/toJd/lat/lon/travelRadiusKm/targets=[sun|moon|mercury|venus|mars|jupiter|saturn]/minTargetAltitudeDeg/limit（最长 15 天）；CSS/ISS 等已绑定有效 OEM 时优先用 OEM 高精度星历（用户导入 > 官方在线），窗口外或其他卫星自动回退 TLE/SGP4；返回稳定事件 ID、中心线/南北界、持续时间、角直径、受照/地影、propagationSource/oem* 元数据与置信度，以及 satellites 来源状态；不联网。");
 			value["examplePayload"] = R"({"satellites":["25544"],"fromJd":2461350.5,"toJd":2461351.5,"lat":39.9,"lon":116.4,"travelRadiusKm":300})";
 		}
 		else if (name == "computeSatelliteTransitLocal")
 		{
-			value["description"] = QStringLiteral("对任意 WGS84 站点重算卫星凌日/凌月局部接触时刻、持续时间、角直径、方位高度、太阳高度与地影状态；支持 satelliteId+target+jd 或 eventId+lat/lon。");
+			value["description"] = QStringLiteral("对任意 WGS84 站点重算卫星凌日/凌月局部接触时刻、持续时间、角直径、方位高度、太阳高度与地影状态；支持 satelliteId+target+jd 或 eventId+lat/lon；优先 OEM（窗口内）否则回退 TLE/SGP4，并返回 propagationSource/oem* 来源与置信度字段。");
 		}
 		else if (name == "importOccultationData")
 		{
@@ -189,7 +189,7 @@ inline QJsonObject item(const QString& name)
 		}
 		else if (name == "getOccultationDataStatus")
 		{
-			value["description"] = QStringLiteral("回读卫星 TLE 目录年龄/来源与本地掩星预报库的 provider/revision/license/attribution/计数；不联网。");
+			value["description"] = QStringLiteral("回读卫星 TLE 目录年龄/来源、OEM 可用性/覆盖/来源/有效期与置信度，以及本地掩星预报库的 provider/revision/license/attribution/计数；不联网。");
 		}
 		else if (name == "computeOccultationForecastLocal")
 		{
@@ -201,7 +201,7 @@ inline QJsonObject item(const QString& name)
 		}
 		else if (name == "getOccultationBand")
 		{
-			value["description"] = QStringLiteral("按 eventId 返回简化带形（centralPath/northLimit/southLimit/graze/uncertaintyPolygon/bestPoint）；卫星事件按 TLE 重算走廊，掩星预报取本地库。");
+			value["description"] = QStringLiteral("按 eventId 返回简化带形（centralPath/northLimit/southLimit/graze/uncertaintyPolygon/bestPoint）；卫星事件按 OEM 优先（窗口外回退 TLE/SGP4）重算走廊并返回 propagationSource/oem*/source/revision，掩星预报取本地库。");
 		}
 		else if (name == "predictLocalOccultations")
 		{

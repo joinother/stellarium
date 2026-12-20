@@ -1,11 +1,12 @@
 // 空间站凌掩天体（tab 10 / satelliteTransits）域纯数据 store。
 // 从 AstroStore 抽离的卫星凌日/凌月/凌行星扫描参数、结果与本地重算状态。
 // 只保留数据与纯派生；桥调用、请求序号与取消由 SatelliteTransitController 持有。
-import { SatelliteTransitItem, SatelliteTransitLocalResult } from '../pages/StellariumTypes'
+import { SatelliteTransitItem, SatelliteTransitLocalResult, SatelliteTransitSourceStatus } from '../pages/StellariumTypes'
 
 @Observed
 export class SatelliteTransitStore {
   data: Array<SatelliteTransitItem> = []
+  oemStatus: Array<SatelliteTransitSourceStatus> = []
   loaded: boolean = false
   loading: boolean = false
   error: string = ''
@@ -28,6 +29,7 @@ export class SatelliteTransitStore {
 
   resetForObserverChange(): void {
     this.data = []
+    this.oemStatus = []
     this.loading = false
     this.loaded = false
     this.error = ''

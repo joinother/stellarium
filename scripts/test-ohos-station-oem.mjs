@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
+import { fileURLToPath } from 'node:url'
 import {
   isoUtcToJd,
   parseCcsdsOem,
@@ -10,7 +11,7 @@ import {
   extractLatestCmseZipUrl
 } from './server/build-station-oem.mjs'
 
-const REPO = '/Users/jiexuanyang/stellarium-src'
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 function gravityAccelJ2(r) {
   const mu = 398600.4418
@@ -222,6 +223,52 @@ test('C++ and ArkTS wiring for StationOemEphemeris is complete and consistent', 
 
   const mainNode = fs.readFileSync(path.join(REPO, 'harmonyos/ets-source/pages/MainWindowNativeNode.ets'), 'utf8')
   assert.match(mainNode, /pickOemDocumentAndImport/)
+
+  // OEM-first orbit/transit propagation: host adapter feeds neutral OEM metadata and
+  // prefetches OEM TEME before SGP4/TLE fallback; core reports source/confidence.
+  const occHeader = fs.readFileSync(path.join(REPO, 'src/core/occultation/OccultationEngine.hpp'), 'utf8')
+  const occCore = fs.readFileSync(path.join(REPO, 'src/core/occultation/OccultationEngine.cpp'), 'utf8')
+  const occAdapter = fs.readFileSync(path.join(REPO, 'src/StelOhosOccultationEngine.cpp'), 'utf8')
+  assert.match(occHeader, /struct SatelliteOemInfo/)
+  assert.match(occHeader, /std::function<bool\(double jd\)>\s+oemCoversJd/)
+  assert.match(occAdapter, /sat->getOemTrack\(\)/)
+  assert.match(occAdapter, /oemTrack->coversJd\(jd\)/)
+  assert.match(occAdapter, /StationOemEphemeris::evaluateTeme\(\*oemTrack, jd, pos, vel\)/)
+  assert.match(occAdapter, /shared->teme->setEpoch\(jd\)/)
+  assert.match(occAdapter, /out\.oem\.available = true/)
+  assert.match(occAdapter, /out\.oemCoversJd = \[oemTrack\]/)
+  assert.match(occAdapter, /oem-hermite/)
+  assert.match(occCore, /propagationSourceForTimes\(/)
+  assert.match(occCore, /confidenceForSource\(/)
+  assert.match(occCore, /oemValidUntilUtc/)
+  assert.match(occCore, /result\["satellites"\] = satelliteStatus/)
+  assert.match(occCore, /oem-hermite/)
+  assert.match(occCore, /appendSatelliteOemFields\(event, sat, propagationSource\)/)
+  assert.match(occCore, /satelliteSourceJson\(sat, propagationSource\)/)
+  assert.doesNotMatch(occCore, /plugins\//)
+  assert.doesNotMatch(occHeader, /plugins\//)
+
+  // Orbit display/pass prediction preserve OEM-first priority and clear cached
+  // orbit points when the effective OEM catalog changes.
+  assert.match(satCpp, /pSatWrapper->setEpoch\(epochTm\.getGmtTm\(\)\)/)
+  assert.match(satCpp, /orbitPoints\.clear\(\)[\s\S]{0,240}lastEpochCompForOrbit = 0\./)
+  assert.match(satCpp, /StationOemEphemeris::evaluateTeme\(\*oemTrack, jd, satPos, oemVel\)/)
+  assert.match(satCpp, /"orbit-precision"/)
+  assert.match(satCpp, /"oem-active"/)
+
+  // ArkTS UI exposes OEM-first policy and actual source instead of claiming OEM is not connected.
+  const occPanel = fs.readFileSync(path.join(REPO, 'harmonyos/ets-source/panels/astro/OccultationEventsPanel.ets'), 'utf8')
+  const occFormat = fs.readFileSync(path.join(REPO, 'harmonyos/ets-source/common/derive/occultationFormat.ets'), 'utf8')
+  const occTypes = fs.readFileSync(path.join(REPO, 'harmonyos/ets-source/common/types/StellariumTypes.ets'), 'utf8')
+  assert.doesNotMatch(occPanel, /OEM\) · 未接入/)
+  assert.doesNotMatch(occPanel, /OEM 尚未接入/)
+  assert.match(occPanel, /OEM 优先（用户导入 > 官方在线）/)
+  assert.match(occPanel, /satelliteOemStatusSummary\(\)/)
+  assert.match(occPanel, /satelliteOrbitSourceText\(item\)/)
+  assert.match(occFormat, /轨道数据：OEM 高精度/)
+  assert.match(occFormat, /normalizedPropagationSource/)
+  assert.match(occTypes, /propagationSource\?: string/)
+  assert.match(occTypes, /oemValidUntilUtc\?: string/)
 })
 
 test('EME2000 -> TEME precession rotation maps J2000 equinox to positive RA/Dec at 2026', () => {

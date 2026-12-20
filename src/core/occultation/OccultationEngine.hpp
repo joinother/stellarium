@@ -14,10 +14,32 @@ class StelCore;
 namespace occultation
 {
 
+// Neutral CCSDS OEM metadata supplied by the host platform adapter.
+// The core never includes satellite plugin headers; propagation callbacks and
+// coverage checks stay in the adapter so user-imported / official OEM tracks can
+// be preferred over SGP4/TLE without leaking plugin types into the core.
+struct SatelliteOemInfo
+{
+	bool available = false;
+	QString source;
+	QString originator;
+	QString frame;
+	QString timeSystem;
+	QString importedAt;
+	QString validFromUtc;
+	QString validUntilUtc;
+	double validFromJd = 0.0;
+	double validUntilJd = 0.0;
+	int points = 0;
+	int segments = 0;
+	bool userImported = false;
+};
+
 // Neutral satellite input supplied by the host platform adapter.
-// TLE propagation stays outside the core: callers provide TEME position/velocity
-// (km, km/s) through propagateTeme; the core converts TEME -> mean equator/equinox
-// of date before comparing with Stellarium ephemerides.
+// TLE/OEM propagation stays outside the core: callers provide TEME position/velocity
+// (km, km/s) through propagateTeme (OEM-first with SGP4/TLE fallback) and report OEM
+// coverage through oemCoversJd; the core converts TEME -> mean equator/equinox of date
+// before comparing with Stellarium ephemerides.
 struct SatelliteInput
 {
 	QString id;
@@ -29,6 +51,8 @@ struct SatelliteInput
 	double diameterM = 0.0;
 	bool sizeKnown = false;
 	QDateTime lastUpdated;
+	SatelliteOemInfo oem;
+	std::function<bool(double jd)> oemCoversJd;
 	std::function<bool(double jd, Vec3d& posTeme, Vec3d& velTeme)> propagateTeme;
 };
 

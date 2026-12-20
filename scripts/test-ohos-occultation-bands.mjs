@@ -34,7 +34,7 @@ const api = new Function('astroEclipseIsEarth', 'astroEclipseSubtype', 'astroEcl
     occultationViewFromPlanetaryTransit, occultationViewFromMapSelection,
     occultationMapOverlay, occultationDayNightTerminator,
     occultationMapColors, occultationEventFilterMatches, defaultOccultationMapLayerFlags,
-    splitOccultationRingAtDateline,
+    splitOccultationRingAtDateline, dashedGeodesicRuns,
     occultationConfidenceLabel, occultationKindLabel,
     satelliteTransitDetailLines, satelliteLocalLines, forecastDetailLines, forecastLocalLines,
     occultationFormatDuration, occultationFormatClock, occultationFormatDateTime,
@@ -286,20 +286,22 @@ test('full-screen map overlay derives bands, selected centerline, layers, filter
   assert.equal(all.polygons.filter((p) => p.layer === 'bands').length, 3);
   assert.ok(all.polylines.some((l) => l.id === 'center-' + satellite.id && l.layer === 'centerline'));
   assert.ok(!all.polylines.some((l) => l.id === 'center-' + asteroid.id));
-  assert.ok(all.polylines.some((l) => l.id === 'north-' + satellite.id && l.dashed));
+  assert.ok(all.polylines.some((l) => l.id === 'north-' + satellite.id && !l.dashed));
   assert.equal(all.polylines.filter((l) => l.id === 'north-' + satellite.id).length, 1);
   assert.equal(all.polylines.filter((l) => l.id === 'south-' + satellite.id).length, 1);
   const bandPolygons = all.polygons.filter((p) => p.layer === 'bands');
   assert.ok(bandPolygons.length > 0);
   assert.ok(bandPolygons.every((p) => p.strokeWidth === 0 && p.strokeColor === '00000000'));
   // Narrow bands (satellite planet transits, asteroid occultations) must draw fill edges
-  // on the same geodesic as the north/south bound polylines, otherwise high zoom shows
-  // the shaded strip separating from the dashed limits.
+  // on the same geodesic as the solid north/south bound polylines, otherwise high zoom
+  // shows the shaded strip separating from the limits.
   assert.ok(bandPolygons.every((p) => p.geodesic === true));
   assert.ok(all.polygons.filter((p) => p.layer === 'uncertainty').every((p) => p.geodesic === true));
+  assert.ok(all.polylines.every((l) => l.dashed === false));
   assert.ok(all.polylines
     .filter((l) => l.layer === 'bounds' || l.layer === 'centerline')
     .every((l) => l.geodesic === true));
+  assert.ok(all.polylines.filter((l) => l.layer === 'bounds').every((l) => l.width >= 2));
   assert.ok(all.polygons.filter((p) => p.layer === 'dayNight').every((p) => p.geodesic === false));
   const lunarSelected = api.occultationMapOverlay(events, lunar.id, 'selected', flags, 'zh');
   assert.equal(lunarSelected.polylines.filter((l) => l.id === 'north-' + lunar.id).length, 1);
@@ -310,6 +312,8 @@ test('full-screen map overlay derives bands, selected centerline, layers, filter
   assert.ok(all.activeLayers.includes('centerline'));
   assert.ok(all.activeLayers.includes('observer'));
   assert.ok(all.legend.includes('橙=太阳事件'));
+  assert.ok(all.legend.includes('实线=界限'));
+  assert.ok(!all.legend.includes('虚线=界限'));
   const satMap = api.occultationMapOverlay(events, satellite.id, 'all', flags, 'zh', 50);
   assert.equal(satMap.observerRadiusKm, 50);
   assert.ok(satMap.zoom > 3.2);
@@ -326,6 +330,7 @@ test('full-screen map overlay derives bands, selected centerline, layers, filter
   assert.equal(lunarOnly.selectedEventId, lunar.id);
   assert.ok(lunarOnly.terminator.length > 0);
   assert.ok(lunarOnly.terminator[0].points.length > 10);
+  assert.ok(lunarOnly.terminator.every((l) => l.dashed === false));
   const asteroidOnly = api.occultationMapOverlay(events, asteroid.id, 'asteroid', flags, 'zh');
   assert.equal(asteroidOnly.eventCount, 1);
   assert.equal(asteroidOnly.selectedEventId, asteroid.id);
@@ -339,6 +344,7 @@ test('full-screen map overlay derives bands, selected centerline, layers, filter
   assert.ok(!noLayers.polygons.some((p) => p.layer === 'uncertainty'));
   assert.ok(!noLayers.activeLayers.includes('centerline'));
   assert.ok(noLayers.legend.includes('Orange = solar'));
+  assert.ok(noLayers.legend.includes('Solid = limits'));
   assert.equal(api.occultationEventFilterMatches(satellite, 'solar'), true);
   assert.equal(api.occultationEventFilterMatches(lunar, 'asteroid'), false);
   assert.deepEqual(api.occultationMapColors('asteroid-occultation').line, '#B58CFF');
@@ -397,6 +403,169 @@ test('detail/local formatters present confidence, contacts, illumination and lim
   assert.ok(asteroidDetail.some((l) => l.includes('Rank 88')));
   assert.equal(api.occultationFormatDuration(1.24), '1.2 s');
   assert.equal(api.occultationFormatDuration(42), '42.0 s');
+});
+
+test('dashed geodesic runs follow great-circle edges instead of drifting on narrow bands', () => {
+  const a = { latitude: 26.0, longitude: 120.0 };
+  const b = { latitude: 26.3, longitude: 122.0 };
+  const runs = api.dashedGeodesicRuns([a, b], true);
+  assert.ok(runs.length > 0);
+  const unit = (p) => {
+    const lat = p.latitude * Math.PI / 180;
+    const lon = p.longitude * Math.PI / 180;
+    return [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)];
+  };
+  const va = unit(a);
+  const vb = unit(b);
+  const cross = [
+    va[1] * vb[2] - va[2] * vb[1],
+    va[2] * vb[0] - va[0] * vb[2],
+    va[0] * vb[1] - va[1] * vb[0]
+  ];
+  const cn = Math.hypot(cross[0], cross[1], cross[2]);
+  const nx = cross[0] / cn;
+  const ny = cross[1] / cn;
+  const nz = cross[2] / cn;
+  let drawnDeg = 0;
+  for (const run of runs) {
+    assert.ok(run.length >= 2);
+    for (const p of run) {
+      const v = unit(p);
+      const outOfPlane = Math.abs(v[0] * nx + v[1] * ny + v[2] * nz);
+      const km = Math.asin(Math.min(1, outOfPlane)) * 6371;
+      // Must lie on the great-circle arc used by the geodesic polygon edge.
+      assert.ok(km < 0.001, `dashed point off great circle by ${km.toFixed(4)} km`);
+      // Stay on the minor arc between the two source vertices.
+      const along = ((p.longitude - a.longitude) / (b.longitude - a.longitude));
+      assert.ok(along >= -1e-6 && along <= 1 + 1e-6);
+    }
+    for (let i = 1; i < run.length; i++) {
+      const p = unit(run[i - 1]);
+      const q = unit(run[i]);
+      const dot = Math.max(-1, Math.min(1, p[0] * q[0] + p[1] * q[1] + p[2] * q[2]));
+      drawnDeg += Math.acos(dot) * 180 / Math.PI;
+    }
+  }
+  // Default 2° dash pattern: exactly one dash across this 2° arc (tiny endpoint tolerance).
+  assert.ok(drawnDeg > 1.8 && drawnDeg <= 2.01, `drawn arc ${drawnDeg.toFixed(4)} deg`);
+
+  // Multi-vertex geodesic polyline: every dash point stays on one of the source great-circle arcs.
+  const c = { latitude: 27.1, longitude: 123.7 };
+  const multi = api.dashedGeodesicRuns([a, b, c], true);
+  assert.ok(multi.length > 0);
+  const segCross = (p, q) => {
+    const u = unit(p);
+    const v = unit(q);
+    const cr = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const n = Math.hypot(cr[0], cr[1], cr[2]);
+    return n > 1e-12 ? [cr[0] / n, cr[1] / n, cr[2] / n] : [0, 0, 1];
+  };
+  const n1 = segCross(a, b);
+  const n2 = segCross(b, c);
+  for (const run of multi) {
+    for (const pt of run) {
+      const v = unit(pt);
+      const d1 = Math.asin(Math.min(1, Math.abs(v[0] * n1[0] + v[1] * n1[1] + v[2] * n1[2]))) * 6371;
+      const d2 = Math.asin(Math.min(1, Math.abs(v[0] * n2[0] + v[1] * n2[1] + v[2] * n2[2]))) * 6371;
+      assert.ok(Math.min(d1, d2) < 0.001, `multi-segment dashed point off arc by ${Math.min(d1, d2).toFixed(4)} km`);
+    }
+  }
+  // Planar mode keeps straight lat/lon interpolation for non-geodesic lines.
+  const planar = api.dashedGeodesicRuns([a, b], false);
+  const mid = planar[0][Math.floor(planar[0].length / 2)];
+  assert.ok(Math.abs(mid.latitude - (a.latitude + (b.latitude - a.latitude) *
+    (mid.longitude - a.longitude) / (b.longitude - a.longitude))) < 1e-6);
+
+  assert.match(modal, /dashedGeodesicRuns/);
+  assert.match(modal, /dashedOverlayRuns\(line\.points, line\.geodesic\)/);
+  assert.ok(!modal.includes('a.latitude + dLat * t'));
+});
+
+test('OEM-first satellite source flows through events, detail lines and local lines with TLE fallback intact', () => {
+  const oemRaw = {
+    ...satelliteRaw,
+    propagationSource: 'oem',
+    oemAvailable: true,
+    oemActive: true,
+    oemSource: 'CMSE / BACC 官方 OEM',
+    oemFrame: 'EME2000',
+    oemTimeSystem: 'UTC',
+    oemValidUntilUtc: '2026-12-23 00:00 UTC',
+    oemPoints: 2521,
+    oemSegments: 3,
+    oemUserImported: false,
+    confidence: 'high',
+    revision: 'oem-2461403.5|geom-1',
+    source: {
+      provider: 'oem-hermite', product: 'CCSDS OEM high-precision ephemeris',
+      version: 'oem-hermite|EME2000|UTC', license: 'CCSDS OEM official ephemeris',
+      attribution: 'CMSE / BACC 官方 OEM'
+    }
+  };
+  const oemEvent = api.occultationEventFromSatelliteTransit(oemRaw, 'zh');
+  assert.equal(oemEvent.propagationSource, 'oem');
+  assert.equal(oemEvent.oemSource, 'CMSE / BACC 官方 OEM');
+  assert.equal(oemEvent.oemValidUntilUtc, '2026-12-23 00:00 UTC');
+  assert.equal(oemEvent.source.provider, 'oem-hermite');
+  const oemLines = api.satelliteTransitDetailLines(oemRaw, 'zh');
+  assert.ok(oemLines.some((l) => l.includes('轨道数据：OEM 高精度') && l.includes('CMSE / BACC 官方 OEM')));
+  assert.ok(oemLines.some((l) => l.includes('EME2000/UTC') && l.includes('2026-12-23 00:00 UTC')));
+  assert.ok(oemLines.some((l) => l.includes('高置信度')));
+  assert.ok(!oemLines.some((l) => l.includes('TLE 历元')));
+  assert.ok(!oemLines.some((l) => l.includes('TLE 较旧')));
+  const oemEn = api.satelliteTransitDetailLines(oemRaw, 'en');
+  assert.ok(oemEn.some((l) => l.includes('Orbit data: OEM high precision') && l.includes('CMSE / BACC')));
+  assert.ok(!oemEn.some((l) => l.includes('TLE epoch')));
+
+  const hybridRaw = {
+    ...oemRaw,
+    propagationSource: 'hybrid',
+    confidence: 'medium',
+    revision: 'oem-2461403.5|geom-1'
+  };
+  const hybridLines = api.satelliteTransitDetailLines(hybridRaw, 'zh');
+  assert.ok(hybridLines.some((l) => l.includes('OEM + TLE 混合') && l.includes('中置信度')));
+  assert.ok(!hybridLines.some((l) => l.includes('TLE 较旧')));
+
+  const tleRaw = { ...satelliteRaw, tleAgeDays: 12.5, confidence: 'low' };
+  const tleLines = api.satelliteTransitDetailLines(tleRaw, 'zh');
+  assert.ok(tleLines.some((l) => l.includes('TLE 历元')));
+  assert.ok(tleLines.some((l) => l.includes('TLE 较旧')));
+  const tleEvent = api.occultationEventFromSatelliteTransit(tleRaw, 'zh');
+  assert.ok(!('propagationSource' in tleEvent) || tleEvent.propagationSource !== 'oem');
+
+  const oemLocal = api.satelliteLocalLines({
+    ok: true, geometricTransit: true, localVisible: true, maxJd: 2461389.71717,
+    durationSec: 1.24, targetAltitudeDeg: 25.8, sunAltitudeDeg: 25.8,
+    satelliteAltitudeDeg: 25.8, satelliteRangeKm: 520, satelliteAngularDiameterArcsec: 26.4,
+    shadowState: 'sunlit', propagationSource: 'oem', oemActive: true,
+    oemSource: 'NASA JSC TOPO OEM', oemFrame: 'EME2000', oemTimeSystem: 'UTC',
+    oemValidUntilUtc: '2026-12-24 00:00 UTC', confidence: 'high'
+  }, 'zh');
+  assert.ok(oemLocal.some((l) => l.includes('轨道数据：OEM 高精度') && l.includes('NASA JSC TOPO OEM')));
+  assert.ok(oemLocal.some((l) => l.includes('高置信度')));
+  assert.ok(!oemLocal.some((l) => l.includes('TLE 年龄')));
+
+  const tleLocal = api.satelliteLocalLines({ ok: true, geometricTransit: true, maxJd: 2461389.71717,
+    durationSec: 1.24, shadowState: 'sunlit', tleAgeDays: 0.02 }, 'zh');
+  assert.ok(tleLocal.some((l) => l.includes('TLE 年龄')));
+
+  assert.match(coreHeader, /struct SatelliteOemInfo/);
+  assert.match(coreHeader, /oemCoversJd/);
+  assert.ok(coreSource.includes('propagationSourceForTimes'));
+  assert.ok(coreSource.includes('confidenceForSource'));
+  assert.ok(coreSource.includes('oem-hermite'));
+  assert.ok(coreSource.includes('appendSatelliteOemFields(event, sat, propagationSource)'));
+  assert.ok(nativeSource.includes('sat->getOemTrack()'));
+  assert.ok(nativeSource.includes('StationOemEphemeris::evaluateTeme'));
+  assert.ok(nativeSource.includes('out.oemCoversJd'));
+  assert.ok(nativeSource.includes('oemActiveNow'));
+  assert.match(satelliteController, /raw\.satellites/);
+  assert.match(satelliteStoreSource, /oemStatus/);
+  assert.match(panel, /satelliteOemStatusSummary\(\)/);
+  assert.match(panel, /satelliteOrbitSourceText\(item\)/);
+  assert.doesNotMatch(panel, /OEM\) · 未接入/);
+  assert.doesNotMatch(panel, /OEM 尚未接入/);
 });
 
 test('stage B/C native engine, CLI, store, controller, full-screen map and UI modes are wired', () => {
@@ -568,8 +737,8 @@ test('stage B/C list cards open detail pages and search options use a centered p
   assert.match(panel, /OCCULTATION_VISIBLE_RADIUS_OPTIONS/);
   assert.match(panel, /30, 50, 70, 90, 110, 130/);
   assert.match(panel, /轨道数据/);
-  assert.match(panel, /本地 TLE \(SGP4\)/);
-  assert.match(panel, /官方星历 \(OEM\)/);
+  assert.match(panel, /TLE \/ SGP4 回退/);
+  assert.match(panel, /OEM 优先/);
   assert.match(panel, /数据版本/);
   assert.match(panel, /自动（最新）/);
   assert.match(panel, /id\('occultation-options-altitude'\)/);

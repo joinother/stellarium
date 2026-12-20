@@ -169,6 +169,7 @@ export class SatelliteTransitController {
       if (raw.ok === true && Array.isArray(raw.events)) {
         const list = raw.events as Array<SatelliteTransitItem>
         this.store.data = list
+        this.store.oemStatus = Array.isArray(raw.satellites) ? raw.satellites : []
         this.store.loaded = true
         this.store.error = ''
         const visible = this.store.filtered()
