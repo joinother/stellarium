@@ -1,8 +1,9 @@
 // 时间平滑过渡控制器。
 //
 // 把天文计算结果（升中天落、星历、天象、节气、指定时间…）从「瞬移」改为「平滑推进」：
-// 短距离（<3 天）逐帧 ease 计算 JD 并节流 setTimeToJD；长距离让引擎按原生速率连续推进，
-// 结束时提交精确 JD。结束后恢复原时间速率。本类不 import NAPI/UI：桥调用走 CommandPort，
+// 距离 <3 天逐帧 ease 计算 JD 并节流 setTimeToJD；3~10 天按实际天数让引擎按原生速率推进；
+// 超过 10 天先直接收缩到目标前 10 天，再按原生速率推进最后 10 天，结束时提交精确 JD。
+// 结束后恢复原时间速率。本类不 import NAPI/UI：桥调用走 CommandPort，
 // UI 提示 / 时间轴与滚轮同步 / 时间速率回写经 TimeTransitionHostHooks 回注。
 import { CommandPort } from '../bridge/CommandPort'
 import { StellariumBridgeResponse } from '../common/types/StellariumTypes'
@@ -70,8 +71,7 @@ export class TimeTransitionController {
   }
 
   // 平滑前往 targetJd；完成后回调 onFinished。
-  // preRollDays > 0：先直接落到目标前一日，再用短星轨过场推进最后一日（日月食「查看」）。
-  animate(targetJd: number, label: string, onFinished?: () => void, preRollDays: number = 0,
+  animate(targetJd: number, label: string, onFinished?: () => void,
     holdPaused: boolean = false): void {
     if (!Number.isFinite(targetJd) || targetJd <= 0) {
       this.hooks.flashHint('没有可用的目标时刻。')
@@ -89,12 +89,11 @@ export class TimeTransitionController {
       this.restoreRate = Number.isFinite(currentRate) ? currentRate : 0
       let animationStartJd = startJd
       let preRollJump = false
-      if (Number.isFinite(preRollDays) && preRollDays > 0) {
-        const preJd = targetJd - preRollDays
-        if (preJd > 0 && (startJd <= preJd || startJd >= targetJd)) {
-          animationStartJd = preJd
-          preRollJump = true
-        }
+      // 距离 >10 天：先收缩到目标前 10 天再高速推进；3~10 天按实际天数推进；<3 天逐帧缓动。
+      const maxFastForwardDays = 10.0
+      if (Math.abs(targetJd - animationStartJd) > maxFastForwardDays && targetJd > maxFastForwardDays) {
+        animationStartJd = targetJd - maxFastForwardDays
+        preRollJump = true
       }
       const distanceSeconds = Math.abs(targetJd - animationStartJd) * 86400.0
       if (distanceSeconds < 1.0) {
@@ -110,8 +109,9 @@ export class TimeTransitionController {
       this.hooks.setTimeRate(0)
       this.hooks.syncTimeRateState(0)
       if (preRollJump) {
-        // 跨多年跳转不驱动高速时间推进：直接落到食前一天，再做 1 天星轨过场。
-        this.port.fire('setTimeToJD', animationStartJd.toFixed(8))
+        // 跨 >10 天跳转先把时间收缩到目标前 10 天，再由原生速率推进最后 10 天。
+        // 必须用 setJD：原生 setTimeToJD 会顺带把时间速率清零，同帧排在它前面的 setTimeRate 会被抹掉。
+        this.port.fire('setJD', animationStartJd.toFixed(8))
       }
       const distanceDays = distanceSeconds / 86400.0
       const durationMs = this.durationMs(distanceDays)

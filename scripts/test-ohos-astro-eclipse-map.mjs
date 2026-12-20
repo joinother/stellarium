@@ -335,7 +335,7 @@ test('semantic CLI opens/closes unified event detail and reports detail/map stat
     assert.ok(host.includes(field), field);
   }
 });
-test('eclipse View follows desktop best-point / local / lunar rules with one-day star trail', () => {
+test('eclipse View follows desktop best-point / local / lunar rules with unified jump', () => {
   assert.match(feature, /gotoOccultationEvent: \(e: EclipseItem, localOnly: boolean, label: string\) => void/);
   assert.match(feature, /this\.host\.gotoOccultationEvent\(e, true, this\.eclipseRowTitle\(e\)\)/);
   assert.match(feature, /this\.host\.gotoOccultationEvent\(e, false, this\.eclipseRowTitle\(e\)\)/);
@@ -344,8 +344,8 @@ test('eclipse View follows desktop best-point / local / lunar rules with one-day
   assert.match(controller, /gotoOccultationEvent\(e: EclipseItem, localOnly: boolean, label: string\): void \{[\s\S]{0,160}occultationViewFromEclipse\(e, localOnly, label\)/);
   assert.match(controller, /this\.hooks\.executeOccultationView\(request\)/);
   assert.match(host, /private executeOccultationView\(request: OccultationViewRequest\): void/);
-  assert.match(host, /request\.timeMode === 'animated'/);
-  assert.match(host, /this\.timeTransitionCtl\(\)\.animate\(jd,[\s\S]{0,180}selectAndFrame, request\.preRollDays, true\)/);
+  assert.doesNotMatch(host, /request\.timeMode/);
+  assert.match(host, /this\.timeTransitionCtl\(\)\.animate\(jd,[\s\S]{0,180}selectAndFrame, true\)/);
   assert.match(host, /request\.fovDeg\.toFixed\(1\)/);
   assert.match(host, /this\.locationCtl\(\)\.applyTransientObserverLocation\(locationLabel, request\.latitude, request\.longitude/);
   assert.match(host, /commandName === 'gotoOccultationEvent'/);
@@ -388,8 +388,8 @@ test('eclipse View follows desktop best-point / local / lunar rules with one-day
   assert.equal(calls[0].latitude, 25.5);
   assert.equal(calls[0].longitude, 33.2);
   assert.equal(calls[0].placeLabel, '最佳观测点');
-  assert.equal(calls[0].timeMode, 'animated');
-  assert.equal(calls[0].preRollDays, 1);
+  assert.equal('timeMode' in calls[0], false);
+  assert.equal('preRollDays' in calls[0], false);
   assert.equal(calls[0].selectType, 'Planet');
   assert.equal(calls[0].selectId, 'Sun');
   ctl.gotoOccultationEvent(solar, true, '日全食');

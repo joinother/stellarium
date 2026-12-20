@@ -158,7 +158,7 @@ test('jump plans preserve best-site/local/lunar rules for satellite and forecast
   assert.equal(satBest.moveObserver, true);
   assert.equal(satBest.placeLabel, '最近走廊点');
   assert.equal(satBest.latitude, 39.97);
-  assert.equal(satBest.preRollDays, 0);
+  assert.equal('preRollDays' in satBest, false);
   assert.equal(satBest.selectType, 'Satellite');
   assert.equal(satBest.selectId, '25544');
   assert.equal(satBest.selectName, 'ISS (ZARYA)');
@@ -174,7 +174,7 @@ test('jump plans preserve best-site/local/lunar rules for satellite and forecast
   assert.deepEqual(satLocalEvent.contacts.map((c) => c.role), ['greatest']);
   const satCorridorRequest = api.occultationViewFromSatellite(satelliteRaw, false, 22.5, 113.2, 'zh');
   assert.equal(satCorridorRequest.jd, satellite.jdUtc);
-  assert.equal(satCorridorRequest.timeMode, 'static');
+  assert.equal('timeMode' in satCorridorRequest, false);
   assert.equal(satCorridorRequest.siteMode, 'event-best');
   assert.equal(satCorridorRequest.satelliteTrajectory, true);
   assert.equal(satCorridorRequest.selectType, 'Satellite');
@@ -189,7 +189,7 @@ test('jump plans preserve best-site/local/lunar rules for satellite and forecast
   assert.equal(satStayRequest.placeLabel, '');
   assert.equal(satStayRequest.fovDeg, 4.5);
   const satMapRequest = api.occultationViewFromMapSelection(satellite, 30, 100, '地图点', 'zh');
-  assert.equal(satMapRequest.timeMode, 'static');
+  assert.equal('timeMode' in satMapRequest, false);
   assert.equal(satMapRequest.siteMode, 'map-point');
   assert.equal(satMapRequest.jd, satellite.jdUtc);
   assert.equal(satMapRequest.satelliteTrajectory, true);
@@ -213,7 +213,7 @@ test('jump plans preserve best-site/local/lunar rules for satellite and forecast
   assert.equal(lunarSatMapRequest.fovDeg, 2.6);
   assert.equal(lunarSatMapRequest.satelliteTrajectory, true);
   const lunarMapRequest = api.occultationViewFromMapSelection(lunar, 31, 101, '观测点', 'zh');
-  assert.equal(lunarMapRequest.timeMode, 'static');
+  assert.equal('timeMode' in lunarMapRequest, false);
   assert.equal(lunarMapRequest.siteMode, 'map-point');
   assert.ok(Math.abs(lunarMapRequest.jd - lunar.jdUtc) < 1e-9);
   assert.equal(lunarMapRequest.selectType, 'Star');
@@ -222,7 +222,7 @@ test('jump plans preserve best-site/local/lunar rules for satellite and forecast
     kind: 'solar', type: '全食', jd: 2460000.5, magnitude: 1.01, observerPlanet: 'Earth'
   }, 'zh');
   const eclipsePreview = api.occultationViewFromMapSelection(eclipseEvent, 35, 110, '测试点', 'zh', 2460000.5);
-  assert.equal(eclipsePreview.timeMode, 'static');
+  assert.equal('timeMode' in eclipsePreview, false);
   assert.equal(eclipsePreview.siteMode, 'map-point');
   assert.equal(eclipsePreview.selectType, 'Planet');
   assert.equal(eclipsePreview.selectId, 'Sun');
@@ -230,7 +230,7 @@ test('jump plans preserve best-site/local/lunar rules for satellite and forecast
     id: 'forecast-lunar-end', kind: 'lunar-occultation', jd: 2461395.3, target: 'Zeta Tauri',
     targetId: 'HIP 26451', durationSec: 30, ingressJd: 2461395.299, egressJd: 2461395.301
   }, false, 'end', undefined, 'zh');
-  assert.equal(forecastEndView.timeMode, 'animated');
+  assert.equal('timeMode' in forecastEndView, false);
   assert.equal(forecastEndView.phase, 'end');
   assert.equal(forecastEndView.selectType, 'Star');
   assert.equal(forecastEndView.selectId, 'HIP 26451');
@@ -239,7 +239,7 @@ test('jump plans preserve best-site/local/lunar rules for satellite and forecast
     planet: '水星', jd: 2461400.5, firstContactJd: 2461400.49, middleJd: 2461400.5,
     lastContactJd: 2461400.51, magnitude: 0.0003, minimumSeparation: 0.01, localVisible: true
   }, false, 'end');
-  assert.equal(planetEndView.timeMode, 'animated');
+  assert.equal('timeMode' in planetEndView, false);
   assert.equal(planetEndView.phase, 'end');
   assert.equal(planetEndView.selectType, 'Planet');
   assert.equal(planetEndView.selectId, 'Mercury');
@@ -248,7 +248,7 @@ test('jump plans preserve best-site/local/lunar rules for satellite and forecast
   const lunarPlan = api.occultationJumpPlanForEvent(lunar, false, 'zh');
   assert.equal(lunarPlan.target, 'Moon');
   assert.equal(lunarPlan.moveObserver, false);
-  assert.equal(lunarPlan.preRollDays, 0);
+  assert.equal('preRollDays' in lunarPlan, false);
   assert.equal(lunarPlan.selectType, 'Star');
   assert.equal(lunarPlan.selectId, 'SAO 12345');
   assert.equal(lunarPlan.selectName, 'SAO 12345');
@@ -1029,7 +1029,7 @@ test('lunar-planet and planet-satellite events adapt, filter, label and jump cor
   assert.equal(lpJump.target, 'Moon');
   assert.equal(lpJump.moveObserver, false);
   assert.equal(lpJump.fovDeg, 2.6);
-  assert.equal(lpJump.preRollDays, 0);
+  assert.equal('preRollDays' in lpJump, false);
   assert.equal(lpJump.startJd, 2461392.49);
   assert.equal(lpJump.selectType, 'Planet');
   assert.equal(lpJump.selectId, 'Jupiter');
@@ -1058,7 +1058,7 @@ test('lunar-planet and planet-satellite events adapt, filter, label and jump cor
   assert.equal(psJump.target, 'Jupiter');
   assert.equal(psJump.moveObserver, false);
   assert.equal(psJump.fovDeg, 2.6);
-  assert.equal(psJump.preRollDays, 0);
+  assert.equal('preRollDays' in psJump, false);
   assert.equal(psJump.selectType, 'Planet');
   assert.equal(psJump.selectId, 'Io');
   assert.equal(psJump.selectName, 'Io');
@@ -1253,10 +1253,16 @@ test('occultation map modal fixes centerline alpha, night theme, radius framing,
   assert.match(host, /executeOccultationView: \(request: OccultationViewRequest\): void => \{[\s\S]{0,120}this\.executeOccultationView\(request\)/);
   assert.match(host, /request\.satelliteTrajectory/);
   assert.match(host, /request\.siteMode !== 'stay'/);
-  assert.match(host, /request\.timeMode === 'animated'/);
+  assert.doesNotMatch(host, /request\.timeMode/);
+  assert.match(host, /this\.timeTransitionCtl\(\)\.animate\(jd,[\s\S]{0,180}selectAndFrame, true\)/);
   assert.match(host, /setSatelliteFlag\('hints', true\)/);
   assert.match(host, /setSatelliteFlag\('orbitLines', true\)/);
-  assert.match(host, /setTimeRate\(0\)/);
+  assert.doesNotMatch(host, /request\.preRollDays/);
+  // 事件时间过渡前清空选中并拉到宽场，满足 StarMgr 星轨条件（无选中、FOV>12°）。
+  assert.match(host, /this\.applySelectedObject\(\{ ok: true, found: false \} as StellariumBridgeResponse\)\r?\n\s*this\.callInteractive\('clearSelection', '', \(\) => \{\}\)\r?\n\s*this\.callInteractive\('setFOV', '60', \(\) => \{\}\)/);
+  // 事件预览的临时观测点不触发 getTonightEvents 重算，避免阻塞 Qt 线程打断选中与 FOV 收束。
+  assert.match(host, /if \(this\.eclipsePreviewActive\) return\r?\n\s*\/\/ 延后错峰/);
+  assert.match(host, /this\.locationNotificationSyncTimer = -1\r?\n\s*if \(this\.eclipsePreviewActive\) return/);
 });
 
 test('planetary transit cards follow night theme like occultation forecast cards', () => {

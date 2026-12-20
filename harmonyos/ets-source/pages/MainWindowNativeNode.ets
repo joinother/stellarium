@@ -3967,6 +3967,9 @@ export struct WindowNativeNode {
           this.coordinateText = coordinate
           this.altitudeText = altitude
           if (!coordsChanged) return
+          // 事件预览的临时观测点不触发通知/日历同步：getTonightEvents 会阻塞 Qt 线程数秒，
+          // 打断时间过渡后的选中与 FOV 收束；返回原观测点（eclipsePreviewActive=false）后再正常同步。
+          if (this.eclipsePreviewActive) return
           // 延后错峰同步通知与桌面卡片，避免定位/切换星球瞬间叠加阻塞星图 OpenGL 渲染线程。
           this.scheduleLocationFollowupSync(true)
         },
@@ -4410,8 +4413,8 @@ export struct WindowNativeNode {
         hasSelectedObject: (): boolean => this.objectDetailStore.hasSelectedObject(),
         selectedObjectName: (): string => this.objectDetailStore.selectedName,
         hecLayoutPositions: (positions: Array<HeliocentricPosition>): Array<HeliocentricPosition> => hecLayoutPositions(positions),
-        animateTimeToJd: (targetJd: number, label: string, onFinished?: () => void, preRollDays?: number): void => {
-          this.timeTransitionCtl().animate(targetJd, label, onFinished, preRollDays ?? 0)
+        animateTimeToJd: (targetJd: number, label: string, onFinished?: () => void): void => {
+          this.timeTransitionCtl().animate(targetJd, label, onFinished)
         },
         executeOccultationView: (request: OccultationViewRequest): void => {
           this.executeOccultationView(request)
@@ -5236,6 +5239,7 @@ export struct WindowNativeNode {
     }
     this.locationNotificationSyncTimer = setTimeout(() => {
       this.locationNotificationSyncTimer = -1
+      if (this.eclipsePreviewActive) return
       if (this.engineReady && this.applicationInForeground) {
         void this.notificationCtl().refreshSubscriptions()
         if (this.calendarController !== undefined && this.calendarStore.loaded) {
@@ -5791,18 +5795,16 @@ export struct WindowNativeNode {
         })
     }
     const enterView = (): void => {
-      if (request.timeMode === 'animated') {
-        this.timeTransitionCtl().animate(jd, request.eventTitle.length > 0 ? request.eventTitle : request.target,
-          selectAndFrame, request.preRollDays, true)
-        return
-      }
-      this.callInteractive('setJD', jd.toString(), () => {
-        this.timeCtl().setTimeRate(0)
-        this.timeCtl().syncTimeRateState(0)
-        this.refreshDockClock()
-        this.syncSimulatedDateLabel(jd)
-        selectAndFrame()
-      })
+      // 所有日月食/凌日/掩星/卫星/地图模拟事件统一走同一条时间过渡路径：
+      // 距离 >10 天先收缩到目标前 10 天再高速推进，3~10 天按实际天数推进，<3 天逐帧缓动。
+      // 过渡前清空选中并拉到宽场，满足 StarMgr 星轨条件（无选中、FOV>12°）；
+      // 到达事件时刻后由 selectAndFrame 重新选中目标并收束到事件 FOV。
+      this.detailRefreshCtl().stop()
+      this.applySelectedObject({ ok: true, found: false } as StellariumBridgeResponse)
+      this.callInteractive('clearSelection', '', () => {})
+      this.callInteractive('setFOV', '60', () => {})
+      this.timeTransitionCtl().animate(jd, request.eventTitle.length > 0 ? request.eventTitle : request.target,
+        selectAndFrame, true)
     }
     if (shouldMove) {
       const locationLabel = safePlace.length > 0 ? safePlace : 'Observing Site'

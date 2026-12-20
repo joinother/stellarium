@@ -200,7 +200,7 @@ test('jump plan preserves best-site, local and lunar rules and generalizes for e
   assert.equal(best.placeLabel, '最佳观测点');
   assert.equal(best.target, 'Sun');
   assert.equal(best.fovDeg, 4.5);
-  assert.equal(best.preRollDays, 1);
+  assert.equal('preRollDays' in best, false);
   const local = api.occultationJumpPlan(solar, true, '日全食');
   assert.equal(local.moveObserver, false);
   assert.equal(local.placeLabel, '');

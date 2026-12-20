@@ -16,7 +16,6 @@ import {
   occultationJumpPlanForEvent
 } from './occultationEvents'
 
-export type OccultationViewTimeMode = 'static' | 'animated'
 export type OccultationViewSiteMode = 'stay' | 'event-best' | 'map-point'
 
 export interface OccultationViewRequest {
@@ -25,8 +24,6 @@ export interface OccultationViewRequest {
   eventTitle: string
   phase: OccultationJumpPhase
   jd: number
-  timeMode: OccultationViewTimeMode
-  preRollDays: number
   siteMode: OccultationViewSiteMode
   latitude: number
   longitude: number
@@ -44,7 +41,6 @@ export interface OccultationViewRequest {
 interface OccultationViewOverrides {
   phase?: OccultationJumpPhase
   jd?: number
-  timeMode?: OccultationViewTimeMode
   siteMode?: OccultationViewSiteMode
   latitude?: number
   longitude?: number
@@ -69,7 +65,7 @@ function isSatelliteKind(kind: string): boolean {
 }
 
 function requestFromPlan(event: OccultationEvent, plan: OccultationJumpPlan, jd: number,
-  timeMode: OccultationViewTimeMode, overrides?: OccultationViewOverrides): OccultationViewRequest | undefined {
+  overrides?: OccultationViewOverrides): OccultationViewRequest | undefined {
   if (!plan.valid || !Number.isFinite(jd) || jd <= 0) return undefined
   const phase = cleanPhase(overrides?.phase, 'max')
   const satellite = overrides?.satelliteTrajectory !== undefined
@@ -88,8 +84,6 @@ function requestFromPlan(event: OccultationEvent, plan: OccultationJumpPlan, jd:
     eventTitle: event.title.length > 0 ? event.title : plan.label,
     phase: phase,
     jd: jd,
-    timeMode: timeMode,
-    preRollDays: plan.preRollDays,
     siteMode: siteMode,
     latitude: lat,
     longitude: lon,
@@ -105,34 +99,34 @@ function requestFromPlan(event: OccultationEvent, plan: OccultationJumpPlan, jd:
   }
 }
 
-function viewFromEvent(event: OccultationEvent, localOnly: boolean, timeMode: OccultationViewTimeMode,
+function viewFromEvent(event: OccultationEvent, localOnly: boolean,
   overrides?: OccultationViewOverrides, language: string = 'zh'): OccultationViewRequest | undefined {
   const plan = occultationJumpPlanForEvent(event, localOnly, language)
   if (!plan.valid) return undefined
   const phase = cleanPhase(overrides?.phase, 'max')
   const jd = overrides?.jd !== undefined ? overrides.jd : occultationJumpJd(plan, phase)
-  return requestFromPlan(event, plan, jd, timeMode, overrides)
+  return requestFromPlan(event, plan, jd, overrides)
 }
 
-export function occultationViewFromEclipse(e: EclipseItem, localOnly: boolean, label: string,
-  timeMode: OccultationViewTimeMode = 'animated'): OccultationViewRequest | undefined {
+export function occultationViewFromEclipse(e: EclipseItem, localOnly: boolean,
+  label: string): OccultationViewRequest | undefined {
   const plan = occultationJumpPlan(e, localOnly, label)
   if (!plan.valid) return undefined
   const event = occultationEventFromEclipse(e, 'zh')
-  return requestFromPlan(event, plan, plan.jd, timeMode, { phase: 'max' })
+  return requestFromPlan(event, plan, plan.jd, { phase: 'max' })
 }
 
 export function occultationViewFromPlanetaryTransit(item: PlanetaryTransitItem, localOnly: boolean = false,
   phase: string = 'max'): OccultationViewRequest | undefined {
   const event = occultationEventFromPlanetaryTransit(item, 'zh')
-  return viewFromEvent(event, localOnly, 'animated', { phase: cleanPhase(phase, 'max') }, 'zh')
+  return viewFromEvent(event, localOnly, { phase: cleanPhase(phase, 'max') }, 'zh')
 }
 
 export function occultationViewFromForecast(item: OccultationForecastItem, localOnly: boolean,
   phase: string = 'start', sourceOverride?: OccultationEventSource,
   language: string = 'zh'): OccultationViewRequest | undefined {
   const event = occultationEventFromForecast(item, language, sourceOverride)
-  return viewFromEvent(event, localOnly, 'animated', { phase: cleanPhase(phase, 'start') }, language)
+  return viewFromEvent(event, localOnly, { phase: cleanPhase(phase, 'start') }, language)
 }
 
 export function occultationViewFromSatellite(item: SatelliteTransitItem, localOnly: boolean,
@@ -144,7 +138,7 @@ export function occultationViewFromSatellite(item: SatelliteTransitItem, localOn
   const moving = plan.moveObserver
   const lat = moving ? plan.latitude : currentLatitude
   const lon = moving ? plan.longitude : currentLongitude
-  const request = requestFromPlan(event, plan, plan.jd, 'static', {
+  const request = requestFromPlan(event, plan, plan.jd, {
     phase: 'max',
     siteMode: moving ? 'event-best' : 'stay',
     latitude: Number.isFinite(lat) ? lat : plan.latitude,
@@ -155,7 +149,7 @@ export function occultationViewFromSatellite(item: SatelliteTransitItem, localOn
   return request
 }
 
-// 面板地图“模拟此地观测”统一入口：静态事件时刻 + 点选地点，卫星显示轨迹。
+// 面板地图“模拟此地观测”统一入口：与事件查看共用时间过渡 + 点选地点，卫星显示轨迹。
 // targetJd 非 0 时用于日月食/行星凌日地图选中的具体接触阶段时刻。
 export function occultationViewFromMapSelection(event: OccultationEvent, latitude: number, longitude: number,
   placeLabel: string, language: string = 'zh', targetJd: number = 0): OccultationViewRequest | undefined {
@@ -174,8 +168,6 @@ export function occultationViewFromMapSelection(event: OccultationEvent, latitud
     eventTitle: event.title,
     phase: 'max',
     jd: jd,
-    timeMode: 'static',
-    preRollDays: plan.preRollDays,
     siteMode: 'map-point',
     latitude: latitude,
     longitude: longitude,

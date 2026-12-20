@@ -356,7 +356,7 @@ export class SatelliteTransitController {
     const lang = this.hooks.currentLanguage !== undefined ? this.hooks.currentLanguage() : 'zh'
     const request = occultationViewFromSatellite(item, localOnly, context.latitude, context.longitude, lang)
     if (request === undefined) return
-    // Unified entry with map "simulate local observation": static event time + satellite trajectory.
+    // Unified entry with map "simulate local observation": shared time transition + satellite trajectory.
     this.hooks.executeOccultationView(request)
   }
 

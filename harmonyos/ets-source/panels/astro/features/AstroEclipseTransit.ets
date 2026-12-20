@@ -530,8 +530,8 @@ export struct AstroEclipseTransit {
           Text(calendarEventTime(this.calendarEventFor(e))).fontSize(this.fs(12)).fontColor(this.c.sub)
           InfoTipButton({
             title: this.t('观测说明', 'Observation Note'),
-            tip: this.t('时间按设备时区显示。日食「查看最佳点」会前往食甚最佳观测点并选中太阳；「本地查看」留在当前观测点；月食保持在当前观测点。跳转先落到食前一天再做短暂星轨过场。是否可见取决于观测地点和天气。',
-              'Times use the device time zone. Solar best-site view moves to the greatest-eclipse point and selects the Sun; local view stays at your site; lunar eclipses stay at your site. The jump lands one day before the eclipse, then plays a short star-trail transition.')
+            tip: this.t('时间按设备时区显示。日食「查看最佳点」会前往食甚最佳观测点并选中太阳；「本地查看」留在当前观测点；月食保持在当前观测点。远处事件先收缩到目标前 10 天再高速推进，到达后暂停在事件时刻。是否可见取决于观测地点和天气。',
+              'Times use the device time zone. Solar best-site view moves to the greatest-eclipse point and selects the Sun; local view stays at your site; lunar eclipses stay at your site. Distant events first collapse to 10 days before the event, then fast-forward and pause at the event time.')
           })
         }.layoutWeight(1).alignItems(VerticalAlign.Center)
         if (this.showLocalEclipseView(e)) {

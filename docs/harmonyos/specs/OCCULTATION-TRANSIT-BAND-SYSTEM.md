@@ -221,7 +221,7 @@ plugins/Satellites                                      ← 数据源：TLE 目�
 
 ### 4.4 关键数据流
 
-**日月食（保持）：** `AstroCalcController` 按月分片 `getEclipses` → `AstroStore.eclipseData` → tab 7 `AstroEclipseTransit` 复用 `CalendarEclipseItemCard`/详情；详情 `ensureEclipseMap` 请求 `getSolarEclipseMap`/`getLunarEclipseMap` 缓存；`CalendarEclipseMapCard`/`CalendarEclipsePetalModal` 展示；`viewAstroEclipse` 按最佳点/本地/月食规则跳转（先到前一天星轨过场，再选目标/FOV）。
+**日月食（保持）：** `AstroCalcController` 按月分片 `getEclipses` → `AstroStore.eclipseData` → tab 7 `AstroEclipseTransit` 复用 `CalendarEclipseItemCard`/详情；详情 `ensureEclipseMap` 请求 `getSolarEclipseMap`/`getLunarEclipseMap` 缓存；`CalendarEclipseMapCard`/`CalendarEclipsePetalModal` 展示；统一事件查看 `executeOccultationView` 按最佳点/本地/月食规则跳转（统一时间过渡：>10 天先收缩到目标前 10 天再原生高速推进，3~10 天按实际天数，<3 天逐帧缓动；再选目标/FOV 并暂停）。
 
 **空间站凌掩（已落地，切片 1/2 整理）：** tab 10 `AstroSatelliteTransits` → `loadSatelliteTransits` → `getSatelliteTransits`（原生核心 `SatelliteTransitEngine`，从本地 TLE 目录/导入与 OEM 缓存/用户导入取数，OEM 优先/TLE 回退 → 走廊/本地量/天球方向）→ 列表沉浸式卡片 → 详情 `OccultationTransitDiagram` + `OccultationMapPreview` → 全屏 `CalendarEclipsePetalModal` 通用覆盖物；本地重算 `computeSatelliteTransitLocal`；跳转保持当前点或走廊点（`gotoOccultationEvent`）；不新增网络。
 
@@ -1117,13 +1117,13 @@ skyinstrument://occultation/reminder/<eventId>?lead=10
 
 ### 13.2 原子跳转命令
 
-**已实现（回归基线）：** `gotoOccultationEvent`（统一事件查看 `executeOccultationView`，旧 `viewAstroEclipse`/`viewEclipseAtLocation` 已移除）与 `TimeTransitionController` 实现日食最佳点/本地查看、月食留当前观测点、先落到事件前一天再约 1.1 s 星轨过场到事件时刻，选中太阳/月球并设 FOV（日食 4.5°、月食 2.6°）；日/月食最佳点跳转后快捷面板地点名随动。
+**已实现（回归基线）：** `gotoOccultationEvent`（统一事件查看 `executeOccultationView`，旧 `viewAstroEclipse`/`viewEclipseAtLocation` 已移除）与 `TimeTransitionController` 实现日食最佳点/本地查看、月食留当前观测点，选中太阳/月球并设 FOV（日食 4.5°、月食 2.6°）；日/月食最佳点跳转后快捷面板地点名随动。所有日月食/行星凌日/掩星预报/卫星凌掩/地图“模拟此地观测”事件都经 `TimeTransitionController.animate()` 走统一跳转：距离 >10 天先用 `setJD` 直接收缩到目标前 10 天再由原生高速率分支推进最后 10 天（不能用会清零速率的 `setTimeToJD` 做预置），3~10 天按实际天数由原生高速率分支推进，<3 天逐帧 smoothstep 推进；过渡前清空选中并临时拉宽 FOV 以满足 StarMgr 星轨条件，到达事件时刻后保持暂停并由 `selectAndFrame` 重新选中目标、收束 FOV 与卫星轨迹。不再有静态 `setJD` 快速分支，也没有日月食专属的 `preRollDays=1` 提前一日过场。
 
 **`gotoOccultationEvent`（卫星/掩星/小行星，逐步统一）：**
 
 1. 校验事件/站点/数据置信度；过期事件拒绝或需确认。
 2. 站点模式：日食最佳点可移动观测点；月食/日食本地保持当前点；卫星/掩星默认保持当前点或仅用“事件观测点”，修改全局观测点须用户确认，不静默修改。
-3. `setJD` 到 `phase`（start/max/end），暂停时间；沿用“先事件前一天→星轨过场→事件时刻”；若事件已有本地/本机预报则复算接触。
+3. 经统一 `TimeTransitionController.animate()` 过渡到 `phase`（start/max/end）并保持暂停：距离 >10 天先收缩到目标前 10 天再原生高速推进，3~10 天按实际天数原生高速推进，<3 天逐帧缓动；若事件已有本地/本机预报则复算接触。
 4. 计算目标（太阳/月亮/恒星/行星）站心方位/高度；目标在地平线下返回 `belowHorizon:true`，不移动视角并提示改站点/时间。
 5. `moveToAltAzi` 指向目标；设置 FOV（日/月食 1–3° 或沿用 4.5°/2.6°，卫星 1–2°，小行星/月掩 0.5–2°）；选中目标；开启跟踪；卫星凌日临时显示卫星标记。
 6. 返回 `{ok, eventId, jd, site, azimuth, altitude, fov, selected}`；UI 显示“事件预览”横幅，退出恢复原时间/地点/速率/图层（用户确认后）。
@@ -1148,7 +1148,7 @@ skyinstrument://occultation/reminder/<eventId>?lead=10
 
 - 原生/数据：`getEclipses`、`getEclipseAtLocation`、`getSolarEclipseMap`、`getLunarEclipseMap`、`getPlanetaryTransits`。
 - UI/模式：`openUiPanel astro`、`setAstroGroup`、`setAstroTab`、`setAstroFilter`、`setAstroEclipseMode`、`openOccultationDetail`、`closeOccultationDetail`、`gotoOccultationEvent`、`getAstroPanelState`（旧 `setAstroEclipseMap`/`setAstroEclipseDetail`/`viewAstroEclipse` 已移除）。
-- 语义：日食默认最佳点、`local` 留本地、月食保持当前点、先落前一天再星轨过场；`setAstroTab 7` 进入当前 eclipse mode；`setAstroEclipseMode 0..2` 进入日食/月食/行星凌日；旧 `3/4` 当前仍切卫星/掩星模式，拆分后作为兼容别名路由到 tab 10/11。
+- 语义：日食默认最佳点、`local` 留本地、月食保持当前点、统一时间过渡（>10 天先收缩到目标前 10 天再原生高速推进，3~10 天按实际天数，<3 天逐帧缓动）；`setAstroTab 7` 进入当前 eclipse mode；`setAstroEclipseMode 0..2` 进入日食/月食/行星凌日；旧 `3/4` 当前仍切卫星/掩星模式，拆分后作为兼容别名路由到 tab 10/11。
 
 **已实现的卫星/掩星/统一事件命令：**
 
@@ -1278,7 +1278,7 @@ skyinstrument://occultation/reminder/<eventId>?lead=10
 ### 16.0 现有基线回归（改造不得破坏）
 
 - 日/月食/行星凌日三模式（tab 7 拆分后仍含三模式 + 非地球三模式）与切换、列表/详情复用 `CalendarEclipseItemCard`、食域地图 `CalendarEclipseMapCard`/`CalendarEclipsePetalModal` 双态/点选食况/阶段 chip/观测点/最佳点/月下点定位。
-- `getEclipses` 按月分片/进度/取消/筛选；`OhosEclipseJob` 不阻塞 UI；`viewAstroEclipse first|<jd>[|local]` 最佳点/本地/月食规则、先落前一天星轨过场、目标与 FOV、快捷面板地点名随动。
+- `getEclipses` 按月分片/进度/取消/筛选；`OhosEclipseJob` 不阻塞 UI；`gotoOccultationEvent first|<jd>[|local]` 最佳点/本地/月食规则、统一时间过渡、目标与 FOV、快捷面板地点名随动。
 - 卫星凌掩：`getSatelliteTransits`/`computeSatelliteTransitLocal`/`getOccultationBand`、列表沉浸式卡、详情、筛选弹窗、内嵌/全屏地图（品红搜索半径圈/反经线修复/离线回退）、本地重算、跳转；旧 `.id()` anchors 不丢。
 - 外部预报（过渡）：`importOccultationData`/`getOccultationForecasts`/`computeOccultationForecastLocal`/`getOccultationDataStatus` 校验/失败/本地存储/`limitedData` 语义（切片 3 起移入可选入口但仍保持后端兼容）。
 - 现有天象日历卡片、通知/订阅、卫星面板、桌面卡片与测试：`scripts/test-ohos-*`（含 `test-ohos-astro-hub.mjs`、`test-ohos-astro-motion.mjs`、`test-ohos-occultation-bands.mjs`、`test-ohos-occultation-events.mjs`、`test-ohos-astro-eclipse-map.mjs`、`test-ohos-astrocalc-eclipse-job.mjs`、`test-ohos-occultation-*` 等）、`check-ohos-ui-contract.mjs`、`check-ohos-command-catalog.mjs`、`check-ohos-i18n.mjs`。

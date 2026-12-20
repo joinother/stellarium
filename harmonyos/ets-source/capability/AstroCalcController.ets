@@ -61,8 +61,7 @@ export interface AstroCalcHostHooks extends BehaviorHostHooks {
   selectedObjectName(): string
   hecLayoutPositions(positions: Array<HeliocentricPosition>): Array<HeliocentricPosition>
   // 平滑前往目标时刻（宿主 TimeTransitionController）；onFinished 在到达后回调。
-  // preRollDays > 0 时宿主先落到目标前一日的星轨过场（日月食查看）。
-  animateTimeToJd(targetJd: number, label: string, onFinished?: () => void, preRollDays?: number): void
+  animateTimeToJd(targetJd: number, label: string, onFinished?: () => void): void
   // 统一事件查看入口：所有事件类型均生成 OccultationViewRequest 交给宿主执行。
   executeOccultationView(request: OccultationViewRequest): void
   // 年历加载完成后刷新桌面卡片快照（宿主 AstronomyCardService.publishAstronomyCard）。

@@ -163,7 +163,6 @@ export interface OccultationJumpPlan {
   longitude: number
   placeLabel: string
   fovDeg: number
-  preRollDays: number
   selectType: string
   selectId: string
   selectName: string
@@ -700,7 +699,7 @@ export function occultationJumpPlan(e: EclipseItem, localOnly: boolean, label: s
     return {
       valid: false, jd: jd, startJd: jd, endJd: jd, label: title, target: target, isSolar: isSolar,
       moveObserver: false, latitude: 0, longitude: 0, placeLabel: '',
-      fovDeg: isSolar ? 4.5 : 2.6, preRollDays: 1.0,
+      fovDeg: isSolar ? 4.5 : 2.6,
       selectType: 'Planet', selectId: target, selectName: target
     }
   }
@@ -733,7 +732,6 @@ export function occultationJumpPlan(e: EclipseItem, localOnly: boolean, label: s
     longitude: longitude,
     placeLabel: placeLabel,
     fovDeg: isSolar ? 4.5 : 2.6,
-    preRollDays: 1.0,
     selectType: 'Planet',
     selectId: target,
     selectName: target
@@ -1169,7 +1167,7 @@ export function occultationJumpPlanForEvent(event: OccultationEvent, localOnly: 
   const jd = event.jdUtc
   if (!Number.isFinite(jd) || jd <= 0) {
     return { valid: false, jd: 0, startJd: 0, endJd: 0, label: '', target: '', isSolar: false, moveObserver: false,
-      latitude: 0, longitude: 0, placeLabel: '', fovDeg: 2.6, preRollDays: 0,
+      latitude: 0, longitude: 0, placeLabel: '', fovDeg: 2.6,
       selectType: '', selectId: '', selectName: '' }
   }
   const isSatellite = event.kind === 'satellite-solar-transit' || event.kind === 'satellite-lunar-transit' ||
@@ -1257,7 +1255,6 @@ export function occultationJumpPlanForEvent(event: OccultationEvent, localOnly: 
     longitude: bestValid && best !== undefined ? best.longitude : 0,
     placeLabel: placeLabel,
     fovDeg: fovDeg,
-    preRollDays: isSatellite || isLunarOccultation || isPlanetSatellite || isPlanetStar || isAsteroid || isPlanetaryTransit ? 0 : 1,
     selectType: selectType,
     selectId: selectId,
     selectName: selectName
