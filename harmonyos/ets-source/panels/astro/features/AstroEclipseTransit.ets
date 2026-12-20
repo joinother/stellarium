@@ -4,8 +4,12 @@
 // 从 AstroPanel 抽出的 feature 组件；只依赖 AstroStore 与窄接口 AstroEclipseTransitHost。
 
 import { Theme } from '@kit.ArkUI'
-import { EclipseItem, PlanetaryTransitItem } from '../../../pages/StellariumTypes'
+import { EclipseItem, PlanetaryTransitItem, OccultationGenericProbe } from '../../../pages/StellariumTypes'
 import { OccultationTransitDiagram } from '../OccultationTransitDiagram'
+import { OccultationMapPreview } from '../OccultationMapPreview'
+import { CalendarEclipsePetalModal } from '../../calendar/CalendarEclipsePetalModal'
+import { OccultationMapLayerFlags, OccultationMapOverlay, occultationMapOverlay } from '../../../common/derive/occultationMap'
+import { OccultationViewRequest, occultationViewFromMapSelection } from '../../../common/derive/occultationView'
 import { AstroStore } from '../../../state/AstroStore'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../../state/StellariumTheme'
 import { UI_RADIUS_CARD, UI_RADIUS_CONTROL, UI_RADIUS_PILL, UI_OPTION_ANIMATION_MS } from '../../../common/ui/UiTokens'
@@ -28,7 +32,9 @@ import {
   astroEclipseCalendarEvent,
   astroEclipseIsEarth
 } from '../../../common/derive/astroEclipse'
-import { occultationEventFromEclipse, occultationEventFromPlanetaryTransit, occultationVisibilityHint } from '../../../common/derive/occultationEvents'
+import { OccultationEvent, occultationEventFromEclipse, occultationEventFromPlanetaryTransit, occultationVisibilityHint } from '../../../common/derive/occultationEvents'
+import { OccultationContact } from '../../../common/derive/occultationContacts'
+import { OccultationContactStrip } from '../../../common/ui/OccultationContactStrip'
 
 export interface AstroEclipseTransitHost {
   selectEclipseMode: (mode: number) => void
@@ -40,15 +46,18 @@ export interface AstroEclipseTransitHost {
   fmtDateTime: (s: string | undefined) => string
   fmtClock: (s: string | undefined) => string
   jumpToJdSmooth: (jd: number, label: string) => void
-  openEclipseDetail: (jd: number) => void
-  closeEclipseDetail: () => void
-  viewEclipse: (e: EclipseItem, localOnly: boolean, label: string) => void
-  openPlanetaryTransitDetail: (jd: number) => void
-  closePlanetaryTransitDetail: () => void
+  openOccultationDetail: (eventId: string) => void
+  closeOccultationDetail: () => void
+  setTransitMapOpen: (open: boolean) => void
+  openExternalMap: (name: string, latitude: number, longitude: number) => void
+  gotoOccultationEvent: (e: EclipseItem, localOnly: boolean, label: string) => void
   viewPlanetaryTransit: (item: PlanetaryTransitItem, localOnly: boolean, phase?: string) => void
+  executeOccultationView: (request: OccultationViewRequest) => void
+  probePlanetaryTransitLocal: (item: PlanetaryTransitItem, lat: number, lon: number) =>
+    Promise<OccultationGenericProbe | undefined>
   queryEclipseAtLocation: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number) => Promise<EclipseLocalProbeResult | undefined>
   describePlace: (lat: number, lon: number) => string
-  simulateEclipseAtLocation: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean) => void
+  simulateEclipseAtLocation: (event: OccultationEvent, lat: number, lon: number, label: string, targetJd: number) => void
 }
 
 function noopAstroEclipseTransitHost(): AstroEclipseTransitHost {
@@ -62,12 +71,14 @@ function noopAstroEclipseTransitHost(): AstroEclipseTransitHost {
     fmtDateTime: () => '',
     fmtClock: () => '',
     jumpToJdSmooth: () => {},
-    openEclipseDetail: () => {},
-    closeEclipseDetail: () => {},
-    viewEclipse: () => {},
-    openPlanetaryTransitDetail: () => {},
-    closePlanetaryTransitDetail: () => {},
+    openOccultationDetail: () => {},
+    closeOccultationDetail: () => {},
+    setTransitMapOpen: () => {},
+    openExternalMap: () => {},
+    gotoOccultationEvent: () => {},
     viewPlanetaryTransit: () => {},
+    executeOccultationView: () => {},
+    probePlanetaryTransitLocal: () => Promise.resolve(undefined),
     queryEclipseAtLocation: () => Promise.resolve(undefined),
     describePlace: () => '',
     simulateEclipseAtLocation: () => {}
@@ -78,6 +89,7 @@ function noopAstroEclipseTransitHost(): AstroEclipseTransitHost {
 export struct AstroEclipseTransit {
   @ObjectLink store: AstroStore
   @Prop language: string = 'zh'
+  @Prop @Watch('onDetailEventIdChanged') detailEventId: string = ''
   @Prop earthMapUri: string = ''
   @Prop onlineMapAllowed: boolean = false
   @Prop localGlobeAllowed: boolean = false
@@ -90,10 +102,18 @@ export struct AstroEclipseTransit {
   @State private draftStartOffsetDays: number = 0
   @State private draftTypeFilter: number = 0
   @State private draftLocalVisibleOnly: boolean = false
+  @State private transitLayerCenterlines: boolean = true
+  @State private transitLayerBounds: boolean = true
+  @State private transitLayerUncertainty: boolean = true
+  @State private transitLayerDayNight: boolean = true
   host: AstroEclipseTransitHost = noopAstroEclipseTransitHost()
 
   onWillApplyTheme(theme: Theme): void {
     this.c = slotsFromTheme(theme)
+  }
+
+  onDetailEventIdChanged(): void {
+    if (this.store.transitMapOpen) this.host.setTransitMapOpen(false)
   }
 
   private fs(base: number): number {
@@ -424,9 +444,13 @@ export struct AstroEclipseTransit {
   }
 
   private detailEclipse(): EclipseItem | undefined {
-    const jd = this.store.eclipseDetailJd
-    if (jd <= 0) return undefined
-    return this.store.eclipseData.find((item: EclipseItem) => item.jd === jd)
+    const id = this.store.detailEventId
+    if (id.indexOf(':solar-eclipse:') < 0 && id.indexOf(':lunar-eclipse:') < 0) return undefined
+    for (let i = 0; i < this.store.eclipseData.length; i++) {
+      const item = this.store.eclipseData[i]
+      if (occultationEventFromEclipse(item, 'zh').id === id) return item
+    }
+    return undefined
   }
 
   private detailEclipseSafe(): EclipseItem {
@@ -488,7 +512,7 @@ export struct AstroEclipseTransit {
         .height(this.ch(34)).padding({ left: 12, right: 12 })
         .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_PILL)
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-        .onClick(() => { this.host.closeEclipseDetail() })
+        .onClick(() => { this.host.closeOccultationDetail() })
         Text(this.t('日月食详情', 'Eclipse Detail'))
           .fontSize(this.fs(14)).fontWeight(FontWeight.Medium).fontColor(this.c.text)
           .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -515,17 +539,27 @@ export struct AstroEclipseTransit {
             .height(this.ch(42)).padding({ left: 12, right: 12 }).fontSize(this.fs(12.5))
             .backgroundColor(this.c.softStrong).fontColor(this.c.text)
             .clickEffect({ level: ClickEffectLevel.LIGHT })
-            .onClick(() => { this.host.viewEclipse(e, true, this.eclipseRowTitle(e)) })
+            .onClick(() => { this.host.gotoOccultationEvent(e, true, this.eclipseRowTitle(e)) })
         }
         Button(this.eclipseBestPointAvailable(e) ? this.t('查看最佳点', 'View best site') : this.t('查看', 'View'), { type: ButtonType.Capsule })
           .height(this.ch(42)).padding({ left: 16, right: 16 }).fontSize(this.fs(13))
           .backgroundColor(this.c.accent).fontColor(this.c.onAccent)
           .clickEffect({ level: ClickEffectLevel.LIGHT })
-          .onClick(() => { this.host.viewEclipse(e, false, this.eclipseRowTitle(e)) })
+          .onClick(() => { this.host.gotoOccultationEvent(e, false, this.eclipseRowTitle(e)) })
       }.width('100%').alignItems(VerticalAlign.Center)
 
       Text(this.calendarEventFor(e).body)
         .fontSize(this.fs(13)).lineHeight(this.fs(13) * 1.8).fontColor(this.c.text).width('100%')
+
+      OccultationContactStrip({
+        contacts: this.eclipseContacts(e),
+        eventKind: e.kind === 'lunar' ? 'lunar-eclipse' : 'solar-eclipse',
+        eventSubtype: this.calendarEventFor(e).subtype,
+        language: this.language,
+        scopeLabel: this.t('接触时刻（设备时区）', 'Contacts (device time)'),
+        referenceJd: e.jd ?? 0,
+        hideWhenEmpty: true
+      })
 
       if (this.detailLines(e).length > 0) {
         Column({ space: 4 }) {
@@ -556,7 +590,10 @@ export struct AstroEclipseTransit {
             localGlobeAllowed: this.localGlobeAllowed,
             onQueryEclipseAtLocation: this.host.queryEclipseAtLocation,
             onDescribePlace: this.host.describePlace,
-            onSimulateEclipseAtLocation: this.host.simulateEclipseAtLocation
+            onSimulateEclipseAtLocation: this.host.simulateEclipseAtLocation,
+            onOpenExternalMap: (name: string, lat: number, lon: number): void => {
+              this.host.openExternalMap(name, lat, lon)
+            }
           })
           Text(calendarEclipseScienceNote(this.language,
             e.kind === 'solar' ? 'solar-eclipse' : 'lunar-eclipse', this.calendarEventFor(e).subtype))
@@ -579,10 +616,13 @@ export struct AstroEclipseTransit {
   }
 
   private detailTransit(): PlanetaryTransitItem | undefined {
-    const jd = this.store.planetaryTransitDetailJd
-    if (jd <= 0) return undefined
-    return this.store.planetaryTransitData.find((item: PlanetaryTransitItem) =>
-      item.jd !== undefined && Math.abs(item.jd - jd) < 1e-5)
+    const id = this.store.detailEventId
+    if (id.indexOf(':planetary-transit:') < 0) return undefined
+    for (let i = 0; i < this.store.planetaryTransitData.length; i++) {
+      const item = this.store.planetaryTransitData[i]
+      if (occultationEventFromPlanetaryTransit(item, 'zh').id === id) return item
+    }
+    return undefined
   }
 
   private detailTransitSafe(): PlanetaryTransitItem {
@@ -593,6 +633,16 @@ export struct AstroEclipseTransit {
 
   private transitTitle(item: PlanetaryTransitItem): string {
     return (item.planet ?? '行星') + '凌日'
+  }
+
+  private transitContacts(item: PlanetaryTransitItem): Array<OccultationContact> {
+    const event = occultationEventFromPlanetaryTransit(item, this.language)
+    return event.contacts !== undefined ? event.contacts : []
+  }
+
+  private eclipseContacts(e: EclipseItem): Array<OccultationContact> {
+    const event = occultationEventFromEclipse(e, this.language)
+    return event.contacts !== undefined ? event.contacts : []
   }
 
   private transitDetailLines(item: PlanetaryTransitItem): Array<string> {
@@ -615,6 +665,75 @@ export struct AstroEclipseTransit {
     return lines
   }
 
+  private transitEvent(item: PlanetaryTransitItem): OccultationEvent {
+    return occultationEventFromPlanetaryTransit(item, this.language)
+  }
+
+  private transitLayerFlags(): OccultationMapLayerFlags {
+    return {
+      centerlines: this.transitLayerCenterlines,
+      bounds: this.transitLayerBounds,
+      uncertainty: this.transitLayerUncertainty,
+      dayNight: this.transitLayerDayNight
+    }
+  }
+
+  private transitMapOverlay(item: PlanetaryTransitItem): OccultationMapOverlay {
+    const event = this.transitEvent(item)
+    return occultationMapOverlay([event], event.id, 'selected', this.transitLayerFlags(), this.language, 0)
+  }
+
+  private toggleTransitMapLayer(layer: string): void {
+    const clean = layer.trim().toLowerCase()
+    if (clean === 'centerline' || clean === 'centerlines') {
+      this.transitLayerCenterlines = !this.transitLayerCenterlines
+    } else if (clean === 'bounds') {
+      this.transitLayerBounds = !this.transitLayerBounds
+    } else if (clean === 'uncertainty') {
+      this.transitLayerUncertainty = !this.transitLayerUncertainty
+    } else if (clean === 'daynight' || clean === 'day-night') {
+      this.transitLayerDayNight = !this.transitLayerDayNight
+    }
+  }
+
+  @Builder
+  transitMapModal(item: PlanetaryTransitItem) {
+    CalendarEclipsePetalModal({
+      language: this.language,
+      observerLat: this.observerLat(),
+      observerLon: this.observerLon(),
+      earthMapUri: this.earthMapUri,
+      onlineMapAllowed: this.onlineMapAllowed,
+      localGlobeAllowed: this.localGlobeAllowed,
+      genericOverlay: this.transitMapOverlay(item),
+      genericLayerFlags: this.transitLayerFlags(),
+      genericFilters: ['selected'],
+      genericFilter: 'selected',
+      onProbeGeneric: (lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {
+        return this.host.probePlanetaryTransitLocal(item, lat, lon)
+      },
+      onDescribePlace: (lat: number, lon: number): string => {
+        return this.host.describePlace(lat, lon)
+      },
+      onSelectGenericEvent: (_direction: number): void => {},
+      onSetGenericFilter: (_filter: string): void => {},
+      onToggleGenericLayer: (layer: string): void => { this.toggleTransitMapLayer(layer) },
+      onOpenExternalMap: (name: string, lat: number, lon: number): void => {
+        this.host.setTransitMapOpen(false)
+        this.host.openExternalMap(name, lat, lon)
+      },
+      onSimulateGenericAtLocation: (lat: number, lon: number, label: string, targetJd: number): void => {
+        const event = this.transitEvent(item)
+        const request = occultationViewFromMapSelection(event, lat, lon, label, this.language, targetJd)
+        if (request !== undefined) {
+          this.host.setTransitMapOpen(false)
+          this.host.executeOccultationView(request)
+        }
+      },
+      onClose: () => { this.host.setTransitMapOpen(false) }
+    })
+  }
+
   @Builder
   transitDetailContent(item: PlanetaryTransitItem) {
     Column({ space: 12 }) {
@@ -626,7 +745,7 @@ export struct AstroEclipseTransit {
         .height(this.ch(34)).padding({ left: 12, right: 12 })
         .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_PILL)
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-        .onClick(() => { this.host.closePlanetaryTransitDetail() })
+        .onClick(() => { this.host.closeOccultationDetail() })
         Text(this.t('行星凌日详情', 'Planetary Transit Detail'))
           .fontSize(this.fs(14)).fontWeight(FontWeight.Medium).fontColor(this.c.text)
           .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -666,6 +785,23 @@ export struct AstroEclipseTransit {
       .borderRadius(UI_RADIUS_CARD).border({ width: 0.8, color: this.c.border })
       .alignItems(HorizontalAlign.Start)
 
+      OccultationContactStrip({
+        contacts: this.transitContacts(item),
+        eventKind: 'planetary-transit',
+        eventSubtype: '',
+        language: this.language,
+        scopeLabel: this.t('接触时刻（设备时区）', 'Contacts (device time)'),
+        referenceJd: item.jd ?? 0
+      })
+
+      OccultationMapPreview({
+        mapOverlay: this.transitMapOverlay(item),
+        observerLat: this.observerLat(),
+        observerLon: this.observerLon(),
+        language: this.language,
+        onOpen: () => { this.host.setTransitMapOpen(true) }
+      })
+
       Column({ space: 4 }) {
         ForEach(this.transitDetailLines(item), (line: string, index: number) => {
           Text(line).fontSize(this.fs(11.5)).lineHeight(this.fs(11.5) * 1.55).fontColor(this.c.sub).width('100%')
@@ -689,12 +825,25 @@ export struct AstroEclipseTransit {
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
 
+  @Builder
+  overlayCover() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      if (this.optionsOpen) {
+        this.eclipseOptionsOverlay()
+      }
+      if (this.store.transitMapOpen && this.store.eclipseMode === 2 && this.detailTransit() !== undefined) {
+        this.transitMapModal(this.detailTransitSafe())
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
   build() {
     Column({ space: 0 }) {
-      if (this.store.eclipseDetailJd > 0 && this.detailEclipse() !== undefined) {
+      if (this.detailEclipse() !== undefined) {
         this.detailContent(this.detailEclipseSafe())
-      } else if (this.store.eclipseMode === 2 && this.store.planetaryTransitDetailJd > 0 &&
-        this.detailTransit() !== undefined) {
+      } else if (this.store.eclipseMode === 2 && this.detailTransit() !== undefined) {
         this.transitDetailContent(this.detailTransitSafe())
       } else {
               Row({ space: 6 }) {
@@ -769,7 +918,11 @@ export struct AstroEclipseTransit {
                 }.width('100%').padding(0).borderRadius(UI_RADIUS_CARD).backgroundColor(Color.Transparent).margin({ bottom: 8 })
                   .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
                   .accessibilityText(this.eclipseRowTitle(e) + ' ' + calendarEventTime(this.calendarEventFor(e)))
-                  .onClick(() => { if (e.jd !== undefined) this.host.openEclipseDetail(e.jd) })
+                  .onClick(() => {
+                    if (e.jd !== undefined) {
+                      this.host.openOccultationDetail(occultationEventFromEclipse(e, this.language).id)
+                    }
+                  })
               }, (e: EclipseItem, index: number) => (e.jd !== undefined ? e.jd.toFixed(6) : index.toString()) + ':' + (e.occulter ?? '') + ':' + this.language)
               } else if (this.store.eclipseMode === 2) {
                 Row({ space: 6 }) {
@@ -919,7 +1072,9 @@ export struct AstroEclipseTransit {
                   .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.985 })
                   .accessibilityText((transit.planet ?? '行星') + '凌日 ' + this.host.fmtDateTime(transit.date))
                   .onClick(() => {
-                    if (transit.jd !== undefined) this.host.openPlanetaryTransitDetail(transit.jd)
+                    if (transit.jd !== undefined) {
+                      this.host.openOccultationDetail(occultationEventFromPlanetaryTransit(transit, this.language).id)
+                    }
                   })
                 }, (transit: PlanetaryTransitItem, index: number) => transit.jd !== undefined ? transit.jd.toFixed(6) : index.toString())
               }
@@ -927,9 +1082,12 @@ export struct AstroEclipseTransit {
     }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
-      .bindContentCover(this.optionsOpen, this.eclipseOptionsOverlay(), {
+      .bindContentCover(this.optionsOpen || this.store.transitMapOpen, this.overlayCover(), {
         modalTransition: ModalTransition.DEFAULT,
-        onDisappear: () => { this.optionsOpen = false }
+        onDisappear: () => {
+          this.optionsOpen = false
+          this.host.setTransitMapOpen(false)
+        }
       })
   }
 }

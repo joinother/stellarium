@@ -7698,6 +7698,188 @@ static bool ohosPlanetaryTransitSkyDirection(StelCore* core, const PlanetP& obse
 	return std::isfinite(offsetPaDeg) && std::isfinite(trackPaDeg);
 }
 
+struct OhosTransitElements
+{
+	double x = 0.0;
+	double y = 0.0;
+	double d = 0.0;
+	double tf1 = 0.0;
+	double tf2 = 0.0;
+	double L1 = 0.0;
+	double L2 = 0.0;
+	double mu = 0.0;
+};
+
+struct OhosLocalTransitParams
+{
+	double dt = 0.0;
+	double L1 = 0.0;
+	double L2 = 0.0;
+	double ce = 0.0;
+	double magnitude = 0.0;
+	double altitude = 0.0;
+};
+
+static OhosTransitElements ohosComputeTransitElements(StelCore* core, const PlanetP& earth,
+	const PlanetP& sun, const PlanetP& object)
+{
+	OhosTransitElements elements;
+	double raPlanet = 0.0;
+	double decPlanet = 0.0;
+	double raSun = 0.0;
+	double decSun = 0.0;
+	const Vec3d sunPosition = sun->getEquinoxEquatorialPos(core);
+	StelUtils::rectToSphe(&raSun, &decSun, sunPosition);
+	StelUtils::rectToSphe(&raPlanet, &decPlanet, object->getEquinoxEquatorialPos(core));
+	const double sunDistanceAu = sunPosition.norm();
+	const double earthRadiusAu = earth->getEquatorialRadius() * AU;
+	const double planetDistanceEarthRadii = object->getEquinoxEquatorialPos(core).norm() * AU / earthRadiusAu;
+	const double gast = get_apparent_sidereal_time(core->getJD(), core->getJDE());
+	double raDifference = StelUtils::fmodpos(raPlanet - raSun, 2.0 * M_PI);
+	if (raDifference > M_PI) raDifference -= 2.0 * M_PI;
+	constexpr double sunEarthRadiusRatio = 109.12278;
+	const double solarRadiusEarthRadii = sunDistanceAu * 23454.7925;
+	const double ratio = planetDistanceEarthRadii / solarRadiusEarthRadii;
+	const double auxiliaryRa = raSun - ((ratio * std::cos(decPlanet) * raDifference) /
+		((1.0 - ratio) * std::cos(decSun)));
+	elements.d = decSun - (ratio * (decPlanet - decSun) / (1.0 - ratio));
+	elements.x = std::cos(decPlanet) * std::sin(raPlanet - auxiliaryRa) * planetDistanceEarthRadii;
+	elements.y = (std::cos(elements.d) * std::sin(decPlanet)
+		- std::cos(decPlanet) * std::sin(elements.d) * std::cos(raPlanet - auxiliaryRa)) * planetDistanceEarthRadii;
+	const double z = (std::sin(decPlanet) * std::sin(elements.d)
+		+ std::cos(decPlanet) * std::cos(elements.d) * std::cos(raPlanet - auxiliaryRa)) * planetDistanceEarthRadii;
+	const double planetEarthRadiusRatio = object->getEquatorialRadius() / earth->getEquatorialRadius();
+	const double f1 = std::asin((sunEarthRadiusRatio + planetEarthRadiusRatio) /
+		(solarRadiusEarthRadii * (1.0 - ratio)));
+	const double f2 = std::asin((sunEarthRadiusRatio - planetEarthRadiusRatio) /
+		(solarRadiusEarthRadii * (1.0 - ratio)));
+	elements.tf1 = std::tan(f1);
+	elements.tf2 = std::tan(f2);
+	elements.L1 = z * elements.tf1 + planetEarthRadiusRatio / std::cos(f1);
+	elements.L2 = z * elements.tf2 - planetEarthRadiusRatio / std::cos(f2);
+	elements.mu = StelUtils::fmodpos(gast - auxiliaryRa * M_180_PI, 360.0);
+	return elements;
+}
+
+static OhosLocalTransitParams ohosComputeLocalTransitParams(StelCore* core, const PlanetP& earth,
+	const PlanetP& sun, const PlanetP& object, double latitude, double longitude, double altitudeM,
+	double jd, int contact, bool central)
+{
+	const Vec4d geocentricCoordinates = earth->getRectangularCoordinates(longitude, latitude, altitudeM);
+	const double rc = geocentricCoordinates[0] / earth->getEquatorialRadius();
+	const double rs = geocentricCoordinates[1] / earth->getEquatorialRadius();
+	core->setUseTopocentricCoordinates(false);
+	core->setJD(jd);
+	core->update(0);
+	const OhosTransitElements current = ohosComputeTransitElements(core, earth, sun, object);
+	core->setJD(jd - 5.0 / 1440.0);
+	core->update(0);
+	const OhosTransitElements before = ohosComputeTransitElements(core, earth, sun, object);
+	core->setJD(jd + 5.0 / 1440.0);
+	core->update(0);
+	const OhosTransitElements after = ohosComputeTransitElements(core, earth, sun, object);
+	const double xdot = (after.x - before.x) * 6.0;
+	const double ydot = (after.y - before.y) * 6.0;
+	const double ddot = (after.d - before.d) * 6.0;
+	double mudot = after.mu - before.mu;
+	if (mudot < 0.0) mudot += 360.0;
+	mudot *= 6.0 * M_PI_180;
+	const double theta = StelUtils::fmodpos((current.mu + longitude) * M_PI_180, 2.0 * M_PI);
+	const double xi = rc * std::sin(theta);
+	const double eta = rs * std::cos(current.d) - rc * std::sin(current.d) * std::cos(theta);
+	const double zeta = rs * std::sin(current.d) + rc * std::cos(current.d) * std::cos(theta);
+	const double xidot = mudot * rc * std::cos(theta);
+	const double etadot = mudot * xi * std::sin(current.d) - zeta * ddot;
+	const double u = current.x - xi;
+	const double v = current.y - eta;
+	const double udot = xdot - xidot;
+	const double vdot = ydot - etadot;
+	const double rateSquared = udot * udot + vdot * vdot;
+	const double rate = std::sqrt(rateSquared);
+	const double delta = (u * vdot - udot * v) / rate;
+	const double L1 = current.L1 - zeta * current.tf1;
+	const double L2 = current.L2 - zeta * current.tf2;
+	const double L = central ? L2 : L1;
+	const double ce = 1.0 - std::pow(delta / L, 2.0);
+	const double contactFactor = ce > 0.0 ? contact * std::sqrt(ce) : 0.0;
+	OhosLocalTransitParams params;
+	params.dt = L * contactFactor / rate - (u * udot + v * vdot) / rateSquared;
+	params.L1 = L1;
+	params.L2 = L2;
+	params.ce = ce;
+	params.magnitude = (L1 - std::sqrt(u * u + v * v)) / (L1 + L2);
+	params.altitude = std::asin(rc * std::cos(current.d) * std::cos(theta)
+		+ rs * std::sin(current.d)) * M_180_PI;
+	return params;
+}
+
+static QPair<double, OhosLocalTransitParams> ohosRefineLocalTransit(StelCore* core, const PlanetP& earth,
+	const PlanetP& sun, const PlanetP& object, double latitude, double longitude, double altitudeM,
+	double jd, int contact, bool central)
+{
+	OhosLocalTransitParams params;
+	for (int iteration = 0; iteration < 20; ++iteration)
+	{
+		params = ohosComputeLocalTransitParams(core, earth, sun, object, latitude, longitude, altitudeM,
+			jd, contact, central);
+		jd += params.dt / 24.0;
+		if (std::fabs(params.dt) <= 0.000001) break;
+	}
+	return qMakePair(jd, ohosComputeLocalTransitParams(core, earth, sun, object, latitude, longitude, altitudeM,
+		jd, contact, central));
+}
+
+static double ohosLocalTransitVisibilityMinutes(StelCore* core, const PlanetP& earth, const PlanetP& sun,
+	const PlanetP& object, double latitude, double longitude, double altitudeM, double firstJD, double lastJD)
+{
+	QList<double> boundaries;
+	boundaries.append(firstJD);
+	constexpr int samples = 24;
+	double previousJD = firstJD;
+	double previousAltitude = ohosComputeLocalTransitParams(core, earth, sun, object, latitude, longitude,
+		altitudeM, previousJD, 0, false).altitude + 0.3;
+	for (int sample = 1; sample <= samples; ++sample)
+	{
+		const double currentJD = firstJD + (lastJD - firstJD) * sample / samples;
+		const double currentAltitude = ohosComputeLocalTransitParams(core, earth, sun, object, latitude, longitude,
+			altitudeM, currentJD, 0, false).altitude + 0.3;
+		if ((previousAltitude < 0.0 && currentAltitude > 0.0) || (previousAltitude > 0.0 && currentAltitude < 0.0))
+		{
+			double lower = previousJD;
+			double upper = currentJD;
+			double lowerAltitude = previousAltitude;
+			for (int iteration = 0; iteration < 18; ++iteration)
+			{
+				const double middle = (lower + upper) * 0.5;
+				const double middleAltitude = ohosComputeLocalTransitParams(core, earth, sun, object,
+					latitude, longitude, altitudeM, middle, 0, false).altitude + 0.3;
+				if ((lowerAltitude <= 0.0 && middleAltitude <= 0.0) || (lowerAltitude >= 0.0 && middleAltitude >= 0.0))
+				{
+					lower = middle;
+					lowerAltitude = middleAltitude;
+				}
+				else
+					upper = middle;
+			}
+			boundaries.append((lower + upper) * 0.5);
+		}
+		previousJD = currentJD;
+		previousAltitude = currentAltitude;
+	}
+	boundaries.append(lastJD);
+	std::sort(boundaries.begin(), boundaries.end());
+	double visibleMinutes = 0.0;
+	for (int index = 0; index + 1 < boundaries.size(); ++index)
+	{
+		const double begin = boundaries.at(index);
+		const double end = boundaries.at(index + 1);
+		if (ohosComputeLocalTransitParams(core, earth, sun, object, latitude, longitude, altitudeM,
+			(begin + end) * 0.5, 0, false).altitude >= -0.3)
+			visibleMinutes += (end - begin) * 1440.0;
+	}
+	return visibleMinutes;
+}
+
 static double ohosCalendarTopocentricAlt(StelCore* core, const PlanetP& observer,
 	const StelLocation& loc, const PlanetP& target, double jd)
 {
@@ -26936,6 +27118,171 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			return result;
 		}
 
+		// computePlanetaryTransitLocal — local C1–C4 contacts / visibility for a planetary transit.
+		if (commandName == "computePlanetaryTransitLocal")
+		{
+			QJsonDocument ptDoc = QJsonDocument::fromJson(arg.toUtf8());
+			QJsonObject ptReq = ptDoc.isObject() ? ptDoc.object() : QJsonObject();
+			QString planetRaw = ptReq.value("planet").toString().trimmed().toLower();
+			const QString eventId = ptReq.value("eventId").toString().trimmed();
+			if (planetRaw.isEmpty() && eventId.startsWith(QLatin1String("occl:planetary-transit:")))
+			{
+				const QStringList parts = eventId.split(':');
+				if (parts.size() >= 4) planetRaw = parts.at(3).trimmed().toLower();
+			}
+			QString planetEn;
+			if (planetRaw == QLatin1String("mercury") || planetRaw == QStringLiteral("水星")) planetEn = QStringLiteral("Mercury");
+			else if (planetRaw == QLatin1String("venus") || planetRaw == QStringLiteral("金星")) planetEn = QStringLiteral("Venus");
+			if (planetEn.isEmpty())
+			{
+				result["ok"] = false;
+				result["error"] = "expected planet Mercury or Venus";
+				return result;
+			}
+			const double seedJd = ptReq.contains("jd") ? ptReq.value("jd").toDouble(0.0) : ptReq.value("middleJd").toDouble(0.0);
+			const double lat = ptReq.contains("lat") ? ptReq.value("lat").toDouble(std::numeric_limits<double>::quiet_NaN())
+				: (ptReq.contains("latitude") ? ptReq.value("latitude").toDouble(std::numeric_limits<double>::quiet_NaN())
+					: ptReq.value("latitude").toDouble(std::numeric_limits<double>::quiet_NaN()));
+			const double lon = ptReq.contains("lon") ? ptReq.value("lon").toDouble(std::numeric_limits<double>::quiet_NaN())
+				: (ptReq.contains("longitude") ? ptReq.value("longitude").toDouble(std::numeric_limits<double>::quiet_NaN())
+					: ptReq.value("longitude").toDouble(std::numeric_limits<double>::quiet_NaN()));
+			double altM = ptReq.contains("altitudeM") ? ptReq.value("altitudeM").toDouble(0.0) : 0.0;
+			if (!std::isfinite(altM)) altM = 0.0;
+			if (!std::isfinite(seedJd) || seedJd < 2400000.0 ||
+				!std::isfinite(lat) || lat < -90.0 || lat > 90.0 ||
+				!std::isfinite(lon) || lon < -180.0 || lon > 180.0)
+			{
+				result["ok"] = false;
+				result["error"] = "expected positive jd, lat -90..90, lon -180..180";
+				return result;
+			}
+			SolarSystem* ptSsys = GETSTELMODULE(SolarSystem);
+			PlanetP ptEarth = ptSsys ? ptSsys->getEarth() : PlanetP();
+			PlanetP ptSun = ptSsys ? ptSsys->getSun() : PlanetP();
+			PlanetP ptObject = ptSsys ? ptSsys->searchByEnglishName(planetEn) : PlanetP();
+			if (!core || !ptSsys || !ptEarth || !ptSun || !ptObject)
+			{
+				result["ok"] = false;
+				result["error"] = "ephemeris unavailable";
+				return result;
+			}
+			const double originalJD = core->getJD();
+			const bool originalTopocentric = core->getUseTopocentricCoordinates();
+			QPair<double, OhosLocalTransitParams> middle = ohosRefineLocalTransit(core, ptEarth, ptSun, ptObject,
+				lat, lon, altM, seedJd, 0, false);
+			const bool hasTransit = middle.second.magnitude > 0.0 && middle.second.ce > 0.0;
+			double firstJD = 0.0;
+			double lastJD = 0.0;
+			double secondJD = 0.0;
+			double thirdJD = 0.0;
+			bool hasInterior = false;
+			bool firstVisible = false;
+			bool secondVisible = false;
+			bool middleVisible = false;
+			bool thirdVisible = false;
+			bool lastVisible = false;
+			double firstAltitude = 0.0;
+			double secondAltitude = 0.0;
+			double thirdAltitude = 0.0;
+			double lastAltitude = 0.0;
+			double visibleMinutes = 0.0;
+			double subSolarLatDeg = 0.0;
+			double subSolarLonDeg = 0.0;
+			if (hasTransit)
+			{
+				const QPair<double, OhosLocalTransitParams> first = ohosRefineLocalTransit(core, ptEarth, ptSun,
+					ptObject, lat, lon, altM, middle.first, -1, false);
+				const QPair<double, OhosLocalTransitParams> last = ohosRefineLocalTransit(core, ptEarth, ptSun,
+					ptObject, lat, lon, altM, middle.first, 1, false);
+				firstJD = std::min(first.first, last.first);
+				lastJD = std::max(first.first, last.first);
+				if (first.first <= last.first)
+				{
+					firstAltitude = first.second.altitude;
+					lastAltitude = last.second.altitude;
+				}
+				else
+				{
+					firstAltitude = last.second.altitude;
+					lastAltitude = first.second.altitude;
+				}
+				firstVisible = firstAltitude >= -0.3;
+				lastVisible = lastAltitude >= -0.3;
+				middleVisible = middle.second.altitude >= -0.3;
+				const QPair<double, OhosLocalTransitParams> second = ohosRefineLocalTransit(core, ptEarth, ptSun,
+					ptObject, lat, lon, altM, middle.first, -1, true);
+				const QPair<double, OhosLocalTransitParams> third = ohosRefineLocalTransit(core, ptEarth, ptSun,
+					ptObject, lat, lon, altM, middle.first, 1, true);
+				hasInterior = second.second.ce > 0.0 && third.second.ce > 0.0;
+				if (hasInterior)
+				{
+					secondJD = std::min(second.first, third.first);
+					thirdJD = std::max(second.first, third.first);
+					if (second.first <= third.first)
+					{
+						secondAltitude = second.second.altitude;
+						thirdAltitude = third.second.altitude;
+					}
+					else
+					{
+						secondAltitude = third.second.altitude;
+						thirdAltitude = second.second.altitude;
+					}
+					secondVisible = secondAltitude >= -0.3;
+					thirdVisible = thirdAltitude >= -0.3;
+				}
+				visibleMinutes = ohosLocalTransitVisibilityMinutes(core, ptEarth, ptSun, ptObject,
+					lat, lon, altM, firstJD, lastJD);
+				core->setUseTopocentricCoordinates(false);
+				core->setJD(middle.first);
+				core->update(0);
+				const Vec3d sunEq = ptSun->getEquinoxEquatorialPos(core);
+				double raSun = 0.0;
+				double decSun = 0.0;
+				StelUtils::rectToSphe(&raSun, &decSun, sunEq);
+				const double gast = get_apparent_sidereal_time(core->getJD(), core->getJDE());
+				subSolarLatDeg = decSun * M_180_PI;
+				subSolarLonDeg = StelUtils::fmodpos(raSun * M_180_PI - gast, 360.0);
+				if (subSolarLonDeg > 180.0) subSolarLonDeg -= 360.0;
+			}
+			core->setJD(originalJD);
+			core->setUseTopocentricCoordinates(originalTopocentric);
+			core->update(0);
+			result["ok"] = true;
+			result["kind"] = QStringLiteral("planetary-transit");
+			result["eventKind"] = QStringLiteral("planetary-transit");
+			result["localRecompute"] = true;
+			if (eventId.length() > 0) result["eventId"] = eventId;
+			result["planet"] = planetEn;
+			result["planetZh"] = planetEn == QLatin1String("Mercury") ? QStringLiteral("水星") : QStringLiteral("金星");
+			result["jd"] = middle.first;
+			result["middleJd"] = middle.first;
+			result["geometricTransit"] = hasTransit;
+			result["localVisible"] = hasTransit && visibleMinutes > 0.0;
+			result["magnitude"] = middle.second.magnitude;
+			result["sunAltitude"] = middle.second.altitude;
+			result["middleVisible"] = middleVisible;
+			result["subSolarLatDeg"] = subSolarLatDeg;
+			result["subSolarLonDeg"] = subSolarLonDeg;
+			if (hasTransit)
+			{
+				result["firstContactJd"] = firstJD;
+				result["firstContactVisible"] = firstVisible;
+				result["lastContactJd"] = lastJD;
+				result["lastContactVisible"] = lastVisible;
+				result["durationMin"] = (lastJD - firstJD) * 1440.0;
+				result["observableDurationMin"] = visibleMinutes;
+				if (hasInterior)
+				{
+					result["secondContactJd"] = secondJD;
+					result["secondContactVisible"] = secondVisible;
+					result["thirdContactJd"] = thirdJD;
+					result["thirdContactVisible"] = thirdVisible;
+				}
+			}
+			return result;
+		}
+
 		// getPlanetaryTransits — Mercury/Venus transits across the Sun. This is the
 		// same Besselian-element iteration used by AstroCalc's desktop transit table.
 		if (commandName == "getPlanetaryTransits")
@@ -27341,20 +27688,22 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			}
 			OhosPlanetaryTransitJob& ptJob = *s_ohosPlanetaryTransitJob;
 
+			// Callers must have already set geocentric mode, the target JD and called
+			// core->update(0). Keeping the full sky update out of this helper halves
+			// the per-conjunction cost of long (20-100 year) scans.
 			auto computeElements = [&](PlanetP object) -> TransitElements {
-				core->setUseTopocentricCoordinates(false);
-				core->update(0);
 				TransitElements elements;
 				double raPlanet = 0.0;
 				double decPlanet = 0.0;
 				double raSun = 0.0;
 				double decSun = 0.0;
 				const Vec3d sunPosition = sun->getEquinoxEquatorialPos(core);
+				const Vec3d planetPosition = object->getEquinoxEquatorialPos(core);
 				StelUtils::rectToSphe(&raSun, &decSun, sunPosition);
-				StelUtils::rectToSphe(&raPlanet, &decPlanet, object->getEquinoxEquatorialPos(core));
+				StelUtils::rectToSphe(&raPlanet, &decPlanet, planetPosition);
 				const double sunDistanceAu = sunPosition.norm();
 				const double earthRadiusAu = earth->getEquatorialRadius() * AU;
-				const double planetDistanceEarthRadii = object->getEquinoxEquatorialPos(core).norm() * AU / earthRadiusAu;
+				const double planetDistanceEarthRadii = planetPosition.norm() * AU / earthRadiusAu;
 				const double gast = get_apparent_sidereal_time(core->getJD(), core->getJDE());
 				double raDifference = StelUtils::fmodpos(raPlanet - raSun, 2.0 * M_PI);
 				if (raDifference > M_PI) raDifference -= 2.0 * M_PI;
@@ -27551,6 +27900,19 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				const QPair<double, LocalTransitParams> third = refineLocalTransit(middle.first, 1, true, object);
 				const bool hasInteriorContacts = second.second.ce > 0.0 && third.second.ce > 0.0;
 				const double visibleMinutes = localVisibilityMinutes(firstJD, lastJD, object);
+				double subSolarLatDeg = 0.0;
+				double subSolarLonDeg = 0.0;
+				core->setUseTopocentricCoordinates(false);
+				core->setJD(middle.first);
+				core->update(0);
+				const Vec3d subSolarSunEq = sun->getEquinoxEquatorialPos(core);
+				double subSolarRa = 0.0;
+				double subSolarDec = 0.0;
+				StelUtils::rectToSphe(&subSolarRa, &subSolarDec, subSolarSunEq);
+				const double subSolarGast = get_apparent_sidereal_time(core->getJD(), core->getJDE());
+				subSolarLatDeg = subSolarDec * M_180_PI;
+				subSolarLonDeg = StelUtils::fmodpos(subSolarRa * M_180_PI - subSolarGast, 360.0);
+				if (subSolarLonDeg > 180.0) subSolarLonDeg -= 360.0;
 
 				core->setUseTopocentricCoordinates(true);
 				core->setJD(middle.first);
@@ -27574,6 +27936,8 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				item["firstContactVisible"] = first.second.altitude >= -0.3;
 				item["middleVisible"] = altitude * M_180_PI >= -0.3;
 				item["lastContactVisible"] = last.second.altitude >= -0.3;
+				item["subSolarLatDeg"] = subSolarLatDeg;
+				item["subSolarLonDeg"] = subSolarLonDeg;
 				item["magnitude"] = middle.second.magnitude;
 				item["minimumSeparation"] = minimumSeparation;
 				item["durationMin"] = (lastJD - firstJD) * 1440.0;

@@ -2,6 +2,8 @@ import { LengthMetrics, Theme, display } from '@kit.ArkUI'
 import { map, mapCommon, MapComponent } from '@kit.MapKit'
 import { connection } from '@kit.NetworkKit'
 import { AsyncCallback, BusinessError } from '@ohos.base'
+import hilog from '@ohos.hilog'
+import { inverseMapPoint, MapPoint } from '../../pages/MapCoordinate'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
 import { AstronomyCalendarEvent, CalendarEclipseMapData, EclipseLocalProbeResult } from '../../state/AstronomyCalendarEvent'
 import { calendarText } from '../../state/AstronomyCalendarText'
@@ -16,9 +18,11 @@ import {
   GeoPoint,
   SolarVectorLayers
 } from './EclipseContourBuilder'
-import { OccultationGeoPoint, occultationGeometryFromMap, occultationMapLayers } from '../../common/derive/occultationEvents'
-import { OccultationMapLayerFlags, OccultationMapOverlay } from '../../common/derive/occultationMap'
-import { occultationFormatDateTime } from '../../common/derive/occultationFormat'
+import { OccultationEvent, OccultationGeoPoint, occultationEventFromCalendarMap, occultationGeometryFromMap, occultationMapLayers } from '../../common/derive/occultationEvents'
+import { OccultationMapLayerFlags, OccultationMapOverlay, OccultationOverlayPolygon, OccultationOverlayPolyline } from '../../common/derive/occultationMap'
+import { occultationFormatClock, occultationFormatDateTime } from '../../common/derive/occultationFormat'
+import { OccultationContact, OccultationContactRole, occultationContactLabel, occultationContactsSorted } from '../../common/derive/occultationContacts'
+import { OccultationContactStrip } from '../../common/ui/OccultationContactStrip'
 import { OccultationGenericProbe } from '../../pages/StellariumTypes'
 import { LocalGlobeMapSupport } from '../location/LocalGlobeMapSupport'
 
@@ -32,21 +36,8 @@ import { LocalGlobeMapSupport } from '../location/LocalGlobeMapSupport'
 const PETAL_TIMEOUT_MS: number = 12000
 const DEG2RAD: number = Math.PI / 180
 
-interface PhaseChipItem {
-  id: string
-  labelZh: string
-  labelEn: string
-  atMs: number
-}
-
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : (v > hi ? hi : v)
-}
-
-function formatClockHHMM(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return '--:--'
-  const d = new Date(ms)
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
 function formatApproxLocalClock(ms: number, lonDeg: number): string {
@@ -195,40 +186,53 @@ function argbFromOverlayColor(color: string): number {
   return value >>> 0
 }
 
-function splitOverlayPolyline(points: Array<OccultationGeoPoint>): mapCommon.LatLng[][] {
-  const segments: mapCommon.LatLng[][] = []
-  let current: mapCommon.LatLng[] = []
-  let prevLon = 0
+function overlayPointsToLatLngs(points: Array<OccultationGeoPoint>): mapCommon.LatLng[] {
+  const out: mapCommon.LatLng[] = []
   for (let i = 0; i < points.length; i++) {
-    const lat = clamp(points[i].latitude, -84.5, 84.5)
-    const lon = points[i].longitude
-    if (current.length > 0 && Math.abs(lon - prevLon) > 90) {
-      if (current.length >= 2) segments.push(current)
-      current = []
-    }
-    current.push({ latitude: lat, longitude: lon })
-    prevLon = lon
+    out.push({ latitude: clamp(points[i].latitude, -84.5, 84.5), longitude: points[i].longitude })
   }
-  if (current.length >= 2) segments.push(current)
-  return segments
+  return out
 }
 
-function splitOverlayRing(points: Array<OccultationGeoPoint>): mapCommon.LatLng[][] {
-  const segments: mapCommon.LatLng[][] = []
-  let current: mapCommon.LatLng[] = []
-  let prevLon = 0
-  for (let i = 0; i < points.length; i++) {
-    const lat = clamp(points[i].latitude, -84.5, 84.5)
-    const lon = points[i].longitude
-    if (current.length > 0 && Math.abs(lon - prevLon) > 90) {
-      if (current.length >= 3) segments.push(current)
-      current = []
+// MapKit 折线不支持虚线段样式：按固定长度把虚线拆成多段短折线绘制。
+function dashedOverlayRuns(points: Array<mapCommon.LatLng>, dashDeg: number = 2.0,
+  gapDeg: number = 1.4): Array<Array<mapCommon.LatLng>> {
+  const runs: Array<Array<mapCommon.LatLng>> = []
+  if (points.length < 2) return runs
+  let current: Array<mapCommon.LatLng> = []
+  let drawing = true
+  let remaining = dashDeg
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i]
+    const b = points[i + 1]
+    const dLat = b.latitude - a.latitude
+    const dLon = b.longitude - a.longitude
+    const segLen = Math.sqrt(dLat * dLat + dLon * dLon)
+    if (segLen < 1e-6) continue
+    if (drawing && current.length === 0) current.push(a)
+    let pos = 0
+    let guard = 0
+    while (pos < segLen - 1e-6 && guard < 4000) {
+      guard++
+      const step = Math.min(remaining, segLen - pos)
+      pos += step
+      remaining -= step
+      const t = pos / segLen
+      const p: mapCommon.LatLng = { latitude: a.latitude + dLat * t, longitude: a.longitude + dLon * t }
+      if (drawing) current.push(p)
+      if (remaining <= 1e-6) {
+        if (drawing) {
+          if (current.length >= 2) runs.push(current)
+          current = []
+        }
+        drawing = !drawing
+        remaining = drawing ? dashDeg : gapDeg
+        if (drawing && pos < segLen - 1e-6) current.push(p)
+      }
     }
-    current.push({ latitude: lat, longitude: lon })
-    prevLon = lon
   }
-  if (current.length >= 3) segments.push(current)
-  return segments
+  if (drawing && current.length >= 2) runs.push(current)
+  return runs
 }
 
 @Component
@@ -243,7 +247,7 @@ export struct CalendarEclipsePetalModal {
   @Prop localGlobeAllowed: boolean = false
   onQueryEclipseAtLocation?: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number) => Promise<EclipseLocalProbeResult | undefined>
   onDescribePlace?: (lat: number, lon: number) => string
-  onSimulateEclipseAtLocation?: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean) => void
+  onSimulateEclipseAtLocation?: (event: OccultationEvent, lat: number, lon: number, label: string, targetJd: number) => void
   onClose: () => void = () => {}
   // 阶段 B/C：通用掩凌带地图覆盖物（卫星走廊/月掩/小行星掩星）；与日/月食地图共用同一全屏模态。
   @Prop @Watch('onGenericOverlayChanged') genericOverlay: OccultationMapOverlay | undefined = undefined
@@ -255,7 +259,7 @@ export struct CalendarEclipsePetalModal {
   onSetGenericFilter?: (filter: string) => void
   onToggleGenericLayer?: (layer: string) => void
   onOpenExternalMap?: (name: string, latitude: number, longitude: number) => void
-  onSimulateGenericAtLocation?: (lat: number, lon: number, label: string) => void
+  onSimulateGenericAtLocation?: (lat: number, lon: number, label: string, targetJd: number) => void
 
   @State private c: ThemeSlots = DEFAULT_SLOTS
   @StorageLink('stellariumScreenSafeTopPixels') private screenSafeTopPixels: number = 0
@@ -272,7 +276,7 @@ export struct CalendarEclipsePetalModal {
   @State private probing: boolean = false
   @State private probeResult: EclipseLocalProbeResult | undefined = undefined
   @State private genericProbe: OccultationGenericProbe | undefined = undefined
-  @State private selectedPhaseId: string = 'max'
+  @State private selectedPhaseId: string = 'greatest'
   @State private genericDetailExpanded: boolean = false
   @State private topPanelHeight: number = 0
   @State private mapLayerType: string = 'standard'
@@ -301,6 +305,8 @@ export struct CalendarEclipsePetalModal {
   private lastGenericSelectedId: string = ''
   private lastGenericRadiusKm: number = -1
   private lastGenericProbeKey: string = ''
+  private genericOverlayRenderSeq: number = 0
+  private mapClickArmedAt: number = 0
 
   private mapOptions: mapCommon.MapOptions = {
     position: { target: { latitude: 35.0, longitude: 105.0 }, zoom: 2.6 },
@@ -349,14 +355,10 @@ export struct CalendarEclipsePetalModal {
       } catch (_e) {}
     })
     events.on('mapClick', (pos: mapCommon.LatLng) => {
-      if (pos && Number.isFinite(pos.latitude) && Number.isFinite(pos.longitude)) {
-        void this.probeLocation(pos.latitude, pos.longitude, false)
-      }
+      void this.handleMapClick('mapClick', pos)
     })
     events.on('mapLongClick', (pos: mapCommon.LatLng) => {
-      if (pos && Number.isFinite(pos.latitude) && Number.isFinite(pos.longitude)) {
-        void this.probeLocation(pos.latitude, pos.longitude, false)
-      }
+      void this.handleMapClick('mapLongClick', pos)
     })
     events.on('markerClick', (marker: map.Marker) => {
       let clickedId = ''
@@ -391,6 +393,9 @@ export struct CalendarEclipsePetalModal {
 
   aboutToAppear(): void {
     this.alive = true
+    // 打开全屏地图的那次触摸可能穿透到刚创建的 MapComponent，短时间忽略
+    // 首帧内的点击，避免把打开动作误当成地图选点（在天空区域会得到 0,0）。
+    this.mapClickArmedAt = Date.now() + 500
     try {
       const disp = display.getDefaultDisplaySync()
       const vpW = this.getUIContext().px2vp(disp.width)
@@ -529,6 +534,7 @@ export struct CalendarEclipsePetalModal {
   }
 
   private clearPetalOverlays(): void {
+    this.genericOverlayRenderSeq++
     if (this.observerMarkerRef !== undefined) {
       try { this.observerMarkerRef.remove() } catch (_e) {}
       this.observerMarkerRef = undefined
@@ -754,6 +760,7 @@ export struct CalendarEclipsePetalModal {
 
   private async toMapCoordinate(latitude: number, longitude: number): Promise<mapCommon.LatLng> {
     const point: mapCommon.LatLng = { latitude: latitude, longitude: longitude }
+    if (this.localGlobe) return point
     try {
       const context = this.getUIContext().getHostContext()
       if (!context) return point
@@ -961,6 +968,7 @@ export struct CalendarEclipsePetalModal {
       this.lastGenericSelectedId = overlay.selectedEventId
       this.genericProbe = undefined
       this.genericDetailExpanded = false
+      this.selectedPhaseId = 'greatest'
       this.probeGenericActivePlaceIfNeeded()
     }
     this.lastGenericRadiusKm = overlay.observerRadiusKm
@@ -976,60 +984,70 @@ export struct CalendarEclipsePetalModal {
   private async renderGenericOverlayPetal(controller: map.MapComponentController): Promise<void> {
     const overlay = this.genericOverlay
     if (overlay === undefined || !this.alive) return
-    for (let p = 0; p < overlay.polygons.length; p++) {
-      const polygon = overlay.polygons[p]
-      const rings = splitOverlayRing(polygon.points)
-      for (let r = 0; r < rings.length; r++) {
-        if (!this.alive || this.controller !== controller) return
-        try {
-          const poly = await controller.addPolygon({
-            points: rings[r],
-            fillColor: argbFromOverlayColor(polygon.fillColor),
-            strokeColor: argbFromOverlayColor(polygon.strokeColor),
-            strokeWidth: polygon.strokeWidth,
-            geodesic: true,
-            clickable: false,
-            zIndex: 6
-          })
-          this.polygons.push(poly)
-        } catch (_err) {}
-      }
+    const seq = this.genericOverlayRenderSeq
+    const stale = (): boolean => !this.alive || this.controller !== controller || seq !== this.genericOverlayRenderSeq
+    const polygons = overlay.polygons.slice()
+    polygons.sort((left: OccultationOverlayPolygon, right: OccultationOverlayPolygon) =>
+      left.zIndex - right.zIndex)
+    for (let p = 0; p < polygons.length; p++) {
+      const polygon = polygons[p]
+      if (polygon.points.length < 3) continue
+      if (stale()) return
+      try {
+        const poly = await controller.addPolygon({
+          points: overlayPointsToLatLngs(polygon.points),
+          fillColor: argbFromOverlayColor(polygon.fillColor),
+          strokeColor: argbFromOverlayColor(polygon.strokeColor),
+          strokeWidth: polygon.strokeWidth,
+          geodesic: polygon.geodesic,
+          clickable: false,
+          zIndex: polygon.zIndex
+        })
+        if (stale()) {
+          try { poly.remove() } catch (_e) {}
+          return
+        }
+        this.polygons.push(poly)
+      } catch (_err) {}
     }
-    const drawPolyline = async (points: Array<OccultationGeoPoint>, color: string,
-      width: number, zIndex: number): Promise<void> => {
-      const segments = splitOverlayPolyline(points)
-      for (let i = 0; i < segments.length; i++) {
-        if (!this.alive || this.controller !== controller) return
+    const allLines: Array<OccultationOverlayPolyline> = overlay.terminator.concat(overlay.polylines)
+    allLines.sort((left: OccultationOverlayPolyline, right: OccultationOverlayPolyline) =>
+      left.zIndex - right.zIndex)
+    for (let i = 0; i < allLines.length; i++) {
+      const line = allLines[i]
+      if (line.points.length < 2) continue
+      if (stale()) return
+      const pts = overlayPointsToLatLngs(line.points)
+      const runs = line.dashed ? dashedOverlayRuns(pts) : [pts]
+      for (let r = 0; r < runs.length; r++) {
+        if (runs[r].length < 2) continue
+        if (stale()) return
         try {
           const core = await controller.addPolyline({
-            points: segments[i],
-            color: argbFromOverlayColor(color),
-            width: width,
-            geodesic: true,
+            points: runs[r],
+            color: argbFromOverlayColor(line.color),
+            width: line.width,
+            geodesic: line.geodesic,
             clickable: false,
-            zIndex: zIndex
+            zIndex: line.zIndex
           })
+          if (stale()) {
+            try { core.remove() } catch (_e) {}
+            return
+          }
           this.polylines.push(core)
         } catch (_err) {}
       }
     }
-    for (let i = 0; i < overlay.polylines.length; i++) {
-      const line = overlay.polylines[i]
-      await drawPolyline(line.points, line.color, line.width, 10)
-    }
-    for (let i = 0; i < overlay.terminator.length; i++) {
-      const line = overlay.terminator[i]
-      await drawPolyline(line.points, line.color, line.width, 8)
-    }
     for (let m = 0; m < overlay.markers.length; m++) {
       const marker = overlay.markers[m]
-      if (!this.alive || this.controller !== controller) return
-      await this.addBestPointMarker(controller, marker.point.latitude, marker.point.longitude)
+      if (stale()) return
+      await this.addBestPointMarker(controller, marker.point.latitude, marker.point.longitude, marker.zIndex)
     }
     if (overlay.observerRadiusKm > 0 && Number.isFinite(this.observerLat) && Number.isFinite(this.observerLon)) {
       try {
         const center = await this.toMapCoordinate(this.observerLat, this.observerLon)
-        if (!this.alive || this.controller !== controller) return
+        if (stale()) return
         const radiusCircle = await controller.addCircle({
           center: center,
           radius: overlay.observerRadiusKm * 1000.0,
@@ -1039,19 +1057,28 @@ export struct CalendarEclipsePetalModal {
           clickable: false,
           zIndex: 12
         })
+        if (stale()) {
+          try { radiusCircle.remove() } catch (_e) {}
+          return
+        }
         this.circles.push(radiusCircle)
       } catch (_err) {}
     }
     if (Number.isFinite(this.observerLat) && Number.isFinite(this.observerLon)) {
       try {
         const pt = await this.toMapCoordinate(this.observerLat, this.observerLon)
-        if (!this.alive || this.controller !== controller) return
-        this.observerMarkerRef = await controller.addMarker({
+        if (stale()) return
+        const observerMarker = await controller.addMarker({
           position: pt,
           icon: $r('app.media.ic_map_pin_blue'),
           zIndex: 18,
           clickable: false
         })
+        if (stale()) {
+          try { observerMarker.remove() } catch (_e) {}
+          return
+        }
+        this.observerMarkerRef = observerMarker
       } catch (_err) {}
     }
   }
@@ -1059,7 +1086,8 @@ export struct CalendarEclipsePetalModal {
   // 最佳观测点/食甚点：只保留中心固定尺寸圆形金色信标图标，不绘制外扩光环，避免遮挡底图与误解。
   // MapCircle 在花瓣 3D 球面模式下不显示，故用 MapMarker；图标可点击，点击等同点选该最佳观测点。
   // 中心沿用覆盖物 WGS84 坐标域，确保与带形/中心线相对位置一致。
-  private async addBestPointMarker(controller: map.MapComponentController, lat: number, lon: number): Promise<void> {
+  private async addBestPointMarker(controller: map.MapComponentController, lat: number, lon: number,
+    zIndex: number = 16): Promise<void> {
     if (!this.alive || this.controller !== controller) return
     const center: mapCommon.LatLng = { latitude: clamp(lat, -85, 85), longitude: lon }
     try {
@@ -1068,7 +1096,7 @@ export struct CalendarEclipsePetalModal {
         icon: $r('app.media.ic_best_point_gold'),
         anchorU: 0.5,
         anchorV: 0.5,
-        zIndex: 16,
+        zIndex: zIndex,
         clickable: true
       })
       let markerId = ''
@@ -1226,6 +1254,48 @@ export struct CalendarEclipsePetalModal {
     void this.probeLocation(lat, lon, false, 4.8, '', false)
   }
 
+  private async clickToWgs84(position: mapCommon.LatLng): Promise<mapCommon.LatLng> {
+    // 本地地球贴图是 WGS84，点击无需反算；在线花瓣地图在中国大陆返回 GCJ-02，
+    // 与地点选点全屏地图共用同一套 rectifyCoordinate 反算与往返校验。
+    if (this.localGlobe) return position
+    let candidate: MapPoint = position
+    try {
+      candidate = inverseMapPoint(position, (point: MapPoint): MapPoint =>
+        map.convertCoordinateSync(mapCommon.CoordinateType.WGS84, mapCommon.CoordinateType.GCJ02, point))
+    } catch (_error) {
+      candidate = position
+    }
+    try {
+      const context = this.getUIContext().getHostContext()
+      if (!context) return position
+      const points = await map.rectifyCoordinate(context, [{
+        coordinateType: mapCommon.CoordinateType.WGS84,
+        location: candidate
+      }])
+      if (points && points.length > 0 &&
+        points[0].coordinateType === mapCommon.CoordinateType.GCJ02 &&
+        Math.abs(points[0].location.latitude - position.latitude) < 0.00002 &&
+        Math.abs(points[0].location.longitude - position.longitude) < 0.00002) {
+        return candidate
+      }
+    } catch (_error) {
+      // Fall through to the original map coordinate.
+    }
+    return position
+  }
+
+  private async handleMapClick(kind: string, position: mapCommon.LatLng): Promise<void> {
+    if (!this.alive || Date.now() < this.mapClickArmedAt) return
+    if (!position || !Number.isFinite(position.latitude) || !Number.isFinite(position.longitude)) return
+    const wgs = await this.clickToWgs84(position)
+    hilog.info(0x0000, 'StellariumArkUI',
+      '[eclipse-map] %{public}s raw=%{public}s,%{public}s wgs=%{public}s,%{public}s',
+      kind, position.latitude.toFixed(4), position.longitude.toFixed(4),
+      wgs.latitude.toFixed(4), wgs.longitude.toFixed(4))
+    if (!Number.isFinite(wgs.latitude) || !Number.isFinite(wgs.longitude)) return
+    await this.probeLocation(wgs.latitude, wgs.longitude, false)
+  }
+
   private async probeLocation(lat: number, lon: number, animateToSpot: boolean, targetZoom: number = 5.2,
     labelOverride: string = '', expandDetail: boolean = true): Promise<void> {
     const cleanLat = clamp(lat, -89.5, 89.5)
@@ -1236,7 +1306,7 @@ export struct CalendarEclipsePetalModal {
     const seq = ++this.probeSeq
     this.probedLat = cleanLat
     this.probedLon = cleanLon
-    this.selectedPhaseId = 'max'
+    this.selectedPhaseId = 'greatest'
     this.mapLayerMenuOpen = false
     if (this.genericOverlay !== undefined) {
       this.lastGenericProbeKey = this.genericProbeKey(this.genericOverlay.selectedEventId, cleanLat, cleanLon)
@@ -1287,13 +1357,13 @@ export struct CalendarEclipsePetalModal {
       // 月食带食月出/月落地区若食甚在地平线下，自动默认选中该地真正可见的阶段，避免一键模拟落到地平线以下
       if (res !== undefined && res.kind === 'lunar' && res.visible && res.visMax === false) {
         if (res.visC3 === true && typeof res.c3At === 'number' && res.c3At > 0) {
-          this.selectedPhaseId = 'c3'
+          this.selectedPhaseId = 'interiorEgress'
         } else if (res.visC2 === true && typeof res.c2At === 'number' && res.c2At > 0) {
-          this.selectedPhaseId = 'c2'
+          this.selectedPhaseId = 'interiorIngress'
         } else if (res.visEnd === true && typeof res.c4At === 'number' && res.c4At > 0) {
-          this.selectedPhaseId = 'c4'
+          this.selectedPhaseId = 'exteriorEgress'
         } else if (res.visStart === true && typeof res.c1At === 'number' && res.c1At > 0) {
-          this.selectedPhaseId = 'c1'
+          this.selectedPhaseId = 'exteriorIngress'
         }
       }
     } catch (_err) {
@@ -1335,68 +1405,146 @@ export struct CalendarEclipsePetalModal {
     this.onOpenExternalMap(label, lat, lon)
   }
 
-  private phaseChipsForProbe(): PhaseChipItem[] {
+  private probeEventKind(): string {
+    const res = this.probeResult
+    return res !== undefined && res.kind === 'lunar' ? 'lunar-eclipse' : 'solar-eclipse'
+  }
+
+  private probeEventSubtype(): string {
+    const res = this.probeResult
+    if (res === undefined) return ''
+    return res.type
+  }
+
+  private probeContacts(): Array<OccultationContact> {
     const res = this.probeResult
     if (res === undefined || !res.visible) return []
-    const items: PhaseChipItem[] = []
-    if (res.kind === 'solar') {
-      if (typeof res.c1At === 'number' && res.c1At > 0) {
-        items.push({ id: 'c1', labelZh: '初亏', labelEn: 'C1', atMs: res.c1At })
-      }
-      if (typeof res.c2At === 'number' && res.c2At > 0) {
-        items.push({ id: 'c2', labelZh: '食既', labelEn: 'C2', atMs: res.c2At })
-      }
-      if (res.maxAt > 0) {
-        items.push({ id: 'max', labelZh: '食甚', labelEn: 'Max', atMs: res.maxAt })
-      }
-      if (typeof res.c3At === 'number' && res.c3At > 0) {
-        items.push({ id: 'c3', labelZh: '生光', labelEn: 'C3', atMs: res.c3At })
-      }
-      if (typeof res.c4At === 'number' && res.c4At > 0) {
-        items.push({ id: 'c4', labelZh: '复圆', labelEn: 'C4', atMs: res.c4At })
-      }
-    } else {
-      if (typeof res.c1At === 'number' && res.c1At > 0) {
-        items.push({ id: 'c1', labelZh: '初亏', labelEn: 'U1', atMs: res.c1At })
-      }
-      if (typeof res.c2At === 'number' && res.c2At > 0) {
-        items.push({ id: 'c2', labelZh: '食既', labelEn: 'U2', atMs: res.c2At })
-      }
-      if (res.maxAt > 0) {
-        items.push({ id: 'max', labelZh: '食甚', labelEn: 'Max', atMs: res.maxAt })
-      }
-      if (typeof res.c3At === 'number' && res.c3At > 0) {
-        items.push({ id: 'c3', labelZh: '生光', labelEn: 'U3', atMs: res.c3At })
-      }
-      if (typeof res.c4At === 'number' && res.c4At > 0) {
-        items.push({ id: 'c4', labelZh: '复圆', labelEn: 'U4', atMs: res.c4At })
-      }
+    const toJd = (ms: number | undefined): number =>
+      ms !== undefined && Number.isFinite(ms) && ms > 0 ? ms / 86400000 + 2440587.5 : 0
+    const items: Array<OccultationContact> = []
+    const push = (role: OccultationContactRole, ms: number | undefined): void => {
+      const jd = toJd(ms)
+      if (jd > 0) items.push({ role: role, jd: jd })
     }
-    return items
+    if (res.kind === 'solar') {
+      push('exteriorIngress', res.c1At)
+      if (res.type === 'total' || res.type === 'annular') {
+        push('interiorIngress', res.c2At)
+        push('interiorEgress', res.c3At)
+      }
+      push('greatest', res.maxAt)
+      push('exteriorEgress', res.c4At)
+    } else {
+      push('exteriorIngress', res.c1At)
+      push('interiorIngress', res.c2At)
+      push('greatest', res.maxAt)
+      push('interiorEgress', res.c3At)
+      push('exteriorEgress', res.c4At)
+    }
+    return occultationContactsSorted(items)
+  }
+
+  private selectedPhaseRole(): OccultationContactRole {
+    return this.selectedPhaseId as OccultationContactRole
+  }
+
+  private selectedPhaseContact(): OccultationContact | undefined {
+    const role = this.selectedPhaseRole()
+    const contacts = this.probeContacts()
+    for (let i = 0; i < contacts.length; i++) {
+      if (contacts[i].role === role) return contacts[i]
+    }
+    return undefined
   }
 
   private selectedPhaseLabel(): string {
-    const chips = this.phaseChipsForProbe()
-    const match = chips.find((item: PhaseChipItem) => item.id === this.selectedPhaseId)
-    if (match !== undefined) return this.isZh() ? match.labelZh : match.labelEn
-    return this.t('食甚', 'Max')
+    const contact = this.selectedPhaseContact()
+    const role: OccultationContactRole = contact !== undefined ? contact.role : 'greatest'
+    return occultationContactLabel(role, this.probeEventKind(), this.probeEventSubtype(), this.language)
   }
 
   private selectedPhaseAtMs(): number {
     const res = this.probeResult
     if (res === undefined) return 0
-    const chips = this.phaseChipsForProbe()
-    const match = chips.find((item: PhaseChipItem) => item.id === this.selectedPhaseId)
-    return match !== undefined ? match.atMs : res.maxAt
+    const contact = this.selectedPhaseContact()
+    if (contact !== undefined) return Math.round((contact.jd - 2440587.5) * 86400000)
+    return res.maxAt
   }
 
   private selectedSimulateJD(): number {
     const res = this.probeResult
     if (res === undefined) return this.event?.jd ?? 0
-    if (this.selectedPhaseId === 'max') return res.maxJD
-    const atMs = this.selectedPhaseAtMs()
-    if (atMs > 0) return atMs / 86400000 + 2440587.5
+    const contact = this.selectedPhaseContact()
+    if (contact !== undefined && contact.role !== 'greatest') return contact.jd
     return res.maxJD
+  }
+
+  // 通用掩凌地图（掩星/卫星/行星凌日）统一接触时刻：本地重算完成后优先使用
+  // 本地接触（含不可见标记），否则临时回退事件自带接触时刻。
+  private genericDisplayContacts(): Array<OccultationContact> {
+    const probe = this.genericProbe
+    if (!this.probing && probe !== undefined) {
+      return probe.contacts !== undefined ? probe.contacts : []
+    }
+    const overlay = this.genericOverlay
+    return overlay !== undefined && overlay.selectedContacts !== undefined ? overlay.selectedContacts : []
+  }
+
+  private genericContactEventKind(): string {
+    const probe = this.genericProbe
+    const overlay = this.genericOverlay
+    if (!this.probing && probe !== undefined && probe.eventKind !== undefined && probe.eventKind.length > 0) {
+      return probe.eventKind
+    }
+    if (overlay !== undefined) return overlay.selectedEventKind
+    return probe !== undefined && probe.eventKind !== undefined ? probe.eventKind : ''
+  }
+
+  private genericContactEventSubtype(): string {
+    const probe = this.genericProbe
+    const overlay = this.genericOverlay
+    if (!this.probing && probe !== undefined && probe.eventSubtype !== undefined && probe.eventSubtype.length > 0) {
+      return probe.eventSubtype
+    }
+    if (overlay !== undefined) return overlay.selectedEventSubtype
+    return probe !== undefined && probe.eventSubtype !== undefined ? probe.eventSubtype : ''
+  }
+
+  private selectedGenericContact(): OccultationContact | undefined {
+    const contacts = this.genericDisplayContacts()
+    if (contacts.length === 0) return undefined
+    let fallback: OccultationContact | undefined = undefined
+    for (let i = 0; i < contacts.length; i++) {
+      const contact = contacts[i]
+      if (contact.role === this.selectedPhaseId) return contact
+      if (fallback === undefined && contact.role === 'greatest') fallback = contact
+    }
+    return fallback !== undefined ? fallback : contacts[0]
+  }
+
+  private selectedGenericRole(): string {
+    const contact = this.selectedGenericContact()
+    return contact !== undefined ? contact.role : this.selectedPhaseId
+  }
+
+  private selectedGenericLabel(): string {
+    const contact = this.selectedGenericContact()
+    if (contact === undefined) return ''
+    return occultationContactLabel(contact.role, this.genericContactEventKind(),
+      this.genericContactEventSubtype(), this.language)
+  }
+
+  private selectedGenericSummary(): string {
+    const contact = this.selectedGenericContact()
+    if (contact === undefined) return ''
+    const invisible = contact.visible === false ? this.t(' · 不可见', ' · not visible') : ''
+    return this.selectedGenericLabel() + invisible + ' ' + occultationFormatClock(contact.jd)
+  }
+
+  private genericSimulateLabel(): string {
+    const label = this.selectedGenericLabel()
+    if (label.length === 0) return this.t('模拟此地观测 ↗', 'Simulate here ↗')
+    return this.t(`模拟此地${label} ↗`, `Simulate ${label} Here ↗`)
   }
 
   private probeTypeBadgeText(res: EclipseLocalProbeResult): string {
@@ -1475,17 +1623,19 @@ export struct CalendarEclipsePetalModal {
       const lat = this.activeLat()
       const lon = this.activeLon()
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) return
-      this.onSimulateGenericAtLocation(lat, lon, this.activePlaceLabel())
+      const contact = this.selectedGenericContact()
+      const targetJd = contact !== undefined ? contact.jd : 0
+      this.onSimulateGenericAtLocation(lat, lon, this.activePlaceLabel(), targetJd)
       return
     }
     const res = this.probeResult
     if (res === undefined || !res.visible || !Number.isFinite(this.probedLat) || !Number.isFinite(this.probedLon)) return
     const targetJd = this.selectedSimulateJD()
     if (!Number.isFinite(targetJd) || targetJd <= 0) return
-    const isSolar = res.kind === 'solar'
-    const target = isSolar ? 'Sun' : 'Moon'
+    const event = occultationEventFromCalendarMap(this.event, this.mapData, this.language)
+    if (event === undefined) return
     if (this.onSimulateEclipseAtLocation !== undefined) {
-      this.onSimulateEclipseAtLocation(this.probedLat, this.probedLon, this.probedLabel, targetJd, target, isSolar)
+      this.onSimulateEclipseAtLocation(event, this.probedLat, this.probedLon, this.probedLabel, targetJd)
     }
   }
 
@@ -1502,7 +1652,7 @@ export struct CalendarEclipsePetalModal {
     if (layer === 'centerline') return this.t('中心线', 'Center line')
     if (layer === 'bounds') return this.t('南北界', 'Limits')
     if (layer === 'uncertainty') return this.t('不确定区', 'Uncertainty')
-    if (layer === 'dayNight') return this.t('昼夜线', 'Day/night')
+    if (layer === 'dayNight') return this.t('可见区/昼夜线', 'Visibility / day-night')
     return layer
   }
 
@@ -1796,6 +1946,27 @@ export struct CalendarEclipsePetalModal {
                     .borderRadius(UI_RADIUS_PILL)
                 }
               }.alignItems(VerticalAlign.Center).width('100%')
+              if (this.genericDisplayContacts().length > 0) {
+                Row() {
+                  Text(this.t('接触时刻（设备时区）', 'Contacts (device time)'))
+                    .fontSize(10).fontColor(this.c.sub)
+                  Blank()
+                  Text(this.selectedGenericSummary())
+                    .fontSize(10).fontColor(this.c.sub)
+                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                }.width('100%').alignItems(VerticalAlign.Center)
+              }
+              OccultationContactStrip({
+                contacts: this.genericDisplayContacts(),
+                eventKind: this.genericContactEventKind(),
+                eventSubtype: this.genericContactEventSubtype(),
+                language: this.language,
+                selectedRole: this.selectedGenericRole(),
+                selectable: true,
+                referenceJd: this.genericOverlay.selectedJd,
+                dense: true,
+                onSelect: (role: string) => { this.selectedPhaseId = role }
+              })
               if (this.probing) {
                 Row({ space: 8 }) {
                   LoadingProgress().width(16).height(16).color(this.c.accent)
@@ -1831,9 +2002,9 @@ export struct CalendarEclipsePetalModal {
         }
 
         Row({ space: 8 }) {
-          Button(this.t('模拟此地观测 ↗', 'Simulate here ↗'), { type: ButtonType.Capsule })
+          Button(this.genericSimulateLabel(), { type: ButtonType.Capsule })
             .id('occultation-map-simulate-here')
-            .layoutWeight(1).height(38).fontSize(12.5).fontWeight(FontWeight.Medium)
+            .layoutWeight(1).height(38).fontSize(12).fontWeight(FontWeight.Medium)
             .fontColor(this.c.onAccent)
             .backgroundColor(this.c.accent)
             .enabled(this.genericSimulateEnabled())
@@ -2159,46 +2330,48 @@ export struct CalendarEclipsePetalModal {
             }
           }.width('100%').alignItems(VerticalAlign.Center)
 
-          Row({ space: 5 }) {
-            ForEach(this.phaseChipsForProbe(), (chip: PhaseChipItem) => {
-              Column({ space: 2 }) {
-                Text(this.isZh() ? chip.labelZh : chip.labelEn)
-                  .fontSize(10)
-                  .fontColor(this.selectedPhaseId === chip.id ? '#FFE082' : this.c.sub)
-                Text(formatClockHHMM(chip.atMs))
-                  .fontSize(11)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.selectedPhaseId === chip.id ? '#FFF3C4' : this.c.sub)
-              }
-                .padding({ left: 6, right: 6, top: 5, bottom: 5 })
-                .backgroundColor(this.selectedPhaseId === chip.id
-                  ? 'rgba(255, 213, 79, 0.18)'
-                  : this.c.soft)
-                .border({
-                  width: this.selectedPhaseId === chip.id ? 1.1 : 0.6,
-                  color: this.selectedPhaseId === chip.id ? '#FFD54F' : this.c.border
-                })
-                .borderRadius(UI_RADIUS_CONTROL)
-                .layoutWeight(1)
-                .alignItems(HorizontalAlign.Center)
-                .clickEffect({ level: ClickEffectLevel.LIGHT })
-                .onClick(() => { this.selectedPhaseId = chip.id })
-            }, (chip: PhaseChipItem) => `${chip.id}:${chip.atMs}:${this.selectedPhaseId === chip.id ? 1 : 0}`)
-          }.width('100%')
+          OccultationContactStrip({
+            contacts: this.probeContacts(),
+            eventKind: this.probeEventKind(),
+            eventSubtype: this.probeEventSubtype(),
+            language: this.language,
+            selectedRole: this.selectedPhaseId,
+            selectable: true,
+            referenceJd: this.probeResult.maxJD,
+            dense: true,
+            onSelect: (role: string) => { this.selectedPhaseId = role }
+          })
+        }
 
-          if (this.onSimulateEclipseAtLocation !== undefined) {
-            Button(this.t(`模拟此地${this.selectedPhaseLabel()} ↗`, `Simulate ${this.selectedPhaseLabel()} Here ↗`),
-              { type: ButtonType.Capsule })
-              .id('eclipse-map-simulate-here')
-              .width('100%')
-              .height(38)
-              .fontSize(13)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.c.onAccent)
-              .backgroundColor(this.c.accent)
-              .clickEffect({ level: ClickEffectLevel.LIGHT })
-              .onClick(() => { this.triggerSimulateHere() })
-          }
+        if ((this.probeResult.visible && this.onSimulateEclipseAtLocation !== undefined) ||
+          this.onOpenExternalMap !== undefined) {
+          Row({ space: 8 }) {
+            if (this.probeResult.visible && this.onSimulateEclipseAtLocation !== undefined) {
+              Button(this.t(`模拟此地${this.selectedPhaseLabel()} ↗`, `Simulate ${this.selectedPhaseLabel()} Here ↗`),
+                { type: ButtonType.Capsule })
+                .id('eclipse-map-simulate-here')
+                .layoutWeight(1)
+                .height(38)
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.c.onAccent)
+                .backgroundColor(this.c.accent)
+                .clickEffect({ level: ClickEffectLevel.LIGHT })
+                .onClick(() => { this.triggerSimulateHere() })
+            }
+            if (this.onOpenExternalMap !== undefined) {
+              Button(this.t('地图与导航', 'Maps & navigation'), { type: ButtonType.Capsule })
+                .id('eclipse-map-external-nav')
+                .layoutWeight(1)
+                .height(38)
+                .fontSize(12.5)
+                .fontColor(this.c.text)
+                .backgroundColor(this.c.soft)
+                .border({ width: 0.5, color: this.c.border })
+                .clickEffect({ level: ClickEffectLevel.LIGHT })
+                .onClick(() => { this.triggerExternalMap() })
+            }
+          }.width('100%')
         }
       }
     }
@@ -2214,20 +2387,36 @@ export struct CalendarEclipsePetalModal {
 
   @Builder
   emptyGuideCard() {
-    Row({ space: 8 }) {
-      Text(this.genericOverlay !== undefined
-        ? this.t('轻点地球任意位置，重算该点本地掩凌情况', 'Tap anywhere on the globe to recompute local circumstances')
-        : this.t('轻点地球任意位置，查询当地食况并模拟观看', 'Tap anywhere on the globe to inspect & simulate'))
-        .fontSize(12)
-        .fontColor(this.c.text)
-        .layoutWeight(1)
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        Text(this.genericOverlay !== undefined
+          ? this.t('轻点地球任意位置，重算该点本地掩凌情况', 'Tap anywhere on the globe to recompute local circumstances')
+          : this.t('轻点地球任意位置，查询当地食况并模拟观看', 'Tap anywhere on the globe to inspect & simulate'))
+          .fontSize(12)
+          .fontColor(this.c.text)
+          .layoutWeight(1)
+      }.width('100%')
+      if (this.onOpenExternalMap !== undefined) {
+        Button(this.t('地图与导航', 'Maps & navigation'), { type: ButtonType.Capsule })
+          .id('eclipse-map-external-nav-empty')
+          .width('100%')
+          .height(36)
+          .fontSize(12.5)
+          .fontColor(this.c.text)
+          .backgroundColor(this.c.soft)
+          .border({ width: 0.5, color: this.c.border })
+          .clickEffect({ level: ClickEffectLevel.LIGHT })
+          .onClick(() => { this.triggerExternalMap() })
+      }
     }
-      .width(this.isWideLayout ? 320 : 'auto')
+      .width(this.isWideLayout ? 320 : '100%')
+      .constraintSize({ maxWidth: 400 })
+      .alignItems(HorizontalAlign.Start)
       .padding({ left: 14, right: 14, top: 10, bottom: 10 })
       .backgroundColor(this.overlayBg())
       .backdropBlur(20)
       .border({ width: 0.7, color: this.c.border })
-      .borderRadius(UI_RADIUS_PILL)
+      .borderRadius(UI_RADIUS_PANEL)
   }
 
   build() {

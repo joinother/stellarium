@@ -46,9 +46,9 @@ test('QAbility CLI polling allows long sliced jobs to finish instead of timing o
   const helper = ability.slice(ability.indexOf('  private cliPendingMaxAttempts(commandName: string): number {'),
     ability.indexOf('  private isCliFireAndForget(commandName: string): boolean {'));
   assert.match(helper, /commandName === 'captureObservingHero'\) return 400/);
-  for (const command of ['getEclipses', 'getEphemeris', 'getAltAzCurve', 'getLunarElongationCurve',
+  for (const command of ['getEclipses', 'getPlanetaryTransits', 'getEphemeris', 'getAltAzCurve', 'getLunarElongationCurve',
     'getPlanetTimeSeries', 'getAnnualElevation', 'getPlanetPairDistanceCurve', 'getPhenomena',
-    'getMoonPhases', 'getAstronomyCalendarEvents']) {
+    'getMoonPhases', 'getAstronomyCalendarEvents', 'predictLocalOccultations']) {
     assert.ok(helper.includes(`commandName === '${command}'`), command);
   }
   assert.match(helper, /return 1200;/);

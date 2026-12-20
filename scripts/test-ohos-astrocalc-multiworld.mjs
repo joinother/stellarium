@@ -87,7 +87,9 @@ assert.match(astroCtl, /days: this\.astroStore\.phenomenaDays,\s*\r?\n\s*jd: cur
 assert.match(astroCtl, /jd: currentSystemJD\(\),\s*\r?\n\s*days: this\.astroStore\.planetPairDays/);
 assert.match(astroCtl, /requestLongRunning\('getAnnualElevation', JSON\.stringify\(\{\s*\r?\n\s*hour: this\.astroStore\.annualElevationHour,\s*\r?\n\s*jd: currentSystemJD\(\)/);
 assert.match(astroCtl, /requestLongRunning\('getMoonPhases', JSON\.stringify\(\{ days: days, jd: currentSystemJD\(\) \}\)/);
-assert.match(astroCtl, /requestLongRunning\('getPlanetaryTransits', JSON\.stringify\(\{\s*\r?\n\s*years: this\.astroStore\.planetaryTransitYears,\s*\r?\n\s*jd: currentSystemJD\(\)/);
+assert.match(astroCtl, /requestLongRunning\('getPlanetaryTransits', JSON\.stringify\(\{\s*\r?\n\s*years: years,\s*\r?\n\s*jd: currentSystemJD\(\)/);
+assert.match(astroCtl, /port\.requestLongRunning\('getPlanetaryTransits'[\s\S]*?1800, isCancelled\)/);
+assert.match(astroCtl, /if \(this\.planetaryTransitJobYears === years\) return/);
 assert.match(cpp.slice(cpp.indexOf('if (commandName == "getAnnualElevation")'), cpp.indexOf('if (commandName == "getObservabilityCalendar")')),
   /const double requestedJD = options\.value\("jd"\)\.toDouble\(originalJD\);/);
 assert.match(cpp, /StelUtils::getDateFromJulianDay\(referenceJD \+ referenceOffset, &year, &month, &day\);/);

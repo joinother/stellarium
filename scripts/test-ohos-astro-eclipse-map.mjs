@@ -52,18 +52,23 @@ test('native solar and lunar eclipse map commands emit calendar-compatible map d
   assert.match(lunar, /mapObj\["subLunarPoints"\] = subPts;/);
 });
 
-test('controller openEclipseDetail loads and caches solar/lunar maps; close resets detail', () => {
+test('controller unified event-id detail loads and caches solar/lunar maps; close resets detail', () => {
   const names = ['resetEclipseMapState', 'resetEclipseDetailState', 'isEarthEclipseItem', 'ensureEclipseMap',
-    'openEclipseDetail', 'closeEclipseDetail'];
+    'language', 'eclipseItemForEventId', 'transitItemForEventId', 'openOccultationDetailEvent', 'closeOccultationDetail'];
   const source = 'class Controller {\n' + names.map(ctlMethod).join('\n') + '\n}';
-  const Controller = new Function(stripTypeScriptTypes(source) + '; return Controller;')();
+  const eventIdFor = (item) => 'occl:' + (item.kind === 'lunar' ? 'lunar-eclipse' : (item.kind === 'transit' ? 'planetary-transit' : 'solar-eclipse')) +
+    ':sun:moon:JD' + String(item.jd).replace('.', '_');
+  const Controller = new Function('occultationEventFromEclipse', 'occultationEventFromPlanetaryTransit',
+    stripTypeScriptTypes(source) + '; return Controller;')(
+    (item) => ({ id: eventIdFor(item) }), (item) => ({ id: eventIdFor(item) }));
   const controller = new Controller();
   const solarItem = { kind: 'solar', jd: 2460000.5, occulter: undefined };
   const lunarItem = { kind: 'lunar', jd: 2460001.5 };
   const offEarth = { kind: 'solar', jd: 2460002.5, occulter: '木卫一', observerPlanet: 'Jupiter' };
   const store = {
     eclipseData: [solarItem, lunarItem, offEarth],
-    eclipseDetailJd: 0,
+    planetaryTransitData: [],
+    detailEventId: '',
     eclipseMapJd: 0,
     eclipseMapData: undefined,
     eclipseMapLoading: false,
@@ -75,7 +80,8 @@ test('controller openEclipseDetail loads and caches solar/lunar maps; close rese
   controller.astroStore = store;
   controller.hooks = {
     publishAstroPanelState: () => { publications += 1 },
-    scrollAstroPanelToTop: () => { scrolls += 1 }
+    scrollAstroPanelToTop: () => { scrolls += 1 },
+    currentLanguage: () => 'zh'
   };
   controller.eclipseMapCache = new Map();
   controller.eclipseMapLoadSequence = 0;
@@ -88,8 +94,8 @@ test('controller openEclipseDetail loads and caches solar/lunar maps; close rese
       else onFail({ ok: false, error: 'no lunar eclipse visibility data at this instant' });
     }
   };
-  controller.openEclipseDetail(2460000.5);
-  assert.equal(store.eclipseDetailJd, 2460000.5);
+  controller.openOccultationDetailEvent(eventIdFor(solarItem));
+  assert.equal(store.detailEventId, eventIdFor(solarItem));
   assert.equal(scrolls, 1);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].name, 'getSolarEclipseMap');
@@ -97,23 +103,23 @@ test('controller openEclipseDetail loads and caches solar/lunar maps; close rese
   assert.equal(store.eclipseMapError, '');
   assert.equal(store.eclipseMapData.kind, 'solar');
   // Closing detail clears map state but keeps the controller cache.
-  controller.closeEclipseDetail();
-  assert.equal(store.eclipseDetailJd, 0);
+  controller.closeOccultationDetail();
+  assert.equal(store.detailEventId, '');
   assert.equal(store.eclipseMapJd, 0);
   assert.equal(store.eclipseMapData, undefined);
   // Reopening the same event is served from cache.
-  controller.openEclipseDetail(2460000.5);
+  controller.openOccultationDetailEvent(eventIdFor(solarItem));
   assert.equal(calls.length, 1);
   assert.equal(store.eclipseMapData.kind, 'solar');
   // Lunar detail loads the lunar map command and stores its five sub-lunar points.
-  controller.openEclipseDetail(2460001.5);
+  controller.openOccultationDetailEvent(eventIdFor(lunarItem));
   assert.equal(calls.length, 2);
   assert.equal(calls[1].name, 'getLunarEclipseMap');
   assert.equal(store.eclipseMapData.kind, 'lunar');
   assert.equal(store.eclipseMapData.subLunarPoints.length, 5);
   // Off-Earth eclipses open detail without requesting an Earth map.
-  controller.openEclipseDetail(2460002.5);
-  assert.equal(store.eclipseDetailJd, 2460002.5);
+  controller.openOccultationDetailEvent(eventIdFor(offEarth));
+  assert.equal(store.detailEventId, eventIdFor(offEarth));
   assert.equal(calls.length, 2);
   assert.equal(store.eclipseMapData, undefined);
   assert.ok(publications >= 6);
@@ -121,7 +127,7 @@ test('controller openEclipseDetail loads and caches solar/lunar maps; close rese
 
 test('AstroCalc eclipse UI reuses the calendar item card and detail page structure', () => {
   for (const field of ['eclipseMapJd: number = 0', 'eclipseMapData: CalendarEclipseMapData | undefined = undefined',
-    'eclipseMapLoading: boolean = false', "eclipseMapError: string = ''", 'eclipseDetailJd: number = 0']) {
+    'eclipseMapLoading: boolean = false', "eclipseMapError: string = ''", "detailEventId: string = ''"]) {
     assert.ok(store.includes(field), field);
   }
   assert.match(controller, /selectEclipseMode\(mode: number\): void \{[\s\S]*?this\.resetEclipseDetailState\(\)/);
@@ -134,8 +140,8 @@ test('AstroCalc eclipse UI reuses the calendar item card and detail page structu
   assert.match(feature, /CalendarEclipseMapCard\(\{[\s\S]*?event: this\.calendarEventFor\(e\)/);
   assert.match(feature, /calendarEclipseScienceNote\(this\.language/);
   assert.match(feature, /calendarSolarEclipseSafetyNote\(this\.language\)/);
-  assert.match(feature, /this\.host\.openEclipseDetail\(e\.jd\)/);
-  assert.match(feature, /this\.host\.closeEclipseDetail\(\)/);
+  assert.match(feature, /this\.host\.openOccultationDetail\(occultationEventFromEclipse\(e, this\.language\)\.id\)/);
+  assert.match(feature, /this\.host\.closeOccultationDetail\(\)/);
   // Eclipse prediction conditions are presented in a popup sheet like occultation options.
   assert.match(feature, /@State private optionsOpen: boolean = false/);
   assert.match(feature, /@Builder\s+eclipseOptionsOverlay\(\)/);
@@ -152,7 +158,8 @@ test('AstroCalc eclipse UI reuses the calendar item card and detail page structu
   assert.match(feature, /id\('astro-eclipse-visible-only'\)/);
   assert.match(feature, /private eclipseOptionsSummary\(\): string/);
   assert.match(feature, /private confirmEclipseOptions\(\): void/);
-  assert.match(feature, /bindContentCover\(this\.optionsOpen, this\.eclipseOptionsOverlay\(\)/);
+  assert.match(feature, /bindContentCover\(this\.optionsOpen \|\| this\.store\.transitMapOpen, this\.overlayCover\(\)/);
+  assert.match(feature, /@Builder\s+overlayCover\(\)/);
   assert.match(feature, /预测条件/);
   assert.ok(!feature.includes("Text('开始日期').fontSize(this.fs(11))"));
   assert.ok(!feature.includes("Text('食的类型').fontSize(this.fs(11))"));
@@ -163,10 +170,12 @@ test('AstroCalc eclipse UI reuses the calendar item card and detail page structu
   assert.match(derive, /calendarEclipseBody\(language/);
   assert.match(derive, /'日环食' : 'Annular Solar Eclipse'/);
   assert.match(derive, /'月偏食' : 'Partial Lunar Eclipse'/);
-  assert.match(panel, /openEclipseDetail: \(jd: number\) => \{ this\.host\.openEclipseDetail\(jd\) \}/);
-  assert.match(panel, /closeEclipseDetail: \(\) => \{ this\.host\.closeEclipseDetail\(\) \}/);
-  assert.match(host, /openEclipseDetail: \(jd: number\) => \{ this\.astroCalcCtl\(\)\.openEclipseDetail\(jd\) \}/);
-  assert.match(host, /closeEclipseDetail: \(\) => \{ this\.astroCalcCtl\(\)\.closeEclipseDetail\(\) \}/);
+  assert.match(panel, /openOccultationDetail: \(eventId: string\) => \{ this\.host\.openOccultationDetail\(eventId\) \}/);
+  assert.match(panel, /closeOccultationDetail: \(\) => \{ this\.host\.closeOccultationDetail\(\) \}/);
+  assert.match(host, /openOccultationDetail: \(eventId: string\) =>/);
+  assert.match(host, /closeOccultationDetail: \(\) =>/);
+  assert.ok(!feature.includes('openEclipseDetail('));
+  assert.ok(!host.includes('openEclipseDetail('));
   assert.match(host, /onlineMapAllowed: this\.privacyNativeStartupAllowed && this\.applicationInForeground && this\.cachedPrivacyConsent/);
 });
 
@@ -206,7 +215,7 @@ test('eclipse contour builder traces adaptive continuous Bessel-field contours',
   assert.match(modal, /this\.bestPointMarkerIds\.indexOf\(clickedId\)/);
   assert.match(modal, /void this\.probeLocation\(coords\[0\], coords\[1\], false, 5\.2, this\.bestPointLabel\(\)\)/);
   assert.match(modal, /addBestPointMarker\(controller, greatest\[0\], greatest\[1\]\)/);
-  assert.match(modal, /addBestPointMarker\(controller, marker\.point\.latitude, marker\.point\.longitude\)/);
+  assert.match(modal, /addBestPointMarker\(controller, marker\.point\.latitude, marker\.point\.longitude(?:, marker\.zIndex)?\)/);
   assert.ok(!modal.includes('buildGeodesicCircle'));
   assert.ok(!modal.includes('haloRadiusKm'));
   assert.ok(!modal.includes('0x2EFFD54F'));
@@ -239,7 +248,13 @@ test('eclipse contour builder traces adaptive continuous Bessel-field contours',
   assert.match(glassHeader, /panelGlassStrong/);
   assert.match(glassHeader, /borderRadius\(UI_RADIUS_PANEL\)/);
 
-  const src = stripTypeScriptTypes(builderSrc).replaceAll('export ', '');
+  const fieldSrc = read('harmonyos/ets-source/common/derive/sphericalField.ts');
+  const stripTsModule = (s) => s
+    .replace(/export\s*\{[\s\S]*?\}\s*(?:from\s*'[^']*')?\s*;?\r?\n/g, '')
+    .replace(/import\s*\{[\s\S]*?\}\s*from\s*'[^']*'\s*;?\r?\n/g, '')
+    .replace(/^import .*\r?\n/gm, '')
+    .replaceAll('export ', '');
+  const src = stripTypeScriptTypes(stripTsModule(fieldSrc) + '\n' + stripTsModule(builderSrc));
   const api = new Function(src + '; return { buildSolarEclipseVectorLayers, buildSolarEclipseVectorLayersFromEvaluator, buildSolarEclipseVectorLayersFromField, buildSolarEclipseVectorLayersForMap, buildLunarEclipseVectorLayers, encodeSolarMagnitudeSqrt64, SOLAR_GRID_ENCODING_MAG_SQRT64 };')();
   const deg = Math.PI / 180;
   const centerLat = 20;
@@ -302,49 +317,58 @@ test('eclipse contour builder traces adaptive continuous Bessel-field contours',
   assert.equal(legacy.partial.fillPolygons.length, 0);
 });
 
-test('semantic CLI opens/closes eclipse detail and reports detail/map state', () => {
-  assert.match(ability, /commandName === 'setAstroEclipseMap' \|\| commandName === 'setAstroEclipseDetail'/);
-  assert.match(ability, /expected first, positive JD or back/);
-  assert.match(catalog, /setAstroEclipseDetail/);
-  assert.match(host, /commandName === 'setAstroEclipseMap' \|\| commandName === 'setAstroEclipseDetail'/);
-  assert.match(host, /raw === 'back'/);
-  assert.match(host, /this\.astroCalcCtl\(\)\.openEclipseDetail\(jd\)/);
-  assert.match(host, /this\.astroCalcCtl\(\)\.closeEclipseDetail\(\)/);
-  for (const field of ['eclipseMapJd', 'eclipseMapLoading', 'eclipseMapReady', 'eclipseMapGridSize', 'eclipseMapError', 'eclipseDetailJd']) {
+test('semantic CLI opens/closes unified event detail and reports detail/map state', () => {
+  assert.match(ability, /openOccultationDetail/);
+  assert.match(ability, /closeOccultationDetail/);
+  assert.match(ability, /expected empty, selected, first, next, prev or occultation event id/);
+  assert.match(catalog, /openOccultationDetail/);
+  assert.match(catalog, /closeOccultationDetail/);
+  assert.ok(!catalog.includes('setAstroEclipseDetail'));
+  assert.ok(!catalog.includes('setAstroEclipseMap'));
+  assert.ok(!ability.includes('setAstroEclipseDetail'));
+  assert.ok(!ability.includes('viewAstroEclipse'));
+  assert.match(host, /commandName === 'openOccultationDetail'/);
+  assert.match(host, /commandName === 'closeOccultationDetail'/);
+  assert.match(host, /this\.astroCalcCtl\(\)\.openOccultationDetailEvent\(eventId\)/);
+  assert.match(host, /this\.astroCalcCtl\(\)\.closeOccultationDetail\(\)/);
+  for (const field of ['eclipseMapJd', 'eclipseMapLoading', 'eclipseMapReady', 'eclipseMapGridSize', 'eclipseMapError', 'occultationDetailEventId']) {
     assert.ok(host.includes(field), field);
   }
 });
 test('eclipse View follows desktop best-point / local / lunar rules with one-day star trail', () => {
-  assert.match(feature, /viewEclipse: \(e: EclipseItem, localOnly: boolean, label: string\) => void/);
-  assert.match(feature, /this\.host\.viewEclipse\(e, true, this\.eclipseRowTitle\(e\)\)/);
-  assert.match(feature, /this\.host\.viewEclipse\(e, false, this\.eclipseRowTitle\(e\)\)/);
+  assert.match(feature, /gotoOccultationEvent: \(e: EclipseItem, localOnly: boolean, label: string\) => void/);
+  assert.match(feature, /this\.host\.gotoOccultationEvent\(e, true, this\.eclipseRowTitle\(e\)\)/);
+  assert.match(feature, /this\.host\.gotoOccultationEvent\(e, false, this\.eclipseRowTitle\(e\)\)/);
   assert.match(feature, /查看最佳点/);
   assert.match(feature, /本地查看/);
-  assert.match(controller, /viewEclipse\(e: EclipseItem, localOnly: boolean, label: string\): void/);
-  assert.match(controller, /gotoOccultationEvent\(e: EclipseItem, localOnly: boolean, label: string\): void \{[\s\S]{0,220}occultationViewFromEclipse\(e, localOnly, label\)/);
+  assert.match(controller, /gotoOccultationEvent\(e: EclipseItem, localOnly: boolean, label: string\): void \{[\s\S]{0,160}occultationViewFromEclipse\(e, localOnly, label\)/);
   assert.match(controller, /this\.hooks\.executeOccultationView\(request\)/);
   assert.match(host, /private executeOccultationView\(request: OccultationViewRequest\): void/);
   assert.match(host, /request\.timeMode === 'animated'/);
   assert.match(host, /this\.timeTransitionCtl\(\)\.animate\(jd,[\s\S]{0,180}selectAndFrame, request\.preRollDays, true\)/);
   assert.match(host, /request\.fovDeg\.toFixed\(1\)/);
   assert.match(host, /this\.locationCtl\(\)\.applyTransientObserverLocation\(locationLabel, request\.latitude, request\.longitude/);
-  assert.match(host, /commandName === 'viewAstroEclipse'/);
   assert.match(host, /commandName === 'gotoOccultationEvent'/);
-  assert.match(ability, /viewAstroEclipse/);
-  assert.match(ability, /expected first\[\|local\] or positive JD\[\|local\]/);
+  assert.ok(!host.includes("commandName === 'viewAstroEclipse'"));
+  assert.ok(!ability.includes('viewAstroEclipse'));
+  assert.match(ability, /expected first, occ event id or positive JD/);
   assert.match(ability, /gotoOccultationEvent/);
   assert.match(ability, /setOccultationFilter/);
 
-  const names = ['isEarthEclipseItem', 'gotoOccultationEvent', 'viewEclipse'];
+  const names = ['isEarthEclipseItem', 'gotoOccultationEvent'];
   const source = 'class Controller {\n' + names.map(ctlMethod).join('\n') + '\n}';
   const stripImports = (src) => src
+    .replace(/export\s*\{[\s\S]*?\}\s*(?:from\s*'[^']*')?\s*;?\r?\n/g, '')
     .replace(/import\s*\{[\s\S]*?\}\s*from\s*'[^']*'\s*;?\r?\n/g, '')
     .replace(/^import .*\r?\n/gm, '')
     .replaceAll('export ', '');
+  const contactsSource = stripImports(read('harmonyos/ets-source/common/derive/occultationContacts.ets'));
+  const taxonomySource = stripImports(read('harmonyos/ets-source/common/derive/occultationTaxonomy.ets'));
   const deriveSource = stripImports(read('harmonyos/ets-source/common/derive/occultationEvents.ets'));
   const viewSource = stripImports(read('harmonyos/ets-source/common/derive/occultationView.ets'));
   const planFns = new Function('astroEclipseIsEarth', 'astroEclipseSubtype', 'astroEclipseTitle',
-    stripTypeScriptTypes(deriveSource + '\n' + viewSource) + '; return { occultationViewFromEclipse };')(
+    stripTypeScriptTypes(contactsSource + '\n' + taxonomySource + '\n' + deriveSource + '\n' + viewSource) +
+    '; return { occultationViewFromEclipse };')(
     (e) => (e.occulter === undefined || e.occulter.length === 0) &&
       ((e.observerPlanet ?? '').toLowerCase() === '' || (e.observerPlanet ?? '').toLowerCase() === 'earth'),
     (e) => e.kind === 'lunar' ? 'total' : 'total', (e, lang) => e.kind === 'lunar' ? '月全食' : '日全食');
@@ -355,7 +379,7 @@ test('eclipse View follows desktop best-point / local / lunar rules with one-day
   ctl.astroStore = {};
   ctl.hooks = { executeOccultationView: (request) => { calls.push(request); } };
   const solar = { kind: 'solar', jd: 123.5, centralLat: 25.5, centralLng: 33.2, occulter: undefined };
-  ctl.viewEclipse(solar, false, '日全食');
+  ctl.gotoOccultationEvent(solar, false, '日全食');
   assert.equal(calls[0].jd, 123.5);
   assert.equal(calls[0].eventTitle, '日全食');
   assert.equal(calls[0].target, 'Sun');
@@ -368,20 +392,40 @@ test('eclipse View follows desktop best-point / local / lunar rules with one-day
   assert.equal(calls[0].preRollDays, 1);
   assert.equal(calls[0].selectType, 'Planet');
   assert.equal(calls[0].selectId, 'Sun');
-  ctl.viewEclipse(solar, true, '日全食');
+  ctl.gotoOccultationEvent(solar, true, '日全食');
   assert.equal(calls[1].siteMode, 'stay');
   assert.equal(calls[1].placeLabel, '');
   assert.equal(calls[1].latitude, 0);
   const lunar = { kind: 'lunar', jd: 124.5, centralLat: 10, centralLng: 20 };
-  ctl.viewEclipse(lunar, false, '月全食');
+  ctl.gotoOccultationEvent(lunar, false, '月全食');
   assert.equal(calls[2].jd, 124.5);
   assert.equal(calls[2].target, 'Moon');
   assert.equal(calls[2].isSolar, false);
   assert.equal(calls[2].siteMode, 'stay');
   assert.equal(calls[2].latitude, 0);
   const offEarth = { kind: 'solar', jd: 125.5, occulter: '木卫一', observerPlanet: 'Jupiter', centralLat: 1, centralLng: 2 };
-  ctl.viewEclipse(offEarth, false, '木星日食');
+  ctl.gotoOccultationEvent(offEarth, false, '木星日食');
   assert.equal(calls[3].siteMode, 'stay');
-  ctl.viewEclipse({ kind: 'solar', jd: 0 }, false, 'x');
+  ctl.gotoOccultationEvent({ kind: 'solar', jd: 0 }, false, 'x');
   assert.equal(calls.length, 4);
+});
+
+test('eclipse fullscreen map exposes map navigation and threads the callback from calendar/astro detail', () => {
+  const modal = read('harmonyos/ets-source/panels/calendar/CalendarEclipsePetalModal.ets');
+  const card = read('harmonyos/ets-source/panels/calendar/CalendarEventVisuals.ets');
+  const calendarPanel = read('harmonyos/ets-source/panels/panels/AstronomyCalendarPanel.ets');
+  assert.match(modal, /onOpenExternalMap\?: \(name: string, latitude: number, longitude: number\) => void/);
+  assert.match(modal, /id\('eclipse-map-external-nav'\)/);
+  assert.match(modal, /id\('eclipse-map-external-nav-empty'\)/);
+  assert.match(modal, /this\.triggerExternalMap\(\)/);
+  assert.match(modal, /private triggerExternalMap\(\): void \{[\s\S]*?this\.onOpenExternalMap\(label, lat, lon\)/);
+  assert.match(card, /onOpenExternalMap\?: \(name: string, latitude: number, longitude: number\) => void/);
+  assert.match(card, /zoomModalBuilder\(\)[\s\S]*?onOpenExternalMap: \(name: string, lat: number, lon: number\): void => \{[\s\S]{0,180}this\.onOpenExternalMap\(name, lat, lon\)/);
+  assert.match(calendarPanel, /openExternalMap\?\(name: string, latitude: number, longitude: number\): void/);
+  assert.match(calendarPanel, /onOpenExternalMap: this\.host\.openExternalMap/);
+  assert.match(feature, /openExternalMap: \(name: string, latitude: number, longitude: number\) => void/);
+  assert.match(feature, /CalendarEclipseMapCard\(\{[\s\S]*?onOpenExternalMap:/);
+  assert.match(feature, /transitMapModal\(item: PlanetaryTransitItem\)[\s\S]*?onOpenExternalMap:/);
+  assert.match(panel, /AstroEclipseTransit\(\{[\s\S]*?openExternalMap: \(name: string, lat: number, lon: number\) => \{ this\.host\.openExternalMap\(name, lat, lon\) \}/);
+  assert.match(host, /openExternalMap: \(name: string, latitude: number, longitude: number\): void => \{[\s\S]{0,100}this\.openLocationSharePanel\(name, latitude, longitude\)/);
 });

@@ -4,7 +4,12 @@ import { Theme } from '@kit.ArkUI'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
 import { UI_RADIUS_CARD, UI_RADIUS_PILL } from '../../common/ui/UiTokens'
 import { OccultationGeoPoint } from '../../common/derive/occultationEvents'
-import { OccultationMapOverlay, OccultationOverlayPolyline } from '../../common/derive/occultationMap'
+import {
+  OccultationMapOverlay,
+  OccultationOverlayPolygon,
+  OccultationOverlayPolyline,
+  splitOccultationRingAtDateline
+} from '../../common/derive/occultationMap'
 import { calendarText } from '../../state/AstronomyCalendarText'
 
 function occultationPreviewColorAlpha(color: string): string {
@@ -27,23 +32,18 @@ function occultationPreviewColorAlpha(color: string): string {
   return 'rgba(0,0,0,0)'
 }
 
-function occultationPreviewSplit(points: Array<OccultationGeoPoint>): Array<Array<OccultationGeoPoint>> {
-  const segments: Array<Array<OccultationGeoPoint>> = []
-  let current: Array<OccultationGeoPoint> = []
-  let prevLon = 0
-  let hasPrev = false
-  for (let i = 0; i < points.length; i++) {
-    const pt = points[i]
-    if (hasPrev && Math.abs(pt.longitude - prevLon) > 90) {
-      if (current.length >= 2) segments.push(current)
-      current = []
-    }
-    current.push(pt)
-    prevLon = pt.longitude
-    hasPrev = true
-  }
-  if (current.length >= 2) segments.push(current)
-  return segments
+function orderedPolygons(polygons: Array<OccultationOverlayPolygon>): Array<OccultationOverlayPolygon> {
+  const copy: Array<OccultationOverlayPolygon> = polygons.slice()
+  copy.sort((left: OccultationOverlayPolygon, right: OccultationOverlayPolygon) =>
+    left.zIndex - right.zIndex)
+  return copy
+}
+
+function orderedLines(lines: Array<OccultationOverlayPolyline>): Array<OccultationOverlayPolyline> {
+  const copy: Array<OccultationOverlayPolyline> = lines.slice()
+  copy.sort((left: OccultationOverlayPolyline, right: OccultationOverlayPolyline) =>
+    left.zIndex - right.zIndex)
+  return copy
 }
 
 function occultationPreviewClampLat(v: number): number {
@@ -122,56 +122,49 @@ export struct OccultationMapPreview {
 
     const overlay = this.mapOverlay
     if (overlay !== undefined) {
-      for (let p = 0; p < overlay.polygons.length; p++) {
-        const polygon = overlay.polygons[p]
-        const segments = occultationPreviewSplit(polygon.points)
+      const polygons = orderedPolygons(overlay.polygons)
+      for (let p = 0; p < polygons.length; p++) {
+        const polygon = polygons[p]
+        if (polygon.points.length < 3) continue
         ctx.fillStyle = occultationPreviewColorAlpha(polygon.fillColor)
-        for (let s = 0; s < segments.length; s++) {
-          const seg = segments[s]
-          if (seg.length < 2) continue
-          ctx.beginPath()
-          for (let i = 0; i < seg.length; i++) {
-            const x = ((seg[i].longitude + 180) / 360) * w
-            const y = ((90 - occultationPreviewClampLat(seg[i].latitude)) / 180) * h
-            if (i === 0) ctx.moveTo(x, y)
-            else ctx.lineTo(x, y)
-          }
-          ctx.closePath()
-          ctx.fill()
-          if (polygon.strokeWidth > 0) {
-            ctx.strokeStyle = occultationPreviewColorAlpha(polygon.strokeColor)
-            ctx.lineWidth = Math.max(0.8, polygon.strokeWidth * 0.75)
-            ctx.stroke()
-          }
+        ctx.beginPath()
+        for (let i = 0; i < polygon.points.length; i++) {
+          const x = ((polygon.points[i].longitude + 180) / 360) * w
+          const y = ((90 - occultationPreviewClampLat(polygon.points[i].latitude)) / 180) * h
+          if (i === 0) ctx.moveTo(x, y)
+          else ctx.lineTo(x, y)
+        }
+        ctx.closePath()
+        ctx.fill()
+        if (polygon.strokeWidth > 0) {
+          ctx.strokeStyle = occultationPreviewColorAlpha(polygon.strokeColor)
+          ctx.lineWidth = Math.max(0.8, polygon.strokeWidth * 0.75)
+          ctx.stroke()
         }
       }
       const drawLines = (lines: Array<OccultationOverlayPolyline>): void => {
         for (let l = 0; l < lines.length; l++) {
           const line = lines[l]
+          if (line.points.length < 2) continue
           ctx.strokeStyle = occultationPreviewColorAlpha(line.color)
           ctx.lineWidth = Math.max(1, line.width * 0.75)
           ctx.lineCap = 'round'
           ctx.lineJoin = 'round'
           if (line.dashed) ctx.setLineDash([5, 4])
           else ctx.setLineDash([])
-          const segments = occultationPreviewSplit(line.points)
-          for (let s = 0; s < segments.length; s++) {
-            const seg = segments[s]
-            if (seg.length < 2) continue
-            ctx.beginPath()
-            for (let i = 0; i < seg.length; i++) {
-              const x = ((seg[i].longitude + 180) / 360) * w
-              const y = ((90 - occultationPreviewClampLat(seg[i].latitude)) / 180) * h
-              if (i === 0) ctx.moveTo(x, y)
-              else ctx.lineTo(x, y)
-            }
-            ctx.stroke()
+          ctx.beginPath()
+          for (let i = 0; i < line.points.length; i++) {
+            const x = ((line.points[i].longitude + 180) / 360) * w
+            const y = ((90 - occultationPreviewClampLat(line.points[i].latitude)) / 180) * h
+            if (i === 0) ctx.moveTo(x, y)
+            else ctx.lineTo(x, y)
           }
+          ctx.stroke()
           ctx.setLineDash([])
         }
       }
-      drawLines(overlay.terminator)
-      drawLines(overlay.polylines)
+      drawLines(orderedLines(overlay.terminator))
+      drawLines(orderedLines(overlay.polylines))
       for (let m = 0; m < overlay.markers.length; m++) {
         const marker = overlay.markers[m]
         const mx = ((marker.point.longitude + 180) / 360) * w
@@ -198,15 +191,13 @@ export struct OccultationMapPreview {
       const ring = occultationPreviewCircle(this.observerLat, this.observerLon,
         overlay.observerRadiusKm, 72)
       if (ring.length >= 3) {
-        const loop = ring.slice()
-        loop.push(ring[0])
-        const segments = occultationPreviewSplit(loop)
+        const parts = splitOccultationRingAtDateline(ring)
         ctx.fillStyle = 'rgba(255, 105, 205, 0.13)'
         ctx.strokeStyle = 'rgba(255, 135, 220, 0.90)'
         ctx.lineWidth = 1.8
-        for (let s = 0; s < segments.length; s++) {
-          const seg = segments[s]
-          if (seg.length < 2) continue
+        for (let s = 0; s < parts.length; s++) {
+          const seg = parts[s]
+          if (seg.length < 3) continue
           ctx.beginPath()
           for (let i = 0; i < seg.length; i++) {
             const x = ((seg[i].longitude + 180) / 360) * w

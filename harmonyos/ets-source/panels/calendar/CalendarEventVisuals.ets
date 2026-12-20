@@ -6,6 +6,7 @@ import { calendarMoonElongationDeg, calendarPlanetName, calendarText } from '../
 import { UI_RADIUS_CARD, UI_RADIUS_PILL } from '../../common/ui/UiTokens'
 import { CalendarEclipsePetalModal } from './CalendarEclipsePetalModal'
 import { buildLunarEclipseVectorLayers, buildSolarEclipseVectorLayersForMap, GeoPoint, SolarVectorLayers } from './EclipseContourBuilder'
+import { OccultationEvent } from '../../common/derive/occultationEvents'
 
 // 日食 / 月食全球可见区域地图卡片（基于真实贝塞尔食带网格与月下点球面几何绘制：
 // 内嵌卡采用纯自然地貌 earth_cmap.png 离线秒开预览，点击全屏后在线态优先挂载华为花瓣地图支持缩放至城市查看，
@@ -22,7 +23,8 @@ export struct CalendarEclipseMapCard {
   @Prop localGlobeAllowed: boolean = false
   onQueryEclipseAtLocation?: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number) => Promise<EclipseLocalProbeResult | undefined>
   onDescribePlace?: (lat: number, lon: number) => string
-  onSimulateEclipseAtLocation?: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean) => void
+  onSimulateEclipseAtLocation?: (event: OccultationEvent, lat: number, lon: number, label: string, targetJd: number) => void
+  onOpenExternalMap?: (name: string, latitude: number, longitude: number) => void
   @State private c: ThemeSlots = DEFAULT_SLOTS
   @State private zoomOpen: boolean = false
 
@@ -229,10 +231,16 @@ export struct CalendarEclipseMapCard {
       localGlobeAllowed: this.localGlobeAllowed,
       onQueryEclipseAtLocation: this.onQueryEclipseAtLocation,
       onDescribePlace: this.onDescribePlace,
-      onSimulateEclipseAtLocation: (lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean) => {
+      onSimulateEclipseAtLocation: (event: OccultationEvent, lat: number, lon: number, label: string, targetJd: number) => {
         this.zoomOpen = false
         if (this.onSimulateEclipseAtLocation !== undefined) {
-          this.onSimulateEclipseAtLocation(lat, lon, label, jd, target, isSolar)
+          this.onSimulateEclipseAtLocation(event, lat, lon, label, targetJd)
+        }
+      },
+      onOpenExternalMap: (name: string, lat: number, lon: number): void => {
+        this.zoomOpen = false
+        if (this.onOpenExternalMap !== undefined) {
+          this.onOpenExternalMap(name, lat, lon)
         }
       },
       onClose: () => { this.zoomOpen = false }

@@ -33,6 +33,7 @@ export interface OccultationDiagramModel {
   moonWaxing: boolean
   isLunar: boolean
   isLunarOccultation: boolean
+  isPlanetStar: boolean
   isPlanet: boolean
   showStars: boolean
   isTransit: boolean
@@ -114,31 +115,47 @@ export function occultationDiagramModel(input: OccultationDiagramInput): Occulta
   const target = input.targetKind.trim().toLowerCase()
   const seed = positiveMod(input.seed, 997)
   const isAsteroid = kind === 'asteroid-occultation'
+  const isPlanetStar = kind === 'planet-star-occultation'
   const isPlanetaryTransit = kind === 'planetary-transit'
   const isLunarOccultation = kind === 'lunar-occultation' || kind === 'lunar-planet-occultation'
   const isLunar = isLunarOccultation || target === 'moon' || kind === 'satellite-lunar-transit'
-  const isPlanet = !isLunarOccultation && (kind === 'satellite-planet-transit' || kind === 'planet-satellite-occultation' ||
+  const isPlanet = isPlanetStar || (!isLunarOccultation && (kind === 'satellite-planet-transit' ||
+    kind === 'planet-satellite-occultation' ||
     target === 'jupiter' || target === 'saturn' || target === 'uranus' || target === 'neptune' ||
-    target === 'pluto' || target === 'venus' || target === 'mars' || target === 'mercury')
-  const isStar = (isAsteroid || target === 'star') && !isLunarOccultation
+    target === 'pluto' || target === 'venus' || target === 'mars' || target === 'mercury'))
+  const isStar = (isAsteroid || (target === 'star' && !isPlanetStar)) && !isLunarOccultation && !isPlanetStar
   const isSolar = !isLunar && !isPlanet && !isStar
   const occulterDiameter = isLunarOccultation
     ? (input.occulterDiameterArcsec !== undefined && input.occulterDiameterArcsec > 0
       ? input.occulterDiameterArcsec : 1900.0)
     : 0.0
   const occultationMoonRadiusDeg = occulterDiameter > 0.0 ? occulterDiameter / 7200.0 : 0.264
+  let planetStarRadiusDeg = 0.004
+  if (isPlanetStar) {
+    const planetDiameter = input.occulterDiameterArcsec !== undefined && input.occulterDiameterArcsec > 0
+      ? input.occulterDiameterArcsec : 25.0
+    planetStarRadiusDeg = planetDiameter / 7200.0
+  }
 
   const nominalDiameter = nominalTargetDiameterArcsec(target)
   const actualDiameter = input.targetDiameterArcsec > 0.0 ? input.targetDiameterArcsec : nominalDiameter
   const targetRadiusDeg = actualDiameter > 0.0 ? actualDiameter / 7200.0 : 0.266
   let angularScale = 1.0
-  if (!isStar && !isLunarOccultation && nominalDiameter > 0.0 && input.targetDiameterArcsec > 0.0) {
+  if (!isStar && !isLunarOccultation && !isPlanetStar && nominalDiameter > 0.0 && input.targetDiameterArcsec > 0.0) {
     angularScale = clampValue(Math.sqrt(input.targetDiameterArcsec / nominalDiameter), 0.72, 1.22)
   }
 
   let rawRatio = 0.35
   let transit = input.localVisible || isPlanetaryTransit
-  if (isLunarOccultation) {
+  if (isPlanetStar) {
+    if (input.separationDeg >= 0.0 && planetStarRadiusDeg > 0.0) {
+      rawRatio = input.separationDeg / planetStarRadiusDeg
+      transit = input.separationDeg <= planetStarRadiusDeg * 1.05
+    } else {
+      rawRatio = 0.42
+      transit = true
+    }
+  } else if (isLunarOccultation) {
     if (input.separationDeg >= 0.0 && occultationMoonRadiusDeg > 0.0) {
       rawRatio = input.separationDeg / occultationMoonRadiusDeg
       transit = input.separationDeg <= occultationMoonRadiusDeg * 1.05
@@ -238,7 +255,7 @@ export function occultationDiagramModel(input: OccultationDiagramInput): Occulta
   const markerColor = input.nightMode === true ? '#FF8A70' : '#F8FAFF'
   const targetMarkerColor = isLunarOccultation
     ? (target === 'star' ? (input.nightMode === true ? '#FFE1B0' : '#FFF4C2') : planetDiskColor(target))
-    : markerColor
+    : (isPlanetStar ? (input.nightMode === true ? '#FFE1B0' : '#FFF4C2') : markerColor)
   return {
     skyTop: skyTop,
     skyBottom: skyBottom,
@@ -255,6 +272,7 @@ export function occultationDiagramModel(input: OccultationDiagramInput): Occulta
     moonWaxing: isLunar ? phase.waxing : true,
     isLunar: isLunar,
     isLunarOccultation: isLunarOccultation,
+    isPlanetStar: isPlanetStar,
     isPlanet: isPlanet,
     showStars: isLunar || !isSolar,
     isTransit: transit,

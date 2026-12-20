@@ -10,18 +10,22 @@ const readBytes = (path) => readFileSync(new URL('../' + path, import.meta.url))
 function stripModule(src) {
   return stripTypeScriptTypes(
     src
-      .replace(/import\s*\{[\s\S]*?\}\s*from\s*'[^']*'\r?\n/g, '')
+      .replace(/export\s*\{[\s\S]*?\}\s*(?:from\s*'[^']*')?\s*;?\r?\n/g, '')
+      .replace(/import\s*\{[\s\S]*?\}\s*from\s*'[^']*'\s*;?\r?\n/g, '')
       .replace(/^import .*\r?\n/gm, '')
       .replaceAll('export ', '')
   );
 }
 
+const contactsCode = stripModule(read('harmonyos/ets-source/common/derive/occultationContacts.ets'));
+const taxonomyCode = stripModule(read('harmonyos/ets-source/common/derive/occultationTaxonomy.ets'));
+const fieldCode = stripModule(read('harmonyos/ets-source/common/derive/sphericalField.ts'));
 const eventsCode = stripModule(read('harmonyos/ets-source/common/derive/occultationEvents.ets'));
 const mapCode = stripModule(read('harmonyos/ets-source/common/derive/occultationMap.ets'));
 const deriveApi = new Function('astroEclipseIsEarth', 'astroEclipseSubtype', 'astroEclipseTitle',
-  eventsCode + '\n' + mapCode + `; return {
+  contactsCode + '\n' + taxonomyCode + '\n' + fieldCode + '\n' + eventsCode + '\n' + mapCode + `; return {
     occultationEventFromForecast, occultationMapOverlay,
-    occultationVisibleHemisphere, defaultOccultationMapLayerFlags
+    buildVisibleHemisphereLayer, defaultOccultationMapLayerFlags
   };`)(
   () => true, () => 'total', () => '日食');
 
@@ -141,7 +145,8 @@ test('controller owns request sequencing, payload filters, cancel and per-site c
   assert.match(controller, /setPredictKind\(kind: string\): void/);
   assert.match(controller, /loadDataStatus\(\): void/);
   assert.match(controller, /getOccultationPredictorDataStatus/);
-  for (const field of ['kind: this.nativePredictKind(this.store.predictKind)', 'latitude: context.latitude',
+  for (const field of ['kind: predictorKind', 'occulter: this.store.predictOcculter',
+    'targetType: this.store.predictTargetType', 'latitude: context.latitude',
     'longitude: context.longitude', 'altitudeM: context.altitudeM', 'const fromJd = currentSystemJD()',
     'fromJd: fromJd', 'toJd: fromJd + this.store.predictDays', 'magLimit: this.store.predictMagLimit',
     'minAltitudeDeg: this.store.predictMinAltitudeDeg',
@@ -149,8 +154,8 @@ test('controller owns request sequencing, payload filters, cancel and per-site c
     assert.ok(controller.includes(field), field);
   }
   assert.ok(controller.includes("currentSystemJD } from '../common/derive/astro'"), 'prediction start must use system time');
-  for (const kind of ["'asteroid'", "'lunar-planet'", "'planet-satellite'", "'lunar-occultation'",
-    "'lunar-planet-occultation'", "'planet-satellite-occultation'"]) {
+  for (const kind of ["'lunar-occultation'", "'lunar-planet-occultation'",
+    "'planet-satellite-occultation'", "'planet-star-occultation'", "'asteroid-occultation'"]) {
     assert.ok(controller.includes(kind), kind);
   }
   assert.match(controller, /predictSequence/);
@@ -171,10 +176,12 @@ test('controller owns request sequencing, payload filters, cancel and per-site c
 
 test('store and UI expose local prediction controls, filter sheet and optional external import', () => {
   for (const field of ['localData: Array<OccultationForecastItem>', 'localLoaded: boolean',
-    'useLocalResults: boolean', 'predictKind: string', 'predictRunning: boolean',
+    'useLocalResults: boolean', 'predictKind: string', 'predictOcculter: OccultationOcculter',
+    'predictTargetType: OccultationTargetType', 'predictRunning: boolean',
     'predictProgress: number', 'predictTotal: number', 'predictError: string',
     'predictDays: number', 'predictMagLimit: number', 'predictMinAltitudeDeg: number',
-    'predictMaxSunAltitudeDeg: number', 'dataIndexAvailable: boolean', 'dataIndexCount: number']) {
+    'predictMaxSunAltitudeDeg: number', 'dataIndexAvailable: boolean', 'dataIndexCount: number',
+    'planetStarIndexAvailable: boolean']) {
     assert.ok(store.includes(field), field);
   }
   assert.match(store, /item\.localVisible === true/);
@@ -187,8 +194,11 @@ test('store and UI expose local prediction controls, filter sheet and optional e
   assert.ok(listSection.includes("'occultation-predict-cancel'"));
   assert.ok(listSection.includes('this.predictKindRow()'));
   assert.ok(panel.includes("'occultation-predict-kind-'"));
-  assert.ok(panel.includes("['lunar', 'lunar-planet', 'asteroid', 'planet-satellite']"));
+  assert.ok(panel.includes('occultationOcculters()'));
+  assert.ok(panel.includes("'occultation-predict-target-'"));
+  assert.ok(panel.includes('被掩天体类型'));
   assert.ok(panel.includes("'occultation-predict-planet-query'"));
+  assert.ok(panel.includes("'occultation-predict-planet-star-query'"));
   assert.match(listSection, /predictOptionsSummary\(\)/);
   assert.match(listSection, /predictDataVersionLine\(\)/);
   assert.doesNotMatch(listSection, /id\('occultation-forecast-import'\)/);
@@ -225,8 +235,10 @@ test('store and UI expose local prediction controls, filter sheet and optional e
 test('UI CLI commands validate predictor options and update the panel state', () => {
   assert.match(ability, /setOccultationPredictKind/);
   assert.match(ability, /setOccultationPredictOptions/);
-  assert.match(ability, /expected lunar, lunar-planet, asteroid or planet-satellite/);
+  assert.match(ability, /expected moon, planet or asteroid/);
   assert.match(ability, /days\/magLimit\/minAlt\/maxSunAlt/);
+  assert.match(ability, /occulter/);
+  assert.match(ability, /targetType/);
   assert.match(host, /commandName === 'setOccultationPredictKind'/);
   assert.match(host, /commandName === 'setOccultationPredictOptions'/);
   assert.match(host, /occultationPredictCtl\(\)\.applyPredictOptions\(days, mag, minAlt, maxSunAlt/);
@@ -273,18 +285,23 @@ test('local forecast events derive unified fields, visible hemisphere and synthe
   assert.equal(event.subLunarLatDeg, -5.2);
   assert.equal(event.subLunarLonDeg, 138.4);
   assert.equal(event.supportsLocalRecompute, false);
-  const halo = deriveApi.occultationVisibleHemisphere(-5.2, 138.4);
-  assert.ok(halo.length >= 48);
-  for (const point of halo) {
-    assert.ok(point.latitude >= -90 && point.latitude <= 90);
-    assert.ok(point.longitude >= -180 && point.longitude <= 180);
+  const halo = deriveApi.buildVisibleHemisphereLayer(-5.2, 138.4);
+  assert.ok(halo.fillPolygons.length > 0, 'visible hemisphere fill polygons');
+  assert.ok(halo.outlinePolylines.length > 0, 'visible hemisphere outlines');
+  for (const polygon of halo.fillPolygons) {
+    assert.ok(polygon.length >= 3);
+    for (const point of polygon) {
+      assert.ok(point.latitude >= -90 && point.latitude <= 90);
+      assert.ok(point.longitude >= -180 && point.longitude <= 180);
+    }
   }
   const overlay = deriveApi.occultationMapOverlay([event], event.id, 'all',
     deriveApi.defaultOccultationMapLayerFlags(), 'zh', 0);
   assert.equal(overlay.selectedEventId, event.id);
-  const hemisphere = overlay.polygons.find((polygon) => polygon.id.startsWith('visible-hemisphere-'));
-  assert.ok(hemisphere !== undefined, 'visible hemisphere polygon');
-  assert.equal(hemisphere.layer, 'dayNight');
+  const hemispheres = overlay.polygons.filter((polygon) => polygon.id.startsWith('visible-fill-'));
+  assert.ok(hemispheres.length > 0, 'visible hemisphere polygon');
+  assert.equal(hemispheres[0].layer, 'dayNight');
+  assert.equal(hemispheres[0].geodesic, false);
 });
 
 test('bundled asteroid pack metadata, hash and offline generator are valid', () => {
@@ -358,10 +375,38 @@ test('asteroid UI exposes band filters, status labels and asteroid pack status',
   assert.ok(store.includes('predictObjectQuery: string'));
   assert.ok(controller.includes('asteroidPack'));
   assert.ok(controller.includes('objectQuery: this.store.predictObjectQuery'));
-  assert.ok(controller.includes('predictUnit = this.store.predictKind === \'asteroid\''));
+  assert.ok(controller.includes("predictorKind === 'asteroid-occultation'"));
+  assert.ok(controller.includes("asteroidKind ? 'objects' : 'days'"));
   assert.ok(host.includes('occultationAsteroidPackAvailable:'));
   assert.ok(host.includes('occultationPredictObjectQuery:'));
   assert.ok(ability.includes("'query', 'objectQuery'"));
   assert.ok(cliDoc.includes('asteroid-pack-v1'));
   assert.ok(cliDoc.includes('setOccultationPredictKind'));
+});
+
+test('visible hemisphere layers stay bounded at dateline and high latitudes', () => {
+  for (const center of [[-5.2, 138.4], [60.0, 180.0], [-70.0, -179.9]]) {
+    const layer = deriveApi.buildVisibleHemisphereLayer(center[0], center[1]);
+    assert.ok(layer.fillPolygons.length > 0, `fill ${center.join(',')}`);
+    assert.ok(layer.outlinePolylines.length > 0, `outline ${center.join(',')}`);
+    for (const poly of layer.fillPolygons) {
+      assert.ok(poly.length >= 3);
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i];
+        assert.ok(p.latitude >= -90 && p.latitude <= 90);
+        assert.ok(p.longitude >= -180 && p.longitude <= 180);
+        if (i > 0) {
+          const prev = poly[i - 1];
+          const dLon = Math.abs(p.longitude - prev.longitude);
+          assert.ok(dLon <= 180.01, `dateline jump ${dLon} at ${center.join(',')}`);
+        }
+      }
+    }
+    for (const line of layer.outlinePolylines) {
+      for (let i = 1; i < line.length; i++) {
+        const dLon = Math.abs(line[i].longitude - line[i - 1].longitude);
+        assert.ok(dLon <= 180.01, `outline dateline jump ${dLon} at ${center.join(',')}`);
+      }
+    }
+  }
 });

@@ -160,7 +160,7 @@ export struct OccultationTransitDiagram {
       ctx.strokeStyle = this.nightMode ? 'rgba(240,120,100,0.24)' : 'rgba(220,230,255,0.20)'
       ctx.lineWidth = Math.max(0.8, radius * 0.03)
       ctx.stroke()
-    } else {
+    } else if (!model.isPlanetStar) {
       ctx.beginPath()
       ctx.arc(cx, cy, radius * 1.14, 0, Math.PI * 2)
       ctx.fillStyle = model.glowColor
@@ -232,6 +232,29 @@ export struct OccultationTransitDiagram {
         ctx.arc(rX, rY, markerRadius, 0, Math.PI * 2)
         ctx.stroke()
       }
+    } else if (model.isPlanetStar) {
+      // Point-star target at frame centre with the occulting planet disk on the track.
+      ctx.beginPath()
+      ctx.moveTo(closestX - dirX * halfLen, closestY - dirY * halfLen)
+      ctx.lineTo(closestX + dirX * halfLen, closestY + dirY * halfLen)
+      ctx.stroke()
+      const starGlow = Math.max(4.0, Math.min(w, h) * 0.055)
+      ctx.beginPath()
+      ctx.arc(cx, cy, starGlow, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(255,244,194,0.28)'
+      ctx.fill()
+      ctx.beginPath()
+      ctx.arc(cx, cy, Math.max(1.4, starGlow * 0.28), 0, Math.PI * 2)
+      ctx.fillStyle = model.targetMarkerColor
+      ctx.fill()
+      ctx.beginPath()
+      ctx.arc(closestX, closestY, radius, 0, Math.PI * 2)
+      ctx.fillStyle = model.diskColor
+      ctx.fill()
+      ctx.beginPath()
+      ctx.arc(closestX - radius * 0.18, closestY - radius * 0.22, radius * 0.42, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(255,255,255,0.22)'
+      ctx.fill()
     } else {
       ctx.beginPath()
       ctx.moveTo(closestX - dirX * halfLen, closestY - dirY * halfLen)

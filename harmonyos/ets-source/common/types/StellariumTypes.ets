@@ -1440,6 +1440,13 @@ export interface EclipseItem {
   localCentralType?: string
   localCentralStart?: string
   localCentralEnd?: string
+  penumbralStartJd?: number
+  firstContactJd?: number
+  secondContactJd?: number
+  greatestJd?: number
+  thirdContactJd?: number
+  lastContactJd?: number
+  penumbralEndJd?: number
   penumbralMagnitude?: number
   umbralMagnitude?: number
   localMoonAltitude?: number
@@ -1448,6 +1455,7 @@ export interface EclipseItem {
 }
 // 行星凌日：接触时刻和可见性均按当前观测星体与地点计算。
 export interface PlanetaryTransitItem {
+  id?: string
   planet?: string
   observerPlanet?: string
   observerPlanetZh?: string
@@ -1478,6 +1486,38 @@ export interface PlanetaryTransitItem {
   occulterAngularDiameterArcsec?: number
   skyOffsetPositionAngleDeg?: number
   skyTrackPositionAngleDeg?: number
+  subSolarLatDeg?: number
+  subSolarLonDeg?: number
+}
+// 行星凌日本地重算（computePlanetaryTransitLocal）。
+export interface PlanetaryTransitLocalResult {
+  ok?: boolean
+  error?: string
+  kind?: string
+  eventId?: string
+  eventKind?: string
+  planet?: string
+  planetZh?: string
+  jd?: number
+  middleJd?: number
+  geometricTransit?: boolean
+  localVisible?: boolean
+  localRecompute?: boolean
+  magnitude?: number
+  sunAltitude?: number
+  firstContactJd?: number
+  secondContactJd?: number
+  middleVisible?: boolean
+  thirdContactJd?: number
+  lastContactJd?: number
+  firstContactVisible?: boolean
+  secondContactVisible?: boolean
+  thirdContactVisible?: boolean
+  lastContactVisible?: boolean
+  durationMin?: number
+  observableDurationMin?: number
+  subSolarLatDeg?: number
+  subSolarLonDeg?: number
 }
 // —— 掩凌事件（阶段 B/C）：卫星凌日/凌月走廊与月掩/小行星掩星预报 ——
 export interface OccultationGeoJsonPoint {
@@ -1538,6 +1578,8 @@ export interface SatelliteTransitItem {
   title?: string
   jd?: number
   maxJd?: number
+  ingressJd?: number
+  egressJd?: number
   observerPlanet?: string
   target?: string
   targetName?: string
@@ -1586,6 +1628,7 @@ export interface OccultationForecastItem {
   target?: string
   occulter?: string
   jd?: number
+  maxJd?: number
   targetRaDeg?: number
   targetDecDeg?: number
   targetMag?: number
@@ -1636,6 +1679,10 @@ export interface OccultationForecastItem {
   localVisible?: boolean
   subLunarLatDeg?: number
   subLunarLonDeg?: number
+  subTargetLatDeg?: number
+  subTargetLonDeg?: number
+  subSolarLatDeg?: number
+  subSolarLonDeg?: number
   dataEpoch?: string
   occulterMag?: number
   occulterName?: string
@@ -1716,6 +1763,7 @@ export interface OccultationPredictorStatusResponse {
   asteroidPack?: OccultationPredictorIndexInfo
   lunarPlanets?: OccultationPredictorIndexInfo
   planetSatellites?: OccultationPredictorIndexInfo
+  planetStars?: OccultationPredictorIndexInfo
 }
 
 export interface OccultationForecastLocalResult {
@@ -1812,12 +1860,34 @@ export interface OccultationImportResponse {
   failed?: Array<OccultationImportFailure>
 }
 
+export type OccultationContactRole =
+  'penumbralStart' | 'exteriorIngress' | 'interiorIngress' | 'disappearance' | 'ingress' |
+  'greatest' | 'interiorEgress' | 'egress' | 'exteriorEgress' | 'reappearance' | 'penumbralEnd'
+
+export interface OccultationContact {
+  role: OccultationContactRole
+  jd: number
+  visible?: boolean
+  quality?: string
+}
+
+export interface OccultationContactSet {
+  scope: string
+  siteKey?: string
+  contacts: Array<OccultationContact>
+}
+
 export interface OccultationGenericProbe {
   title: string
   lines: Array<string>
   visible: boolean
   eventId?: string
   kind?: string
+  contacts?: Array<OccultationContact>
+  eventContacts?: Array<OccultationContact>
+  eventKind?: string
+  eventSubtype?: string
+  siteKey?: string
 }
 
 // 月相预报：以月球相对太阳的地心黄经差为准。

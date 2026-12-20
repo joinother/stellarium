@@ -14,6 +14,7 @@ import { OccultationPredictStore } from '../state/OccultationPredictStore'
 import { occultationEventFromSatelliteTransit } from '../common/derive/occultationEvents'
 import { OccultationViewRequest, occultationViewFromSatellite } from '../common/derive/occultationView'
 import { satelliteLocalLines } from '../common/derive/occultationFormat'
+import { occultationContactsForSatellite } from '../common/derive/occultationContacts'
 import { currentSystemJD } from '../common/derive/astro'
 
 export interface SatelliteTransitContext {
@@ -30,6 +31,7 @@ export interface SatelliteTransitHostHooks {
   isEarthObserver(): boolean
   executeOccultationView(request: OccultationViewRequest): void
   persistSatelliteTransitSettings(json: string): void
+  currentLanguage?: () => string
 }
 
 interface SatelliteTransitQueryPayload {
@@ -350,7 +352,8 @@ export class SatelliteTransitController {
 
   jumpToItem(item: SatelliteTransitItem, localOnly: boolean): void {
     const context = this.hooks.currentContext()
-    const request = occultationViewFromSatellite(item, localOnly, context.latitude, context.longitude, 'zh')
+    const lang = this.hooks.currentLanguage !== undefined ? this.hooks.currentLanguage() : 'zh'
+    const request = occultationViewFromSatellite(item, localOnly, context.latitude, context.longitude, lang)
     if (request === undefined) return
     // Unified entry with map "simulate local observation": static event time + satellite trajectory.
     this.hooks.executeOccultationView(request)
@@ -462,7 +465,8 @@ export class SatelliteTransitController {
       if (port === null) { resolve(undefined); return }
       const item = this.selectedItem()
       if (item === undefined) { resolve(undefined); return }
-      const probeTitle = occultationEventFromSatelliteTransit(item, 'zh').title
+      const lang = this.hooks.currentLanguage !== undefined ? this.hooks.currentLanguage() : 'zh'
+      const event = occultationEventFromSatelliteTransit(item, lang)
       const context = this.hooks.currentContext()
       const payload: SatelliteLocalQueryPayload = {
         satelliteId: item.satelliteId ?? item.occulter ?? '',
@@ -475,12 +479,20 @@ export class SatelliteTransitController {
       port.requestInteractive('computeSatelliteTransitLocal', JSON.stringify(payload), (r: StellariumBridgeResponse) => {
         const raw = r as Object as SatelliteTransitLocalResult
         if (raw.ok !== true) { resolve(undefined); return }
+        const contacts = raw.geometricTransit === true
+          ? occultationContactsForSatellite(raw.maxJd, raw.localVisible === true)
+          : []
         resolve({
-          title: probeTitle,
-          lines: satelliteLocalLines(raw, 'zh'),
+          title: event.title,
+          lines: satelliteLocalLines(raw, lang),
           visible: raw.localVisible === true,
           eventId: item.id,
-          kind: raw.eventKind
+          kind: event.kind,
+          contacts: contacts,
+          eventContacts: event.contacts,
+          eventKind: event.kind,
+          eventSubtype: event.subtype,
+          siteKey: event.kind + '|' + (item.id ?? '')
         })
       }, () => { resolve(undefined) })
     })

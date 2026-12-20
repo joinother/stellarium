@@ -5,19 +5,33 @@ import { test } from 'node:test';
 
 const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 
-const deriveSource = read('harmonyos/ets-source/common/derive/occultationEvents.ets');
-const plainDerive = stripTypeScriptTypes(
-  deriveSource.replace(/^import .*\r?\n/gm, '').replaceAll('export ', '')
-);
+function stripModule(src) {
+  return stripTypeScriptTypes(
+    src
+      .replace(/export\s*\{[\s\S]*?\}\s*(?:from\s*'[^']*')?\s*;?\r?\n/g, '')
+      .replace(/import\s*\{[\s\S]*?\}\s*from\s*'[^']*'\s*;?\r?\n/g, '')
+      .replace(/^import .*\r?\n/gm, '')
+      .replaceAll('export ', '')
+  );
+}
+const contactsCode = stripModule(read('harmonyos/ets-source/common/derive/occultationContacts.ets'));
+const taxonomyCode = stripModule(read('harmonyos/ets-source/common/derive/occultationTaxonomy.ets'));
+const eventsCode = stripModule(read('harmonyos/ets-source/common/derive/occultationEvents.ets'));
+const plainDerive = contactsCode + '\n' + taxonomyCode + '\n' + eventsCode;
 const api = new Function('astroEclipseIsEarth', 'astroEclipseSubtype', 'astroEclipseTitle',
   plainDerive + `; return {
     occultationUtcToken, occultationJdFromId, occultationEclipseId,
     occultationEventFromEclipse, occultationEventFromPlanetaryTransit,
+    occultationEventFromForecast,
     occultationEventsFromEclipses, occultationEventWithGeometry,
     occultationGeometryFromMap, occultationMapLayers,
     occultationEventMatchesTypeFilter, occultationEclipseMatchesFilter,
     queryOccultationEvents, occultationNativeEclipseQuery, occultationJumpPlan,
-    occultationJumpPlanForEvent, occultationJumpJd, occultationVisibilityHint
+    occultationJumpPlanForEvent, occultationJumpJd, occultationVisibilityHint,
+    occultationContactLabel, occultationContactsForOccultationKind,
+    occultationContactsSorted, occultationQueryFromLegacyKind, occultationQuery,
+    occultationOcculterLabel, occultationTargetTypeLabel, occultationTargetOptions,
+    occultationPredictorKind
   };`)(
   (e) => (e.occulter === undefined || e.occulter.length === 0) &&
     ((e.observerPlanet ?? '').trim().toLowerCase() === '' ||
@@ -218,6 +232,9 @@ test('stage A wiring reuses existing eclipse service, map layers, controller and
   assert.match(host, /stellariumOccultationMapState/);
   assert.match(host, /occultationMapLayers: extraMapLayers/);
   assert.match(host, /private handleGotoOccultationEventCli\(payload: string\)/);
+  assert.match(host, /const eclipseIdKind = raw\.indexOf\(':planetary-transit:'\) >= 0/);
+  assert.match(host, /if \(!eclipseIdKind && satelliteTool\)/);
+  assert.match(host, /if \(!eclipseIdKind && occultationTool\)/);
   assert.match(host, /commandName === 'setOccultationFilter'/);
   assert.match(host, /commandName === 'gotoOccultationEvent'/);
   assert.match(modal, /occultationMapLayers\(data\)/);
@@ -248,4 +265,70 @@ test('eclipse preview location is committed through transient observer helper so
   assert.ok(execStart >= 0);
   assert.doesNotMatch(host.slice(execStart, host.indexOf('private returnToNowFromLanding(')),
     /callInteractive\('setObserverPlanet'/);
+});
+
+test('taxonomy queries, contact roles and unknown kinds stay truthful', () => {
+  assert.deepEqual(api.occultationQuery('moon', 'planet'), {
+    occulter: 'moon', targetType: 'planet', predictorKind: 'lunar-planet-occultation'
+  });
+  assert.deepEqual(api.occultationQuery('planet', 'star'), {
+    occulter: 'planet', targetType: 'star', predictorKind: 'planet-star-occultation'
+  });
+  assert.deepEqual(api.occultationQuery('planet', 'satellite'), {
+    occulter: 'planet', targetType: 'satellite', predictorKind: 'planet-satellite-occultation'
+  });
+  assert.deepEqual(api.occultationQueryFromLegacyKind('planet-satellite'), {
+    occulter: 'planet', targetType: 'satellite', predictorKind: 'planet-satellite-occultation'
+  });
+  assert.deepEqual(api.occultationQueryFromLegacyKind('planet-star'), {
+    occulter: 'planet', targetType: 'star', predictorKind: 'planet-star-occultation'
+  });
+  assert.equal(api.occultationQueryFromLegacyKind('legacy-unknown'), undefined);
+  assert.deepEqual(api.occultationTargetOptions('moon').map((o) => o.targetType), ['star', 'planet']);
+  assert.deepEqual(api.occultationTargetOptions('planet').map((o) => o.targetType), ['star', 'satellite']);
+  assert.deepEqual(api.occultationTargetOptions('asteroid').map((o) => o.targetType), ['star']);
+  assert.equal(api.occultationPredictorKind('asteroid', 'satellite'), undefined);
+  assert.equal(api.occultationOcculterLabel('planet', 'zh'), '行星掩星');
+  assert.equal(api.occultationTargetTypeLabel('satellite', 'en'), 'Satellite');
+
+  assert.equal(api.occultationContactLabel('exteriorIngress', 'planetary-transit', '', 'zh'), '凌始外切（初亏）');
+  assert.equal(api.occultationContactLabel('interiorIngress', 'planetary-transit', '', 'zh'), '凌始内切');
+  assert.equal(api.occultationContactLabel('greatest', 'planetary-transit', '', 'zh'), '凌甚（食甚）');
+  assert.equal(api.occultationContactLabel('interiorEgress', 'solar-eclipse', 'annular', 'zh'), '环食终');
+  assert.equal(api.occultationContactLabel('interiorIngress', 'lunar-eclipse', 'total', 'zh'), '食既');
+  assert.equal(api.occultationContactLabel('penumbralEnd', 'lunar-eclipse', 'penumbral', 'zh'), '半影食终');
+  assert.equal(api.occultationContactLabel('disappearance', 'lunar-occultation', '', 'zh'), '掩始（D）');
+  assert.equal(api.occultationContactLabel('reappearance', 'planet-star-occultation', '', 'zh'), '掩终（R）');
+  assert.equal(api.occultationContactLabel('exteriorIngress', 'lunar-planet-occultation', '', 'zh'), '掩始外切');
+  assert.equal(api.occultationContactLabel('exteriorEgress', 'planet-satellite-occultation', '', 'zh'), '掩终外切');
+  assert.equal(api.occultationContactLabel('ingress', 'satellite-solar-transit', '', 'zh'), '凌始');
+  assert.equal(api.occultationContactLabel('greatest', 'satellite-solar-transit', '', 'zh'), '凌甚');
+  // Missing contacts are never fabricated from duration.
+  assert.deepEqual(api.occultationContactsForOccultationKind('lunar-occultation', undefined, undefined, undefined), []);
+  const sorted = api.occultationContactsSorted([
+    { role: 'reappearance', jd: 2460000.52 },
+    { role: 'disappearance', jd: 2460000.48 },
+    { role: 'greatest', jd: 2460000.5 }
+  ]);
+  assert.deepEqual(sorted.map((c) => c.role), ['disappearance', 'greatest', 'reappearance']);
+
+  const unknown = api.occultationEventFromForecast({ kind: 'mystery-event', jd: 2460000.5, target: 'X' }, 'zh');
+  assert.equal(unknown.kind, 'unknown-occultation');
+  assert.equal(unknown.subtype, 'unknown');
+  assert.equal(unknown.contacts, undefined);
+  assert.ok(!unknown.title.includes('小行星'));
+
+  const planetStar = api.occultationEventFromForecast({
+    kind: 'planet-star-occultation', jd: 2460000.5, target: 'Sirius', occulter: 'Jupiter',
+    ingressJd: 2460000.49, maxJd: 2460000.5, egressJd: 2460000.51,
+    subTargetLatDeg: 12, subTargetLonDeg: 34, sourceKind: 'local'
+  }, 'zh');
+  assert.equal(planetStar.kind, 'planet-star-occultation');
+  assert.equal(planetStar.title, '木星掩 Sirius');
+  const planetStarEn = api.occultationEventFromForecast({
+    kind: 'planet-star-occultation', jd: 2460000.5, target: 'Sirius', occulter: 'Jupiter'
+  }, 'en');
+  assert.equal(planetStarEn.title, 'Jupiter occults Sirius');
+  assert.deepEqual(planetStar.contacts.map((c) => c.role), ['disappearance', 'greatest', 'reappearance']);
+  assert.equal(planetStar.subTargetLatDeg, 12);
 });

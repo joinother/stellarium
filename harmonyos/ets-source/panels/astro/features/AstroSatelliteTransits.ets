@@ -16,6 +16,7 @@ export interface AstroSatelliteTransitsHost {
   cycleOccultationEvent: (direction: number) => void
   setOccultationMapFilter: (filter: string) => void
   toggleOccultationMapLayer: (layer: string) => void
+  setOccultationMapOpen: (open: boolean) => void
   jumpToSatelliteTransit: (item: SatelliteTransitItem, localOnly: boolean) => void
   probeOccultationLocalAt: (lat: number, lon: number) => Promise<OccultationGenericProbe | undefined>
   describePlace: (lat: number, lon: number) => string
@@ -39,6 +40,7 @@ function noopAstroSatelliteTransitsHost(): AstroSatelliteTransitsHost {
     cycleOccultationEvent: () => {},
     setOccultationMapFilter: () => {},
     toggleOccultationMapLayer: () => {},
+    setOccultationMapOpen: () => {},
     jumpToSatelliteTransit: () => {},
     probeOccultationLocalAt: () => Promise.resolve(undefined),
     describePlace: () => '',
@@ -92,6 +94,7 @@ export struct AstroSatelliteTransits {
         cycleOccultationEvent: (direction: number) => { this.host.cycleOccultationEvent(direction) },
         setOccultationMapFilter: (filter: string) => { this.host.setOccultationMapFilter(filter) },
         toggleOccultationMapLayer: (layer: string) => { this.host.toggleOccultationMapLayer(layer) },
+        setOccultationMapOpen: (open: boolean) => { this.host.setOccultationMapOpen(open) },
         jumpToSatelliteTransit: (item: SatelliteTransitItem, localOnly: boolean) => { this.host.jumpToSatelliteTransit(item, localOnly) },
         jumpToForecastEvent: () => {},
         probeOccultationLocalAt: (lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {
@@ -107,6 +110,7 @@ export struct AstroSatelliteTransits {
         startLocalPredict: () => {},
         cancelLocalPredict: () => {},
         setPredictKind: () => {},
+        setPredictTargetType: () => {},
         applyPredictOptions: () => {},
         openOccultationDetail: (eventId: string) => { this.host.openOccultationDetail(eventId) },
         closeOccultationDetail: () => { this.host.closeOccultationDetail() },

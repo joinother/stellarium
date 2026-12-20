@@ -7,7 +7,7 @@
 // 定时器 astroContextTimer 由控制器自持；纯格式化工具（fmtDateTime/fmtClock/fmtEphemerisDate/fmtNum）
 // 留此供本控制器与 AstroHostHooks.fmtDateTime 复用同一实现。
 import hilog from '@ohos.hilog'
-import { StellariumBridgeResponse, EphemerisRow, RtsCalendarDay, ObservabilityDay, PhenomenonItem, WutTarget, MoonPhaseItem, SeasonEvent, PlanetPosition, TonightEvents, AstroCalcContext, AltAzPoint, AnnualElevationPoint, LunarElongationPoint, PlanetTimeSeriesPoint, PlanetPairDistancePoint, PlanetCalcItem, EclipseItem, PlanetaryTransitItem, HeliocentricPosition, CelestialPosition } from '../pages/StellariumTypes'
+import { StellariumBridgeResponse, EphemerisRow, RtsCalendarDay, ObservabilityDay, PhenomenonItem, WutTarget, MoonPhaseItem, SeasonEvent, PlanetPosition, TonightEvents, AstroCalcContext, AltAzPoint, AnnualElevationPoint, LunarElongationPoint, PlanetTimeSeriesPoint, PlanetPairDistancePoint, PlanetCalcItem, EclipseItem, PlanetaryTransitItem, PlanetaryTransitLocalResult, OccultationGenericProbe, HeliocentricPosition, CelestialPosition } from '../pages/StellariumTypes'
 import { CommandPort } from '../bridge/CommandPort'
 import { FileExportPort, MediaSaveResult } from '../bridge/MediaPort'
 import { EphemerisOptions, RtsCalendarOptions, EclipseOptions, PhenomenaOptions, HeliocentricPositionOptions, CelestialPositionOptions } from '../pages/MainWindowModels'
@@ -21,6 +21,9 @@ import { planetZh } from '../common/derive/labels'
 import { BehaviorHostHooks } from './ControllerHooks'
 import { CalendarEclipseMapData } from '../state/AstronomyCalendarEvent'
 import { OccultationViewRequest, occultationViewFromEclipse, occultationViewFromPlanetaryTransit } from '../common/derive/occultationView'
+import { occultationEventFromEclipse, occultationEventFromPlanetaryTransit } from '../common/derive/occultationEvents'
+import { occultationContactsForTransit } from '../common/derive/occultationContacts'
+import { planetaryTransitLocalLines } from '../common/derive/occultationFormat'
 
 interface SolarEclipseMapResponse extends StellariumBridgeResponse {
   eclipseMap?: CalendarEclipseMapData
@@ -73,6 +76,7 @@ export interface AstroCalcHostHooks extends BehaviorHostHooks {
   occultationForecastCacheKey(): string
   cancelOccultationToolLoads(): void
   resetOccultationToolStores(): void
+  currentLanguage?: () => string
 }
 
 export class AstroCalcController {
@@ -106,6 +110,7 @@ export class AstroCalcController {
   private eclipseMapCache: Map<string, CalendarEclipseMapData> = new Map()
   private eclipseMapLoadSequence: number = 0
   private planetaryTransitRequestSequence: number = 0
+  private planetaryTransitJobYears: number = -1
   private phenomenaRequestSequence: number = 0
   private almanacRequestSequence: number = 0
   private hecPositionsRequestSequence: number = 0
@@ -452,10 +457,6 @@ export class AstroCalcController {
     const request = occultationViewFromEclipse(e, localOnly, label)
     if (request === undefined) return
     this.hooks.executeOccultationView(request)
-  }
-
-  viewEclipse(e: EclipseItem, localOnly: boolean, label: string): void {
-    this.gotoOccultationEvent(e, localOnly, label)
   }
 
   // 行星凌日详情「查看」：与日月食/掩星共用统一请求与宿主执行器。
@@ -1193,8 +1194,7 @@ export class AstroCalcController {
   }
 
   private resetEclipseDetailState(): void {
-    this.astroStore.eclipseDetailJd = 0
-    this.astroStore.planetaryTransitDetailJd = 0
+    this.astroStore.detailEventId = ''
     this.resetEclipseMapState()
   }
 
@@ -1255,39 +1255,99 @@ export class AstroCalcController {
     }
   }
 
-  // 打开日月食详情页（天象日历同款详情布局），地球日/月食自动懒加载食域地图。
-  openEclipseDetail(jd: number): void {
-    if (!Number.isFinite(jd) || jd <= 0) return
-    const item = this.astroStore.eclipseData.find((candidate: EclipseItem) => candidate.jd === jd)
-    if (item === undefined) return
-    this.astroStore.eclipseDetailJd = jd
-    this.hooks.scrollAstroPanelToTop()
+  private language(): string {
+    if (this.hooks.currentLanguage !== undefined) {
+      const value = this.hooks.currentLanguage()
+      if (value.length > 0) return value
+    }
+    return 'zh'
+  }
+
+  private eclipseItemForEventId(eventId: string): EclipseItem | undefined {
+    const lang = this.language()
+    for (let i = 0; i < this.astroStore.eclipseData.length; i++) {
+      const item = this.astroStore.eclipseData[i]
+      if (occultationEventFromEclipse(item, lang).id === eventId) return item
+    }
+    return undefined
+  }
+
+  private transitItemForEventId(eventId: string): PlanetaryTransitItem | undefined {
+    const lang = this.language()
+    for (let i = 0; i < this.astroStore.planetaryTransitData.length; i++) {
+      const item = this.astroStore.planetaryTransitData[i]
+      if (occultationEventFromPlanetaryTransit(item, lang).id === eventId) return item
+    }
+    return undefined
+  }
+
+  // 统一详情页入口：按事件 ID 打开日月食或行星凌日详情（tab 7）。
+  openOccultationDetailEvent(eventId: string): void {
+    const cleanId = eventId.trim()
+    if (cleanId.length === 0) return
+    if (cleanId.indexOf(':solar-eclipse:') >= 0 || cleanId.indexOf(':lunar-eclipse:') >= 0) {
+      const item = this.eclipseItemForEventId(cleanId)
+      if (item === undefined) return
+      this.astroStore.detailEventId = cleanId
+      this.hooks.scrollAstroPanelToTop()
+      this.resetEclipseMapState()
+      if (this.isEarthEclipseItem(item)) this.ensureEclipseMap(item)
+      this.hooks.publishAstroPanelState()
+      return
+    }
+    if (cleanId.indexOf(':planetary-transit:') >= 0) {
+      const item = this.transitItemForEventId(cleanId)
+      if (item === undefined) return
+      this.astroStore.detailEventId = cleanId
+      this.hooks.scrollAstroPanelToTop()
+      this.resetEclipseMapState()
+      this.hooks.publishAstroPanelState()
+    }
+  }
+
+  closeOccultationDetail(): void {
+    if (this.astroStore.detailEventId.length === 0) return
+    this.astroStore.detailEventId = ''
     this.resetEclipseMapState()
-    if (this.isEarthEclipseItem(item)) this.ensureEclipseMap(item)
     this.hooks.publishAstroPanelState()
   }
 
-  closeEclipseDetail(): void {
-    if (this.astroStore.eclipseDetailJd === 0) return
-    this.astroStore.eclipseDetailJd = 0
-    this.resetEclipseMapState()
-    this.hooks.publishAstroPanelState()
-  }
-
-  openPlanetaryTransitDetail(jd: number): void {
-    if (!Number.isFinite(jd) || jd <= 0) return
-    const item = this.astroStore.planetaryTransitData.find((candidate: PlanetaryTransitItem) =>
-      candidate.jd !== undefined && Math.abs(candidate.jd - jd) < 1e-5)
-    if (item === undefined) return
-    this.astroStore.planetaryTransitDetailJd = jd
-    this.hooks.scrollAstroPanelToTop()
-    this.hooks.publishAstroPanelState()
-  }
-
-  closePlanetaryTransitDetail(): void {
-    if (this.astroStore.planetaryTransitDetailJd === 0) return
-    this.astroStore.planetaryTransitDetailJd = 0
-    this.hooks.publishAstroPanelState()
+  // 行星凌日地图点选：返回当地 C1–C4 接触与可见性（结构化接触供统一模板渲染）。
+  probePlanetaryTransitLocal(item: PlanetaryTransitItem, latitude: number, longitude: number):
+    Promise<OccultationGenericProbe | undefined> {
+    return new Promise<OccultationGenericProbe | undefined>((resolve) => {
+      const lang = this.language()
+      const event = occultationEventFromPlanetaryTransit(item, lang)
+      const payload = JSON.stringify({
+        eventId: event.id,
+        planet: item.planet ?? event.occulter,
+        jd: item.middleJd ?? item.jd ?? 0,
+        latitude: latitude,
+        longitude: longitude
+      })
+      this.port.requestInteractive('computePlanetaryTransitLocal', payload, (r: StellariumBridgeResponse) => {
+        const raw = r as Object as PlanetaryTransitLocalResult
+        if (raw.ok !== true) { resolve(undefined); return }
+        const contacts = raw.geometricTransit === true
+          ? occultationContactsForTransit(raw.firstContactJd, raw.secondContactJd,
+            raw.middleJd ?? raw.jd, raw.thirdContactJd, raw.lastContactJd,
+            raw.firstContactVisible, raw.secondContactVisible, raw.middleVisible,
+            raw.thirdContactVisible, raw.lastContactVisible)
+          : []
+        resolve({
+          title: event.title,
+          lines: planetaryTransitLocalLines(raw, lang),
+          visible: raw.localVisible === true,
+          eventId: event.id,
+          kind: event.kind,
+          contacts: contacts,
+          eventContacts: event.contacts,
+          eventKind: event.kind,
+          eventSubtype: event.subtype,
+          siteKey: event.kind + '|' + event.id
+        })
+      }, () => { resolve(undefined) })
+    })
   }
 
   selectEclipseMode(mode: number): void {
@@ -1504,7 +1564,12 @@ export class AstroCalcController {
     if (port === null) {
       return
     }
+    const years = this.astroStore.planetaryTransitYears
     if (this.astroStore.planetaryTransitLoading) {
+      // A tab re-entry or a duplicate host callback with the same range must not
+      // restart the native slice job (a second payload with a fresh JD would flip
+      // the native job key on every poll and the scan would never finish).
+      if (this.planetaryTransitJobYears === years) return
       ++this.planetaryTransitRequestSequence
       this.cancelNativeJob('getPlanetaryTransits')
       this.astroStore.planetaryTransitLoading = false
@@ -1513,17 +1578,20 @@ export class AstroCalcController {
     }
     if (!this.astroStore.planetaryTransitLoaded) {
       const requestId = ++this.planetaryTransitRequestSequence
+      this.planetaryTransitJobYears = years
       this.astroStore.planetaryTransitLoading = true
       this.astroStore.planetaryTransitError = ''
       this.astroStore.planetaryTransitProgress = 0
       this.astroStore.planetaryTransitTotal = 0
       this.hooks.publishAstroPanelState()
+      const isCancelled = (): boolean => requestId !== this.planetaryTransitRequestSequence
       port.requestLongRunning('getPlanetaryTransits', JSON.stringify({
-        years: this.astroStore.planetaryTransitYears,
+        years: years,
         jd: currentSystemJD()
       }), (r: StellariumBridgeResponse) => {
         if (requestId !== this.planetaryTransitRequestSequence) return
         this.astroStore.planetaryTransitLoading = false
+        this.planetaryTransitJobYears = -1
         this.astroStore.planetaryTransitProgress = this.astroStore.planetaryTransitTotal
         if (typeof r.observerPlanet === 'string' && r.observerPlanet.length > 0) {
           this.astroStore.observerPlanet = r.observerPlanet
@@ -1542,6 +1610,7 @@ export class AstroCalcController {
       }, () => {
         if (requestId !== this.planetaryTransitRequestSequence) return
         this.astroStore.planetaryTransitLoading = false
+        this.planetaryTransitJobYears = -1
         this.astroStore.planetaryTransitLoaded = true
         this.astroStore.planetaryTransitError = '行星凌日计算时间较长，请缩短预测范围后重试。'
         this.hooks.publishAstroPanelState()
@@ -1553,7 +1622,7 @@ export class AstroCalcController {
         if (Number.isFinite(completed) && completed >= 0) this.astroStore.planetaryTransitProgress = completed
         if (Number.isFinite(total) && total > 0) this.astroStore.planetaryTransitTotal = total
         this.hooks.publishAstroPanelState()
-      })
+      }, 1800, isCancelled)
     }
   }
 

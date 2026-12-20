@@ -3,7 +3,8 @@ import {
   SatelliteTransitItem,
   SatelliteTransitLocalResult,
   OccultationForecastItem,
-  OccultationForecastLocalResult
+  OccultationForecastLocalResult,
+  PlanetaryTransitLocalResult
 } from '../../pages/StellariumTypes'
 import { occultationConfidenceLabel, occultationKindLabel } from './occultationMap'
 
@@ -139,9 +140,8 @@ export function satelliteLocalLines(local: SatelliteTransitLocalResult | undefin
   }
   const lines: Array<string> = []
   if (local.geometricTransit === true) {
-    lines.push(t('本地见凌 ', 'Local transit ', language) + occultationFormatClock(local.ingressJd) + ' – ' +
-      occultationFormatClock(local.egressJd) + t('   最长 ', '   duration ', language) +
-      occultationFormatDuration(local.durationSec))
+    lines.push(t('本地凌甚 ', 'Local greatest ', language) + occultationFormatClock(local.maxJd) +
+      t('   最长 ', '   duration ', language) + occultationFormatDuration(local.durationSec))
   } else {
     lines.push(t('该地点本次不穿目标视面（最大接近 ', 'No transit at this site (minimum separation ', language) +
       (local.separationDeg ?? 0).toFixed(3) + '°)')
@@ -156,6 +156,39 @@ export function satelliteLocalLines(local: SatelliteTransitLocalResult | undefin
     : (shadow === 'penumbra' ? t('半影', 'penumbra', language) : t('受照', 'sunlit', language))
   lines.push(t('卫星光照：', 'Satellite illumination: ', language) + shadowText +
     '   ' + t('TLE 年龄 ', 'TLE age ', language) + Math.abs(local.tleAgeDays ?? 0).toFixed(1) + t(' 天', ' d', language))
+  return lines
+}
+
+export function planetaryTransitLocalLines(local: PlanetaryTransitLocalResult | undefined,
+  language: string = 'zh'): Array<string> {
+  if (local === undefined) return []
+  if (local.ok !== true) {
+    return [local.error ?? t('行星凌日本地重算失败', 'Planetary transit local recompute failed', language)]
+  }
+  const lines: Array<string> = []
+  if (local.geometricTransit !== true) {
+    lines.push(t('该地点本次未发生凌日', 'No transit at this site for this event', language))
+    if (local.sunAltitude !== undefined) {
+      lines.push(t('太阳高度 ', 'Sun altitude ', language) + local.sunAltitude.toFixed(1) + '°')
+    }
+    return lines
+  }
+  if (local.durationMin !== undefined) {
+    lines.push(t('持续时间 ', 'Duration ', language) + local.durationMin.toFixed(1) + t(' 分钟', ' min', language) +
+      (local.observableDurationMin !== undefined
+        ? t('   本地可见 ', '   locally visible ', language) + local.observableDurationMin.toFixed(1) +
+          t(' 分钟', ' min', language) : ''))
+  }
+  if (local.magnitude !== undefined) {
+    lines.push(t('食分 ', 'Magnitude ', language) + local.magnitude.toFixed(3))
+  }
+  if (local.sunAltitude !== undefined) {
+    lines.push(t('太阳高度 ', 'Sun altitude ', language) + local.sunAltitude.toFixed(1) + '°')
+  }
+  lines.push(local.localVisible === true
+    ? t('该地点可见', 'Visible from this site', language)
+    : t('该地点不可见（太阳位于地平线下或未满足可见条件）',
+      'Not visible from this site (Sun below horizon or visibility conditions not met)', language))
   return lines
 }
 
@@ -199,8 +232,13 @@ export function forecastLocalLines(local: OccultationForecastLocalResult | undef
   }
   const lines: Array<string> = []
   if (local.limitedData === true) {
-    lines.push(t('预报缺少轨道/星位参数：仅给出可见性与带内位置。',
-      'Forecast lacks orbital/star data: visibility and band position only.', language))
+    if (local.eventKind === 'planet-satellite-occultation') {
+      lines.push(t('本机预报不重算该类型接触时刻：仅给出当前地点可见性。',
+        'Local contacts are not recomputed for this event type; showing visibility only.', language))
+    } else {
+      lines.push(t('预报缺少轨道/星位参数：仅给出可见性与带内位置。',
+        'Forecast lacks orbital/star data: visibility and band position only.', language))
+    }
   } else if (local.geometricTransit === true) {
     lines.push(t('本地掩始 ', 'Local D ', language) + occultationFormatClock(local.ingressJd) +
       '   ' + t('掩终 ', 'R ', language) + occultationFormatClock(local.egressJd) +

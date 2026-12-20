@@ -12,7 +12,7 @@ inline QStringList names()
 	return QStringLiteral(
 		"convertCoords,copyTextToClipboard,getAppFilingInfo,getNotificationStatus,requestNotificationAuthorization,publishAstronomyNotification,cancelAstronomyNotification,getAstronomyReminderStatus,getAstronomyReminders,scheduleAstronomyReminder,scheduleNextSolarTermReminder,cancelAstronomyReminder,clearAstronomyReminders,getGuideState,startGuide,guideAction,beginGuidedSession,endGuidedSession,setGuideOverlayLines,"
 		"getHapticState,setHapticEnabled,playHapticFeedback,getAstronomyCalendarEvents,getEclipseAtLocation,getSolarEclipseMap,getLunarEclipseMap,getMeteorShowerForecast,getCalendarState,setCalendarMonth,selectCalendarDay,selectCalendarEvent,remindCalendarEvent,viewCalendarEvent,loadMoreCalendarEvents,closeCalendarEvent,getNotificationSubscriptionState,setNotificationSubscription,setNotificationQuietHours,"
-		"setAstroTab,setAstroGroup,setAstroFilter,setAstroScroll,setAstroEclipseMode,setAstroEclipseMap,setAstroEclipseDetail,viewAstroEclipse,getOccultationEvents,getOccultationEvent,computeOccultationLocal,getOccultationMapState,getOccultationBand,getOccultationDataStatus,getOccultationForecasts,importOccultationData,removeOccultationData,getSatelliteTransits,computeSatelliteTransitLocal,computeOccultationForecastLocal,predictLocalOccultations,getLocalOccultationPredictions,getOccultationPredictorDataStatus,setOccultationFilter,gotoOccultationEvent,selectOccultationEvent,openOccultationDetail,closeOccultationDetail,openOccultationOptions,closeOccultationOptions,setOccultationMapFilter,setOccultationMapLayer,setOccultationSearch,setOccultationPredictKind,setOccultationPredictOptions,getAstroPanelState,getUiPanelState,getFormSnapshot,refreshFormSnapshot,"
+		"setAstroTab,setAstroGroup,setAstroFilter,setAstroScroll,setAstroEclipseMode,getOccultationEvents,getOccultationEvent,computeOccultationLocal,getOccultationMapState,getOccultationBand,getOccultationDataStatus,getOccultationForecasts,importOccultationData,removeOccultationData,getSatelliteTransits,computeSatelliteTransitLocal,computeOccultationForecastLocal,computePlanetaryTransitLocal,predictLocalOccultations,getLocalOccultationPredictions,getOccultationPredictorDataStatus,setOccultationFilter,gotoOccultationEvent,selectOccultationEvent,openOccultationDetail,closeOccultationDetail,openOccultationMap,closeOccultationMap,openOccultationOptions,closeOccultationOptions,setOccultationMapFilter,setOccultationMapLayer,setOccultationSearch,setOccultationPredictKind,setOccultationPredictOptions,getAstroPanelState,getUiPanelState,getFormSnapshot,refreshFormSnapshot,"
 		"addDay,addHour,addMinute,addMonth,addYear,advanceTime,angleMeasurePoint,applyCollaborationSession,applySessionState,"
 		"beginGyroViewTransition,beginSkyGesture,cancelGyroViewTransition,clearSelection,cycleCCD,cycleLens,cycleOcular,cycleTelescope,getViewAnchorState,setViewAnchorProbe,"
 		"deleteRecording,downloadStarCatalog,cancelStarCatalogDownload,removeStarCatalog,dragView,endPinch,exportConfig,getAboutInfo,"
@@ -133,35 +133,36 @@ inline QJsonObject item(const QString& name)
 		if (name == "startGuide") value["examplePayload"] = "solar-neighbours";
 		if (name == "guideAction") value["examplePayload"] = "explore";
 	}
-	if (name == "getAstroPanelState" || name == "setAstroTab" || name == "setAstroGroup" || name == "setAstroFilter" || name == "setAstroScroll" || name == "setAstroEclipseMode" || name == "setAstroEclipseMap" || name == "setAstroEclipseDetail" || name == "viewAstroEclipse" || name == "setOccultationFilter" || name == "gotoOccultationEvent" || name == "selectOccultationEvent" || name == "openOccultationDetail" || name == "closeOccultationDetail" || name == "openOccultationOptions" || name == "closeOccultationOptions" || name == "setOccultationMapFilter" || name == "setOccultationMapLayer" || name == "setOccultationSearch" || name == "setOccultationPredictKind" || name == "setOccultationPredictOptions")
+	if (name == "getAstroPanelState" || name == "setAstroTab" || name == "setAstroGroup" || name == "setAstroFilter" || name == "setAstroScroll" || name == "setAstroEclipseMode" || name == "setOccultationFilter" || name == "gotoOccultationEvent" || name == "selectOccultationEvent" || name == "openOccultationDetail" || name == "closeOccultationDetail" || name == "openOccultationMap" || name == "closeOccultationMap" || name == "openOccultationOptions" || name == "closeOccultationOptions" || name == "setOccultationMapFilter" || name == "setOccultationMapLayer" || name == "setOccultationSearch" || name == "setOccultationPredictKind" || name == "setOccultationPredictOptions")
 	{
 		value["category"] = QStringLiteral("ArkUI 天文计算");
 		value["executionLayer"] = QStringLiteral("ArkUI");
-		value["description"] = QStringLiteral("鸿蒙 UI 命令：先打开天文计算面板；accepted 仅表示接收，getAstroPanelState 返回最近面板状态，transitioning=false 表示切换结束而非计算完成；setAstroEclipseMode 0..2 进入食凌现象工具页并切换日食/月食/行星凌日模式（3/4 为兼容别名，分别转到卫星凌掩/掩星计算页）；openOccultationDetail selected|first|next|prev|<occl事件ID> 打开卫星/预报事件详情页（含地图与过境详情）；closeOccultationDetail 返回列表；openOccultationOptions/closeOccultationOptions 打开/关闭弹窗式筛选选项；setOccultationSearch satellites=...;targets=...;custom=...;radius=...;days=...;minAlt=...;localVisible=0|1 直接应用卫星搜寻参数并重新扫描；setOccultationPredictKind lunar|asteroid 切换掩星计算类型；setOccultationPredictOptions days=30;magLimit=10;minAlt=10;maxSunAlt=-6;maxDistanceKm=300;minDurationSec=0;minDiameterKm=0;minDropMag=0;localVisible=0|1 应用本机掩星预报参数并重算；setAstroEclipseMap/setAstroEclipseDetail first|<jd|back> 打开日月食详情页（back 返回列表，first 取当前模式筛选结果中第一条地球日月食）并加载食域地图；viewAstroEclipse/gotoOccultationEvent first|<jd>|occl事件ID[|local] 查看日月食：日食默认移动到最佳观测点（local 留本地），先落到食前一天再星轨过场；月食留当前观测点；setOccultationFilter all|localVisible 切换事件列表的本地可见筛选，setOccultationFilter kind|all|lunar-occultation|asteroid-occultation 切换掩星预报类型筛选；getAstroPanelState/getOccultationMapState 回读 eclipseDetailJd/eclipseMapJd/eclipseMapReady/occultationMapLayers 等状态");
-		if (name == "setAstroTab") value["examplePayload"] = "5";
+		value["description"] = QStringLiteral("鸿蒙 UI 命令：先打开天文计算面板；accepted 仅表示接收，getAstroPanelState 返回最近面板状态，transitioning=false 表示切换结束而非计算完成；setAstroEclipseMode 0..2 进入食凌现象工具页并切换日食/月食/行星凌日模式（3/4 为兼容别名，分别转到卫星凌掩/掩星计算页）；openOccultationDetail selected|first|next|prev|<occl事件ID> 打开日月食/行星凌日/卫星/预报统一事件详情页（含接触时刻、地图与过境详情）；closeOccultationDetail 返回列表；openOccultationMap/closeOccultationMap 打开/关闭当前详情的事件全屏地图（行星凌日与卫星/预报掩星）；openOccultationOptions/closeOccultationOptions 打开/关闭弹窗式筛选选项；setOccultationSearch satellites=...;targets=...;custom=...;radius=...;days=...;minAlt=...;localVisible=0|1 直接应用卫星搜寻参数并重新扫描；setOccultationPredictKind lunar|planet|asteroid 切换掩星计算遮掩体类别；setOccultationPredictOptions days=30;magLimit=10;minAlt=10;maxSunAlt=-6;maxDistanceKm=300;minDurationSec=0;minDiameterKm=0;minDropMag=0;localVisible=0|1 应用本机掩星预报参数并重算；gotoOccultationEvent first|<jd>|occl事件ID[|local] 统一查看日月食/行星凌日/卫星/预报事件：日食默认移动到最佳观测点（local 留本地），先落到食前一天再星轨过场；月食留当前观测点；setOccultationFilter all|localVisible 切换事件列表的本地可见筛选，setOccultationFilter kind|all|... 切换掩星预报类型筛选；getAstroPanelState/getOccultationMapState 回读 occultationDetailEventId/eclipseMapJd/eclipseMapReady/occultationMapLayers/occultationPredictKind/occulter/targetType 等状态");
+		if (name == "setAstroTab") value["examplePayload"] = "7";
 		else if (name == "setAstroGroup") value["examplePayload"] = "0";
 		else if (name == "setAstroFilter") value["examplePayload"] = "period|morning";
 		else if (name == "setAstroScroll") value["examplePayload"] = "380";
 		else if (name == "setAstroEclipseMode") value["examplePayload"] = "1";
-		else if (name == "setAstroEclipseMap" || name == "setAstroEclipseDetail" || name == "viewAstroEclipse" || name == "gotoOccultationEvent") value["examplePayload"] = "first";
+		else if (name == "gotoOccultationEvent") value["examplePayload"] = "first";
 		else if (name == "setOccultationFilter") value["examplePayload"] = "localVisible";
 		else if (name == "openOccultationDetail") value["examplePayload"] = "selected";
 		else if (name == "setOccultationSearch") value["examplePayload"] = "satellites=48274,25544,20580;targets=sun,moon;radius=50;days=15;minAlt=0";
-		else if (name == "setOccultationPredictKind") value["examplePayload"] = "lunar";
+		else if (name == "setOccultationPredictKind") value["examplePayload"] = "moon";
 		else if (name == "setOccultationPredictOptions") value["examplePayload"] = "days=30;magLimit=10;minAlt=10;maxSunAlt=-6";
 	}
 	if (name == "getOccultationEvents" || name == "getOccultationEvent" || name == "computeOccultationLocal" || name == "getOccultationMapState")
 	{
 		value["category"] = QStringLiteral("ArkUI 天文计算");
 		value["executionLayer"] = QStringLiteral("ArkUI");
-		value["description"] = QStringLiteral("统一掩凌事件 CLI：getOccultationEvents 查询事件 JSON（fromJd/toJd/kinds/observerPlanet/localVisibleOnly/limit，支持日/月食、行星凌日、卫星凌日/凌月与本地掩星预报）；getOccultationEvent 按 eventId 或 jd 取最近事件；computeOccultationLocal 按事件/类型+JD+经纬度重算本地食况/卫星凌日/掩星接触；getOccultationMapState 回读统一地图状态（mapPhase/layers/eventId 等）");
+		value["description"] = QStringLiteral("统一掩凌事件 CLI：getOccultationEvents 查询事件 JSON（fromJd/toJd/kinds/observerPlanet/localVisibleOnly/limit，支持日/月食、行星凌日、卫星凌日/凌月与本地掩星预报）；getOccultationEvent 按 eventId 或 jd 取最近事件；computeOccultationLocal 按事件/类型+JD+经纬度重算本地食况/行星凌日 C1–C4/卫星凌日/掩星接触；getOccultationMapState 回读统一地图状态（mapPhase/layers/eventId 等）");
 		if (name == "getOccultationEvents") value["examplePayload"] = R"({"fromJd":2461340.5,"toJd":2461370.5,"kinds":["solar-eclipse","lunar-eclipse"],"limit":20})";
 		else if (name == "getOccultationEvent") value["examplePayload"] = R"({"eventId":"occl:solar-eclipse:sun:moon:20260812T172446Z"})";
-		else if (name == "computeOccultationLocal") value["examplePayload"] = R"({"kind":"solar","jd":2461340.5,"lat":22.5431,"lon":114.0579})";
+		else if (name == "computeOccultationLocal") value["examplePayload"] = R"({"kind":"planetary-transit","planet":"Mercury","jd":2461340.5,"lat":22.5431,"lon":114.0579})";
 		else if (name == "getOccultationMapState") value["examplePayload"] = "";
 	}
 	if (name == "getSatelliteTransits" || name == "computeSatelliteTransitLocal" || name == "importOccultationData" ||
 		name == "getOccultationForecasts" || name == "getOccultationDataStatus" || name == "computeOccultationForecastLocal" ||
+		name == "computePlanetaryTransitLocal" ||
 		name == "getOccultationBand" || name == "predictLocalOccultations" || name == "getLocalOccultationPredictions" ||
 		name == "getOccultationPredictorDataStatus")
 	{
@@ -193,6 +194,10 @@ inline QJsonObject item(const QString& name)
 		else if (name == "computeOccultationForecastLocal")
 		{
 			value["description"] = QStringLiteral("对预报事件按站点重算：月掩星输出平均月缘 D/R、目标/太阳/月亮高度与月光；小行星掩星在星位/轨道速率/直径/距离齐全时输出接触时刻/弦长/持续时间，不足时仅给可见性与带内判断并标记 limitedData。");
+		}
+		else if (name == "computePlanetaryTransitLocal")
+		{
+			value["description"] = QStringLiteral("按行星（水星/金星）+事件 JD/事件 ID + WGS84 站点计算行星凌日当地 C1–C4 接触时刻、内外接触可见性、食分、太阳高度与可见时长；不联网。");
 		}
 		else if (name == "getOccultationBand")
 		{

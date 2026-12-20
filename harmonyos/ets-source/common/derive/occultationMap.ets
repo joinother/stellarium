@@ -1,7 +1,9 @@
 // 掩凌事件全屏地图覆盖物派生（阶段 B/C 纯模块）。
 // 输入统一 OccultationEvent（含 bands/geometry），输出与地图组件无关的多边形/折线/标记
 // 与筛选/图层计划；不读写 store、不发桥、不 import UI/NAPI。
+import { OccultationContact } from '../../pages/StellariumTypes'
 import { OccultationEvent, OccultationGeoPoint } from './occultationEvents'
+import { buildVisibleHemisphereLayer, GeoPoint } from './sphericalField'
 
 export interface OccultationOverlayPolygon {
   id: string
@@ -10,6 +12,8 @@ export interface OccultationOverlayPolygon {
   strokeColor: string
   strokeWidth: number
   layer: string
+  geodesic: boolean
+  zIndex: number
 }
 
 export interface OccultationOverlayPolyline {
@@ -19,6 +23,8 @@ export interface OccultationOverlayPolyline {
   width: number
   dashed: boolean
   layer: string
+  geodesic: boolean
+  zIndex: number
 }
 
 export interface OccultationOverlayMarker {
@@ -26,6 +32,8 @@ export interface OccultationOverlayMarker {
   point: OccultationGeoPoint
   kind: string
   label: string
+  layer: string
+  zIndex: number
 }
 
 export interface OccultationMapLayerFlags {
@@ -41,6 +49,9 @@ export interface OccultationMapOverlay {
   selectedEventId: string
   selectedIndex: number
   selectedJd: number
+  selectedEventKind: string
+  selectedEventSubtype: string
+  selectedContacts?: Array<OccultationContact>
   eventCount: number
   filter: string
   activeLayers: Array<string>
@@ -84,7 +95,8 @@ export function occultationMapColors(kind: string): OccultationMapColors {
       line: '#B58CFF'
     }
   }
-  if (kind === 'satellite-planet-transit' || kind === 'planet-satellite-occultation') {
+  if (kind === 'satellite-planet-transit' || kind === 'planet-satellite-occultation' ||
+    kind === 'planet-star-occultation') {
     return {
       fill: '#26FFD166',
       selectedFill: '#55FFD166',
@@ -112,7 +124,8 @@ export function occultationEventFilterMatches(event: OccultationEvent, filter: s
   }
   if (clean === 'asteroid') return event.kind === 'asteroid-occultation'
   if (clean === 'planet') {
-    return event.kind === 'satellite-planet-transit' || event.kind === 'planet-satellite-occultation'
+    return event.kind === 'satellite-planet-transit' || event.kind === 'planet-satellite-occultation' ||
+      event.kind === 'planet-star-occultation' || event.kind === 'planetary-transit'
   }
   return true
 }
@@ -152,11 +165,58 @@ function eventBandPoints(event: OccultationEvent): OccultationBandPoints {
   return { center: [], north: [], south: [], grazeNorth: [], grazeSouth: [], uncertainty: [] }
 }
 
+function geoLonDelta(a: number, b: number): number {
+  let d = a - b
+  while (d > 180) d -= 360
+  while (d < -180) d += 360
+  return d
+}
+
+function geoPointDistanceDeg(a: OccultationGeoPoint, b: OccultationGeoPoint): number {
+  const dLat = a.latitude - b.latitude
+  const dLon = geoLonDelta(a.longitude, b.longitude)
+  return Math.sqrt(dLat * dLat + dLon * dLon)
+}
+
+interface PairedBandBounds {
+  north: Array<OccultationGeoPoint>
+  south: Array<OccultationGeoPoint>
+}
+
+// 带形南北界必须等长且同向；若南界方向相反则翻转副本，长度不一致时拒绝绘制带形，
+// 避免把错位/反向边界缝合成大范围错误填充。
+function pairBandBounds(north: Array<OccultationGeoPoint>,
+  south: Array<OccultationGeoPoint>): PairedBandBounds | undefined {
+  if (north.length < 2 || south.length < 2 || north.length !== south.length) return undefined
+  const last = north.length - 1
+  const sameOrder = geoPointDistanceDeg(north[0], south[0]) + geoPointDistanceDeg(north[last], south[last])
+  const crossOrder = geoPointDistanceDeg(north[0], south[last]) + geoPointDistanceDeg(north[last], south[0])
+  const southAligned: Array<OccultationGeoPoint> = []
+  if (crossOrder + 1e-6 < sameOrder) {
+    for (let i = south.length - 1; i >= 0; i--) {
+      southAligned.push({ latitude: south[i].latitude, longitude: south[i].longitude })
+    }
+  } else {
+    for (let i = 0; i < south.length; i++) {
+      southAligned.push({ latitude: south[i].latitude, longitude: south[i].longitude })
+    }
+  }
+  return { north: north, south: southAligned }
+}
+
 function ringFromBand(north: Array<OccultationGeoPoint>, south: Array<OccultationGeoPoint>): Array<OccultationGeoPoint> {
   const ring: Array<OccultationGeoPoint> = []
   for (let i = 0; i < north.length; i++) ring.push(north[i])
   for (let i = south.length - 1; i >= 0; i--) ring.push(south[i])
   return ring
+}
+
+function toGeoPointArray(points: Array<GeoPoint>): Array<OccultationGeoPoint> {
+  const out: Array<OccultationGeoPoint> = []
+  for (let i = 0; i < points.length; i++) {
+    out.push({ latitude: points[i].latitude, longitude: points[i].longitude })
+  }
+  return out
 }
 
 function clipRingHalfPlane(ring: Array<OccultationGeoPoint>, bound: number,
@@ -237,6 +297,51 @@ export function splitOccultationRingAtDateline(
   return parts.length > 0 ? parts : [points]
 }
 
+export function splitOccultationPathAtDateline(points: Array<OccultationGeoPoint>): Array<Array<OccultationGeoPoint>> {
+  const parts: Array<Array<OccultationGeoPoint>> = []
+  let current: Array<OccultationGeoPoint> = []
+  for (let i = 0; i < points.length; i++) {
+    const cur = points[i]
+    if (current.length > 0) {
+      const prev = current[current.length - 1]
+      if (Math.abs(cur.longitude - prev.longitude) > 180) {
+        const prevEdge: number = prev.longitude >= 0 ? 180 : -180
+        const curEdge: number = prevEdge >= 0 ? -180 : 180
+        const span = (prevEdge - prev.longitude) + (cur.longitude - curEdge)
+        const t = Math.abs(span) > 1e-9 ? (prevEdge - prev.longitude) / span : 0.5
+        const safeT = Math.max(0, Math.min(1, t))
+        const midLat = prev.latitude + (cur.latitude - prev.latitude) * safeT
+        current.push({ latitude: midLat, longitude: prevEdge })
+        if (current.length >= 2) parts.push(current)
+        current = [{ latitude: midLat, longitude: curEdge }]
+      }
+    }
+    current.push(cur)
+  }
+  if (current.length >= 2) parts.push(current)
+  return parts
+}
+
+function pushOverlayPolyline(polylines: Array<OccultationOverlayPolyline>, id: string,
+  points: Array<OccultationGeoPoint>, color: string, width: number, dashed: boolean,
+  layer: string, geodesic: boolean, zIndex: number): void {
+  if (points.length < 2) return
+  const parts = splitOccultationPathAtDateline(points)
+  for (let i = 0; i < parts.length; i++) {
+    if (parts[i].length < 2) continue
+    polylines.push({
+      id: id + (i > 0 ? '-' + i.toString() : ''),
+      points: parts[i],
+      color: color,
+      width: width,
+      dashed: dashed,
+      layer: layer,
+      geodesic: geodesic,
+      zIndex: zIndex
+    })
+  }
+}
+
 export function occultationDayNightTerminator(jd: number): Array<OccultationGeoPoint> {
   if (!Number.isFinite(jd) || jd <= 0) return []
   const d = jd - 2451545.0
@@ -260,35 +365,48 @@ export function occultationDayNightTerminator(jd: number): Array<OccultationGeoP
   return points
 }
 
-// Approximate the lunar visible hemisphere on the equirectangular map as a
-// circle of angular radius 90 deg around the sub-lunar point. Points are kept
-// inside +/-89.5 deg latitude so the polygon stays closed on screen.
-export function occultationVisibleHemisphere(subLunarLatDeg: number, subLunarLonDeg: number,
-  radiusDeg: number = 89.5, segments: number = 72): Array<OccultationGeoPoint> {
-  const deg2rad = Math.PI / 180
-  const lat1 = subLunarLatDeg * deg2rad
-  const lon1 = subLunarLonDeg * deg2rad
-  const angDist = Math.max(0.1, Math.min(179.0, radiusDeg)) * deg2rad
-  const sinLat1 = Math.sin(lat1)
-  const cosLat1 = Math.cos(lat1)
-  const sinD = Math.sin(angDist)
-  const cosD = Math.cos(angDist)
-  const pts: Array<OccultationGeoPoint> = []
-  for (let i = 0; i < segments; i++) {
-    const brng = (i / segments) * Math.PI * 2
-    const lat2 = Math.asin(Math.max(-1, Math.min(1,
-      sinLat1 * cosD + cosLat1 * sinD * Math.cos(brng))))
-    const lon2 = lon1 + Math.atan2(Math.sin(brng) * sinD * cosLat1,
-      cosD - sinLat1 * Math.sin(lat2))
-    let lonDeg = lon2 / deg2rad
-    while (lonDeg > 180) lonDeg -= 360
-    while (lonDeg < -180) lonDeg += 360
-    pts.push({
-      latitude: Math.max(-89.5, Math.min(89.5, lat2 / deg2rad)),
-      longitude: lonDeg
+// 低精度太阳直下点（仅用于行星凌日/无原生次太阳点时的可见区回退）。
+export function occultationSubSolarPoint(jd: number): OccultationGeoPoint | undefined {
+  if (!Number.isFinite(jd) || jd <= 0) return undefined
+  const d = jd - 2451545.0
+  const rad = Math.PI / 180
+  const meanLon = (280.460 + 0.9856474 * d) * rad
+  const g = (357.528 + 0.9856003 * d) * rad
+  const eclLon = meanLon + (1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * rad
+  const eps = (23.439 - 0.0000004 * d) * rad
+  const latDeg = Math.asin(Math.max(-1, Math.min(1, Math.sin(eps) * Math.sin(eclLon)))) / rad
+  const raDeg = (Math.atan2(Math.cos(eps) * Math.sin(eclLon), Math.cos(eclLon)) / rad + 360) % 360
+  const gmstDeg = (280.46061837 + 360.98564736629 * d) % 360
+  let lonDeg = raDeg - gmstDeg
+  while (lonDeg > 180) lonDeg -= 360
+  while (lonDeg < -180) lonDeg += 360
+  return { latitude: latDeg, longitude: lonDeg }
+}
+
+function pushVisibleRegion(polygons: Array<OccultationOverlayPolygon>,
+  polylines: Array<OccultationOverlayPolyline>, id: string, centerLat: number, centerLon: number,
+  fillColor: string, strokeColor: string): void {
+  if (!Number.isFinite(centerLat) || !Number.isFinite(centerLon)) return
+  const layer = buildVisibleHemisphereLayer(centerLat, centerLon, -0.008, 360, 180)
+  for (let i = 0; i < layer.fillPolygons.length; i++) {
+    const points = toGeoPointArray(layer.fillPolygons[i])
+    if (points.length < 3) continue
+    polygons.push({
+      id: 'visible-fill-' + id + '-' + i.toString(),
+      points: points,
+      fillColor: fillColor,
+      strokeColor: '00000000',
+      strokeWidth: 0,
+      layer: 'dayNight',
+      geodesic: false,
+      zIndex: 2
     })
   }
-  return pts
+  for (let i = 0; i < layer.outlinePolylines.length; i++) {
+    const points = toGeoPointArray(layer.outlinePolylines[i])
+    pushOverlayPolyline(polylines, 'visible-outline-' + id + '-' + i.toString(), points,
+      strokeColor, 1.2, false, 'dayNight', true, 7)
+  }
 }
 
 export function occultationMapOverlay(events: Array<OccultationEvent>, selectedId: string,
@@ -297,25 +415,21 @@ export function occultationMapOverlay(events: Array<OccultationEvent>, selectedI
   const zh = language.toLowerCase().startsWith('zh')
   const visible: Array<OccultationEvent> = []
   const selectedOnly = filter.trim().toLowerCase() === 'selected'
+  let selectedCandidate: OccultationEvent | undefined = undefined
   for (let i = 0; i < events.length; i++) {
     if (selectedOnly) {
       if (events[i].id === selectedId) visible.push(events[i])
     } else if (occultationEventFilterMatches(events[i], filter)) {
       visible.push(events[i])
+      if (events[i].id === selectedId) selectedCandidate = events[i]
     }
   }
-  // Overlay budget: keep the selected event and cap the number of bands drawn.
+  // Overlay budget: keep the selected event first and cap the number of events drawn.
   if (visible.length > 30) {
     const trimmed: Array<OccultationEvent> = []
-    let keptSelected = false
+    if (selectedCandidate !== undefined) trimmed.push(selectedCandidate)
     for (let i = 0; i < visible.length && trimmed.length < 30; i++) {
-      if (visible[i].id === selectedId) {
-        keptSelected = true
-        trimmed.push(visible[i])
-      }
-    }
-    for (let i = 0; i < visible.length && trimmed.length < 30; i++) {
-      if (keptSelected && visible[i].id === selectedId) continue
+      if (selectedCandidate !== undefined && visible[i].id === selectedCandidate.id) continue
       trimmed.push(visible[i])
     }
     visible.length = 0
@@ -343,21 +457,17 @@ export function occultationMapOverlay(events: Array<OccultationEvent>, selectedI
   const polylines: Array<OccultationOverlayPolyline> = []
   const markers: Array<OccultationOverlayMarker> = []
   const terminator: Array<OccultationOverlayPolyline> = []
-  const activeLayers: Array<string> = []
-  if (visible.length > 0) activeLayers.push('bands')
-  if (flags.centerlines) activeLayers.push('centerline')
-  if (flags.bounds) activeLayers.push('bounds')
-  if (flags.uncertainty) activeLayers.push('uncertainty')
-  if (flags.dayNight) activeLayers.push('dayNight')
-  activeLayers.push('observer')
+  let hasBandGeometry = false
 
   for (let i = 0; i < visible.length; i++) {
     const event = visible[i]
     const isSelected = selectedEventId.length > 0 && event.id === selectedEventId
     const colors = occultationMapColors(event.kind)
     const band = eventBandPoints(event)
-    if (band.north.length >= 2 && band.south.length >= 2) {
-      const parts = splitOccultationRingAtDateline(ringFromBand(band.north, band.south))
+    const paired = pairBandBounds(band.north, band.south)
+    if (paired !== undefined) {
+      hasBandGeometry = true
+      const parts = splitOccultationRingAtDateline(ringFromBand(paired.north, paired.south))
       for (let pi = 0; pi < parts.length; pi++) {
         polygons.push({
           id: 'band-' + event.id + (pi > 0 ? '-' + pi.toString() : ''),
@@ -368,71 +478,53 @@ export function occultationMapOverlay(events: Array<OccultationEvent>, selectedI
           // lines along each limit that only separated at high zoom.
           strokeColor: '00000000',
           strokeWidth: 0,
-          layer: 'bands'
+          layer: 'bands',
+          // 带形填充边必须与南北界/中心线同样按测地线绘制；否则窄带（空间站凌行星、
+          // 小行星掩星）高缩放时填充弦线与测地界限明显错位。
+          geodesic: true,
+          zIndex: 4
         })
       }
     }
     if (flags.uncertainty && band.uncertainty.length >= 3) {
-      polygons.push({
-        id: 'uncertainty-' + event.id,
-        points: band.uncertainty,
-        fillColor: isSelected ? '#289B7BFF' : '#149B7BFF',
-        strokeColor: isSelected ? '#CCB58CFF' : '#66B58CFF',
-        strokeWidth: isSelected ? 1.5 : 1,
-        layer: 'uncertainty'
-      })
+      hasBandGeometry = true
+      const parts = splitOccultationRingAtDateline(band.uncertainty)
+      for (let pi = 0; pi < parts.length; pi++) {
+        if (parts[pi].length < 3) continue
+        polygons.push({
+          id: 'uncertainty-' + event.id + (pi > 0 ? '-' + pi.toString() : ''),
+          points: parts[pi],
+          fillColor: isSelected ? '#289B7BFF' : '#149B7BFF',
+          strokeColor: isSelected ? '#CCB58CFF' : '#66B58CFF',
+          strokeWidth: isSelected ? 1.5 : 1,
+          layer: 'uncertainty',
+          geodesic: true,
+          zIndex: 6
+        })
+      }
     }
     if (!isSelected) continue
+    if (!hasBandGeometry && (band.center.length >= 2 || paired !== undefined)) hasBandGeometry = true
     if (flags.centerlines && band.center.length >= 2) {
-      polylines.push({
-        id: 'center-' + event.id,
-        points: band.center,
-        color: colors.line,
-        width: 4,
-        dashed: false,
-        layer: 'centerline'
-      })
+      pushOverlayPolyline(polylines, 'center-' + event.id, band.center,
+        colors.line, 4, false, 'centerline', true, 10)
     }
     if (flags.bounds) {
       if (band.north.length >= 2) {
-        polylines.push({
-          id: 'north-' + event.id,
-          points: band.north,
-          color: colors.stroke,
-          width: 2,
-          dashed: true,
-          layer: 'bounds'
-        })
+        pushOverlayPolyline(polylines, 'north-' + event.id, band.north,
+          colors.stroke, 2, true, 'bounds', true, 8)
       }
       if (band.south.length >= 2) {
-        polylines.push({
-          id: 'south-' + event.id,
-          points: band.south,
-          color: colors.stroke,
-          width: 2,
-          dashed: true,
-          layer: 'bounds'
-        })
+        pushOverlayPolyline(polylines, 'south-' + event.id, band.south,
+          colors.stroke, 2, true, 'bounds', true, 8)
       }
       if (band.grazeNorth.length >= 2) {
-        polylines.push({
-          id: 'graze-n-' + event.id,
-          points: band.grazeNorth,
-          color: '#FFFFE082',
-          width: 2,
-          dashed: true,
-          layer: 'bounds'
-        })
+        pushOverlayPolyline(polylines, 'graze-n-' + event.id, band.grazeNorth,
+          '#FFFFE082', 2, true, 'bounds', true, 8)
       }
       if (band.grazeSouth.length >= 2) {
-        polylines.push({
-          id: 'graze-s-' + event.id,
-          points: band.grazeSouth,
-          color: '#FFFFE082',
-          width: 2,
-          dashed: true,
-          layer: 'bounds'
-        })
+        pushOverlayPolyline(polylines, 'graze-s-' + event.id, band.grazeSouth,
+          '#FFFFE082', 2, true, 'bounds', true, 8)
       }
     }
     // Satellite transit maps intentionally omit the legacy golden best-point
@@ -443,42 +535,57 @@ export function occultationMapOverlay(events: Array<OccultationEvent>, selectedI
         id: 'best-' + event.id,
         point: event.bestPoint,
         kind: 'best',
-        label: event.title
+        label: event.title,
+        layer: 'marker',
+        zIndex: 14
       })
     }
   }
 
-  if (flags.dayNight && selected !== undefined &&
-    (selected.kind === 'lunar-occultation' || selected.kind === 'lunar-planet-occultation') &&
-    selected.subLunarLatDeg !== undefined && selected.subLunarLonDeg !== undefined &&
-    Number.isFinite(selected.subLunarLatDeg) && Number.isFinite(selected.subLunarLonDeg)) {
-    const hemisphere = occultationVisibleHemisphere(selected.subLunarLatDeg, selected.subLunarLonDeg)
-    if (hemisphere.length >= 3) {
-      polygons.push({
-        id: 'visible-hemisphere-' + selected.id,
-        points: hemisphere,
-        fillColor: '#146D8CFF',
-        strokeColor: '#6689B8FF',
-        strokeWidth: 1,
-        layer: 'dayNight'
-      })
+  if (flags.dayNight && selected !== undefined) {
+    if ((selected.kind === 'lunar-occultation' || selected.kind === 'lunar-planet-occultation') &&
+      selected.subLunarLatDeg !== undefined && selected.subLunarLonDeg !== undefined) {
+      pushVisibleRegion(polygons, polylines, selected.id,
+        selected.subLunarLatDeg, selected.subLunarLonDeg,
+        '#146D8CFF', '#6689B8FF')
+    }
+    if (selected.kind === 'planet-star-occultation' &&
+      selected.subTargetLatDeg !== undefined && selected.subTargetLonDeg !== undefined) {
+      pushVisibleRegion(polygons, polylines, selected.id,
+        selected.subTargetLatDeg, selected.subTargetLonDeg,
+        '#146D8CFF', '#6689B8FF')
+    }
+    if (selected.kind === 'planetary-transit') {
+      let subSolar: OccultationGeoPoint | undefined = undefined
+      if (selected.subSolarLatDeg !== undefined && selected.subSolarLonDeg !== undefined &&
+        Number.isFinite(selected.subSolarLatDeg) && Number.isFinite(selected.subSolarLonDeg)) {
+        subSolar = { latitude: selected.subSolarLatDeg, longitude: selected.subSolarLonDeg }
+      } else {
+        subSolar = occultationSubSolarPoint(selected.jdUtc)
+      }
+      if (subSolar !== undefined) {
+        pushVisibleRegion(polygons, polylines, selected.id,
+          subSolar.latitude, subSolar.longitude,
+          '#1CFFD166', '#99FFE082')
+      }
+    }
+    if (selected.kind === 'satellite-lunar-transit' || selected.kind === 'lunar-occultation' ||
+      selected.kind === 'lunar-planet-occultation' || selected.kind === 'lunar-eclipse') {
+      const termPath = occultationDayNightTerminator(selected.jdUtc)
+      if (termPath.length >= 2) {
+        pushOverlayPolyline(terminator, 'terminator-' + selected.id, termPath,
+          '#99FFD166', 1.5, true, 'dayNight', true, 7)
+      }
     }
   }
-  if (flags.dayNight && selected !== undefined &&
-    (selected.kind === 'satellite-lunar-transit' || selected.kind === 'lunar-occultation' ||
-      selected.kind === 'lunar-planet-occultation' || selected.kind === 'lunar-eclipse')) {
-    const termPath = occultationDayNightTerminator(selected.jdUtc)
-    if (termPath.length >= 2) {
-      terminator.push({
-        id: 'terminator-' + selected.id,
-        points: termPath,
-        color: '#99FFD166',
-        width: 1.5,
-        dashed: true,
-        layer: 'dayNight'
-      })
-    }
-  }
+
+  const activeLayers: Array<string> = []
+  if (hasBandGeometry) activeLayers.push('bands')
+  if (flags.centerlines) activeLayers.push('centerline')
+  if (flags.bounds) activeLayers.push('bounds')
+  if (flags.uncertainty) activeLayers.push('uncertainty')
+  if (flags.dayNight) activeLayers.push('dayNight')
+  activeLayers.push('observer')
 
   let focus: OccultationGeoPoint | undefined = undefined
   if (selected !== undefined) {
@@ -488,6 +595,19 @@ export function occultationMapOverlay(events: Array<OccultationEvent>, selectedI
       if (band.center.length > 0) focus = band.center[Math.floor(band.center.length / 2)]
       else if (band.north.length > 0) focus = band.north[Math.floor(band.north.length / 2)]
       else if (band.uncertainty.length > 0) focus = band.uncertainty[Math.floor(band.uncertainty.length / 2)]
+      else if ((selected.kind === 'lunar-occultation' || selected.kind === 'lunar-planet-occultation') &&
+        selected.subLunarLatDeg !== undefined && selected.subLunarLonDeg !== undefined) {
+        focus = { latitude: selected.subLunarLatDeg, longitude: selected.subLunarLonDeg }
+      } else if (selected.kind === 'planet-star-occultation' &&
+        selected.subTargetLatDeg !== undefined && selected.subTargetLonDeg !== undefined) {
+        focus = { latitude: selected.subTargetLatDeg, longitude: selected.subTargetLonDeg }
+      } else if (selected.kind === 'planetary-transit') {
+        if (selected.subSolarLatDeg !== undefined && selected.subSolarLonDeg !== undefined) {
+          focus = { latitude: selected.subSolarLatDeg, longitude: selected.subSolarLonDeg }
+        } else {
+          focus = occultationSubSolarPoint(selected.jdUtc)
+        }
+      }
     }
   }
   const title = selected !== undefined
@@ -505,14 +625,16 @@ export function occultationMapOverlay(events: Array<OccultationEvent>, selectedI
     ? (zh ? ' · 品红圈=当前搜索半径' : ' · Magenta = search radius')
     : ''
   const legend = zh
-    ? '橙=太阳事件 · 蓝=月球事件 · 黄=行星事件 · 紫=小行星掩星 · 虚线=界限/不确定区 · 蓝点=观测点' + radiusLegend
-    : 'Orange = solar · Blue = lunar · Yellow = planet · Purple = asteroid · Dashed = limits/uncertainty · Blue dot = observer' + radiusLegend
-  return {
+    ? '橙=太阳事件 · 蓝=月球事件/可见区 · 黄=行星事件 · 紫=小行星掩星 · 虚线=界限/不确定区/昼夜线 · 蓝点=观测点' + radiusLegend
+    : 'Orange = solar · Blue = lunar/visible region · Yellow = planet · Purple = asteroid · Dashed = limits/uncertainty/terminator · Blue dot = observer' + radiusLegend
+  const result: OccultationMapOverlay = {
     title: title,
     subtitle: subtitle,
     selectedEventId: selectedEventId,
     selectedIndex: selectedIndex,
     selectedJd: selected !== undefined && Number.isFinite(selected.jdUtc) ? selected.jdUtc : 0,
+    selectedEventKind: selected !== undefined ? selected.kind : '',
+    selectedEventSubtype: selected !== undefined ? selected.subtype : '',
     eventCount: visible.length,
     filter: filter,
     activeLayers: activeLayers,
@@ -526,6 +648,10 @@ export function occultationMapOverlay(events: Array<OccultationEvent>, selectedI
     legend: legend,
     empty: visible.length === 0
   }
+  if (selected !== undefined && selected.contacts !== undefined && selected.contacts.length > 0) {
+    result.selectedContacts = selected.contacts.slice()
+  }
+  return result
 }
 
 export function occultationKindLabel(kind: string, language: string = 'zh'): string {
@@ -536,6 +662,7 @@ export function occultationKindLabel(kind: string, language: string = 'zh'): str
   if (kind === 'lunar-occultation') return zh ? '月掩星' : 'Lunar occultation'
   if (kind === 'lunar-planet-occultation') return zh ? '月掩行星' : 'Lunar planet occultation'
   if (kind === 'planet-satellite-occultation') return zh ? '行星掩卫星' : 'Planet-satellite occultation'
+  if (kind === 'planet-star-occultation') return zh ? '行星掩恒星' : 'Planet-star occultation'
   if (kind === 'asteroid-occultation') return zh ? '小行星掩星' : 'Asteroid occultation'
   if (kind === 'solar-eclipse') return zh ? '日食' : 'Solar eclipse'
   if (kind === 'lunar-eclipse') return zh ? '月食' : 'Lunar eclipse'

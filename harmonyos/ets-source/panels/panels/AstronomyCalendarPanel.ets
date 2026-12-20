@@ -10,6 +10,7 @@ import {
   calendarDayEvents
 } from '../../state/AstronomyCalendarEvent'
 import { calendarText, calendarMonthTitle, calendarEclipseScienceNote, calendarSolarEclipseSafetyNote } from '../../state/AstronomyCalendarText'
+import { OccultationEvent } from '../../common/derive/occultationEvents'
 import {
   CalendarConjunctionCard,
   CalendarEclipseMapCard,
@@ -77,7 +78,8 @@ export interface AstronomyCalendarPanelHost {
   reentrySimHost?: ReentrySimHost
   queryEclipseAtLocation?(kind: 'solar' | 'lunar', jd: number, lat: number, lon: number): Promise<EclipseLocalProbeResult | undefined>
   describePlace?(lat: number, lon: number): string
-  simulateEclipseAtLocation?(lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean): void
+  simulateEclipseAtLocation?(event: OccultationEvent, lat: number, lon: number, label: string, targetJd: number): void
+  openExternalMap?(name: string, latitude: number, longitude: number): void
   queryMeteorShowerForecast?(showerCode: string, peakJD: number, lat: number, lon: number, bortle: number): Promise<MeteorShowerForecastResult | undefined>
   jumpToMeteorTime?(jd: number, showerCode: string, targetName: string): void
 }
@@ -1305,7 +1307,8 @@ export struct AstronomyCalendarPanel {
                 localGlobeAllowed: this.localGlobeAllowed,
                 onQueryEclipseAtLocation: this.host.queryEclipseAtLocation,
                 onDescribePlace: this.host.describePlace,
-                onSimulateEclipseAtLocation: this.host.simulateEclipseAtLocation
+                onSimulateEclipseAtLocation: this.host.simulateEclipseAtLocation,
+                onOpenExternalMap: this.host.openExternalMap
               })
               Text(calendarEclipseScienceNote(this.language, event.kind === 'solar-eclipse' ? 'solar-eclipse' : 'lunar-eclipse', event.subtype))
                 .fontSize(this.panelFontSize - 1)

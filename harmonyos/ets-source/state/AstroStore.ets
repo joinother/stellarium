@@ -164,7 +164,8 @@ export class AstroStore {
   eclipseMapData: CalendarEclipseMapData | undefined = undefined
   eclipseMapLoading: boolean = false
   eclipseMapError: string = ''
-  eclipseDetailJd: number = 0
+  detailEventId: string = ''
+  transitMapOpen: boolean = false
   planetaryTransitData: Array<PlanetaryTransitItem> = []
   planetaryTransitYears: number = 20
   planetaryTransitLoaded: boolean = false
@@ -172,7 +173,6 @@ export class AstroStore {
   planetaryTransitProgress: number = 0
   planetaryTransitTotal: number = 0
   planetaryTransitError: string = ''
-  planetaryTransitDetailJd: number = 0
   moonPhaseData: Array<MoonPhaseItem> = []
   moonPhaseDays: number = 30
   moonPhaseLoading: boolean = false
@@ -618,14 +618,14 @@ export class AstroStore {
     this.eclipseMapData = undefined
     this.eclipseMapLoading = false
     this.eclipseMapError = ''
-    this.eclipseDetailJd = 0
+    this.detailEventId = ''
+    this.transitMapOpen = false
     this.planetaryTransitData = []
     this.planetaryTransitError = ''
     this.planetaryTransitNote = ''
     this.planetaryTransitLoaded = false
     this.planetaryTransitProgress = 0
     this.planetaryTransitTotal = 0
-    this.planetaryTransitDetailJd = 0
     this.phenomenaData = []
     this.phenomenaHint = ''
     if (this.phenomenaPrimary.toLowerCase() === nextPlanetEn.toLowerCase()) {

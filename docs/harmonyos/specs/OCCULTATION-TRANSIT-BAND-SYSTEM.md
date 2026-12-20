@@ -102,7 +102,7 @@
 | --- | --- | --- |
 | 天文计算 Hub | 3 分区、12 工具；tab 7「食凌现象」仅含日食/月食/行星凌日（+非地球三模式），tab 10 `satelliteTransits`「空间站凌掩天体」，tab 11 `occultationCalc`「掩星计算」（`astroHub.ets`、`AstroCalcHub.ets`、`AstroPanel.ets`、`AstroEclipseTransit.ets`、`AstroSatelliteTransits.ets`、`AstroOccultationCalc.ets`） | **已落地（切片 1–4）**：`setAstroTab 0..11`；`setAstroEclipseMode 3/4` 保留 CLI 兼容别名；见 §2.2/§4.1/§17 |
 | 统一事件层 | `common/derive/occultationEvents.ets`（`OccultationEventKind` 含 solar/lunar/planetary/satellite-*/lunar-occultation/asteroid-occultation）、`OccultationEventService.ets`、`occultationMap.ets`、`occultationFormat.ets`、`AstroStore`/`AstroCalcController` 混合状态 | 继续复用统一事件模型；切片 2 把卫星/掩星状态与动作拆到独立 store/controller；`AstroStore.eclipseMode` 收缩为 0/1/2 |
-| 日月食链路 | `getEclipses`（按月分片 `OhosEclipseJob` 进度/取消）、`getEclipseAtLocation`、`getSolarEclipseMap`/`getLunarEclipseMap`；`CalendarEclipseItemCard`/`CalendarEclipseMapCard`/`CalendarEclipsePetalModal`；`viewAstroEclipse` 最佳点/本地/月食规则 | 保持并作为回归基线；tab 7 只保留日/月食 + 行星凌日 |
+| 日月食链路 | `getEclipses`（按月分片 `OhosEclipseJob` 进度/取消）、`getEclipseAtLocation`、`getSolarEclipseMap`/`getLunarEclipseMap`；`CalendarEclipseItemCard`/`CalendarEclipseMapCard`/`CalendarEclipsePetalModal`；统一事件 ID 详情 `openOccultationDetail`/`closeOccultationDetail` 与跳转 `gotoOccultationEvent`（旧 `viewAstroEclipse` 等已移除） | 保持并作为回归基线；tab 7 只保留日/月食 + 行星凌日；行星凌日详情/地图已接入统一事件模型与接触条 |
 | 行星凌日 | `getPlanetaryTransits` + `AstroEclipseTransit` 列表卡；原生补充 `targetAngularDiameterArcsec/occulterAngularDiameterArcsec/skyOffsetPositionAngleDeg/skyTrackPositionAngleDeg`（`ohosPlanetaryTransitSkyDirection`） | 卡片样式与卫星/预报卡统一（沉浸式飞掠示意图）；留在 tab 7 |
 | 卫星凌掩 | `src/StelOhosOccultationEngine.cpp/.hpp`（3154 行）原生命令 `getSatelliteTransits`/`computeSatelliteTransitLocal`/`getOccultationBand`；`OccultationEventsPanel` 卫星分支（列表/详情/筛选弹窗/全屏地图/本地重算） | 切片 1 抽为 `AstroSatelliteTransits.ets` + tab 10；切片 2 核心改中性命名 `SatelliteTransitEngine`，经适配层读取 `Satellites` 插件 TLE，不再直接 include 插件内部；保留命令与 UI 契约 |
 | 掩星导入/重算 | `importOccultationData`/`getOccultationForecasts`/`computeOccultationForecastLocal`/`getOccultationDataStatus`、`ohos-occultation-forecast-v1` schema、`OccultationEventsPanel` forecast 分支 | 过渡到 `AstroOccultationCalc.ets`（tab 11）；切片 3/4 替换为主计算 UI，导入降级到筛选弹窗「外部预报（可选）」；schema 中性化并兼容旧格式 |
@@ -1117,7 +1117,7 @@ skyinstrument://occultation/reminder/<eventId>?lead=10
 
 ### 13.2 原子跳转命令
 
-**已实现（回归基线）：** `viewAstroEclipse`、`viewEclipseAtLocation` 与 `TimeTransitionController` 实现日食最佳点/本地查看、月食留当前观测点、先落到事件前一天再约 1.1 s 星轨过场到事件时刻，选中太阳/月球并设 FOV（日食 4.5°、月食 2.6°）；日/月食最佳点跳转后快捷面板地点名随动。
+**已实现（回归基线）：** `gotoOccultationEvent`（统一事件查看 `executeOccultationView`，旧 `viewAstroEclipse`/`viewEclipseAtLocation` 已移除）与 `TimeTransitionController` 实现日食最佳点/本地查看、月食留当前观测点、先落到事件前一天再约 1.1 s 星轨过场到事件时刻，选中太阳/月球并设 FOV（日食 4.5°、月食 2.6°）；日/月食最佳点跳转后快捷面板地点名随动。
 
 **`gotoOccultationEvent`（卫星/掩星/小行星，逐步统一）：**
 
@@ -1127,7 +1127,7 @@ skyinstrument://occultation/reminder/<eventId>?lead=10
 4. 计算目标（太阳/月亮/恒星/行星）站心方位/高度；目标在地平线下返回 `belowHorizon:true`，不移动视角并提示改站点/时间。
 5. `moveToAltAzi` 指向目标；设置 FOV（日/月食 1–3° 或沿用 4.5°/2.6°，卫星 1–2°，小行星/月掩 0.5–2°）；选中目标；开启跟踪；卫星凌日临时显示卫星标记。
 6. 返回 `{ok, eventId, jd, site, azimuth, altitude, fov, selected}`；UI 显示“事件预览”横幅，退出恢复原时间/地点/速率/图层（用户确认后）。
-7. 不用多个独立命令由 ArkTS 拼接（避免时间已跳/地点未跳/视角指向旧地点的中间态）；新事件复用统一 `executeOccultationView` 宿主流程（兼容旧名 `viewEclipseAtLocation`），CLI/UI 必须共享同一语义实现。
+7. 不用多个独立命令由 ArkTS 拼接（避免时间已跳/地点未跳/视角指向旧地点的中间态）；新事件复用统一 `executeOccultationView` 宿主流程（旧 `viewEclipseAtLocation` 已移除），CLI/UI 必须共享同一语义实现。
 
 ### 13.3 星图预览模式
 
@@ -1147,7 +1147,7 @@ skyinstrument://occultation/reminder/<eventId>?lead=10
 **已实现的日月食/行星凌日基线（回归保持）：**
 
 - 原生/数据：`getEclipses`、`getEclipseAtLocation`、`getSolarEclipseMap`、`getLunarEclipseMap`、`getPlanetaryTransits`。
-- UI/模式：`openUiPanel astro`、`setAstroGroup`、`setAstroTab`、`setAstroFilter`、`setAstroEclipseMode`、`setAstroEclipseMap`、`setAstroEclipseDetail`、`viewAstroEclipse`、`getAstroPanelState`。
+- UI/模式：`openUiPanel astro`、`setAstroGroup`、`setAstroTab`、`setAstroFilter`、`setAstroEclipseMode`、`openOccultationDetail`、`closeOccultationDetail`、`gotoOccultationEvent`、`getAstroPanelState`（旧 `setAstroEclipseMap`/`setAstroEclipseDetail`/`viewAstroEclipse` 已移除）。
 - 语义：日食默认最佳点、`local` 留本地、月食保持当前点、先落前一天再星轨过场；`setAstroTab 7` 进入当前 eclipse mode；`setAstroEclipseMode 0..2` 进入日食/月食/行星凌日；旧 `3/4` 当前仍切卫星/掩星模式，拆分后作为兼容别名路由到 tab 10/11。
 
 **已实现的卫星/掩星/统一事件命令：**
@@ -1165,7 +1165,7 @@ skyinstrument://occultation/reminder/<eventId>?lead=10
 | `setAstroEclipseMode 0..2` | 只进 tab 7 并切日食/月食/行星凌日；非地球三模式语义保持 |
 | `setAstroEclipseMode 3/4` | 兼容别名：3→打开 tab 10 `satelliteTransits`（触发卫星加载）；4→打开 tab 11 `occultationCalc`（过渡期触发 forecast 加载）；CLI.md 标弃用，新脚本用 `setAstroTab 10/11` 或新命令 |
 | `getAstroPanelState` | `page/tab/tool` 权威；新 page 标识；保留旧字段兼容（`eclipseMode` 对 tab7 为 0–2；新页可报告兼容值或 -1，CLI.md 写清）；`readyPages` 使用 `satelliteTransits`/`occultationCalc` |
-| 详情/地图/选项/事件命令 | 按当前工具页或事件 kind/ID 分发，必要时自动打开对应 tab；tab 7 的 `viewAstroEclipse`/`setAstroEclipseMap`/`setAstroEclipseDetail` 只作用于日/月食（及行星凌日现状）；卫星/掩星不串台 |
+| 详情/地图/选项/事件命令 | 按当前工具页或事件 kind/ID 分发，必要时自动打开对应 tab；tab 7 统一使用 `openOccultationDetail`/`closeOccultationDetail` 与 `gotoOccultationEvent`（覆盖日月食与行星凌日）；卫星/掩星复用同一事件 ID 命令、按当前工具页路由不串台 |
 | 保存/恢复旧状态 | 旧 `eclipseTransit + eclipseMode 3/4` 迁移到 `satelliteTransits`/`occultationCalc` 或回 hub |
 
 **计划中（掩星本机预报，切片 3/4）：**
@@ -1704,3 +1704,24 @@ skyinstrument://occultation/reminder/<eventId>?lead=10
 - **系统时间起点：** 新增 `currentSystemJD()`（`common/derive/astro.ets`）；`AstroCalcController` 的 RTS 日期表/星历/曲线/可观测/食相/行星凌日/天象/月相/行星距离，以及物体位置、行星实时数据、年历、今夜/WUT、日心/目录位置、天文上下文全部将 `jd` 设为设备当前系统时间，不再读取星图仿真时间 `getState`。原生 `getAlmanac/getObjectPositions/getRTS/getPlanetCalc/getTonightEvents/getWutTargets/getHeliocentricEclipticPositions/getCelestialPositions/getAstroCalcContext` 支持可选 `jd` 并在 `OhosCalculationJDScope` 内临时切换、结束恢复星图 JD 与视角；未传 `jd` 的既有调用（时间栏等）保持原语义。
 - **空间站凌掩设置持久化：** `SatelliteTransitController` 输出/恢复设置快照（`selectedSats/targets/customIds/radiusKm/days/minAltitudeDeg/localVisibleOnly`）并经 `persistSatelliteTransitSettings` hook 写入 Preferences；宿主启动异步恢复，若面板已按默认设置加载则自动重扫；筛选弹窗确认与本地可见开关均保存；修正卫星页筛选弹窗草稿读取 `satelliteStore.localVisibleOnly` 而非共享预报 store。
 - **统一入口回归：** 详情跳转（`occultationViewFromSatellite`）与地图“模拟此地观测”（`occultationViewFromMapSelection`）继续统一经宿主 `executeOccultationView` 进入静态事件时刻 + 暂停 + 卫星轨迹（`hints`、`orbitLines`）。
+
+
+## 附录 F：2026-12-19 掩星分类、行星凌日统一详情/地图、接触时刻模板与可见区修复
+
+- **掩星分类：** 顶层只保留遮掩体（月掩星/行星掩星/小行星掩星）；被掩天体类型在「筛选选项」弹窗按遮掩体动态选择（`occultation-predict-target-*`）：月=恒星/行星，行星=恒星/卫星（新增 `planet-star-occultation` 本机预报，使用 `sky-stars-v1.bin` + VSOP87，几何圆盘，支持行星/恒星名称过滤），小行星=恒星。`OccultationPredictStore` 维护 `predictOcculter/predictTargetType` 与每类上次目标类型记忆；`OccultationPredictController` 按规范 predictor kind 缓存/计算，请求体带 `occulter/targetType`；`setOccultationPredictKind` 接受 `moon|planet|asteroid` 并兼容旧四 kind，`setOccultationPredictOptions` 支持 `occulter/targetType`。`getOccultationPredictorDataStatus` 增加 `planetStars`。
+- **行星凌日统一：** `getPlanetaryTransits` 项补充 `subSolarLatDeg/subSolarLonDeg`；原生新增 `computePlanetaryTransitLocal` 与 QAbility `computeOccultationLocal kind=planetary-transit` 分支；`occultationEventFromPlanetaryTransit` 保留 C1–C4/可见性/日下点；tab 7 列表点击与统一 `openOccultationDetail(eventId)` 打开详情（题图、`OccultationContactStrip`、内嵌预览、全屏地图、查看按钮），全屏地图绘制事件时刻太阳照亮半球 + 昼夜线，点选地图计算当地接触。`gotoOccultationEvent` 覆盖行星凌日事件 ID/JD/首条。
+- **接触时刻模板：** `common/derive/occultationContacts.ets` 定义角色顺序/标签（日月食、行星凌日 C1–C4、点源 D/Max/R、有限圆盘外切、卫星凌始/凌甚/凌终）且缺数据不伪造；`OccultationContactStrip` 用于日月食地图点选卡、通用掩星/凌日地图详情与各详情页。日月食 `OccultationEvent` 保留接触时刻与 eclipse map adapter 字段。
+- **可见区修复：** 抽取 `common/derive/sphericalField.ts`（八分仪标量场提取）供 `EclipseContourBuilder.ts` 与 `occultationMap.ets` 共用；删除 `occultationVisibleHemisphere` 单一半球多边形，改由 `buildVisibleHemisphereLayer` 生成闭合填充（`geodesic:false`）与反经线切分轮廓；覆盖物新增显式 `geodesic/zIndex/layer/dashed`，渲染端移除猜测式切分并以渲染序号防止旧异步覆盖物残留；>30 事件保留选中事件；北/南界配对校验；`dayNight` 图例明确“可见区/昼夜线”。
+- **旧接口清理：** 删除 `viewAstroEclipse`/`setAstroEclipseMap`/`setAstroEclipseDetail`、`openEclipseDetail`/`closeEclipseDetail`、`openPlanetaryTransitDetail`/`closePlanetaryTransitDetail`、`viewEclipseAtLocation`、`occultationViewFromLegacyParams`、`eclipseDetailJd`/`planetaryTransitDetailJd`；地图模拟回调改为事件驱动 `simulateEclipseAtLocation(event, lat, lon, label, targetJd)`；详情状态统一 `AstroStore.detailEventId`。
+- **本机重算与不伪造：** 本机月掩星/小行星/月掩行星/行星掩恒星事件标记 `supportsLocalRecompute:true`，`computeOccultationForecastLocal` 可查最近本机结果并重算；行星掩卫星本机事件仅返回可见性 `limitedData:true`，不伪造接触。
+- **真机测试修复：** ① 行星凌日 20 年超时：移除 `computeElements()` 中重复的 `core->update(0)`/行星位置重复计算；`loadPlanetaryTransits()` 同范围重复触发直接返回、切换范围取消旧任务，传 `isCancelled` 与 1800 次轮询预算；QAbility CLI `getPlanetaryTransits` 轮询预算 1200 次。真机 20 年 UI 约 15 s、CLI 约 9.2 s 完成。② 全屏地图点选：`CalendarEclipsePetalModal` 在线花瓣地图点击先经 `inverseMapPoint + rectifyCoordinate` 反算 WGS84（本地地球跳过），打开后 500 ms 内忽略穿透首击，避免误点选或 `0,0`；`toMapCoordinate` 本地地球模式跳过 GCJ 偏移。③ 新增 `openOccultationMap`/`closeOccultationMap` 语义命令与 `getAstroPanelState` 的 `planetaryTransit*`/`occultationMapOpen` 回读（面板开关经宿主发布）；`gotoOccultationEvent` 行星凌日事件 ID 不再被 tab 11 预报分支截获。④ 中文遮掩体名本地化（金星/木星等），行星掩恒星近掠说明改为几何行星圆盘文案。
+- **验证：** ArkTS 与引擎构建通过（签名 HAP 851.7 MB）；定向 Node 回归 42/42（occultation-events 7、bands 13、astro-eclipse-map 6、local-occultation-predict 11、astro-sample-jobs 5）及 `test-ohos-astrocalc-multiworld.mjs` 通过，全量脚本 136/143（7 个既有无关失败），UI contract/命令目录/network-localization 通过；真机 `192.168.3.95:36717` 解锁验证：三类别与被掩天体类型动态筛选/记忆、行星掩恒星 7 天预报（1 事件）与本地重算、月掩星 7 天 25 事件与详情 D/Max/R 接触条、行星凌日 20 年 83/83 与统一详情 C1–C4 接触条/全屏地图 `dayNight` 可见半球/点选当地接触/统一事件跳转、在线地图 GCJ-02→WGS84 点选反算与预览轻点打开无穿透首击均通过。
+
+
+## 附录 G：2026-12-19 掩星统一接触时刻选择、空间站凌掩仅凌甚与日月食地图导航
+
+- **空间站凌掩：** 只保留凌甚接触（`occultationContactsForSatellite(maxJd, visible)`），卫星事件不再输出 `ingressJd/egressJd`，本地文字改为“本地凌甚 HH:MM:SS 最长 …”，详情/地图只显示单个凌甚时刻与本地可见状态。
+- **掩星/通用地图接触时刻：** 本地优先统一接触条（本地 probe 完成显示本地接触并标注 `· 不可见`，未完成/未选点回退事件接触），`OccultationContactStrip` 可点击选中；底部模拟按钮显示 `模拟此地<时刻> ↗` 并把所选接触 JD 通过 `onSimulateGenericAtLocation(..., targetJd)` → `occultationViewFromMapSelection(..., targetJd)` 跳转到该时刻。预报详情顶部接触条同样本地优先统一并移除重复本地条。
+- **列表布局：** `forecastListCard` 顶行移除类型徽章，优先完整显示时间，解决行星掩恒星长标题/状态徽章挤压时间的问题。
+- **日月食地图导航：** 全屏地图探针卡并排增加 `eclipse-map-external-nav`，空态卡增加 `eclipse-map-external-nav-empty`；`CalendarEclipseMapCard`、`AstroEclipseTransit`（含凌日地图）、`AstroPanel`、`AstronomyCalendarPanel` 与宿主均接通 `openLocationSharePanel()`。
+- **验证：** 定向 Node 测试 44/44（occultation-events 7、occultation-bands 14、astro-eclipse-map 7、local-occultation-predict 11、astro-sample-jobs 5）及 multiworld 通过；全量脚本 136/143（既有 7 个无关失败）；UI contract/command-catalog/i18n 通过；真机验证卫星仅凌甚、行星掩恒星列表时间完整、掩星地图统一接触条/选中时刻摘要/模拟按钮文案与跳转 JD、日月食地图导航按钮与系统地图应用选择均通过。

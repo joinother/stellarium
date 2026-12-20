@@ -1640,6 +1640,8 @@ void appendSatelliteEventsForTarget(StelCore* core, const PlanetP& earth, SatCon
 		event["title"] = satDisplay + QStringLiteral(" ") + targetDisplayName(targetKind) + QStringLiteral(" transit");
 		event["jd"] = eventJd;
 		event["maxJd"] = maxJd;
+		event["ingressJd"] = local.value("ingressJd").toDouble();
+		event["egressJd"] = local.value("egressJd").toDouble();
 		event["observerPlanet"] = QStringLiteral("Earth");
 		event["target"] = targetKind;
 		event["targetName"] = targetDisplayName(targetKind);
@@ -1807,6 +1809,9 @@ QString normalizeForecastKind(const QString& raw)
 	if (kind == QLatin1String("planet-satellite-occultation") || kind == QLatin1String("planet-satellite") ||
 		kind == QLatin1String("planet-moon") || kind == QLatin1String("planetary-satellite-occultation"))
 		return QStringLiteral("planet-satellite-occultation");
+	if (kind == QLatin1String("planet-star-occultation") || kind == QLatin1String("planet-star") ||
+		kind == QLatin1String("planet-occults-star") || kind == QLatin1String("planetary-star-occultation"))
+		return QStringLiteral("planet-star-occultation");
 	return QString();
 }
 
@@ -1878,6 +1883,16 @@ bool normalizeForecastEvent(const QJsonValue& value, int index, QJsonObject& out
 	if (!copyOptionalNumber("targetMag", "targetMag", -10.0, 30.0, reason)) return false;
 	if (!copyOptionalNumber("dropMag", "dropMag", 0.0, 30.0, reason)) return false;
 	if (!copyOptionalNumber("durationSec", "durationSec", 0.0, 86400.0, reason)) return false;
+	if (!copyOptionalNumber("ingressJd", "ingressJd", 2400000.0, 2600000.0, reason)) return false;
+	if (!copyOptionalNumber("egressJd", "egressJd", 2400000.0, 2600000.0, reason)) return false;
+	if (!copyOptionalNumber("maxJd", "maxJd", 2400000.0, 2600000.0, reason)) return false;
+	if (!copyOptionalNumber("greatestJdUTC", "greatestJdUTC", 2400000.0, 2600000.0, reason)) return false;
+	if (!copyOptionalNumber("subLunarLatDeg", "subLunarLatDeg", -90.0, 90.0, reason)) return false;
+	if (!copyOptionalNumber("subLunarLonDeg", "subLunarLonDeg", -180.0, 180.0, reason)) return false;
+	if (!copyOptionalNumber("subTargetLatDeg", "subTargetLatDeg", -90.0, 90.0, reason)) return false;
+	if (!copyOptionalNumber("subTargetLonDeg", "subTargetLonDeg", -180.0, 180.0, reason)) return false;
+	if (!copyOptionalNumber("subSolarLatDeg", "subSolarLatDeg", -90.0, 90.0, reason)) return false;
+	if (!copyOptionalNumber("subSolarLonDeg", "subSolarLonDeg", -180.0, 180.0, reason)) return false;
 	if (!copyOptionalNumber("rank", "rank", 0.0, 100.0, reason)) return false;
 	if (!copyOptionalNumber("uncertaintyKm", "uncertaintyKm", 0.0, 50000.0, reason)) return false;
 	if (!copyOptionalNumber("widthKm", "widthKm", 0.0, 50000.0, reason)) return false;
@@ -1931,7 +1946,8 @@ bool normalizeForecastEvent(const QJsonValue& value, int index, QJsonObject& out
 	if (hasBest) norm["bestPoint"] = pointObject(bestPoint);
 
 	// Optional fields kept for detail display.
-	for (const char* key : {"note", "timezone", "visibility", "rankLabel", "confidence", "source", "eventRevision"})
+	for (const char* key : {"note", "timezone", "visibility", "rankLabel", "confidence", "source", "eventRevision",
+		"targetId", "occulterId", "sourceKind"})
 	{
 		const QJsonValue v = src.value(QLatin1String(key));
 		if (v.isString() && !v.toString().trimmed().isEmpty()) norm[QLatin1String(key)] = v.toString();
@@ -1945,6 +1961,10 @@ bool normalizeForecastEvent(const QJsonValue& value, int index, QJsonObject& out
 	if (kind == QLatin1String("lunar-occultation"))
 	{
 		supports = norm.contains("targetRaDeg") && norm.contains("targetDecDeg");
+	}
+	else if (kind == QLatin1String("planet-star-occultation"))
+	{
+		supports = false;
 	}
 	else
 	{
@@ -2391,6 +2411,325 @@ QJsonObject computeAsteroidForecastLocal(StelCore* core, const PlanetP& earth, c
 	result["targetAltitudeDeg"] = starAlt;
 	result["sunAltitudeDeg"] = sunAlt;
 	result["dropMag"] = jsonNumber(event, "dropMag", 0.0);
+	return result;
+}
+
+QString planetKeyFromEvent(const QJsonObject& event, const QString& field)
+{
+	QString id = event.value(field).toString().trimmed().toLower();
+	if (id.startsWith(QLatin1String("planet:"))) id = id.mid(7).trimmed();
+	if (id.isEmpty() && field == QLatin1String("occulterId"))
+		id = event.value("occulter").toString().trimmed().toLower();
+	if (id.isEmpty() && field == QLatin1String("targetId"))
+		id = event.value("target").toString().trimmed().toLower();
+	return id;
+}
+
+// Moon occults a planet: topocentric lunar + planetary ephemerides, external
+// tangency contacts (geometric disks).
+QJsonObject computeLunarPlanetForecastLocal(StelCore* core, const PlanetP& earth, const PlanetP& sun,
+	const QJsonObject& event, const Site& site)
+{
+	QJsonObject result;
+	result["ok"] = false;
+	result["eventId"] = event.value("id").toString();
+	result["eventKind"] = event.value("kind").toString();
+	result["supportsLocalRecompute"] = true;
+	const double seedJd = event.value("jd").toDouble(0.0);
+	const QString planetKey = planetKeyFromEvent(event, "targetId");
+	if (!std::isfinite(seedJd) || seedJd < 2000000.0 || planetKey.isEmpty())
+	{
+		result["error"] = QStringLiteral("lunar-planet event lacks ephemeris keys");
+		return result;
+	}
+	TargetEphemeris moonEphem = buildTargetEphemeris(core, earth, QStringLiteral("moon"),
+		seedJd - 0.32, seedJd + 0.32, 120.0);
+	TargetEphemeris planetEphem = buildTargetEphemeris(core, earth, planetKey,
+		seedJd - 0.32, seedJd + 0.32, 120.0);
+	if (!moonEphem.valid || !planetEphem.valid)
+	{
+		result["error"] = QStringLiteral("lunar-planet ephemeris unavailable");
+		return result;
+	}
+	auto topoAt = [&](const TargetEphemeris& ephem, double jd) -> Vec3d {
+		return ephem.at(jd) - observerGeocentricKm(site, jd);
+	};
+	auto sepAt = [&](double jd) -> double {
+		return angleBetween(topoAt(moonEphem, jd), topoAt(planetEphem, jd));
+	};
+	auto radiusAt = [&](double jd) -> double {
+		const Vec3d moonTopo = topoAt(moonEphem, jd);
+		const Vec3d planetTopo = topoAt(planetEphem, jd);
+		const double moonDist = moonTopo.norm();
+		const double planetDist = planetTopo.norm();
+		if (moonDist <= 1.0 || planetDist <= 1.0) return 0.0;
+		return std::asin(clampDouble(moonEphem.radiusKm / moonDist, -1.0, 1.0)) +
+			std::asin(clampDouble(planetEphem.radiusKm / planetDist, -1.0, 1.0));
+	};
+	const double halfWindowDays = 0.25;
+	const double coarseStep = 30.0 / SECONDS_PER_DAY;
+	double bestSep = 1e18;
+	int bestIndex = 0;
+	QVector<double> seps;
+	QVector<double> jds;
+	const int count = static_cast<int>(std::llround(halfWindowDays * 2.0 / coarseStep)) + 1;
+	for (int i = 0; i < count; ++i)
+	{
+		const double t = seedJd - halfWindowDays + coarseStep * i;
+		const double sep = sepAt(t);
+		jds.append(t);
+		seps.append(sep);
+		if (sep < bestSep) { bestSep = sep; bestIndex = i; }
+	}
+	double lo = jds.value(std::max(0, bestIndex - 1), seedJd - coarseStep);
+	double hi = jds.value(std::min(count - 1, bestIndex + 1), seedJd + coarseStep);
+	const double invPhi = 0.6180339887498949;
+	double c = hi - (hi - lo) * invPhi;
+	double d = lo + (hi - lo) * invPhi;
+	double fc = sepAt(c);
+	double fd = sepAt(d);
+	for (int it = 0; it < 26; ++it)
+	{
+		if (fc < fd) { hi = d; d = c; fd = fc; c = hi - (hi - lo) * invPhi; fc = sepAt(c); }
+		else { lo = c; c = d; fc = fd; d = lo + (hi - lo) * invPhi; fd = sepAt(d); }
+	}
+	const double tMin = 0.5 * (lo + hi);
+	const double minSep = sepAt(tMin);
+	const double sumRadius = radiusAt(tMin);
+	const bool occurs = minSep <= sumRadius;
+	double ingressJd = 0.0;
+	double egressJd = 0.0;
+	if (occurs)
+	{
+		auto rootContact = [&](double direction) -> double {
+			double inside = tMin;
+			double outside = tMin;
+			for (int i = 1; i <= 400; ++i)
+			{
+				outside = tMin + direction * i * 5.0 / SECONDS_PER_DAY;
+				if (sepAt(outside) > radiusAt(outside)) break;
+				inside = outside;
+			}
+			if (outside == inside) outside = tMin + direction * 2000.0 / SECONDS_PER_DAY;
+			for (int it = 0; it < 20; ++it)
+			{
+				const double mid = 0.5 * (inside + outside);
+				if (sepAt(mid) <= radiusAt(mid)) inside = mid;
+				else outside = mid;
+			}
+			return 0.5 * (inside + outside);
+		};
+		ingressJd = rootContact(-1.0);
+		egressJd = rootContact(1.0);
+	}
+	Vec3d up, east, north;
+	siteBasis(site, tMin, up, east, north);
+	const Vec3d obs = observerGeocentricKm(site, tMin);
+	const Vec3d moonTopo = topoAt(moonEphem, tMin);
+	const Vec3d planetTopo = topoAt(planetEphem, tMin);
+	const Vec3d sunGeo = bodyGeocentricKm(core, earth, sun, tMin);
+	const double targetAlt = directionAltRad(planetTopo, up) * RAD2DEG;
+	const double moonAlt = directionAltRad(moonTopo, up) * RAD2DEG;
+	const double sunAlt = directionAltRad(sunGeo - obs, up) * RAD2DEG;
+	const double elong = angleBetween(moonTopo, sunGeo - obs);
+	const double moonRadiusDeg = std::asin(clampDouble(moonEphem.radiusKm / moonTopo.norm(), -1.0, 1.0)) * RAD2DEG;
+	const bool aboveHorizon = targetAlt > 0.0;
+	result["ok"] = true;
+	result["limitedData"] = false;
+	result["localRecompute"] = true;
+	result["geometricTransit"] = occurs;
+	result["aboveHorizon"] = aboveHorizon;
+	result["localVisible"] = occurs && aboveHorizon;
+	result["maxJd"] = tMin;
+	result["ingressJd"] = occurs ? ingressJd : 0.0;
+	result["egressJd"] = occurs ? egressJd : 0.0;
+	result["durationSec"] = occurs ? std::max(0.0, (egressJd - ingressJd) * SECONDS_PER_DAY) : 0.0;
+	result["separationDeg"] = minSep * RAD2DEG;
+	result["occulterAngularRadiusDeg"] = moonRadiusDeg;
+	result["moonAngularRadiusDeg"] = moonRadiusDeg;
+	result["targetAltitudeDeg"] = targetAlt;
+	result["moonAltitudeDeg"] = moonAlt;
+	result["sunAltitudeDeg"] = sunAlt;
+	result["moonIllumination"] = 0.5 * (1.0 - std::cos(elong));
+	result["moonElongationDeg"] = elong * RAD2DEG;
+	result["forecastDurationSec"] = jsonNumber(event, "durationSec", 0.0);
+	result["forecastDropMag"] = jsonNumber(event, "dropMag", 0.0);
+	result["rank"] = jsonNumber(event, "rank", -1.0);
+	return result;
+}
+
+// Planet occults a star: VSOP87 planet ephemeris + apparent stellar direction
+// (stored J2000 RA/Dec), geometric planet disk.
+QJsonObject computePlanetStarForecastLocal(StelCore* core, const PlanetP& earth, const PlanetP& sun,
+	const QJsonObject& event, const Site& site)
+{
+	QJsonObject result;
+	result["ok"] = false;
+	result["eventId"] = event.value("id").toString();
+	result["eventKind"] = event.value("kind").toString();
+	result["supportsLocalRecompute"] = true;
+	const double seedJd = event.value("jd").toDouble(0.0);
+	const QString planetKey = planetKeyFromEvent(event, "occulterId");
+	const double raJ2000 = jsonNumber(event, "targetRaJ2000Deg");
+	const double decJ2000 = jsonNumber(event, "targetDecJ2000Deg");
+	if (!std::isfinite(seedJd) || seedJd < 2000000.0 || planetKey.isEmpty() ||
+		!std::isfinite(raJ2000) || !std::isfinite(decJ2000))
+	{
+		result["error"] = QStringLiteral("planet-star event lacks star/planet coordinates");
+		return result;
+	}
+	TargetEphemeris planetEphem = buildTargetEphemeris(core, earth, planetKey,
+		seedJd - 0.32, seedJd + 0.32, 120.0);
+	if (!planetEphem.valid)
+	{
+		result["error"] = QStringLiteral("planet ephemeris unavailable");
+		return result;
+	}
+	auto topoAt = [&](double jd) -> Vec3d {
+		return planetEphem.at(jd) - observerGeocentricKm(site, jd);
+	};
+	auto starDirAt = [&](double jd) -> Vec3d {
+		const double jde = jd + core->computeDeltaT(jd) / SECONDS_PER_DAY;
+		return starDateDirectionRaDec(raJ2000, decJ2000, jde, aberrationForEarth(earth, jde));
+	};
+	auto sepAt = [&](double jd) -> double {
+		return angleBetween(starDirAt(jd), topoAt(jd));
+	};
+	auto radiusAt = [&](double jd) -> double {
+		const Vec3d planetTopo = topoAt(jd);
+		const double planetDist = planetTopo.norm();
+		if (planetDist <= 1.0) return 0.0;
+		return std::asin(clampDouble(planetEphem.radiusKm / planetDist, -1.0, 1.0));
+	};
+	const double halfWindowDays = 0.25;
+	const double coarseStep = 30.0 / SECONDS_PER_DAY;
+	double bestSep = 1e18;
+	int bestIndex = 0;
+	QVector<double> seps;
+	QVector<double> jds;
+	const int count = static_cast<int>(std::llround(halfWindowDays * 2.0 / coarseStep)) + 1;
+	for (int i = 0; i < count; ++i)
+	{
+		const double t = seedJd - halfWindowDays + coarseStep * i;
+		const double sep = sepAt(t);
+		jds.append(t);
+		seps.append(sep);
+		if (sep < bestSep) { bestSep = sep; bestIndex = i; }
+	}
+	double lo = jds.value(std::max(0, bestIndex - 1), seedJd - coarseStep);
+	double hi = jds.value(std::min(count - 1, bestIndex + 1), seedJd + coarseStep);
+	const double invPhi = 0.6180339887498949;
+	double c = hi - (hi - lo) * invPhi;
+	double d = lo + (hi - lo) * invPhi;
+	double fc = sepAt(c);
+	double fd = sepAt(d);
+	for (int it = 0; it < 26; ++it)
+	{
+		if (fc < fd) { hi = d; d = c; fd = fc; c = hi - (hi - lo) * invPhi; fc = sepAt(c); }
+		else { lo = c; c = d; fc = fd; d = lo + (hi - lo) * invPhi; fd = sepAt(d); }
+	}
+	const double tMin = 0.5 * (lo + hi);
+	const double minSep = sepAt(tMin);
+	const double planetRadius = radiusAt(tMin);
+	const bool occurs = minSep <= planetRadius;
+	double ingressJd = 0.0;
+	double egressJd = 0.0;
+	if (occurs)
+	{
+		auto rootContact = [&](double direction) -> double {
+			double inside = tMin;
+			double outside = tMin;
+			for (int i = 1; i <= 400; ++i)
+			{
+				outside = tMin + direction * i * 5.0 / SECONDS_PER_DAY;
+				if (sepAt(outside) > radiusAt(outside)) break;
+				inside = outside;
+			}
+			if (outside == inside) outside = tMin + direction * 2000.0 / SECONDS_PER_DAY;
+			for (int it = 0; it < 20; ++it)
+			{
+				const double mid = 0.5 * (inside + outside);
+				if (sepAt(mid) <= radiusAt(mid)) inside = mid;
+				else outside = mid;
+			}
+			return 0.5 * (inside + outside);
+		};
+		ingressJd = rootContact(-1.0);
+		egressJd = rootContact(1.0);
+	}
+	Vec3d up, east, north;
+	siteBasis(site, tMin, up, east, north);
+	const Vec3d obs = observerGeocentricKm(site, tMin);
+	const Vec3d sunGeo = bodyGeocentricKm(core, earth, sun, tMin);
+	const Vec3d starDir = starDirAt(tMin);
+	const Vec3d planetTopo = topoAt(tMin);
+	const double starAlt = directionAltRad(starDir, up) * RAD2DEG;
+	const double planetAlt = directionAltRad(planetTopo, up) * RAD2DEG;
+	const double sunAlt = directionAltRad(sunGeo - obs, up) * RAD2DEG;
+	const bool aboveHorizon = starAlt > 0.0;
+	result["ok"] = true;
+	result["limitedData"] = false;
+	result["localRecompute"] = true;
+	result["geometricTransit"] = occurs;
+	result["aboveHorizon"] = aboveHorizon;
+	result["localVisible"] = occurs && aboveHorizon;
+	result["maxJd"] = tMin;
+	result["ingressJd"] = occurs ? ingressJd : 0.0;
+	result["egressJd"] = occurs ? egressJd : 0.0;
+	result["durationSec"] = occurs ? std::max(0.0, (egressJd - ingressJd) * SECONDS_PER_DAY) : 0.0;
+	result["separationDeg"] = minSep * RAD2DEG;
+	result["occulterAngularRadiusDeg"] = planetRadius * RAD2DEG;
+	result["targetAltitudeDeg"] = starAlt;
+	result["occulterAltitudeDeg"] = planetAlt;
+	result["sunAltitudeDeg"] = sunAlt;
+	result["moonAltitudeDeg"] = jsonNumber(event, "moonAltitudeDeg", 0.0);
+	result["moonIllumination"] = jsonNumber(event, "moonIllumination", 0.0);
+	result["forecastDurationSec"] = jsonNumber(event, "durationSec", 0.0);
+	result["forecastDropMag"] = jsonNumber(event, "dropMag", 0.0);
+	result["rank"] = jsonNumber(event, "rank", -1.0);
+	return result;
+}
+
+// Honest fallback for local events whose ephemeris model is not re-instantiated
+// here (planet-satellite): visibility only, no invented contacts.
+QJsonObject computeVisibilityOnlyLocal(StelCore* core, const PlanetP& earth, const PlanetP& sun,
+	const QJsonObject& event, const Site& site)
+{
+	QJsonObject result;
+	result["ok"] = false;
+	result["eventId"] = event.value("id").toString();
+	result["eventKind"] = event.value("kind").toString();
+	const double seedJd = event.value("jd").toDouble(0.0);
+	const double ra = jsonNumber(event, "targetRaDeg");
+	const double dec = jsonNumber(event, "targetDecDeg");
+	if (!std::isfinite(seedJd) || seedJd < 2000000.0 || !std::isfinite(ra) || !std::isfinite(dec))
+	{
+		result["error"] = QStringLiteral("event lacks target coordinates for local recomputation");
+		return result;
+	}
+	Vec3d up, east, north;
+	siteBasis(site, seedJd, up, east, north);
+	const Vec3d obs = observerGeocentricKm(site, seedJd);
+	const Vec3d targetDir = raDecUnit(ra, dec);
+	const double targetAlt = directionAltRad(targetDir, up) * RAD2DEG;
+	const Vec3d sunGeo = bodyGeocentricKm(core, earth, sun, seedJd);
+	const double sunAlt = directionAltRad(sunGeo - obs, up) * RAD2DEG;
+	const bool aboveHorizon = targetAlt > 0.0;
+	result["ok"] = true;
+	result["limitedData"] = true;
+	result["localRecompute"] = true;
+	result["eventId"] = event.value("id").toString();
+	result["eventKind"] = event.value("kind").toString();
+	result["geometricTransit"] = false;
+	result["aboveHorizon"] = aboveHorizon;
+	result["localVisible"] = aboveHorizon;
+	result["targetAltitudeDeg"] = targetAlt;
+	result["sunAltitudeDeg"] = sunAlt;
+	result["maxJd"] = seedJd;
+	result["forecastDurationSec"] = jsonNumber(event, "durationSec", 0.0);
+	result["forecastDropMag"] = jsonNumber(event, "dropMag", 0.0);
+	result["rank"] = jsonNumber(event, "rank", -1.0);
+	result["note"] = QStringLiteral("local contacts are not recomputed for this event type; showing visibility only");
 	return result;
 }
 
@@ -3069,6 +3408,8 @@ QJsonObject getForecastDataStatus()
 	return result;
 }
 
+QHash<QString, QJsonObject> g_lastLocalPredictions;
+
 QJsonObject computeForecastLocal(StelCore* core, const QString& arg)
 {
 	QJsonObject result;
@@ -3096,20 +3437,39 @@ QJsonObject computeForecastLocal(StelCore* core, const QString& arg)
 		return result;
 	}
 	QString error;
-	const QJsonObject store = readForecastStore(&error);
-	if (!error.isEmpty())
-	{
-		result["error"] = error;
-		return result;
-	}
+	QJsonObject store;
+	bool haveStore = false;
+	bool fromLocalPredictions = false;
 	QJsonObject event;
-	for (const QJsonValue& v : store.value("events").toArray())
+	store = readForecastStore(&error);
+	if (!error.isEmpty()) store = QJsonObject();
+	else haveStore = true;
+	if (haveStore)
 	{
-		const QJsonObject candidate = v.toObject();
-		if (candidate.value("id").toString() == eventId)
+		for (const QJsonValue& v : store.value("events").toArray())
 		{
-			event = candidate;
-			break;
+			const QJsonObject candidate = v.toObject();
+			if (candidate.value("id").toString() == eventId)
+			{
+				event = candidate;
+				break;
+			}
+		}
+	}
+	if (event.isEmpty())
+	{
+		for (auto it = g_lastLocalPredictions.constBegin(); it != g_lastLocalPredictions.constEnd() && event.isEmpty(); ++it)
+		{
+			for (const QJsonValue& v : it.value().value("events").toArray())
+			{
+				const QJsonObject candidate = v.toObject();
+				if (candidate.value("id").toString() == eventId)
+				{
+					event = candidate;
+					fromLocalPredictions = true;
+					break;
+				}
+			}
 		}
 	}
 	if (event.isEmpty())
@@ -3134,6 +3494,12 @@ QJsonObject computeForecastLocal(StelCore* core, const QString& arg)
 		result = computeLunarForecastLocal(core, earth, sun, moon, event, site);
 	else if (kind == QLatin1String("asteroid-occultation"))
 		result = computeAsteroidForecastLocal(core, earth, sun, event, site);
+	else if (kind == QLatin1String("lunar-planet-occultation"))
+		result = computeLunarPlanetForecastLocal(core, earth, sun, event, site);
+	else if (kind == QLatin1String("planet-star-occultation"))
+		result = computePlanetStarForecastLocal(core, earth, sun, event, site);
+	else if (kind == QLatin1String("planet-satellite-occultation"))
+		result = computeVisibilityOnlyLocal(core, earth, sun, event, site);
 	else
 	{
 		result["ok"] = false;
@@ -3141,7 +3507,8 @@ QJsonObject computeForecastLocal(StelCore* core, const QString& arg)
 		return result;
 	}
 	result["elapsedMs"] = timer.elapsed();
-	result["revision"] = store.value("revision").toString();
+	result["revision"] = fromLocalPredictions ? event.value("revision").toString()
+		: (haveStore ? store.value("revision").toString() : event.value("revision").toString());
 	return result;
 }
 
@@ -3291,7 +3658,6 @@ struct StarIndexData
 
 StarIndexData g_lunarStarIndex;
 StarIndexData g_skyStarIndex;
-QHash<QString, QJsonObject> g_lastLocalPredictions;
 
 QString findOccultationDataFile(const QString& fileName)
 {
@@ -3730,7 +4096,7 @@ QJsonObject buildLunarPredictionEvent(const StarIndexData& index, int starIndex,
 	event["note"] = nearGraze
 		? QStringLiteral("mean-limb; near-graze candidate (limb terrain needed to confirm)")
 		: QStringLiteral("mean-limb; total occultation");
-	event["supportsLocalRecompute"] = false;
+	event["supportsLocalRecompute"] = true;
 	event["geometryAvailable"] = false;
 	QJsonObject targetObj;
 	targetObj["id"] = event.value("targetId");
@@ -3897,15 +4263,33 @@ QJsonObject parsePredictionRequest(const QJsonObject& req, bool& ok, QString& er
 {
 	QJsonObject parsed;
 	ok = false;
-	const QString kindRaw = req.value("kind").toString(QStringLiteral("lunar-occultation")).trimmed().toLower();
+	QString kindRaw = req.value("kind").toString().trimmed().toLower();
+	const QString occulterRaw = req.value("occulter").toString().trimmed().toLower();
+	const QString targetRaw = req.value("targetType").toString().trimmed().toLower();
+	if (kindRaw.isEmpty() && !occulterRaw.isEmpty())
+	{
+		if (occulterRaw == QLatin1String("moon") || occulterRaw == QLatin1String("lunar"))
+			kindRaw = (targetRaw == QLatin1String("planet") || targetRaw == QLatin1String("planets"))
+				? QStringLiteral("lunar-planet-occultation") : QStringLiteral("lunar-occultation");
+		else if (occulterRaw == QLatin1String("planet") || occulterRaw == QLatin1String("planetary"))
+			kindRaw = (targetRaw == QLatin1String("satellite") || targetRaw == QLatin1String("satellites"))
+				? QStringLiteral("planet-satellite-occultation") : QStringLiteral("planet-star-occultation");
+		else if (occulterRaw == QLatin1String("asteroid")) kindRaw = QStringLiteral("asteroid-occultation");
+	}
+	if (kindRaw.isEmpty()) kindRaw = QStringLiteral("lunar-occultation");
 	QString kind = QStringLiteral("lunar-occultation");
-	if (kindRaw == QLatin1String("lunar") || kindRaw == QLatin1String("lunar-occultation")) kind = QStringLiteral("lunar-occultation");
+	if (kindRaw == QLatin1String("lunar") || kindRaw == QLatin1String("lunar-occultation") ||
+		kindRaw == QLatin1String("moon")) kind = QStringLiteral("lunar-occultation");
 	else if (kindRaw == QLatin1String("lunar-planet") || kindRaw == QLatin1String("lunar-planet-occultation") ||
 		kindRaw == QLatin1String("moon-planet")) kind = QStringLiteral("lunar-planet-occultation");
-	else if (kindRaw == QLatin1String("asteroid") || kindRaw == QLatin1String("asteroid-occultation")) kind = QStringLiteral("asteroid-occultation");
+	else if (kindRaw == QLatin1String("asteroid") || kindRaw == QLatin1String("asteroid-occultation"))
+		kind = QStringLiteral("asteroid-occultation");
 	else if (kindRaw == QLatin1String("planet-satellite") || kindRaw == QLatin1String("planet-satellite-occultation") ||
 		kindRaw == QLatin1String("planet-moon") || kindRaw == QLatin1String("planetary-satellite-occultation"))
 		kind = QStringLiteral("planet-satellite-occultation");
+	else if (kindRaw == QLatin1String("planet-star") || kindRaw == QLatin1String("planet-star-occultation") ||
+		kindRaw == QLatin1String("planet-occults-star") || kindRaw == QLatin1String("planetary-star-occultation"))
+		kind = QStringLiteral("planet-star-occultation");
 	else { error = QStringLiteral("unsupported prediction kind"); return parsed; }
 	const double lat = req.contains("latitude") ? req.value("latitude").toDouble() : jsonNumber(req, "lat");
 	const double lon = req.contains("longitude") ? req.value("longitude").toDouble() : jsonNumber(req, "lon");
@@ -4892,7 +5276,7 @@ QJsonObject buildAsteroidEventJson(const AsteroidPackEntry& entry, const Asteroi
 	event["note"] = QStringLiteral("equivalent circular shape; %1; %2; no sigma/Rank")
 		.arg(entry.diameterKnown ? QStringLiteral("diameter from bundled source") : QStringLiteral("diameter estimated from H/albedo"))
 		.arg(nbody ? QStringLiteral("Sun+planet N-body") : QStringLiteral("Kepler fallback (epoch too old)"));
-	event["supportsLocalRecompute"] = false;
+	event["supportsLocalRecompute"] = true;
 	QJsonObject targetObj;
 	targetObj["id"] = event.value("targetId");
 	targetObj["name"] = starName;
@@ -5667,7 +6051,7 @@ QJsonObject buildLunarPlanetPredictionEvent(const LunarPlanetPredictJob& job, in
 	event["note"] = nearGraze
 		? QStringLiteral("lunar mean limb; planet near-graze candidate")
 		: QStringLiteral("lunar mean limb; planet occultation (external contacts)");
-	event["supportsLocalRecompute"] = false;
+	event["supportsLocalRecompute"] = true;
 	event["geometryAvailable"] = false;
 	QJsonObject targetObj;
 	targetObj["id"] = event.value("targetId");
@@ -6424,6 +6808,547 @@ QJsonObject predictLocalPlanetSatellites(StelCore* core, const QJsonObject& pars
 	return buildPlanetSatResult(job, true);
 }
 
+// -------------------- Planet-star occultation prediction --------------------
+struct PlanetStarBody
+{
+	QString key;
+	QString name;
+	TargetEphemeris ephem;
+	double radiusKm = 0.0;
+};
+
+struct PlanetStarState
+{
+	double prevJd = 0.0;
+	double prevF = 0.0;
+	bool havePrev = false;
+	bool inside = false;
+	double ingressJd = 0.0;
+	double minF = std::numeric_limits<double>::infinity();
+	double minJd = 0.0;
+	double minSep = 0.0;
+	bool grazeReported = false;
+};
+
+struct PlanetStarPredictJob
+{
+	QString key;
+	QString kind = QStringLiteral("planet-star-occultation");
+	double fromJd = 0.0;
+	double toJd = 0.0;
+	double latitude = 0.0;
+	double longitude = 0.0;
+	double altKm = 0.0;
+	double magLimit = 11.0;
+	double minAltitudeDeg = 10.0;
+	double maxSunAltitudeDeg = -6.0;
+	QString objectQuery;
+	bool queryMatchesPlanet = false;
+	Site site;
+	double stepDays = PREDICT_STEP_SECONDS / SECONDS_PER_DAY;
+	int totalSteps = 1;
+	int nextStep = 0;
+	int progressDays = 0;
+	int totalDays = 1;
+	StarIndexData* index = nullptr;
+	QVector<PlanetStarBody> planets;
+	QVector<Vec3d> approxDateUnits;
+	QHash<quint64, PlanetStarState> states;
+	QJsonArray events;
+	QElapsedTimer timer;
+};
+
+static PlanetStarPredictJob* g_planetStarPredictJob = nullptr;
+
+struct PlanetStarEval
+{
+	bool valid = false;
+	double sepRad = 0.0;
+	double radiusRad = 0.0;
+	Vec3d starDir;
+	Vec3d planetGeo;
+	Vec3d planetTopo;
+	Vec3d planetDir;
+};
+
+PlanetStarEval evaluatePlanetStar(const StarIndexData& index, int starIndex, double jd, double jde,
+	const PlanetStarBody& body, const Site& site, const Vec3d& aberration, const Mat4d& toEq)
+{
+	PlanetStarEval out;
+	if (starIndex < 0 || starIndex >= index.records.size() || !body.ephem.valid) return out;
+	const StarRecord& rec = index.records.at(starIndex);
+	out.starDir = starDateDirectionFast(rec, jde, aberration, toEq);
+	out.planetGeo = body.ephem.at(jd);
+	const Vec3d obs = observerGeocentricKm(site, jd);
+	out.planetTopo = out.planetGeo - obs;
+	const double dist = out.planetTopo.norm();
+	if (!std::isfinite(dist) || dist <= 1.0) return out;
+	out.planetDir = normalized(out.planetTopo);
+	out.radiusRad = std::asin(clampDouble(body.radiusKm / dist, -1.0, 1.0));
+	out.sepRad = angleBetween(out.starDir, out.planetDir);
+	if (!std::isfinite(out.sepRad)) return out;
+	out.valid = true;
+	return out;
+}
+
+QJsonObject buildPlanetStarPredictionEvent(const PlanetStarPredictJob& job, int planetIndex, int starIndex,
+	double ingressJd, double egressJd, double greatestJd, double minSepRad, bool nearGraze,
+	StelCore* core, const PlanetP& earth, const PlanetP& sun, const PlanetP& earthMoon)
+{
+	QJsonObject event;
+	if (!job.index || planetIndex < 0 || planetIndex >= job.planets.size() ||
+		starIndex < 0 || starIndex >= job.index->records.size()) return event;
+	const PlanetStarBody& body = job.planets.at(planetIndex);
+	const StarRecord& rec = job.index->records.at(starIndex);
+	const double mag = starMag(rec);
+	if (mag > job.magLimit + 1e-6) return event;
+	const double jd = greatestJd;
+	const double jde = jd + core->computeDeltaT(jd) / SECONDS_PER_DAY;
+	const Vec3d aberration = aberrationForEarth(earth, jde);
+	const Vec3d starDir = starDateDirection(rec, jde, aberration);
+	const Vec3d planetGeo = body.ephem.at(jd);
+	const Vec3d obs = observerGeocentricKm(job.site, jd);
+	const Vec3d planetTopo = planetGeo - obs;
+	const double planetDist = planetTopo.norm();
+	if (!std::isfinite(planetDist) || planetDist <= 1.0) return event;
+	const Vec3d planetDir = normalized(planetTopo);
+	const Vec3d sunGeo = sun ? bodyGeocentricKm(core, earth, sun, jd) : Vec3d(0.0, 0.0, 0.0);
+	Vec3d up(0.0, 0.0, 1.0), east(0.0, 1.0, 0.0), north(1.0, 0.0, 0.0);
+	siteBasis(job.site, jd, up, east, north);
+	const double targetAltDeg = directionAltRad(starDir, up) * RAD2DEG;
+	const double targetAzDeg = directionAzRad(starDir, east, north) * RAD2DEG;
+	const double sunAltDeg = sun ? horizontalAltRad(sunGeo, obs, up) * RAD2DEG : 0.0;
+	if (targetAltDeg < job.minAltitudeDeg - 1e-6) return event;
+	if (job.maxSunAltitudeDeg < 89.0 && sunAltDeg > job.maxSunAltitudeDeg + 1e-6) return event;
+	const double planetRadiusRad = std::asin(clampDouble(body.radiusKm / planetDist, -1.0, 1.0));
+	const double planetAngDiameterArcsec = 2.0 * planetRadiusRad * RAD2DEG * 3600.0;
+	double moonIllumination = 0.0;
+	double moonAltDeg = 0.0;
+	if (sun && earthMoon)
+	{
+		const Vec3d moonGeo = bodyGeocentricKm(core, earth, earthMoon, jd);
+		const Vec3d sunFromMoon = normalized(sunGeo - moonGeo);
+		const Vec3d earthFromMoon = normalized(obs - moonGeo);
+		moonIllumination = (1.0 + clampDouble(sunFromMoon.dot(earthFromMoon), -1.0, 1.0)) * 0.5;
+		moonAltDeg = horizontalAltRad(moonGeo, obs, up) * RAD2DEG;
+	}
+	const double sepRad = std::max(0.0, minSepRad);
+	const double contactPa = positionAngleDeg(planetDir, starDir);
+	const double skyDtDays = 60.0 / SECONDS_PER_DAY;
+	const Vec3d planetBefore = normalized(body.ephem.at(jd - skyDtDays) - observerGeocentricKm(job.site, jd - skyDtDays));
+	const Vec3d planetAfter = normalized(body.ephem.at(jd + skyDtDays) - observerGeocentricKm(job.site, jd + skyDtDays));
+	const Vec3d skyMotion = planetAfter - planetBefore;
+	double skyTrackPaDeg = equatorialPositionAngle(starDir, starDir + skyMotion);
+	double skyOffsetPaDeg = equatorialPositionAngle(starDir, planetDir);
+	if (skyMotion.norm() <= 1e-12) skyTrackPaDeg = skyOffsetPaDeg + 90.0;
+	while (skyTrackPaDeg >= 360.0) skyTrackPaDeg -= 360.0;
+	while (skyTrackPaDeg < 0.0) skyTrackPaDeg += 360.0;
+	while (skyOffsetPaDeg >= 360.0) skyOffsetPaDeg -= 360.0;
+	while (skyOffsetPaDeg < 0.0) skyOffsetPaDeg += 360.0;
+	const double durationSec = std::max(0.0, (egressJd - ingressJd) * SECONDS_PER_DAY);
+	const QString name = starDisplayName(rec);
+	const double jdRounded = roundJdToSecond(jd);
+	const QString id = QStringLiteral("occl:planet-star-occultation:") + slugKey(name) + QStringLiteral(":") +
+		slugKey(body.name) + QStringLiteral(":") + utcToken(jdRounded);
+	const double starRaDeg = std::atan2(starDir[1], starDir[0]) * RAD2DEG;
+	const double starDecDeg = std::asin(clampDouble(starDir[2], -1.0, 1.0)) * RAD2DEG;
+	const double starRa = std::atan2(starDir[1], starDir[0]);
+	const double starDec = std::asin(clampDouble(starDir[2], -1.0, 1.0));
+	double subTargetLonDeg = (starRa - gmstAngle(jd)) * RAD2DEG;
+	while (subTargetLonDeg > 180.0) subTargetLonDeg -= 360.0;
+	while (subTargetLonDeg < -180.0) subTargetLonDeg += 360.0;
+	const QString confidence = nearGraze ? QStringLiteral("low")
+		: (targetAltDeg < 15.0 ? QStringLiteral("medium") : QStringLiteral("high"));
+
+	event["id"] = id;
+	event["kind"] = QStringLiteral("planet-star-occultation");
+	event["source"] = QStringLiteral("local");
+	event["subtype"] = QStringLiteral("planet-star");
+	event["jd"] = jdRounded;
+	event["greatestJdUTC"] = greatestJd;
+	event["maxJd"] = greatestJd;
+	event["ingressJd"] = ingressJd;
+	event["egressJd"] = egressJd;
+	event["durationSec"] = durationSec;
+	event["localDurationSec"] = durationSec;
+	event["separationArcsec"] = sepRad * RAD2DEG * 3600.0;
+	event["separationDeg"] = sepRad * RAD2DEG;
+	event["target"] = name;
+	event["targetId"] = (rec.flags & 1u) ? QStringLiteral("HIP %1").arg(rec.id) : QStringLiteral("Gaia DR3 %1").arg(rec.id);
+	event["targetRaDeg"] = starRaDeg;
+	event["targetDecDeg"] = starDecDeg;
+	event["targetRaJ2000Deg"] = starRaRad(rec) * RAD2DEG;
+	event["targetDecJ2000Deg"] = starDecRad(rec) * RAD2DEG;
+	event["targetMag"] = mag;
+	event["occulter"] = body.name;
+	event["occulterId"] = QStringLiteral("planet:") + body.key;
+	event["occulterAngularDiameterArcsec"] = planetAngDiameterArcsec;
+	event["occulterDistanceAu"] = planetDist / AU_KM_VALUE;
+	event["targetAltitudeDeg"] = targetAltDeg;
+	event["targetAzimuthDeg"] = targetAzDeg;
+	event["moonAltitudeDeg"] = moonAltDeg;
+	event["sunAltitudeDeg"] = sunAltDeg;
+	event["moonIllumination"] = moonIllumination;
+	event["subTargetLatDeg"] = starDec * RAD2DEG;
+	event["subTargetLonDeg"] = subTargetLonDeg;
+	event["contactPaDeg"] = contactPa;
+	event["skyTrackPositionAngleDeg"] = skyTrackPaDeg;
+	event["skyOffsetPositionAngleDeg"] = skyOffsetPaDeg;
+	event["minimumSeparationDeg"] = sepRad * RAD2DEG;
+	event["observerAltitudeM"] = job.site.altKm * 1000.0;
+	event["nearGraze"] = nearGraze;
+	event["grazeCandidate"] = nearGraze;
+	event["localVisible"] = targetAltDeg > 0.0;
+	event["confidence"] = confidence;
+	event["dataEpoch"] = QStringLiteral("sky-stars-v1 / VSOP87 planets / geometric-disk");
+	event["revision"] = QStringLiteral("planet-star-v1|vsop87|sky-stars-v1");
+	event["note"] = nearGraze
+		? QStringLiteral("planet geometric disk; star near-graze candidate")
+		: QStringLiteral("planet geometric disk; star occultation");
+	event["supportsLocalRecompute"] = true;
+	event["geometryAvailable"] = false;
+	QJsonObject targetObj;
+	targetObj["id"] = event.value("targetId");
+	targetObj["name"] = name;
+	targetObj["raDeg"] = starRaDeg;
+	targetObj["decDeg"] = starDecDeg;
+	targetObj["mag"] = mag;
+	event["targetObject"] = targetObj;
+	QJsonObject occulterObj;
+	occulterObj["id"] = event.value("occulterId");
+	occulterObj["name"] = body.name;
+	occulterObj["angularDiameterArcsec"] = planetAngDiameterArcsec;
+	event["occulterObject"] = occulterObj;
+	return event;
+}
+
+void finalizePlanetStarGraze(PlanetStarPredictJob& job, quint64 stateKey, const PlanetStarState& state,
+	StelCore* core, const PlanetP& earth, const PlanetP& sun, const PlanetP& earthMoon)
+{
+	if (state.inside || state.grazeReported || !std::isfinite(state.minF)) return;
+	if (state.minF <= 0.0 || state.minF > LUNAR_GRAZE_TOLERANCE_RAD || state.minJd <= 0.0) return;
+	const int planetIndex = static_cast<int>(stateKey >> 32);
+	const int starIndex = static_cast<int>(stateKey & 0xffffffffu);
+	const QJsonObject event = buildPlanetStarPredictionEvent(job, planetIndex, starIndex,
+		state.minJd, state.minJd, state.minJd, state.minSep, true, core, earth, sun, earthMoon);
+	if (!event.isEmpty()) job.events.append(event);
+}
+
+void processPlanetStarStep(PlanetStarPredictJob& job, double jd, StelCore* core,
+	const PlanetP& earth, const PlanetP& sun, const PlanetP& earthMoon)
+{
+	if (!job.index || !job.index->loaded || job.planets.isEmpty()) return;
+	const double deltaT = core->computeDeltaT(jd);
+	const double jde = jd + deltaT / SECONDS_PER_DAY;
+	const Vec3d aberration = aberrationForEarth(earth, jde);
+	const Mat4d toEq = vsopToEqMatrix(jde);
+	for (int pi = 0; pi < job.planets.size(); ++pi)
+	{
+		const PlanetStarBody& body = job.planets.at(pi);
+		if (!body.ephem.valid) continue;
+		const Vec3d planetGeo = body.ephem.at(jd);
+		const Vec3d obs = observerGeocentricKm(job.site, jd);
+		const Vec3d planetTopo = planetGeo - obs;
+		const double planetDist = planetTopo.norm();
+		if (!std::isfinite(planetDist) || planetDist <= 1.0) continue;
+		const Vec3d planetDir = normalized(planetTopo);
+		const double radius = std::asin(clampDouble(body.radiusKm / planetDist, -1.0, 1.0));
+		const double searchRad = radius + 0.35 * DEG2RAD;
+		const double cosSearch = std::cos(std::min(searchRad, M_PI * 0.5));
+		const double ra = std::atan2(planetDir[1], planetDir[0]);
+		const double dec = std::asin(clampDouble(planetDir[2], -1.0, 1.0));
+		const double cosDec = std::max(0.2, std::cos(dec));
+		double halfRad = (searchRad + 0.25 * DEG2RAD) / cosDec;
+		if (halfRad > 6.0 * DEG2RAD) halfRad = 6.0 * DEG2RAD;
+		const qint64 raUnit = qint64(std::llround((ra / (2.0 * M_PI)) * 129600000.0));
+		const qint64 halfUnits = qint64(std::ceil((halfRad * RAD2DEG) * 360000.0)) + 4;
+		const qint64 totalUnits = 129600000;
+		qint64 low = (raUnit - halfUnits) % totalUnits;
+		if (low < 0) low += totalUnits;
+		qint64 high = (raUnit + halfUnits) % totalUnits;
+		if (high < 0) high += totalUnits;
+		QVector<int> candidateIndices;
+		findRaRange(job.index->records, static_cast<quint32>(low), static_cast<quint32>(high), candidateIndices);
+		if (candidateIndices.isEmpty()) continue;
+		for (int starIndex : candidateIndices)
+		{
+			if (starIndex < 0 || starIndex >= job.approxDateUnits.size()) continue;
+			if (starMag(job.index->records.at(starIndex)) > job.magLimit + 1e-6) continue;
+			const Vec3d& approxUnit = job.approxDateUnits.at(starIndex);
+			if (approxUnit.dot(planetDir) < cosSearch) continue;
+			if (job.objectQuery.length() > 0 && !job.queryMatchesPlanet)
+			{
+				const StarRecord& rec = job.index->records.at(starIndex);
+				const QString starHay = (starDisplayName(rec) + ' ' + QString::number(rec.id)).toLower();
+				if (!starHay.contains(job.objectQuery)) continue;
+			}
+			const PlanetStarEval eval = evaluatePlanetStar(*job.index, starIndex, jd, jde, body, job.site, aberration, toEq);
+			if (!eval.valid) continue;
+			const double f = eval.sepRad - eval.radiusRad;
+			const quint64 stateKey = (static_cast<quint64>(static_cast<quint32>(pi)) << 32) |
+				static_cast<quint32>(starIndex);
+			PlanetStarState& st = job.states[stateKey];
+			if (!st.havePrev || jd - st.prevJd > job.stepDays * 3.5)
+			{
+				if (st.havePrev) finalizePlanetStarGraze(job, stateKey, st, core, earth, sun, earthMoon);
+				st = PlanetStarState();
+				st.havePrev = true;
+				st.prevJd = jd;
+				st.prevF = f;
+				st.minF = f;
+				st.minJd = jd;
+				st.minSep = eval.sepRad;
+				if (f < 0.0)
+				{
+					st.inside = true;
+					st.ingressJd = jd;
+				}
+				continue;
+			}
+			if (f < st.minF)
+			{
+				st.minF = f;
+				st.minJd = jd;
+				st.minSep = eval.sepRad;
+			}
+			if (st.prevF >= 0.0 && f < 0.0)
+			{
+				double lo = st.prevJd, hi = jd;
+				for (int it = 0; it < 32; ++it)
+				{
+					const double mid = 0.5 * (lo + hi);
+					const PlanetStarEval e = evaluatePlanetStar(*job.index, starIndex, mid,
+						mid + deltaT / SECONDS_PER_DAY, body, job.site, aberration, toEq);
+					if (!e.valid) break;
+					if (e.sepRad - e.radiusRad < 0.0) hi = mid; else lo = mid;
+					if ((hi - lo) * SECONDS_PER_DAY < 0.02) break;
+				}
+				st.ingressJd = 0.5 * (lo + hi);
+				st.inside = true;
+			}
+			else if (st.prevF < 0.0 && f >= 0.0)
+			{
+				if (st.inside)
+				{
+					double lo = st.prevJd, hi = jd;
+					for (int it = 0; it < 32; ++it)
+					{
+						const double mid = 0.5 * (lo + hi);
+						const PlanetStarEval e = evaluatePlanetStar(*job.index, starIndex, mid,
+							mid + deltaT / SECONDS_PER_DAY, body, job.site, aberration, toEq);
+						if (!e.valid) break;
+						if (e.sepRad - e.radiusRad < 0.0) lo = mid; else hi = mid;
+						if ((hi - lo) * SECONDS_PER_DAY < 0.02) break;
+					}
+					const double egress = 0.5 * (lo + hi);
+					const double greatest = st.minJd > 0.0 ? st.minJd : 0.5 * (st.ingressJd + egress);
+					const double minSep = st.minSep > 0.0 ? st.minSep : std::max(0.0, eval.sepRad - eval.radiusRad);
+					const bool nearGraze = st.minF >= -LUNAR_GRAZE_TOLERANCE_RAD;
+					const QJsonObject event = buildPlanetStarPredictionEvent(job, pi, starIndex,
+						st.ingressJd, egress, greatest, minSep, nearGraze, core, earth, sun, earthMoon);
+					if (!event.isEmpty()) job.events.append(event);
+					st.inside = false;
+					st.ingressJd = 0.0;
+					st.minF = std::numeric_limits<double>::infinity();
+					st.minJd = 0.0;
+					st.minSep = 0.0;
+					st.grazeReported = false;
+				}
+			}
+			else if (!st.inside && st.minF > 0.0 && st.minF <= LUNAR_GRAZE_TOLERANCE_RAD && st.prevF < f)
+			{
+				if (!st.grazeReported)
+				{
+					const QJsonObject event = buildPlanetStarPredictionEvent(job, pi, starIndex,
+						st.minJd, st.minJd, st.minJd, st.minSep, true, core, earth, sun, earthMoon);
+					if (!event.isEmpty())
+					{
+						job.events.append(event);
+						st.grazeReported = true;
+					}
+				}
+			}
+			st.prevJd = jd;
+			st.prevF = f;
+		}
+	}
+}
+
+bool initPlanetStarPredictJob(PlanetStarPredictJob& job, const QJsonObject& req, StelCore* core,
+	const PlanetP& earth, QString& error)
+{
+	job.key = predictionCacheKey(req);
+	job.kind = QStringLiteral("planet-star-occultation");
+	job.fromJd = req.value("fromJd").toDouble();
+	job.toJd = req.value("toJd").toDouble();
+	job.latitude = req.value("latitude").toDouble();
+	job.longitude = req.value("longitude").toDouble();
+	job.altKm = clampDouble(req.value("altitudeM").toDouble() / 1000.0, -0.5, 20.0);
+	job.magLimit = req.value("magLimit").toDouble();
+	job.minAltitudeDeg = req.value("minAltitudeDeg").toDouble();
+	job.maxSunAltitudeDeg = req.value("maxSunAltitudeDeg").toDouble();
+	job.site = Site{job.latitude, wrapLon(job.longitude), job.altKm};
+	job.index = &g_skyStarIndex;
+	if (!loadStarIndex(*job.index, QStringLiteral("sky-stars-v1.bin")))
+	{
+		error = job.index->error;
+		return false;
+	}
+	if (!earth) { error = QStringLiteral("Earth ephemeris unavailable"); return false; }
+	job.objectQuery = req.value("objectQuery").toString().trimmed().toLower();
+	job.planets.clear();
+	for (const PlanetLunarSpec& spec : kPlanetLunarSpecs)
+	{
+		const QString key = QString::fromLatin1(spec.key);
+		const QString name = QString::fromLatin1(spec.name);
+		const TargetEphemeris ephem = buildTargetEphemeris(core, earth, key,
+			job.fromJd - 0.02, job.toJd + 0.02, 600.0);
+		if (!ephem.valid || !std::isfinite(ephem.radiusKm) || ephem.radiusKm <= 0.0) continue;
+		PlanetStarBody body;
+		body.key = key;
+		body.name = name;
+		body.ephem = ephem;
+		body.radiusKm = ephem.radiusKm;
+		job.planets.append(body);
+	}
+	if (job.planets.isEmpty())
+	{
+		error = QStringLiteral("no matching planetary ephemerides available");
+		return false;
+	}
+	job.queryMatchesPlanet = false;
+	if (job.objectQuery.length() > 0)
+	{
+		for (const PlanetStarBody& body : job.planets)
+		{
+			const QString hay = (body.name + ' ' + body.key).toLower();
+			if (hay.contains(job.objectQuery)) { job.queryMatchesPlanet = true; break; }
+		}
+		if (job.queryMatchesPlanet)
+		{
+			QVector<PlanetStarBody> kept;
+			for (const PlanetStarBody& body : job.planets)
+			{
+				const QString hay = (body.name + ' ' + body.key).toLower();
+				if (hay.contains(job.objectQuery)) kept.append(body);
+			}
+			if (!kept.isEmpty()) job.planets = kept;
+		}
+	}
+	job.stepDays = PREDICT_STEP_SECONDS / SECONDS_PER_DAY;
+	job.totalSteps = std::max(2, static_cast<int>(std::ceil((job.toJd - job.fromJd) / job.stepDays)) + 1);
+	job.totalDays = std::max(1, static_cast<int>(std::ceil(job.toJd - job.fromJd)));
+	job.nextStep = 0;
+	job.progressDays = 0;
+	job.events = QJsonArray();
+	job.states.clear();
+	job.timer.start();
+	const double midJd = 0.5 * (job.fromJd + job.toJd);
+	const double midJde = midJd + core->computeDeltaT(midJd) / SECONDS_PER_DAY;
+	const Mat4d toEq = vsopToEqMatrix(midJde);
+	const double eps0 = 23.439291111 * DEG2RAD;
+	const double ce = std::cos(eps0);
+	const double se = std::sin(eps0);
+	const int n = job.index->records.size();
+	job.approxDateUnits.resize(n);
+	for (int i = 0; i < n; ++i)
+	{
+		const Vec3d u = starJ2000Unit(job.index->records.at(i));
+		const Vec3d ecl(u[0], u[1] * ce + u[2] * se, -u[1] * se + u[2] * ce);
+		job.approxDateUnits[i] = normalized(toEq * ecl);
+	}
+	return true;
+}
+
+QJsonObject buildPlanetStarResult(const PlanetStarPredictJob& job, bool pending)
+{
+	QJsonObject result;
+	result["ok"] = !pending;
+	if (pending) result["error"] = QStringLiteral("pending");
+	result["kind"] = job.kind;
+	result["requestId"] = QStringLiteral("occ-local-%1").arg(QDateTime::currentMSecsSinceEpoch());
+	result["generatedAt"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+	if (pending)
+	{
+		result["pending"] = true;
+		result["progress"] = job.progressDays;
+		result["total"] = job.totalDays;
+		result["completed"] = 0;
+		result["unit"] = QStringLiteral("days");
+		return result;
+	}
+	const QJsonArray sorted = sortedEventsArray(job.events);
+	result["pending"] = false;
+	result["events"] = sorted;
+	result["count"] = sorted.size();
+	result["local"] = true;
+	result["networkUsed"] = false;
+	result["limbModel"] = QStringLiteral("geometric-disk");
+	result["dataEpoch"] = QStringLiteral("sky-stars-v1 / VSOP87 planets");
+	result["revision"] = QStringLiteral("planet-star-v1|vsop87|sky-stars-v1");
+	result["source"] = QJsonObject{
+		{"provider", "local-planet-star-ephemeris"},
+		{"product", "Stellarium local planet-star occultation predictor"},
+		{"version", "planet-star-v1|vsop87|sky-stars-v1"},
+		{"license", "bundled catalog terms"},
+		{"attribution", "VSOP87; sky-stars-v1 stellar catalog"}
+	};
+	result["elapsedMs"] = job.timer.elapsed();
+	return result;
+}
+
+QJsonObject predictLocalPlanetStars(StelCore* core, const QJsonObject& parsed)
+{
+	QJsonObject result;
+	result["ok"] = false;
+	if (!core) { result["error"] = QStringLiteral("core unavailable"); return result; }
+	SolarSystem* ssys = GETSTELMODULE(SolarSystem);
+	const PlanetP earth = ssys ? ssys->getEarth() : PlanetP();
+	const PlanetP sun = ssys ? ssys->getSun() : PlanetP();
+	const PlanetP earthMoon = ssys ? ssys->getMoon() : PlanetP();
+	if (!earth) { result["error"] = QStringLiteral("Earth ephemeris unavailable"); return result; }
+	const QString key = predictionCacheKey(parsed);
+	if (!g_planetStarPredictJob || g_planetStarPredictJob->key != key)
+	{
+		delete g_planetStarPredictJob;
+		g_planetStarPredictJob = new PlanetStarPredictJob;
+		QString initError;
+		if (!initPlanetStarPredictJob(*g_planetStarPredictJob, parsed, core, earth, initError))
+		{
+			const QString error = initError;
+			delete g_planetStarPredictJob;
+			g_planetStarPredictJob = nullptr;
+			result["error"] = error;
+			return result;
+		}
+	}
+	PlanetStarPredictJob& job = *g_planetStarPredictJob;
+	QElapsedTimer sliceTimer;
+	sliceTimer.start();
+	int processed = 0;
+	while (job.nextStep < job.totalSteps)
+	{
+		const double jd = job.nextStep + 1 >= job.totalSteps
+			? job.toJd : job.fromJd + double(job.nextStep) * job.stepDays;
+		processPlanetStarStep(job, jd, core, earth, sun, earthMoon);
+		++job.nextStep;
+		++processed;
+		job.progressDays = std::min(job.totalDays, static_cast<int>(std::ceil(jd - job.fromJd)));
+		if (sliceTimer.elapsed() >= 45 && processed >= 1) break;
+	}
+	if (job.nextStep >= job.totalSteps)
+	{
+		for (auto it = job.states.constBegin(); it != job.states.constEnd(); ++it)
+			finalizePlanetStarGraze(job, it.key(), it.value(), core, earth, sun, earthMoon);
+		result = buildPlanetStarResult(job, false);
+		g_lastLocalPredictions[job.kind] = result;
+		delete g_planetStarPredictJob;
+		g_planetStarPredictJob = nullptr;
+		return result;
+	}
+	return buildPlanetStarResult(job, true);
+}
+
 } // namespace
 
 QJsonObject predictLocalOccultations(StelCore* core, const QString& arg)
@@ -6453,6 +7378,8 @@ QJsonObject predictLocalOccultations(StelCore* core, const QString& arg)
 		g_asteroidPredictJob = nullptr;
 		delete g_planetSatPredictJob;
 		g_planetSatPredictJob = nullptr;
+		delete g_planetStarPredictJob;
+		g_planetStarPredictJob = nullptr;
 		result["ok"] = true;
 		result["cancelled"] = true;
 		return result;
@@ -6474,6 +7401,8 @@ QJsonObject predictLocalOccultations(StelCore* core, const QString& arg)
 		g_lunarPlanetPredictJob = nullptr;
 		delete g_planetSatPredictJob;
 		g_planetSatPredictJob = nullptr;
+		delete g_planetStarPredictJob;
+		g_planetStarPredictJob = nullptr;
 		return predictLocalAsteroid(core, parsed);
 	}
 	if (predictedKind == QLatin1String("lunar-planet-occultation"))
@@ -6484,6 +7413,8 @@ QJsonObject predictLocalOccultations(StelCore* core, const QString& arg)
 		g_asteroidPredictJob = nullptr;
 		delete g_planetSatPredictJob;
 		g_planetSatPredictJob = nullptr;
+		delete g_planetStarPredictJob;
+		g_planetStarPredictJob = nullptr;
 		return predictLocalLunarPlanets(core, parsed);
 	}
 	if (predictedKind == QLatin1String("planet-satellite-occultation"))
@@ -6494,7 +7425,21 @@ QJsonObject predictLocalOccultations(StelCore* core, const QString& arg)
 		g_lunarPlanetPredictJob = nullptr;
 		delete g_asteroidPredictJob;
 		g_asteroidPredictJob = nullptr;
+		delete g_planetStarPredictJob;
+		g_planetStarPredictJob = nullptr;
 		return predictLocalPlanetSatellites(core, parsed);
+	}
+	if (predictedKind == QLatin1String("planet-star-occultation"))
+	{
+		delete g_lunarPredictJob;
+		g_lunarPredictJob = nullptr;
+		delete g_lunarPlanetPredictJob;
+		g_lunarPlanetPredictJob = nullptr;
+		delete g_asteroidPredictJob;
+		g_asteroidPredictJob = nullptr;
+		delete g_planetSatPredictJob;
+		g_planetSatPredictJob = nullptr;
+		return predictLocalPlanetStars(core, parsed);
 	}
 	if (predictedKind != QLatin1String("lunar-occultation"))
 	{
@@ -6507,6 +7452,8 @@ QJsonObject predictLocalOccultations(StelCore* core, const QString& arg)
 	g_lunarPlanetPredictJob = nullptr;
 	delete g_planetSatPredictJob;
 	g_planetSatPredictJob = nullptr;
+	delete g_planetStarPredictJob;
+	g_planetStarPredictJob = nullptr;
 	SolarSystem* ssys = GETSTELMODULE(SolarSystem);
 	const PlanetP earth = ssys ? ssys->getEarth() : PlanetP();
 	const PlanetP sun = ssys ? ssys->getSun() : PlanetP();
@@ -6628,6 +7575,12 @@ QJsonObject getPredictorDataStatus()
 		{"ephemeris", "L1/TASS17/GUST86/Kepler major moons"},
 		{"limbModel", "geometric-disk"}
 	};
+	QJsonObject planetStars = sky;
+	planetStars["kind"] = QStringLiteral("planet-star-occultation");
+	planetStars["planetCount"] = 7;
+	planetStars["ephemeris"] = QStringLiteral("VSOP87 planets + sky-stars-v1");
+	planetStars["limbModel"] = QStringLiteral("geometric-disk");
+	result["planetStars"] = planetStars;
 	return result;
 }
 

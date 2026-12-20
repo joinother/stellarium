@@ -20,6 +20,7 @@ export interface AstroOccultationCalcHost {
   cycleOccultationEvent: (direction: number) => void
   setOccultationMapFilter: (filter: string) => void
   toggleOccultationMapLayer: (layer: string) => void
+  setOccultationMapOpen: (open: boolean) => void
   jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean, phase?: string) => void
   probeOccultationLocalAt: (lat: number, lon: number) => Promise<OccultationGenericProbe | undefined>
   describePlace: (lat: number, lon: number) => string
@@ -27,6 +28,7 @@ export interface AstroOccultationCalcHost {
   startLocalPredict: () => void
   cancelLocalPredict: () => void
   setPredictKind: (kind: string) => void
+  setPredictTargetType: (targetType: string) => void
   applyPredictOptions: (days: number, magLimit: number, minAltitudeDeg: number, maxSunAltitudeDeg: number,
     maxDistanceKm: number, minDurationSec: number, minDiameterKm: number, minDropMag: number,
     objectQuery: string) => void
@@ -50,6 +52,7 @@ function noopAstroOccultationCalcHost(): AstroOccultationCalcHost {
     cycleOccultationEvent: () => {},
     setOccultationMapFilter: () => {},
     toggleOccultationMapLayer: () => {},
+    setOccultationMapOpen: () => {},
     jumpToForecastEvent: () => {},
     probeOccultationLocalAt: () => Promise.resolve(undefined),
     describePlace: () => '',
@@ -57,6 +60,7 @@ function noopAstroOccultationCalcHost(): AstroOccultationCalcHost {
     startLocalPredict: () => {},
     cancelLocalPredict: () => {},
     setPredictKind: () => {},
+    setPredictTargetType: () => {},
     applyPredictOptions: () => {},
     openOccultationDetail: () => {},
     closeOccultationDetail: () => {},
@@ -105,6 +109,7 @@ export struct AstroOccultationCalc {
         cycleOccultationEvent: (direction: number) => { this.host.cycleOccultationEvent(direction) },
         setOccultationMapFilter: (filter: string) => { this.host.setOccultationMapFilter(filter) },
         toggleOccultationMapLayer: (layer: string) => { this.host.toggleOccultationMapLayer(layer) },
+        setOccultationMapOpen: (open: boolean) => { this.host.setOccultationMapOpen(open) },
         jumpToSatelliteTransit: () => {},
         jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean, phase?: string) => { this.host.jumpToForecastEvent(item, localOnly, phase) },
         probeOccultationLocalAt: (lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {
@@ -116,6 +121,7 @@ export struct AstroOccultationCalc {
         startLocalPredict: () => { this.host.startLocalPredict() },
         cancelLocalPredict: () => { this.host.cancelLocalPredict() },
         setPredictKind: (kind: string) => { this.host.setPredictKind(kind) },
+        setPredictTargetType: (targetType: string) => { this.host.setPredictTargetType(targetType) },
         applyPredictOptions: (days: number, magLimit: number, minAltitudeDeg: number, maxSunAltitudeDeg: number,
           maxDistanceKm: number, minDurationSec: number, minDiameterKm: number, minDropMag: number,
           objectQuery: string) => {

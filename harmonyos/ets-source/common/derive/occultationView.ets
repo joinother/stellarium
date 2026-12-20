@@ -156,12 +156,15 @@ export function occultationViewFromSatellite(item: SatelliteTransitItem, localOn
 }
 
 // 面板地图“模拟此地观测”统一入口：静态事件时刻 + 点选地点，卫星显示轨迹。
+// targetJd 非 0 时用于日月食/行星凌日地图选中的具体接触阶段时刻。
 export function occultationViewFromMapSelection(event: OccultationEvent, latitude: number, longitude: number,
-  placeLabel: string, language: string = 'zh'): OccultationViewRequest | undefined {
+  placeLabel: string, language: string = 'zh', targetJd: number = 0): OccultationViewRequest | undefined {
   const plan = occultationJumpPlanForEvent(event, true, language)
   if (!plan.valid) return undefined
   const satellite = isSatelliteKind(event.kind)
-  const jd = satellite ? plan.jd : (plan.startJd > 0 ? plan.startJd : plan.jd)
+  const requestedJd = Number.isFinite(targetJd) && targetJd > 0 ? targetJd : 0
+  const jd = requestedJd > 0 ? requestedJd
+    : (satellite ? plan.jd : (plan.startJd > 0 ? plan.startJd : plan.jd))
   if (!Number.isFinite(jd) || jd <= 0) return undefined
   const target = plan.selectName.length > 0 ? plan.selectName : plan.target
   const safePlace = placeLabel.trim()
@@ -169,7 +172,7 @@ export function occultationViewFromMapSelection(event: OccultationEvent, latitud
     eventId: event.id,
     eventKind: event.kind,
     eventTitle: event.title,
-    phase: satellite ? 'max' : 'start',
+    phase: 'max',
     jd: jd,
     timeMode: 'static',
     preRollDays: plan.preRollDays,
@@ -185,65 +188,5 @@ export function occultationViewFromMapSelection(event: OccultationEvent, latitud
     satelliteTrajectory: satellite,
     restoreLocationOnExit: true,
     bannerTitle: bannerTitleFor(event.title, safePlace, true)
-  }
-}
-
-// 日月食地图“模拟此地食相/食甚”静态请求。
-export function occultationViewFromEclipseMap(latitude: number, longitude: number, placeLabel: string,
-  jd: number, target: string, isSolar: boolean): OccultationViewRequest | undefined {
-  if (!Number.isFinite(jd) || jd <= 0) return undefined
-  const safePlace = placeLabel.trim()
-  return {
-    eventId: '',
-    eventKind: isSolar ? 'solar-eclipse' : 'lunar-eclipse',
-    eventTitle: safePlace.length > 0 ? safePlace : (isSolar ? 'Solar Eclipse' : 'Lunar Eclipse'),
-    phase: 'max',
-    jd: jd,
-    timeMode: 'static',
-    preRollDays: 0,
-    siteMode: 'map-point',
-    latitude: latitude,
-    longitude: longitude,
-    placeLabel: safePlace,
-    target: target,
-    selectType: 'Planet',
-    selectId: target,
-    fovDeg: isSolar ? 4.5 : 2.6,
-    isSolar: isSolar,
-    satelliteTrajectory: false,
-    restoreLocationOnExit: true,
-    bannerTitle: bannerTitleFor(safePlace, safePlace, false)
-  }
-}
-
-// 兼容旧控制器 hook 参数（日月食/掩星/行星凌日查看）。
-export function occultationViewFromLegacyParams(jd: number, label: string, target: string, isSolar: boolean,
-  moveObserver: boolean, latitude: number, longitude: number, placeLabel: string,
-  preRollDays: number = 1.0, selectType: string = '', selectId: string = '',
-  fovDeg: number = 0): OccultationViewRequest | undefined {
-  if (!Number.isFinite(jd) || jd <= 0) return undefined
-  const moving = moveObserver
-  const safePlace = placeLabel.trim()
-  const satellite = selectType === 'Satellite'
-  return {
-    eventId: '',
-    eventKind: satellite ? 'satellite-solar-transit' : (isSolar ? 'solar-eclipse' : 'lunar-eclipse'),
-    eventTitle: label,
-    phase: 'max',
-    jd: jd,
-    timeMode: 'animated',
-    preRollDays: preRollDays,
-    siteMode: moving ? 'event-best' : 'stay',
-    latitude: latitude,
-    longitude: longitude,
-    placeLabel: moving ? safePlace : '',
-    target: target,
-    selectType: selectType,
-    selectId: selectId,
-    fovDeg: fovDeg > 0 ? fovDeg : (isSolar ? 4.5 : 2.6),
-    isSolar: isSolar,
-    satelliteTrajectory: satellite,
-    restoreLocationOnExit: moving,
-    bannerTitle: bannerTitleFor(label, safePlace, moving)
   }
 }
