@@ -45,40 +45,39 @@ const host = read('harmonyos/ets-source/pages/MainWindowNativeNode.ets');
 const ability = read('harmonyos/ets-source/qability/QAbility.ets');
 const types = read('harmonyos/ets-source/common/types/StellariumTypes.ets');
 const cliDoc = read('docs/harmonyos/CLI.md');
-const indexScript = read('scripts/build-occultation-star-index.py');
+const starIndexSource = read('src/core/occultation/StarCatalogIndex.cpp');
+const starIndexHeader = read('src/core/occultation/StarCatalogIndex.hpp');
+const starFixture = JSON.parse(read('scripts/fixtures/occultation-star-catalog-v1.json'));
 
-const lunarMetaPath = 'data/ohos/occultation/lunar-stars-v1.json';
-const lunarBinPath = 'data/ohos/occultation/lunar-stars-v1.bin';
-const skyMetaPath = 'data/ohos/occultation/sky-stars-v1.json';
-const skyBinPath = 'data/ohos/occultation/sky-stars-v1.bin';
-
-test('bundled lunar and sky star indexes carry valid headers, metadata and sha256', () => {
-  for (const [metaPath, binPath, expectedKind, minCount] of [
-    [lunarMetaPath, lunarBinPath, 'lunar-stars', 200000],
-    [skyMetaPath, skyBinPath, 'sky-stars', 800000]
+test('runtime StarCatalogIndex replaces bundled star index binaries with validated fixtures', () => {
+  for (const stale of [
+    'data/ohos/occultation/lunar-stars-v1.bin',
+    'data/ohos/occultation/lunar-stars-v1.json',
+    'data/ohos/occultation/sky-stars-v1.bin',
+    'data/ohos/occultation/sky-stars-v1.json',
+    'scripts/build-occultation-star-index.py'
   ]) {
-    const meta = JSON.parse(read(metaPath));
-    assert.equal(meta.schemaVersion, 1);
-    assert.equal(meta.kind, expectedKind);
-    assert.equal(meta.format, 'occultation-star-index-v1');
-    assert.equal(meta.recordSize, 24);
-    assert.ok(meta.count >= minCount, `${expectedKind} count`);
-    assert.ok(meta.magLimit >= 11);
-    assert.equal(meta.epochJd, 2457389);
-    assert.ok(meta.source && meta.source.provider && meta.source.license && meta.source.attribution);
-    const bytes = readBytes(binPath);
-    assert.equal(bytes.subarray(0, 8).toString('ascii'), 'OCCLSTAR');
-    assert.equal(bytes.readUInt32LE(8), 1);
-    assert.equal(bytes.readUInt32LE(12), 24);
-    assert.equal(bytes.readUInt32LE(16), meta.count);
-    assert.equal(bytes.length, 40 + meta.count * 24);
-    assert.equal(createHash('sha256').update(bytes).digest('hex'), meta.sha256);
-    if (expectedKind === 'lunar-stars') assert.ok(meta.eclipticBandDeg > 0 && meta.eclipticBandDeg <= 10);
+    assert.equal(existsSync(new URL('../' + stale, import.meta.url)), false, stale);
   }
-  assert.ok(indexScript.includes('OCCLSTAR'));
-  assert.ok(indexScript.includes('lunar-stars-v1'));
-  assert.ok(indexScript.includes('sky-stars-v1'));
-  assert.ok(!indexScript.includes('urllib') && !indexScript.includes('requests'));
+  assert.equal(starFixture.schemaVersion, 1);
+  assert.equal(starFixture.sourceCatalogVersion, 'v27');
+  assert.equal(starFixture.oldIndexes.lunar.count, 244494);
+  assert.equal(starFixture.oldIndexes.sky.count, 932359);
+  assert.equal(starFixture.expectedRuntimeCounts.lunar, 244494);
+  assert.equal(starFixture.expectedRuntimeCounts.sky, 932359);
+  assert.match(starFixture.oldIndexes.lunar.sha256, /^[0-9a-f]{64}$/);
+  assert.match(starFixture.oldIndexes.sky.sha256, /^[0-9a-f]{64}$/);
+  assert.ok(starFixture.knownOccultationStar && starFixture.knownOccultationStar.id > 0);
+  assert.ok(starIndexSource.includes('defaultStarsConfig.json'));
+  assert.ok(starIndexSource.includes('stars/hip_gaia3/'));
+  assert.ok(starIndexSource.includes('runtime-bundled-catalogs') || starIndexSource.includes('m_lunarOrder'));
+  assert.ok(!starIndexSource.includes('OCCLSTAR'));
+  assert.ok(!starIndexSource.includes('lunar-stars-v1'));
+  assert.ok(!starIndexSource.includes('sky-stars-v1'));
+  assert.ok(starIndexHeader.includes('kLunarMagLimitCenti = 1200'));
+  assert.ok(starIndexHeader.includes('kSkyMagLimitCenti = 1100'));
+  assert.ok(starIndexHeader.includes('kLunarBandDeg = 7.5'));
+  assert.ok(starIndexHeader.includes('kEpochJd = 2457389.0'));
 });
 
 test('native predictor implements lunar V1, lunar-planet, planet-satellite, resumable job protocol and neutral core boundary', () => {
@@ -126,15 +125,17 @@ test('native predictor implements lunar V1, lunar-planet, planet-satellite, resu
   }
 });
 
-test('resource bootstrap distributes bundled occultation indexes once per revision', () => {
+test('resource bootstrap cleans legacy occultation indexes and keeps only derived asteroid pack', () => {
+  assert.ok(bootstrap.includes('cleanupLegacyOccultationStarIndexes'));
+  assert.ok(bootstrap.includes('LEGACY_OCCULTATION_CLEANUP_MARKER'));
   assert.ok(bootstrap.includes('lunar-stars-v1.bin'));
-  assert.ok(bootstrap.includes('lunar-stars-v1.json'));
   assert.ok(bootstrap.includes('sky-stars-v1.bin'));
-  assert.ok(bootstrap.includes('sky-stars-v1.json'));
-  assert.ok(bootstrap.includes('refreshOccultationDataPackages'));
-  assert.match(bootstrap, /await refreshOccultationDataPackages\(appContext, installRoot\)/);
-  assert.match(bootstrap, /OCCULTATION_DATA_MARKER/);
+  assert.match(bootstrap, /cleanupLegacyOccultationStarIndexes\(installRoot\)/);
   assert.match(bootstrap, /writeMarker\(markerPath\)/);
+  assert.ok(!bootstrap.includes('refreshOccultationDataPackages'));
+  assert.ok(!bootstrap.includes('const OCCULTATION_DATA_FILES'));
+  assert.ok(!bootstrap.includes('OCCULTATION_DATA_MARKER'));
+  assert.ok(bootstrap.includes('refreshAsteroidPack'));
 });
 
 test('controller owns request sequencing, payload filters, cancel and per-site cache invalidation', () => {
@@ -270,8 +271,8 @@ test('local forecast events derive unified fields, visible hemisphere and synthe
     nearGraze: false,
     localVisible: true,
     confidence: 'high',
-    revision: 'lunar-stars-v1|elp82|mean-limb',
-    dataEpoch: 'lunar-stars-v1 / ELP82 mean-limb',
+    revision: 'hip-gaia3-v27|elp82|mean-limb',
+    dataEpoch: 'hip-gaia3-v27 / ELP82 mean-limb',
     subLunarLatDeg: -5.2,
     subLunarLonDeg: 138.4,
     supportsLocalRecompute: false

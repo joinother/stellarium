@@ -341,7 +341,7 @@ export class OccultationPredictController {
       }
       const source = raw.source
       let providerFallback = 'local-lunar-ephemeris'
-      let versionFallback = 'lunar-stars-v1|elp82|mean-limb'
+      let versionFallback = 'hip-gaia3-bundled|elp82|mean-limb'
       let attributionFallback = 'ESA/Gaia/DPAC; Hipparcos; ELP2000-82B'
       if (predictorKind === 'asteroid-occultation') {
         providerFallback = 'local-asteroid-nbody'
@@ -354,8 +354,8 @@ export class OccultationPredictController {
         versionFallback = 'planet-satellite-v1|planet-moons'
       } else if (predictorKind === 'planet-star-occultation') {
         providerFallback = 'local-planet-star-ephemeris'
-        versionFallback = 'planet-star-v1|vsop87|sky-stars-v1'
-        attributionFallback = 'VSOP87; sky-stars-v1 stellar catalog'
+        versionFallback = 'planet-star-v1|vsop87|hip-gaia3-bundled'
+        attributionFallback = 'VSOP87; Stellarium hip_gaia3 catalog (ESA/Gaia/DPAC; Hipparcos)'
       }
       const provider = source !== undefined && source.provider !== undefined ? source.provider : providerFallback
       const product = source !== undefined && source.product !== undefined ? source.product : 'Stellarium local occultation predictor'
@@ -582,7 +582,7 @@ export class OccultationPredictController {
     this.store.localError = ''
     this.store.localResult = undefined
     this.hooks.publishAstroPanelState()
-    port.requestInteractive('computeOccultationForecastLocal', JSON.stringify({
+    port.requestLongRunning('computeOccultationForecastLocal', JSON.stringify({
       eventId: eventId, latitude: context.latitude, longitude: context.longitude,
       altitudeM: context.altitudeM, altKm: context.altitudeM / 1000
     }), (r: StellariumBridgeResponse) => {
@@ -601,7 +601,7 @@ export class OccultationPredictController {
       this.store.localLoading = false
       this.store.localError = typeof failure.error === 'string' ? failure.error : '掩星本地重算超时'
       this.hooks.publishAstroPanelState()
-    })
+    }, (_progress: StellariumBridgeResponse) => {}, 240, () => requestId !== this.localSequence)
   }
 
   jumpToItem(item: OccultationForecastItem, localOnly: boolean, phase: string = 'start'): void {
@@ -743,7 +743,7 @@ export class OccultationPredictController {
       const eventId = item.id ?? ''
       const kind = event.kind
       const context = this.hooks.currentContext()
-      port.requestInteractive('computeOccultationForecastLocal', JSON.stringify({
+      port.requestLongRunning('computeOccultationForecastLocal', JSON.stringify({
         eventId: eventId, latitude: latitude, longitude: longitude,
         altitudeM: context.altitudeM, altKm: context.altitudeM / 1000
       }), (r: StellariumBridgeResponse) => {
@@ -766,7 +766,7 @@ export class OccultationPredictController {
           siteKey: kind + '|' + eventId
         }
         resolve(probe)
-      }, () => { resolve(undefined) })
+      }, () => { resolve(undefined) }, (_progress: StellariumBridgeResponse) => {}, 240)
     })
   }
 }

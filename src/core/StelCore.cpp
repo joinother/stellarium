@@ -2446,6 +2446,25 @@ double StelCore::getDeltaT() const
 
 
 // compute and return DeltaT in seconds. Try not to call it directly, current DeltaT, JD, and JDE are available.
+AstroDeltaTSnapshot StelCore::snapshotAstroDeltaT() const
+{
+	AstroDeltaTSnapshot s;
+	s.isCustom = (currentDeltaTAlgorithm == Custom);
+	s.func = deltaTfunc;
+	s.customCoeff[0] = deltaTCustomEquationCoeff[0];
+	s.customCoeff[1] = deltaTCustomEquationCoeff[1];
+	s.customCoeff[2] = deltaTCustomEquationCoeff[2];
+	s.customYear = deltaTCustomYear;
+	s.customNDot = deltaTCustomNDot;
+	s.deltaTnDot = deltaTnDot;
+	s.dontUseMoon = deltaTdontUseMoon;
+	s.de430Active = de430Active;
+	s.de431Active = de431Active;
+	s.de440Active = de440Active;
+	s.de441Active = de441Active;
+	return s;
+}
+
 double StelCore::computeDeltaT(const double JD)
 {
 	double DeltaT = 0.;

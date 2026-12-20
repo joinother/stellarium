@@ -45,6 +45,9 @@
 #include "StelObject.hpp"
 #include "OhosObjectDistance.hpp"
 #include "StelOhosOccultationEngine.hpp"
+#include "StelOhosAstroJobs.hpp"
+#include "StelOhosAstroWorker.hpp"
+#include "core/astro/AstroCalcContext.hpp"
 #include "OhosStartupChoreography.hpp"
 #include "MousePicker.hpp"
 #include "TouchPicker.hpp"
@@ -2935,6 +2938,45 @@ struct OhosEclipseJob
 
 static OhosEclipseJob* s_ohosEclipseJob = nullptr;
 static constexpr qint64 OHOS_ECLIPSE_SLICE_MS = 18;
+static QString s_ohosWorkerEclipseRequestSig;
+static QString s_ohosWorkerEclipseKey;
+static QString s_ohosWorkerEclipseKind;
+static double s_ohosWorkerEclipseStartJD = 0.0;
+static bool s_ohosWorkerEclipsePending = false;
+static QString s_ohosWorkerTransitRequestSig;
+static QString s_ohosWorkerTransitKey;
+static double s_ohosWorkerTransitStartJD = 0.0;
+static bool s_ohosWorkerTransitPending = false;
+
+// Keep the immutable work callback for a pending worker key so a poll that was
+// temporarily interrupted by another command resumes the same work instead of
+// submitting an empty job (the worker has a single latest-wins active slot).
+static QHash<QString, std::function<QJsonObject(ohosastro::JobControl&)>> s_ohosWorkerWorkCache;
+
+static QJsonObject ohosWorkerSubmitJob(const QString& key, const QString& channel,
+	const std::function<std::function<QJsonObject(ohosastro::JobControl&)>()>& makeWork)
+{
+	std::function<QJsonObject(ohosastro::JobControl&)> work;
+	const auto it = s_ohosWorkerWorkCache.constFind(key);
+	if (it != s_ohosWorkerWorkCache.constEnd())
+		work = it.value();
+	else
+	{
+		work = makeWork ? makeWork() : std::function<QJsonObject(ohosastro::JobControl&)>();
+		if (work)
+			s_ohosWorkerWorkCache.insert(key, work);
+	}
+	QJsonObject response = ohosastro::AstroCalcWorker::instance().submitOrPoll(key, channel, false, work);
+	if (!response.value("pending").toBool())
+		s_ohosWorkerWorkCache.remove(key);
+	return response;
+}
+
+static QJsonObject ohosWorkerCancelChannel(const QString& channel)
+{
+	s_ohosWorkerWorkCache.clear();
+	return ohosastro::AstroCalcWorker::instance().submitOrPoll(QString(), channel, true, {});
+}
 
 // Planetary transit passes (up to 100 years) can also run thousands of core updates.
 // Keep them resumable per candidate/conjunction so each command call stays bounded.
@@ -15490,6 +15532,20 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				result["error"] = "jd must be a positive finite Julian date";
 				return result;
 			}
+			if (core && qEnvironmentVariable("STELLARIUM_OHOS_ASTRO_WORKER") != "0")
+			{
+				const QString key = QStringLiteral("eclipsemap|lunar|%1").arg(jd, 0, 'f', 8);
+				return ohosWorkerSubmitJob(key, QStringLiteral("getLunarEclipseMap"),
+					[core, jd]() -> std::function<QJsonObject(ohosastro::JobControl&)> {
+						astro::AstroCalcContext ctx = astro::createAstroCalcContext(core, core->getCurrentPlanet());
+						QJsonObject options;
+						options["kind"] = "lunar";
+						options["jd"] = jd;
+						return [ctx, options](ohosastro::JobControl&) -> QJsonObject {
+							return ohosBuildEarthEclipseMapJob(ctx, options);
+						};
+					});
+			}
 			SolarSystem* ssys = GETSTELMODULE(SolarSystem);
 			PlanetP sun = ssys ? ssys->getSun() : PlanetP();
 			PlanetP moon = ssys ? ssys->getMoon() : PlanetP();
@@ -15530,6 +15586,20 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				result["error"] = "jd must be a positive finite Julian date";
 				return result;
 			}
+			if (core && qEnvironmentVariable("STELLARIUM_OHOS_ASTRO_WORKER") != "0")
+			{
+				const QString key = QStringLiteral("eclipsemap|solar|%1").arg(jd, 0, 'f', 8);
+				return ohosWorkerSubmitJob(key, QStringLiteral("getSolarEclipseMap"),
+					[core, jd]() -> std::function<QJsonObject(ohosastro::JobControl&)> {
+						astro::AstroCalcContext ctx = astro::createAstroCalcContext(core, core->getCurrentPlanet());
+						QJsonObject options;
+						options["kind"] = "solar";
+						options["jd"] = jd;
+						return [ctx, options](ohosastro::JobControl&) -> QJsonObject {
+							return ohosBuildEarthEclipseMapJob(ctx, options);
+						};
+					});
+			}
 			SolarSystem* ssys = GETSTELMODULE(SolarSystem);
 			PlanetP sun = ssys ? ssys->getSun() : PlanetP();
 			PlanetP moon = ssys ? ssys->getMoon() : PlanetP();
@@ -15554,7 +15624,38 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 		}
 
 		if (commandName == "getEclipseAtLocation")
+		{
+			if (core && qEnvironmentVariable("STELLARIUM_OHOS_ASTRO_WORKER") != "0")
+			{
+				QJsonParseError parseError;
+				const QJsonDocument doc = QJsonDocument::fromJson(arg.toUtf8(), &parseError);
+				if (parseError.error == QJsonParseError::NoError && doc.isObject())
+				{
+					const QJsonObject jo = doc.object();
+					const QString kind = jo.value("kind").toString("solar").trimmed().toLower();
+					const double seedJD = jo.value("jd").toDouble(std::numeric_limits<double>::quiet_NaN());
+					const double latDeg = jo.value("lat").toDouble(std::numeric_limits<double>::quiet_NaN());
+					const double lonDeg = jo.value("lon").toDouble(std::numeric_limits<double>::quiet_NaN());
+					if (std::isfinite(seedJD) && seedJD > 0.0 && std::isfinite(latDeg) && std::isfinite(lonDeg) &&
+						latDeg >= -90.0 && latDeg <= 90.0 && lonDeg >= -180.0 && lonDeg <= 180.0)
+					{
+						const QString key = QStringLiteral("eclipselocal|%1|%2|%3|%4")
+							.arg(kind)
+							.arg(seedJD, 0, 'f', 8)
+							.arg(latDeg, 0, 'f', 5)
+							.arg(lonDeg, 0, 'f', 5);
+						return ohosWorkerSubmitJob(key, QStringLiteral("getEclipseAtLocation"),
+							[core, jo]() -> std::function<QJsonObject(ohosastro::JobControl&)> {
+								astro::AstroCalcContext ctx = astro::createAstroCalcContext(core, core->getCurrentPlanet());
+								return [ctx, jo](ohosastro::JobControl&) -> QJsonObject {
+									return ohosBuildEclipseAtLocationJob(ctx, jo);
+								};
+							});
+					}
+				}
+			}
 			return ohosEclipseAtLocation(core, arg);
+		}
 
 		if (commandName == "getSatelliteTransits")
 			return ohosSatelliteTransitEvents(core, arg);
@@ -27326,6 +27427,65 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			result["observerPlanet"] = obsEn;
 			result["observerPlanetZh"] = obsZh;
 
+			if (qEnvironmentVariable("STELLARIUM_OHOS_ASTRO_WORKER") != "0")
+			{
+				if (options.value(QStringLiteral("cancel")).toBool(false))
+				{
+					QJsonObject cancelled = ohosWorkerCancelChannel(QStringLiteral("getPlanetaryTransits"));
+					s_ohosWorkerTransitPending = false;
+					cancelled["observerPlanet"] = obsEn;
+					cancelled["observerPlanetZh"] = obsZh;
+					return cancelled;
+				}
+				const bool originalTopocentric = core->getUseTopocentricCoordinates();
+				const int years = qBound(1, options.value("years").toInt(20), 100);
+				const StelLocation& loc = core->getCurrentLocation();
+				const double requestedStart = options.value(QStringLiteral("jd")).toDouble(0.0);
+				const bool autoStart = !(std::isfinite(requestedStart) && requestedStart > 0.0);
+				double startJD = autoStart ? core->getJD() : requestedStart;
+				const QString requestSig = QStringLiteral("%1|%2|%3|%4|%5|%6")
+					.arg(obsEn).arg(years)
+					.arg(loc.getLatitude(), 0, 'f', 4)
+					.arg(loc.getLongitude(), 0, 'f', 4)
+					.arg(loc.altitude)
+					.arg(originalTopocentric ? 1 : 0);
+				if (autoStart && s_ohosWorkerTransitPending && s_ohosWorkerTransitRequestSig == requestSig)
+					startJD = s_ohosWorkerTransitStartJD;
+				const QString key = QStringLiteral("pt-job|%1|%2|%3|%4|%5|%6")
+					.arg(obsEn).arg(years)
+					.arg(loc.getLatitude(), 0, 'f', 4)
+					.arg(loc.getLongitude(), 0, 'f', 4)
+					.arg(loc.altitude)
+					.arg(originalTopocentric ? 1 : 0)
+					+ QStringLiteral("|") + QString::number(startJD, 'f', 6);
+				const bool earthObserver = observerPlanet == earth;
+				QJsonObject workerResult = ohosWorkerSubmitJob(
+					key, QStringLiteral("getPlanetaryTransits"),
+					[core, observerPlanet, years, startJD, earthObserver]() -> std::function<QJsonObject(ohosastro::JobControl&)> {
+						QJsonObject workerOptions;
+						workerOptions["years"] = years;
+						workerOptions["jd"] = startJD;
+						astro::AstroCalcContext ctx = astro::createAstroCalcContext(core, observerPlanet);
+						return [ctx, workerOptions, earthObserver](ohosastro::JobControl& control) -> QJsonObject {
+							if (earthObserver)
+								return ohosBuildEarthPlanetaryTransitsJob(ctx, workerOptions, control);
+							return ohosBuildOffEarthPlanetaryTransitsJob(ctx, workerOptions, control);
+						};
+					});
+				if (workerResult.value("pending").toBool())
+				{
+					s_ohosWorkerTransitPending = true;
+					s_ohosWorkerTransitRequestSig = requestSig;
+					s_ohosWorkerTransitKey = key;
+					s_ohosWorkerTransitStartJD = startJD;
+					workerResult["observerPlanet"] = obsEn;
+					workerResult["observerPlanetZh"] = obsZh;
+					return workerResult;
+				}
+				s_ohosWorkerTransitPending = false;
+				return workerResult;
+			}
+
 			if (observerPlanet != earth)
 			{
 				if (options.value(QStringLiteral("cancel")).toBool(false))
@@ -28018,6 +28178,82 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 		}
 
 		// getEclipses — 未来若干个月内的日食与月食预报
+		if (commandName == "getEclipses" && qEnvironmentVariable("STELLARIUM_OHOS_ASTRO_WORKER") != "0")
+		{
+			QJsonDocument workerDoc = QJsonDocument::fromJson(arg.toUtf8());
+			QJsonObject workerJo = workerDoc.isObject() ? workerDoc.object() : QJsonObject();
+			const int months = qBound(1, workerJo.value("months").toInt(36), 60);
+			QString kind = workerJo.value("kind").toString().trimmed().toLower();
+			if (kind != QStringLiteral("solar") && kind != QStringLiteral("lunar") && kind != QStringLiteral("all"))
+				kind = QStringLiteral("all");
+			SolarSystem* workerSsys = GETSTELMODULE(SolarSystem);
+			PlanetP workerObserver = core ? core->getCurrentPlanet() : PlanetP();
+			PlanetP workerEarth = workerSsys ? workerSsys->getEarth() : PlanetP();
+			PlanetP workerSun = workerSsys ? workerSsys->getSun() : PlanetP();
+			PlanetP workerMoon = workerSsys ? workerSsys->getMoon() : PlanetP();
+			if (workerObserver && workerEarth && workerSun && workerMoon)
+			{
+				const QString obsEn = workerObserver->getEnglishName();
+				const auto& obsMeta = PlanetaryCalendarHelper::metaForPlanet(obsEn.toStdString());
+				const QString obsZh = QString::fromUtf8(obsMeta.nameZh);
+				if (workerJo.value(QStringLiteral("cancel")).toBool(false))
+				{
+					QJsonObject cancelled = ohosWorkerCancelChannel(QStringLiteral("getEclipses"));
+					s_ohosWorkerEclipsePending = false;
+					cancelled["kind"] = kind;
+					cancelled["observerPlanet"] = obsEn;
+					cancelled["observerPlanetZh"] = obsZh;
+					return cancelled;
+				}
+				double startJD = workerJo.value("jd").toDouble(0.0);
+				const QString requestSig = obsEn + QStringLiteral("|") + kind + QStringLiteral("|") + QString::number(months);
+				if (!(startJD > 0.0))
+				{
+					if (s_ohosWorkerEclipsePending && s_ohosWorkerEclipseRequestSig == requestSig)
+						startJD = s_ohosWorkerEclipseStartJD;
+					else
+						startJD = core->getJD();
+				}
+				const StelLocation& loc = core->getCurrentLocation();
+				const QString key = QStringLiteral("eclipse|%1|%2|%3|%4|%5|%6|%7")
+					.arg(obsEn)
+					.arg(kind)
+					.arg(months)
+					.arg(startJD, 0, 'f', 6)
+					.arg(loc.getLatitude(), 0, 'f', 5)
+					.arg(loc.getLongitude(), 0, 'f', 5)
+					.arg(loc.altitude);
+				QJsonObject options;
+				options["months"] = months;
+				options["kind"] = kind;
+				options["jd"] = startJD;
+				const bool earthObserver = workerObserver == workerEarth;
+				QJsonObject workerResult = ohosWorkerSubmitJob(
+					key, QStringLiteral("getEclipses"),
+					[core, workerObserver, options, earthObserver]() -> std::function<QJsonObject(ohosastro::JobControl&)> {
+						astro::AstroCalcContext ctx = astro::createAstroCalcContext(core, workerObserver);
+						return [ctx, options, earthObserver](ohosastro::JobControl& control) -> QJsonObject {
+							if (earthObserver)
+								return ohosBuildEarthEclipsesJob(ctx, options, control);
+							return ohosBuildOffEarthEclipsesJob(ctx, options, control);
+						};
+					});
+				if (workerResult.value("pending").toBool())
+				{
+					s_ohosWorkerEclipsePending = true;
+					s_ohosWorkerEclipseRequestSig = requestSig;
+					s_ohosWorkerEclipseKey = key;
+					s_ohosWorkerEclipseStartJD = startJD;
+					workerResult["kind"] = kind;
+					workerResult["observerPlanet"] = obsEn;
+					workerResult["observerPlanetZh"] = obsZh;
+					return workerResult;
+				}
+				s_ohosWorkerEclipsePending = false;
+				return workerResult;
+			}
+		}
+
 		if (commandName == "getEclipses")
 		{
 			struct LocalSolarEclipseParams

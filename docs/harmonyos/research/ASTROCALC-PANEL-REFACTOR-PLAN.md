@@ -4,6 +4,8 @@
 - **日期：** 2026-12-13
 - **范围：** `harmonyos/ets-source/panels/astro/**`、`capability/AstroCalcController.ets`、`state/AstroStore.ets`、`common/types/StellariumTypes.ets`、`src/StelMainView.cpp` 中天文计算相关命令。
 - **依据：** 真机 AppFreeze faultlog（Mate 80 Pro，2026-12-13）、设备实测耗时、桌面 `AstroCalcDialog` 代码与其中文翻译、`AGENTS.md` §17 模块边界规则。
+> **2026-12-20 架构更新：** 本文 §2–§5 中关于日月食/行星凌日主线程分片、每朔望月 `refinePhase` 成本、掩星星表同步加载的旧说明已被 `research/ASTRO-CALC-ASYNC-WORKER-PLAN.md` 替代：日月食/行星凌日/掩星 5 类/卫星凌日/食带与本地食况已迁入原生 `AstroCalcWorker` 工作线程（主线程只轮询原子进度，取消置原子标志），桌面端公式作为日月食/行星凌日数值真值，星表改为运行时 `StarCatalogIndex`（不再分发预构建 `.bin`）。本文的面板信息架构、模块边界与 `.id()` 契约仍然有效。
+
 - **与既有规划的关系：** 面板命名与归属服从 `research/PANEL-PLUGIN-ARCHITECTURE-ROADMAP.md`；代码结构服从 `research/ARKTS-PAGES-REFACTOR-PLAN.md` §17；本文解决天文计算面板的**信息架构与计算拆分**，不改变天文算法和精度。
 
 ## 1. 结论摘要

@@ -411,7 +411,7 @@ export struct OccultationEventsPanel {
       }
       return this.t('恒星索引 ', 'Stars ') + store.planetStarIndexCount.toString() +
         ' · ' + this.t('截至 ', 'to mag ') + store.planetStarIndexMagLimit.toFixed(1) +
-        ' · ' + (store.planetStarIndexVersion.length > 0 ? store.planetStarIndexVersion : 'sky-stars-v1') +
+        ' · ' + (store.planetStarIndexVersion.length > 0 ? store.planetStarIndexVersion : 'hip-gaia3-bundled') +
         ' · VSOP87 ' + this.t('行星历表', 'planets') + ' · ' + this.t('几何圆盘', 'geometric disk')
     }
     if (store.predictKind === 'asteroid-occultation') {
@@ -433,7 +433,7 @@ export struct OccultationEventsPanel {
     }
     return this.t('星表 ', 'Stars ') + store.dataIndexCount.toString() +
       ' · ' + this.t('截至 ', 'to mag ') + store.dataIndexMagLimit.toFixed(1) +
-      ' · ' + (store.dataIndexVersion.length > 0 ? store.dataIndexVersion : 'lunar-stars-v1') +
+      ' · ' + (store.dataIndexVersion.length > 0 ? store.dataIndexVersion : 'hip-gaia3-bundled') +
       ' · ' + this.t('平均月缘', 'mean limb')
   }
 

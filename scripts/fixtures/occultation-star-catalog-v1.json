@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 1,
+  "description": "Frozen parity fixtures captured from the removed prebuilt occultation star indexes (derived from stars/hip_gaia3 v27 catalogs). Runtime StarCatalogIndex must reproduce these counts and records.",
+  "sourceCatalogVersion": "v27",
+  "oldIndexes": {
+    "lunar": {
+      "count": 244494,
+      "sha256": "4918bc63dfbef5f560b4f2d89441b2cfd7c88bb321912e651e6b50e4911d16b4",
+      "magLimit": 12.0,
+      "eclipticBandDeg": 7.5,
+      "firstRecords": [
+        {
+          "raUnit": 157,
+          "decUnit": -1977987,
+          "pmRa": 22,
+          "pmDec": -11,
+          "magCenti": 915,
+          "flags": 2,
+          "id": 2443095153084654208
+        },
+        {
+          "raUnit": 314,
+          "decUnit": 392032,
+          "pmRa": 0,
+          "pmDec": -5,
+          "magCenti": 908,
+          "flags": 2,
+          "id": 2738327528519591936
+        },
+        {
+          "raUnit": 978,
+          "decUnit": 448963,
+          "pmRa": -19,
+          "pmDec": -35,
+          "magCenti": 1134,
+          "flags": 2,
+          "id": 2738611198223581312
+        }
+      ],
+      "lastRecords": [
+        {
+          "raUnit": 129599001,
+          "decUnit": 1023187,
+          "pmRa": -36,
+          "pmDec": -68,
+          "magCenti": 1158,
+          "flags": 2,
+          "id": 2739910412945529088
+        },
+        {
+          "raUnit": 129599666,
+          "decUnit": -23539,
+          "pmRa": 11,
+          "pmDec": -8,
+          "magCenti": 1038,
+          "flags": 2,
+          "id": 2449957651830140160
+        },
+        {
+          "raUnit": 129599960,
+          "decUnit": 1875033,
+          "pmRa": -5,
+          "pmDec": -8,
+          "magCenti": 1151,
+          "flags": 2,
+          "id": 2744972427042371712
+        }
+      ]
+    },
+    "sky": {
+      "count": 932359,
+      "sha256": "c1d4008c90cf6f425ebd420508854551a7c99e82533da4496c268c0bb3a33c0b",
+      "magLimit": 11.0,
+      "firstRecords": [
+        {
+          "raUnit": 157,
+          "decUnit": -1977987,
+          "pmRa": 22,
+          "pmDec": -11,
+          "magCenti": 915,
+          "flags": 2,
+          "id": 2443095153084654208
+        },
+        {
+          "raUnit": 314,
+          "decUnit": 392032,
+          "pmRa": 0,
+          "pmDec": -5,
+          "magCenti": 908,
+          "flags": 2,
+          "id": 2738327528519591936
+        },
+        {
+          "raUnit": 1086,
+          "decUnit": 17606018,
+          "pmRa": -1,
+          "pmDec": 0,
+          "magCenti": 1044,
+          "flags": 2,
+          "id": 393361215531714560
+        }
+      ],
+      "lastRecords": [
+        {
+          "raUnit": 129599403,
+          "decUnit": 11535016,
+          "pmRa": -8,
+          "pmDec": 0,
+          "magCenti": 1078,
+          "flags": 2,
+          "id": 2873753516719351552
+        },
+        {
+          "raUnit": 129599592,
+          "decUnit": 9795152,
+          "pmRa": -36,
+          "pmDec": -4,
+          "magCenti": 1027,
+          "flags": 2,
+          "id": 2853592768433009536
+        },
+        {
+          "raUnit": 129599666,
+          "decUnit": -23539,
+          "pmRa": 11,
+          "pmDec": -8,
+          "magCenti": 1038,
+          "flags": 2,
+          "id": 2449957651830140160
+        }
+      ]
+    }
+  },
+  "expectedRuntimeCounts": {
+    "lunar": 244494,
+    "sky": 932359
+  },
+  "knownOccultationStar": {
+    "id": 3625627291805031296,
+    "flags": 2,
+    "displayName": "Gaia DR3 3625627291805031296"
+  }
+}

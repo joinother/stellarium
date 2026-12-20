@@ -87,7 +87,7 @@
 | 统一事件模型/适配/CLI 查询/地图覆盖物/跨反经线修复 | **已落地** | 切片 1/2 完成边界整理 |
 | 外部掩星预报导入 + 站点重算 | **已落地但降级为可选对照** | 收进 tab 11 筛选弹窗「外部预报（可选）」 |
 | Hub 拆分（tab 7/10/11）与状态/控制器整理 | **已落地（切片 1/2）** | tab 7 只留日/月食/行星凌日；tab 10/11 独立 store/controller |
-| 月掩星本机预报 V1（星表索引 + ELP82 + 站点 D/R） | **已落地（切片 3）** | `lunar-stars-v1` + `predictLocalOccultations`；见 §5.3/§7.2/§17.5 |
+| 月掩星本机预报 V1（星表索引 + ELP82 + 站点 D/R） | **已落地（切片 3）** | 运行时 `StarCatalogIndex` lunar 视图（hip_gaia3 v27）+ `predictLocalOccultations`；见 §5.3/§7.2/§17.5 |
 | 小行星掩星本机预报 V1（精选数据包 + 受摄传播 + 全天星索引 + 带形） | **已落地（切片 4）** | `asteroid-pack-v1`（344 颗，34 已知直径/310 估计）；RK4 太阳+行星传播、全天索引、WGS84 带形；无 σ 不伪造 Rank；见 §5.4/§7.2/§17.6 |
 | 跨平台内核中性化（去 ohos 前缀、解耦 Satellites 内部、上游拆分 PR） | **切片 2 已落地；上游拆分待切片 7** | 见 §4.2/§17.9 |
 | 订阅/提醒/日历/围栏/卡片/后台刷新 | **计划中（切片 6，原 D/E 步骤）** | 复用现有通知/卡片基础；WorkScheduler、Calendar Kit、Geofence 尚未接入 |
@@ -106,7 +106,7 @@
 | 行星凌日 | `getPlanetaryTransits` + `AstroEclipseTransit` 列表卡；原生补充 `targetAngularDiameterArcsec/occulterAngularDiameterArcsec/skyOffsetPositionAngleDeg/skyTrackPositionAngleDeg`（`ohosPlanetaryTransitSkyDirection`） | 卡片样式与卫星/预报卡统一（沉浸式飞掠示意图）；留在 tab 7 |
 | 卫星凌掩 | `src/StelOhosOccultationEngine.cpp/.hpp` 原生命令 `getSatelliteTransits`/`computeSatelliteTransitLocal`/`getOccultationBand`；`OccultationEventsPanel` 卫星分支（列表/详情/筛选弹窗/全屏地图/本地重算） | 切片 1 抽为 `AstroSatelliteTransits.ets` + tab 10；切片 2 核心改中性命名 `SatelliteTransitEngine`，经适配层读取 `Satellites` 插件 TLE/OEM（OEM 优先，窗口外 TLE 回退），不再直接 include 插件内部；保留命令与 UI 契约 |
 | 掩星导入/重算 | `importOccultationData`/`getOccultationForecasts`/`computeOccultationForecastLocal`/`getOccultationDataStatus`、`ohos-occultation-forecast-v1` schema、`OccultationEventsPanel` forecast 分支 | 过渡到 `AstroOccultationCalc.ets`（tab 11）；切片 3/4 替换为主计算 UI，导入降级到筛选弹窗「外部预报（可选）」；schema 中性化并兼容旧格式 |
-| 本地预报资产 | `stars/hip_gaia3/stars_0..4`（V≈−2～12，合计约 229 万条）；`EphemWrapper.cpp` ELP2000-82B 月球历表；`data/asteroid_elements.json`（Ceres/Pallas/Juno/Vesta 多历元快照）；`data/ssystem_minor.ini`（344 颗小行星根数/H/G/部分半径） | 已生成 `data/ohos/occultation/lunar-stars-v1.bin/.json`（244,494 颗，sha256）、`sky-stars-v1.bin/.json`（932,359 颗，到 11 等）与 `asteroid-pack-v1.json/.meta.json`（344 颗）；资源引导按 revision 标记分发；详见 §7.2 |
+| 本地预报资产 | `stars/hip_gaia3/stars_0..4`（V≈−2～12，合计约 229 万条）；`EphemWrapper.cpp` ELP2000-82B 月球历表；`data/asteroid_elements.json`（Ceres/Pallas/Juno/Vesta 多历元快照）；`data/ssystem_minor.ini`（344 颗小行星根数/H/G/部分半径） | 不再分发预构建星表 `.bin`/metadata；原生 `StarCatalogIndex` 在首次使用时从随包 `defaultStarsConfig.json` + 已启用 `.cat` 运行时构建共享记录存储与 lunar（244,494 颗，黄纬 ±7.5°、|mag|≤12）/ sky（932,359 颗，全天 |mag|≤11）视图，源版本 v27；仅保留不可推导的 `asteroid-pack-v1.json/.meta.json`（344 颗）；资源引导仅清理旧星表 bin 残留并按 revision 分发小行星包；详见 §7.2 |
 | 核心引擎 | `src/StelOhosOccultationEngine.cpp` 直接 include `../plugins/Satellites/src/...`，调用 `getRcs()/isIssPlatform()`（本分支 `d768cbd89a` 加入 `plugins/Satellites/src/Satellite.hpp`）；含硬编码中文标题、`STELLARIUM_OHOS_OFFLINE`、`ohos-*` schema/函数名 | **切片 2 跨平台化**：`src/core/occultation/` 中性模块 + OHOS 薄适配；解耦 Satellites 插件内部；详细方案见 §4.2 |
 | 地图/示意图/卡片 | `OccultationTransitDiagram`（Canvas 132vp 沉浸卡/136vp 详情题图，`↑N` 徽章）、`OccultationMapPreview`、`CalendarEclipsePetalModal` 通用覆盖物双态、`occultationMap.ets` 反经线裁剪、`addCircle` 品红半径圈、图例「品红圈=当前搜索半径」 | 保持并复用；拆分后三页共享；不改既有 `.id()` anchors |
 | 平台/网络/触达 | `module.json5` 已声明 INTERNET/GET_NETWORK_INFO；`data/ohos/network-sources.json` 本地优先、CelesTrak 自建镜像；现有 NotificationController/AstronomyReminderService；无 WorkScheduler/Calendar Kit/Geofence | 新增网络端点必须登记 `NETWORK-INVENTORY.md` 与 `network-sources.json`；D/E 计划见 §17.8（切片 6） |
@@ -302,7 +302,7 @@ L2' = L2 - ζ tan f2
 #### 5.3.3 本机计算流程（V1）
 
 1. **月球历表采样**：`buildTargetEphemeris(core, earth, "moon", ...)` / ELP2000-82B，亚日步长采样 + 插值；月球视半径随地心距变化；同时求照亮比例/盈亏。
-2. **候选恒星检索**：按时间逐段沿月球地心视轨迹，在 `lunar-stars` 黄道带索引中检索安全范围（月球视半径 + 最大视差 + 余量 ≈ ±1.3°，按轨道/赤道分桶）内的恒星；恒星视位置含自行/岁差/章动/光行差。
+2. **候选恒星检索**：按时间逐段沿月球地心视轨迹，在运行时 `StarCatalogIndex` lunar 视图（黄道带筛选）中检索安全范围（月球视半径 + 最大视差 + 余量 ≈ ±1.3°，按轨道/赤道分桶）内的恒星；恒星视位置含自行/岁差/章动/光行差。
 3. **站点相对几何**：粗扫 + 黄金分割/抛物线求 `sep(t)=angle(topocentricMoon(t), starApparent(t))` 最小角距与时刻 `t_min`；`R_moon(t)` 为视半径。
 4. **事件判定/接触**：`sep_min < R_moon` → 掩星，二分/Newton 求 D/R 根到 0.01 s；`sep_min ≈ R_moon` 容差内 → 「近掠候选」（平均月缘下需边缘地形确认）。输出 D/R、持续时间、最小角距、接触位置角 PA、月尖角 CA、月相照亮/盈亏、天平动参数（如低成本则 V1 提供，否则 V2 与月面图一起）。
 5. **本地可见性/筛选**：事件中点目标高度、月球高度/方位、太阳高度、日月角距 Elon、月光照亮比例；按星等上限、最低高度、太阳高度上限、仅本地可见等过滤。
@@ -326,7 +326,7 @@ L2' = L2 - ζ tan f2
 
 1. **轨道传播**：从数据包状态/根数出发，端侧受摄数值积分（太阳 + 主要行星，取自 Stellarium 行星星历；RK4/DOP853，步长按天/按需插值并缓存分段状态/速度）；与 JPL Horizons 检查点对比验证；超出数据窗口/历元过旧降置信度或仅粗筛。
 2. **视位置与亮度**：地心视位置（光行时迭代、周年光行差、岁差章动）→ 视 RA/Dec、地心距 AU、每小时 RA/Dec 变化率、视差；H/G 相位模型给视星等；等效直径/距离给角直径；计算星等下降 `Δm ≈ -2.5 log10(1 + 10^(-0.4(m_ast - m_star)))`（说明合成/几何近似）。
-3. **星候选搜索**：全天星索引（`sky-stars`，星等上限按筛选最高档；规模原型后定，或复用现有星表检索）按 RA/Dec 分桶；小行星视轨迹分段采样，查询 `R_search = 角半径 + 轨道误差余量 + 安全边` 内恒星；细化最小角距时刻；`|sep_min| < R_ast(t_geo) + 误差余量` 生成候选事件。
+3. **星候选搜索**：运行时 `StarCatalogIndex` 全天视图（`sky`，|mag|≤11；按 RA/Dec 排序/分桶）；小行星视轨迹分段采样，查询 `R_search = 角半径 + 轨道误差余量 + 安全边` 内恒星；细化最小角距时刻；`|sep_min| < R_ast(t_geo) + 误差余量` 生成候选事件。
 4. **掩食带三维求交**：恒星无穷远平行光，掩食轴为过小行星中心沿恒星方向（反向）的直线；`t` 时刻半径=物理等效半径的圆柱与 WGS84 椭球求交：求轴-椭球交线/切点随时间 → **中心线**；两侧边缘 → **北界/南界**（低高度/极区自然拉长）；输出经纬度序列、UT、目标高度/方位、太阳高度，跨反经线裁剪闭合、简化；带宽随投影/距离/高度变化。数据有可靠 σ 时按 σ 扩展不确定区；无 σ 不画概率区、不造假 Rank/百分比。
 5. **站点条件/本地接触**：站点距中心线/带内判断（复用 `assessBand`/折线距离）；对带内/筛选距离内事件，在 `t_geo` 附近求站点顶心 `sep_site(t)=R_ast(t)` 根得 D/R、持续时间/弦长、最小角距、目标高度、太阳高度；带外标注「距中心线 X km」；有 σ 时按横迹高斯给概率（并标注为不确定度估计），否则仅置信度等级 + 数据包历元年龄。
 6. **筛选/排序**：星等、星等下降、最短时长、最小直径、站点距带、目标/太阳高度、时间范围（§5.7）；按时间排序。
@@ -422,7 +422,7 @@ L2' = L2 - ζ tan f2
 | 单事件站点重算 | <50 ms | 月掩/小行星/卫星 |
 | 小行星带形/地图几何（单事件） | <200 ms | 缓存/LRU |
 | 地图覆盖物创建/更新 | <150 ms | 简化几何，批量，不逐帧重建 |
-| 星表索引内存 | 按需分桶/映射，峰值尽量 <50 MB | lunar-stars 约几 MB；全天索引原型定 |
+| 星表索引内存 | 共享不可变记录存储 + lunar/sky 索引视图；运行时从随包 `.cat` 构建 | 旧 bin 版约 28 MB 包体已移除；运行时峰值与构建耗时由真机基准记录 |
 | 内存（事件+几何缓存） | <50 MB | LRU 上限；限制顶点/事件数 |
 | 卡片快照读取 | <50 ms | 不初始化 Qt |
 
@@ -517,7 +517,7 @@ export interface LocalOccultationPredictionItem {
 | 事件索引/订阅/提醒映射 | RDB（`@ohos.data.relationalStore`，计划）或现有 store/Preferences 过渡 | 可查询/事务；小字段 |
 | 带形/中心线几何 | 应用沙箱 JSON（可 gzip）或内存缓存 | 按 `eventId/revision` 命名；LRU ≤50 MB |
 | 数据源清单/数据包元数据 | `occultation/manifest.json`、`data/ohos/occultation/*.json` | provider/version/sha256/license/validUntil/coverage |
-| 掩星预报索引 | `data/ohos/occultation/lunar-stars-v1.bin`（计划） | 黄道带恒星条带索引 + 元数据 |
+| 掩星预报索引 | 运行时 `StarCatalogIndex.lunarOrder()` | 从随包 hip_gaia3 `.cat` 构建的黄道带恒星视图（无预构建 bin） |
 | 小行星掩星数据包 | `data/ohos/occultation/asteroid-pack-v1.*`（计划） | 精选小天体状态/直径/不确定度/来源 |
 | 本机预报缓存 | 内存/用户目录 `occultation-local-predictions.json`（计划） | 以站点+坐标+参数+数据版本为键；不联网 |
 | 外部预报库 | `<userDir>/occultation-forecasts.json`（已有） | `ohos-occultation-forecast-v1`（兼容读取）；可选对照 |
@@ -550,12 +550,12 @@ export interface LocalOccultationPredictionItem {
 #### 7.2.1 星表与月球历表
 
 - **随包星表基础**：`stars/hip_gaia3/stars_0..4` 5 档星等 −2～12、合计约 229 万条（`defaultStarsConfig.json`）；`Star.hpp` 部分类型带自行/视差，编译渲染星表暗星档位未必保存自行/误差；原型阶段确认字段与历元（`STAR_CATALOG_JDEPOCH 2457389.0`）。
-- **月球掩星条带索引**（切片 3 构建期生成 `data/ohos/occultation/lunar-stars-v1.bin` + 元数据）：
+- **运行时星表索引**（`StarCatalogIndex`：从随包 `stars/hip_gaia3/defaultStarsConfig.json` + 已启用 `.cat` 构建共享记录存储，提供 lunar 黄道带视图与 sky 全天视图；不再生成或分发 `lunar-stars-v1.bin`/`sky-stars-v1.bin`）：
   - 选取黄纬 `|β| ≤ 7.5°` 黄道带（月球赤纬 ±28.7° + 视差覆盖范围）；星等上限与 UI 最高档一致（建议 11.0 或 12.0）；字段为 ICRS/星表历元方位、自行（若有）、视星等、星表编号（HIP/Gaia DR3/TYC 可获取者）、标志位；按黄经分桶索引；
   - 预计约 13% 天空、到 12 等约 30 万颗、12–16 字节/条 ≈ 4–5 MB（原型后定稿）；
-  - 生成脚本 `scripts/build-occultation-star-index.py`（或 C++ 工具）读取随包星表/构建管线；元数据含版本、星数、星等范围、历元、来源/许可/署名（ESA/Gaia/DPAC、Hipparcos 等）、sha256；缺失/失败时引擎明确报错或回退可用星表检索，不静默输出不完整结果；
+  - 运行时读取随包 `stars/hip_gaia3/defaultStarsConfig.json` + 已启用 `.cat`（v27）构建；状态元数据含源版本、星数、星等范围、历元、来源/许可/署名（ESA/Gaia/DPAC、Hipparcos 等）；旧 index 的 count/sha256/首尾记录固定在 `scripts/fixtures/occultation-star-catalog-v1.json`；缺失/失败时引擎明确报错（不静默输出不完整结果）；
   - **V2**：Gaia DR3 掩星专用子集（自行、视差、星位误差），提升暗星/高自行/长期预报；现有渲染星表字段不足时由该子集重建索引。
-- **全天星索引**（小行星用，切片 4）：RA/Dec 分桶，星等上限按筛选最高档；规模原型后确定（可复用现有星表检索或派生同样紧凑格式），元数据同 lunar-stars；索引按需分桶/映射加载，控制峰值内存。
+- **全天星视图**（小行星/行星掩恒星用）：由同一运行时 `StarCatalogIndex` 的 sky 视图提供（|mag|≤11，按 RA/Dec 排序），与 lunar 视图共享记录存储；不另建预构建索引文件。
 - **月球历表**：复用 Stellarium `EphemWrapper.cpp` 的 ELP2000-82B（`GetElp82bCoor`/`get_lunar_parent_coordsv`），无需新数据文件。
 - **许可/署名**：星表索引派生自应用已随包 Gaia/HIP 数据，保留原来源与 ESA/Gaia/DPAC、Hipparcos 署名；新增元数据说明。
 
@@ -1373,7 +1373,7 @@ skyinstrument://occultation/reminder/<eventId>?lead=10
 
 **改动：**
 
-- 数据：`scripts/build-occultation-star-index.py` 生成 `data/ohos/occultation/lunar-stars-v1.bin` + 元数据（§7.2.1）；资源引导 `StellariumResourceBootstrap.ets` 分发（参照现有星表/资源流程）；索引缺失/损坏明确报错/回退。
+- 数据：原生 `StarCatalogIndex` 从随包 `stars/hip_gaia3/defaultStarsConfig.json` 与已启用 `stars_0..4*.cat` 运行时构建共享记录存储（源版本 v27）；`StellariumResourceBootstrap.ets` 仅清理旧版星表 bin 残留；索引缺失/损坏明确报错（不静默降级），旧 benchmark 结果固化在 `scripts/fixtures/occultation-star-catalog-v1.json`。
 - 原生 `OccultationPredictor`（月掩星）：ELP82 月球表/采样、星索引检索、站点顶心几何、D/R 根求解、月相/PA/CA/高度/太阳高度；异步分片任务（进度/取消/超时/缓存）+ CLI 命令（§14.1）；数据状态命令。
 - UI `AstroOccultationCalc.ets` 替换为月掩星本机计算：
   - 类型切换（月掩星/小行星掩星——小行星在切片 4 前禁用/占位）；主按钮「计算预报」/「取消计算」+ 进度；「筛选选项」弹窗；参数摘要行；数据版本行（星表/ELP82 平均月缘）；无导入主按钮。
@@ -1614,7 +1614,7 @@ skyinstrument://occultation/reminder/<eventId>?lead=10
   "contactPaDeg": 72.0,
   "cuspAngleDeg": 35.0,
   "confidence": "high",
-  "dataEpoch": "lunar-stars-v1 / ELP82 mean-limb",
+  "dataEpoch": "hip-gaia3-v27 / ELP82 mean-limb",
   "note": "mean-limb"
 }
 ```
@@ -1679,7 +1679,7 @@ skyinstrument://occultation/reminder/<eventId>?lead=10
 - [ ] Hub 拆分：tab 7/10/11 落点与映射、12 工具、旧 `setAstroEclipseMode 3/4` 别名、旧状态迁移、非地球提示、旧 `.id()` anchors 保留、`check-ohos-ui-contract.mjs` 更新通过。
 - [ ] 状态/控制器拆分：独立 store/controller、纯派生、控制器边界（不 import UI/`@ohos`）、宿主行数下降/不增。
 - [ ] 跨平台内核：`src/core/occultation/` 无插件/OHOS 依赖、无 `ohos` 前缀/硬编码中文/`STELLARIUM_OHOS_OFFLINE`、TLE 中性输入单测、旧 schema 兼容、上游 PR 拆分准备。
-- [ ] 月掩星本机预报：lunar-stars 索引生成/元数据/许可、ELP82 与站点 D/R/PA/CA/月相、筛选弹窗/计算取消进度/卡片/详情/地图/跳转、外部预报可选入口、Occult/Horizons 基准、性能预算、无网络。
+- [x] 月掩星本机预报：运行时 `StarCatalogIndex`（hip_gaia3 源星表、许可/署名、lunar/sky 视图）、ELP82 与站点 D/R/PA/CA/月相、筛选弹窗/计算取消进度/卡片/详情/地图/跳转、外部预报可选入口、Occult/Horizons 基准、性能预算、无网络。
 - [ ] 小行星本机预报：精选数据包/许可/历元/σ、受摄传播/Horizons 校验、全天星索引、带形三维求交、站点条件、筛选弹窗/卡片/详情/地图/跳转、无 σ 不伪造 Rank/概率、过期降级、性能预算。
 - [ ] 数据许可/署名/镜像边界确认；未授权数据不随包；新增网络端点登记 `NETWORK-INVENTORY.md` 与 `data/ohos/network-sources.json`；隐私政策/离线回退一致。
 - [ ] 代理提醒权益/上限/点击路由；无权益明示；现有天象/卫星订阅不回归；Calendar Kit 权限/写入/更新/删除/去重（未接入）；`addGnssGeofence` 前后台/权限/通知/清理（未接入）。
@@ -1708,7 +1708,7 @@ skyinstrument://occultation/reminder/<eventId>?lead=10
 
 ## 附录 F：2026-12-19 掩星分类、行星凌日统一详情/地图、接触时刻模板与可见区修复
 
-- **掩星分类：** 顶层只保留遮掩体（月掩星/行星掩星/小行星掩星）；被掩天体类型在「筛选选项」弹窗按遮掩体动态选择（`occultation-predict-target-*`）：月=恒星/行星，行星=恒星/卫星（新增 `planet-star-occultation` 本机预报，使用 `sky-stars-v1.bin` + VSOP87，几何圆盘，支持行星/恒星名称过滤），小行星=恒星。`OccultationPredictStore` 维护 `predictOcculter/predictTargetType` 与每类上次目标类型记忆；`OccultationPredictController` 按规范 predictor kind 缓存/计算，请求体带 `occulter/targetType`；`setOccultationPredictKind` 接受 `moon|planet|asteroid` 并兼容旧四 kind，`setOccultationPredictOptions` 支持 `occulter/targetType`。`getOccultationPredictorDataStatus` 增加 `planetStars`。
+- **掩星分类：** 顶层只保留遮掩体（月掩星/行星掩星/小行星掩星）；被掩天体类型在「筛选选项」弹窗按遮掩体动态选择（`occultation-predict-target-*`）：月=恒星/行星，行星=恒星/卫星（新增 `planet-star-occultation` 本机预报，使用运行时 `StarCatalogIndex` 全天视图 + VSOP87，几何圆盘，支持行星/恒星名称过滤），小行星=恒星。`OccultationPredictStore` 维护 `predictOcculter/predictTargetType` 与每类上次目标类型记忆；`OccultationPredictController` 按规范 predictor kind 缓存/计算，请求体带 `occulter/targetType`；`setOccultationPredictKind` 接受 `moon|planet|asteroid` 并兼容旧四 kind，`setOccultationPredictOptions` 支持 `occulter/targetType`。`getOccultationPredictorDataStatus` 增加 `planetStars`。
 - **行星凌日统一：** `getPlanetaryTransits` 项补充 `subSolarLatDeg/subSolarLonDeg`；原生新增 `computePlanetaryTransitLocal` 与 QAbility `computeOccultationLocal kind=planetary-transit` 分支；`occultationEventFromPlanetaryTransit` 保留 C1–C4/可见性/日下点；tab 7 列表点击与统一 `openOccultationDetail(eventId)` 打开详情（题图、`OccultationContactStrip`、内嵌预览、全屏地图、查看按钮），全屏地图绘制事件时刻太阳照亮半球 + 昼夜线，点选地图计算当地接触。`gotoOccultationEvent` 覆盖行星凌日事件 ID/JD/首条。
 - **接触时刻模板：** `common/derive/occultationContacts.ets` 定义角色顺序/标签（日月食、行星凌日 C1–C4、点源 D/Max/R、有限圆盘外切、卫星凌始/凌甚/凌终）且缺数据不伪造；`OccultationContactStrip` 用于日月食地图点选卡、通用掩星/凌日地图详情与各详情页。日月食 `OccultationEvent` 保留接触时刻与 eclipse map adapter 字段。
 - **可见区修复：** 抽取 `common/derive/sphericalField.ts`（八分仪标量场提取）供 `EclipseContourBuilder.ts` 与 `occultationMap.ets` 共用；删除 `occultationVisibleHemisphere` 单一半球多边形，改由 `buildVisibleHemisphereLayer` 生成闭合填充（`geodesic:false`）与反经线切分轮廓；覆盖物新增显式 `geodesic/zIndex/layer/dashed`，渲染端移除猜测式切分并以渲染序号防止旧异步覆盖物残留；>30 事件保留选中事件；北/南界配对校验；`dayNight` 图例明确“可见区/昼夜线”。

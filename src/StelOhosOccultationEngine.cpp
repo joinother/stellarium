@@ -8,6 +8,7 @@
 #include <QStringList>
 #include <QVector>
 
+#include <atomic>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -15,6 +16,8 @@
 #include "StelApp.hpp"
 #include "StelCore.hpp"
 #include "StelModuleMgr.hpp"
+#include "StelOhosAstroWorker.hpp"
+#include "core/astro/AstroCalcContext.hpp"
 
 #include "core/occultation/OccultationEngine.hpp"
 
@@ -227,20 +230,193 @@ QJsonObject satelliteMetaJson(const occultation::SatelliteInput& sat, const QStr
 
 } // namespace
 
-QJsonObject ohosSatelliteTransitEvents(StelCore* core, const QString& arg)
+namespace
 {
-	QVector<occultation::SatelliteInput> satellites;
-	for (const QString& id : requestedSatelliteIds(arg))
+
+bool astroWorkerEnabled()
+{
+	return qEnvironmentVariable("STELLARIUM_OHOS_ASTRO_WORKER") != "0";
+}
+
+struct ScopedOccultationContext
+{
+	ScopedOccultationContext(const astro::AstroCalcContext& ctx, const std::atomic<bool>& cancel)
+	{
+		occultation::setWorkerCalculationContext(&ctx, &cancel);
+	}
+	~ScopedOccultationContext()
+	{
+		occultation::setWorkerCalculationContext(nullptr, nullptr);
+	}
+};
+
+QString g_pendingOccKey;
+QString g_pendingOccChannel;
+QString g_pendingOccArg;
+bool g_pendingOccActive = false;
+
+using OccWorkerInner = std::function<QJsonObject(ohosastro::JobControl&)>;
+using OccWorkerJob = std::function<QJsonObject(ohosastro::JobControl&)>;
+using OccWorkerFactory = std::function<OccWorkerInner(const astro::AstroCalcContext&)>;
+OccWorkerJob g_pendingOccWork;
+
+QJsonObject runOccultationWorkerJob(StelCore* core, const QString& channel, const QString& arg, bool cancel,
+	const OccWorkerFactory& factory)
+{
+	if (cancel)
+	{
+		QJsonObject result = ohosastro::AstroCalcWorker::instance().submitOrPoll(
+			QString(), channel, true, {});
+		if (g_pendingOccActive && (g_pendingOccChannel.isEmpty() || g_pendingOccChannel == channel))
+		{
+			g_pendingOccActive = false;
+			g_pendingOccWork = nullptr;
+		}
+		return result;
+	}
+	if (!core)
+	{
+		QJsonObject result;
+		result["ok"] = false;
+		result["error"] = "core unavailable";
+		return result;
+	}
+	if (g_pendingOccActive && g_pendingOccChannel == channel && g_pendingOccArg == arg && g_pendingOccWork)
+	{
+		QJsonObject result = ohosastro::AstroCalcWorker::instance().submitOrPoll(
+			g_pendingOccKey, channel, false, g_pendingOccWork);
+		if (!result.value("pending").toBool())
+		{
+			g_pendingOccActive = false;
+			g_pendingOccWork = nullptr;
+		}
+		return result;
+	}
+	astro::AstroCalcContext ctx = astro::createAstroCalcContext(core, core->getCurrentPlanet());
+	const QString key = QStringLiteral("occ|%1|%2|%3|%4|%5|%6")
+		.arg(channel)
+		.arg(ctx.formatting.planetName)
+		.arg(ctx.formatting.latitude, 0, 'f', 5)
+		.arg(ctx.formatting.longitude, 0, 'f', 5)
+		.arg(ctx.formatting.altitudeM)
+		.arg(arg);
+	const OccWorkerInner inner = factory(ctx);
+	OccWorkerJob work;
+	if (inner)
+	{
+		work = [ctx, inner](ohosastro::JobControl& control) -> QJsonObject {
+			ScopedOccultationContext guard(ctx, control.cancel);
+			return inner(control);
+		};
+	}
+	QJsonObject result = ohosastro::AstroCalcWorker::instance().submitOrPoll(
+		key, channel, false, work);
+	if (result.value("pending").toBool())
+	{
+		g_pendingOccActive = true;
+		g_pendingOccChannel = channel;
+		g_pendingOccArg = arg;
+		g_pendingOccKey = key;
+		g_pendingOccWork = work;
+	}
+	else
+	{
+		g_pendingOccActive = false;
+		g_pendingOccWork = nullptr;
+	}
+	return result;
+}
+
+QStringList localSatelliteIdsFromArg(const QString& arg)
+{
+	QStringList ids;
+	auto addId = [&ids](const QString& raw) {
+		const QString id = raw.trimmed();
+		if (!id.isEmpty() && !ids.contains(id)) ids.append(id);
+	};
+	QJsonParseError parseError;
+	const QJsonDocument doc = QJsonDocument::fromJson(arg.toUtf8(), &parseError);
+	if (parseError.error == QJsonParseError::NoError && doc.isObject())
+	{
+		const QJsonObject req = doc.object();
+		addId(req.value("satelliteId").toString());
+		addId(req.value("occulter").toString());
+		const QString eventId = req.value("eventId").toString().trimmed();
+		if (!eventId.isEmpty())
+		{
+			const QStringList parts = eventId.split(':');
+			if (parts.size() == 5 && parts.at(0) == QLatin1String("occl")) addId(parts.at(3));
+		}
+		if (req.value("satellites").isArray())
+		{
+			for (const QJsonValue& v : req.value("satellites").toArray())
+				addId(v.toString());
+		}
+	}
+	else if (arg.trimmed().startsWith(QLatin1String("occl:")))
+	{
+		const QStringList parts = arg.trimmed().split(':');
+		if (parts.size() == 5) addId(parts.at(3));
+	}
+	return ids;
+}
+
+occultation::SatelliteResolver snapshotSatelliteResolver(const QStringList& ids)
+{
+	QHash<QString, occultation::SatelliteInput> snapshot;
+	for (const QString& id : ids)
 	{
 		occultation::SatelliteInput input;
-		if (buildSatelliteInput(pluginSatelliteById(id), input)) satellites.append(input);
+		if (resolveSatellite(id, input))
+			snapshot.insert(id.trimmed(), input);
 	}
-	return occultation::computeSatelliteTransitEvents(core, arg, satellites);
+	return [snapshot](const QString& id, occultation::SatelliteInput& out) -> bool {
+		const auto it = snapshot.constFind(id.trimmed());
+		if (it == snapshot.constEnd())
+			return false;
+		out = it.value();
+		return true;
+	};
+}
+} // namespace
+
+QJsonObject ohosSatelliteTransitEvents(StelCore* core, const QString& arg)
+{
+	if (!astroWorkerEnabled())
+	{
+		QVector<occultation::SatelliteInput> satellites;
+		for (const QString& id : requestedSatelliteIds(arg))
+		{
+			occultation::SatelliteInput input;
+			if (buildSatelliteInput(pluginSatelliteById(id), input)) satellites.append(input);
+		}
+		return occultation::computeSatelliteTransitEvents(core, arg, satellites);
+	}
+	return runOccultationWorkerJob(core, "getSatelliteTransits", arg, false,
+		[arg](const astro::AstroCalcContext&) -> OccWorkerInner {
+			QVector<occultation::SatelliteInput> satellites;
+			for (const QString& id : requestedSatelliteIds(arg))
+			{
+				occultation::SatelliteInput input;
+				if (buildSatelliteInput(pluginSatelliteById(id), input)) satellites.append(input);
+			}
+			return [arg, satellites](ohosastro::JobControl&) -> QJsonObject {
+				return occultation::computeSatelliteTransitEvents(nullptr, arg, satellites);
+			};
+		});
 }
 
 QJsonObject ohosSatelliteTransitLocal(StelCore* core, const QString& arg)
 {
-	return occultation::computeSatelliteTransitLocal(core, arg, resolveSatellite);
+	if (!astroWorkerEnabled())
+		return occultation::computeSatelliteTransitLocal(core, arg, resolveSatellite);
+	return runOccultationWorkerJob(core, "computeSatelliteTransitLocal", arg, false,
+		[arg](const astro::AstroCalcContext&) -> OccWorkerInner {
+			const occultation::SatelliteResolver resolver = snapshotSatelliteResolver(localSatelliteIdsFromArg(arg));
+			return [arg, resolver](ohosastro::JobControl&) -> QJsonObject {
+				return occultation::computeSatelliteTransitLocal(nullptr, arg, resolver);
+			};
+		});
 }
 
 QJsonObject ohosImportOccultationData(const QString& arg)
@@ -311,17 +487,70 @@ QJsonObject ohosGetOccultationDataStatus(StelCore* core, const QString& arg)
 
 QJsonObject ohosComputeOccultationForecastLocal(StelCore* core, const QString& arg)
 {
-	return occultation::computeForecastLocal(core, arg);
+	if (!astroWorkerEnabled())
+		return occultation::computeForecastLocal(core, arg);
+	return runOccultationWorkerJob(core, "computeOccultationForecastLocal", arg, false,
+		[arg](const astro::AstroCalcContext&) -> OccWorkerInner {
+			return [arg](ohosastro::JobControl&) -> QJsonObject {
+				return occultation::computeForecastLocal(nullptr, arg);
+			};
+		});
 }
 
 QJsonObject ohosGetOccultationBand(StelCore* core, const QString& arg)
 {
-	return occultation::getBand(core, arg, resolveSatellite);
+	if (!astroWorkerEnabled())
+		return occultation::getBand(core, arg, resolveSatellite);
+	QJsonParseError parseError;
+	const QJsonDocument doc = QJsonDocument::fromJson(arg.toUtf8(), &parseError);
+	const bool cancel = parseError.error == QJsonParseError::NoError && doc.isObject()
+		&& doc.object().value("cancel").toBool(false);
+	return runOccultationWorkerJob(core, "getOccultationBand", arg, cancel,
+		[arg](const astro::AstroCalcContext&) -> OccWorkerInner {
+			const occultation::SatelliteResolver resolver = snapshotSatelliteResolver(localSatelliteIdsFromArg(arg));
+			return [arg, resolver](ohosastro::JobControl&) -> QJsonObject {
+				return occultation::getBand(nullptr, arg, resolver);
+			};
+		});
 }
 
 QJsonObject ohosPredictLocalOccultations(StelCore* core, const QString& arg)
 {
-	return occultation::predictLocalOccultations(core, arg);
+	if (!astroWorkerEnabled())
+		return occultation::predictLocalOccultations(core, arg);
+	QJsonParseError parseError;
+	const QJsonDocument doc = QJsonDocument::fromJson(arg.toUtf8(), &parseError);
+	const bool cancel = parseError.error == QJsonParseError::NoError && doc.isObject()
+		&& doc.object().value("cancel").toBool(false);
+	return runOccultationWorkerJob(core, "predictLocalOccultations", arg, cancel,
+		[arg](const astro::AstroCalcContext&) -> OccWorkerInner {
+			return [arg](ohosastro::JobControl& control) -> QJsonObject {
+				for (;;)
+				{
+					if (control.isCancelled())
+					{
+						occultation::predictLocalOccultations(nullptr, QStringLiteral("{\"cancel\":true}"));
+						QJsonObject cancelled;
+						cancelled["ok"] = true;
+						cancelled["cancelled"] = true;
+						return cancelled;
+					}
+					QJsonObject result = occultation::predictLocalOccultations(nullptr, arg);
+					if (control.isCancelled())
+					{
+						occultation::predictLocalOccultations(nullptr, QStringLiteral("{\"cancel\":true}"));
+						QJsonObject cancelled;
+						cancelled["ok"] = true;
+						cancelled["cancelled"] = true;
+						return cancelled;
+					}
+					if (!result.value("pending").toBool())
+						return result;
+					control.setProgress(result.value("progress").toInt(), result.value("total").toInt(),
+						result.value("unit").toString());
+				}
+			};
+		});
 }
 
 QJsonObject ohosGetLocalOccultationPredictions(const QString& arg)

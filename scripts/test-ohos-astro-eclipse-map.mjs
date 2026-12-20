@@ -24,10 +24,27 @@ function ctlMethod(name) {
 }
 
 test('native solar and lunar eclipse map commands emit calendar-compatible map data', () => {
+  const jobs = read('src/StelOhosAstroJobs.cpp');
+  const worker = read('src/StelOhosAstroWorker.cpp');
+  const geometry = read('src/core/astro/AstroEclipseGeometry.hpp');
   assert.match(catalog, /getSolarEclipseMap/);
   assert.match(catalog, /getLunarEclipseMap/);
   assert.match(cpp, /static QJsonObject ohosBuildSolarEclipseMap\(/);
   assert.match(cpp, /static QJsonObject ohosBuildLunarEclipseMap\(/);
+  assert.match(jobs, /ohosBuildEarthEclipseMapJob/);
+  assert.match(jobs, /ohosBuildEclipseAtLocationJob/);
+  assert.match(jobs, /lunarEclipseContactJd/);
+  assert.match(jobs, /computeDesktopLocalSolar/);
+  assert.match(jobs, /solarObscurationFraction/);
+  assert.match(jobs, /mapObj\["fieldEncoding"\] = "bessel-basis-v1";/);
+  assert.match(jobs, /mapObj\["subLunarPoints"\] = subPts;/);
+  assert.match(geometry, /lunarEclipseContactJd/);
+  assert.match(cpp, /ohosBuildEarthEclipseMapJob\(ctx, options\)/);
+  assert.match(cpp, /ohosBuildEclipseAtLocationJob\(ctx, jo\)/);
+  assert.match(cpp, /qEnvironmentVariable\("STELLARIUM_OHOS_ASTRO_WORKER"\) != "0"/);
+  assert.match(worker, /AstroCalcWorker::submitOrPoll/);
+  assert.match(worker, /pendingResponse/);
+  assert.match(worker, /shutdownLocked/);
   for (const command of ['getSolarEclipseMap', 'getLunarEclipseMap']) {
     const begin = cpp.indexOf(`if (commandName == "${command}")`);
     assert.ok(begin >= 0, command);

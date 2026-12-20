@@ -6,13 +6,24 @@
 #include <QVector>
 
 #include <functional>
+#include <atomic>
 
 #include "VecMath.hpp"
 
 class StelCore;
 
+namespace astro
+{
+class AstroCalcContext;
+}
+
 namespace occultation
 {
+
+// Worker-thread binding: when set, core parameters passed to public entry
+// points may be null/opaque and all ephemeris/deltaT/time reads come from the
+// immutable context snapshot instead of StelCore/StelApp.
+void setWorkerCalculationContext(const astro::AstroCalcContext* ctx, const std::atomic<bool>* cancelFlag);
 
 // Neutral CCSDS OEM metadata supplied by the host platform adapter.
 // The core never includes satellite plugin headers; propagation callbacks and

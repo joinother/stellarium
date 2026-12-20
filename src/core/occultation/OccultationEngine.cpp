@@ -15,10 +15,12 @@
 #include <QVector>
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <mutex>
 
 #include "StelCore.hpp"
 #include "StelFileMgr.hpp"
@@ -27,11 +29,72 @@
 #include "SolarSystem.hpp"
 #include "Planet.hpp"
 #include "VecMath.hpp"
+#include "core/astro/AstroCalcContext.hpp"
+#include "core/occultation/StarCatalogIndex.hpp"
 #include "planetsephems/precession.h"
 
 
 namespace
 {
+
+thread_local const astro::AstroCalcContext* t_occultationContext = nullptr;
+thread_local const std::atomic<bool>* t_occultationCancel = nullptr;
+
+inline bool occCoreAvailable(StelCore* core)
+{
+	return core != nullptr || t_occultationContext != nullptr;
+}
+
+inline bool occCancelled()
+{
+	return t_occultationCancel && t_occultationCancel->load(std::memory_order_relaxed);
+}
+
+inline double occDeltaT(StelCore* core, double jd)
+{
+	if (t_occultationContext)
+		return t_occultationContext->computeDeltaT(jd);
+	return core ? occDeltaT(core,jd) : 0.0;
+}
+
+inline double occCurrentJd(StelCore* core)
+{
+	if (t_occultationContext)
+		return t_occultationContext->getJD();
+	return core ? occCurrentJd(core) : 0.0;
+}
+
+inline PlanetP occFindPlanet(const QString& name)
+{
+	if (t_occultationContext)
+		return t_occultationContext->searchByEnglishName(name);
+	SolarSystem* ssys = GETSTELMODULE(SolarSystem);
+	return ssys ? ssys->searchByEnglishName(name) : PlanetP();
+}
+
+inline PlanetP occSun()
+{
+	if (t_occultationContext)
+		return t_occultationContext->getSun();
+	SolarSystem* ssys = GETSTELMODULE(SolarSystem);
+	return ssys ? ssys->getSun() : PlanetP();
+}
+
+inline PlanetP occMoon()
+{
+	if (t_occultationContext)
+		return t_occultationContext->getMoon();
+	SolarSystem* ssys = GETSTELMODULE(SolarSystem);
+	return ssys ? ssys->getMoon() : PlanetP();
+}
+
+inline PlanetP occEarth()
+{
+	if (t_occultationContext)
+		return t_occultationContext->getEarth();
+	SolarSystem* ssys = GETSTELMODULE(SolarSystem);
+	return ssys ? ssys->getEarth() : PlanetP();
+}
 
 constexpr double DEG2RAD = M_PI / 180.0;
 constexpr double RAD2DEG = 180.0 / M_PI;
@@ -240,8 +303,8 @@ bool helioState(const PlanetP& body, double jde, Vec3d& pos, Vec3d& vel)
 // Includes annual aberration/light time consistently with the calendar helpers.
 Vec3d bodyGeocentricKm(StelCore* core, const PlanetP& earth, const PlanetP& target, double jd)
 {
-	if (!core || !earth || !target) return Vec3d(std::numeric_limits<double>::quiet_NaN());
-	const double jde = jd + core->computeDeltaT(jd) / SECONDS_PER_DAY;
+	if (!occCoreAvailable(core) || !earth || !target) return Vec3d(std::numeric_limits<double>::quiet_NaN());
+	const double jde = jd + occDeltaT(core,jd) / SECONDS_PER_DAY;
 	Vec3d obsPos, obsVel, tgtPos, tgtVel;
 	if (!helioState(earth, jde, obsPos, obsVel) || !helioState(target, jde, tgtPos, tgtVel))
 		return Vec3d(std::numeric_limits<double>::quiet_NaN());
@@ -281,7 +344,7 @@ Vec3d raDecUnit(double raDeg, double decDeg)
 Vec3d starDirectionOfDate(StelCore* core, double raJ2000Deg, double decJ2000Deg, double jd)
 {
 	double deltaT = 0.0;
-	if (core) deltaT = core->computeDeltaT(jd);
+	deltaT = occDeltaT(core, jd);
 	const double jde = jd + deltaT / SECONDS_PER_DAY;
 	return normalized(j2000EqToDateVec(raDecUnit(raJ2000Deg, decJ2000Deg), jde));
 }
@@ -415,15 +478,11 @@ TargetEphemeris buildTargetEphemeris(StelCore* core, const PlanetP& earth, const
 	TargetEphemeris out;
 	const QString normalizedKind = targetKindFromString(targetKind);
 	out.kind = normalizedKind;
-	SolarSystem* ssys = GETSTELMODULE(SolarSystem);
 	PlanetP target;
-	if (ssys)
-	{
-		if (normalizedKind == QLatin1String("moon")) target = ssys->getMoon();
-		else if (normalizedKind == QLatin1String("sun")) target = ssys->getSun();
-		else target = ssys->searchByEnglishName(targetEnglishName(normalizedKind));
-	}
-	if (!core || !earth || !target) return out;
+	if (normalizedKind == QLatin1String("moon")) target = occMoon();
+	else if (normalizedKind == QLatin1String("sun")) target = occSun();
+	else target = occFindPlanet(targetEnglishName(normalizedKind));
+	if (!occCoreAvailable(core) || !earth || !target) return out;
 	const double radius = target->getEquatorialRadius() * AU;
 	out.radiusKm = std::isfinite(radius) && radius > 0.0 ? radius : (normalizedKind == QLatin1String("moon") ? MOON_RADIUS_KM : SUN_RADIUS_KM);
 	const double spanDays = std::max(0.0, endJd - startJd);
@@ -435,6 +494,7 @@ TargetEphemeris buildTargetEphemeris(StelCore* core, const PlanetP& earth, const
 	out.geoKm.reserve(count);
 	for (int i = 0; i < count; ++i)
 	{
+		if ((i & 31) == 0 && occCancelled()) return TargetEphemeris();
 		const double jd = startJd + spanDays * i / (count - 1);
 		const Vec3d vec = bodyGeocentricKm(core, earth, target, jd);
 		if (!std::isfinite(vec[0]) || !std::isfinite(vec[1]) || !std::isfinite(vec[2]))
@@ -456,7 +516,7 @@ TargetEphemeris buildLunarEphemerisFast(const PlanetP& moon, StelCore* core,
 {
 	TargetEphemeris out;
 	out.kind = QStringLiteral("moon");
-	if (!core || !moon) return out;
+	if (!occCoreAvailable(core) || !moon) return out;
 	const double radius = moon->getEquatorialRadius() * AU;
 	out.radiusKm = std::isfinite(radius) && radius > 0.0 ? radius : MOON_RADIUS_KM;
 	const double spanDays = std::max(0.0, endJd - startJd);
@@ -466,8 +526,9 @@ TargetEphemeris buildLunarEphemerisFast(const PlanetP& moon, StelCore* core,
 	out.geoKm.reserve(count);
 	for (int i = 0; i < count; ++i)
 	{
+		if ((i & 31) == 0 && occCancelled()) return TargetEphemeris();
 		const double jd = startJd + spanDays * i / (count - 1);
-		const double jde = jd + core->computeDeltaT(jd) / SECONDS_PER_DAY;
+		const double jde = jd + occDeltaT(core,jd) / SECONDS_PER_DAY;
 		Vec3d ecl(0.0, 0.0, 0.0), vel(0.0, 0.0, 0.0);
 		moon->computePosition(jde, ecl, vel);
 		for (int iteration = 0; iteration < 2; ++iteration)
@@ -853,7 +914,7 @@ QJsonObject localStatsJson(StelCore* core, const PlanetP& earth, SatContext& sat
 	const Vec3d topoTargetVec = ephem.at(jd) - obs;
 	const double targetAlt = directionAltRad(topoTargetVec, up);
 	const double targetAz = directionAzRad(topoTargetVec, east, north);
-	const Vec3d sunGeo = bodyGeocentricKm(core, earth, GETSTELMODULE(SolarSystem)->getSun(), jd);
+	const Vec3d sunGeo = bodyGeocentricKm(core, earth, occSun(), jd);
 	const double sunAlt = directionAltRad(sunGeo - obs, up);
 	const QString shadow = shadowStateAt(satPos, sunGeo);
 	const bool satelliteLit = shadow == QLatin1String("sunlit");
@@ -1403,6 +1464,7 @@ QVector<TargetHitInterval> findTargetHitIntervals(SatContext& sat, const TargetE
 	State current = previous;
 	for (int i = 1; i <= count; ++i)
 	{
+		if ((i & 255) == 0 && occCancelled()) return intervals;
 		const double jd = fromJd + step * i;
 		if (!stateAt(jd, current)) return intervals;
 		if (current.hit != previous.hit)
@@ -1598,7 +1660,8 @@ void appendSatelliteEventsForTarget(StelCore* core, const PlanetP& earth, SatCon
 	for (const TargetHitInterval& interval : intervals)
 	{
 		if (events.size() >= limit) break;
-		if (timer.elapsed() > 2500) break;
+		if (!t_occultationContext && timer.elapsed() > 2500) break;
+		if (occCancelled()) break;
 		// Cheap observer-distance prefilter: probe center-line points without solving
 		// boundary offsets. This keeps multi-day/multi-target scans responsive.
 		if (observerSite)
@@ -2265,7 +2328,7 @@ QJsonObject computeLunarForecastLocal(StelCore* core, const PlanetP& earth, cons
 		result["error"] = QStringLiteral("lunar ephemeris unavailable");
 		return result;
 	}
-	const double jde = seedJd + core->computeDeltaT(seedJd) / SECONDS_PER_DAY;
+	const double jde = seedJd + occDeltaT(core,seedJd) / SECONDS_PER_DAY;
 	const Vec3d aberration = aberrationForEarth(earth, jde);
 	const Vec3d starDir = starDateDirectionRaDec(ra, dec, jde, aberration);
 	auto moonTopoAt = [&](double jd) -> Vec3d {
@@ -2435,7 +2498,7 @@ QJsonObject computeAsteroidForecastLocal(StelCore* core, const PlanetP& earth, c
 	const double decRate = jsonNumber(event, "occulterDecRateDegPerHour");
 	const double diameterKm = jsonNumber(event, "occulterDiameterKm");
 	const double distanceAu = jsonNumber(event, "occulterDistanceAu");
-	const double jde = seedJd + core->computeDeltaT(seedJd) / SECONDS_PER_DAY;
+	const double jde = seedJd + occDeltaT(core,seedJd) / SECONDS_PER_DAY;
 	const Vec3d starDir = normalized(j2000EqToDateVec(raDecUnit(starRa, starDec), jde));
 	const double astRangeKm = distanceAu * AU_KM_VALUE;
 	const double astRadiusDeg = std::asin(clampDouble((diameterKm * 0.5) / std::max(1.0, astRangeKm), -1.0, 1.0)) * RAD2DEG;
@@ -2710,7 +2773,7 @@ QJsonObject computePlanetStarForecastLocal(StelCore* core, const PlanetP& earth,
 		return planetEphem.at(jd) - observerGeocentricKm(site, jd);
 	};
 	auto starDirAt = [&](double jd) -> Vec3d {
-		const double jde = jd + core->computeDeltaT(jd) / SECONDS_PER_DAY;
+		const double jde = jd + occDeltaT(core,jd) / SECONDS_PER_DAY;
 		return starDateDirectionRaDec(raJ2000, decJ2000, jde, aberrationForEarth(earth, jde));
 	};
 	auto sepAt = [&](double jd) -> double {
@@ -2860,17 +2923,22 @@ QJsonObject computeVisibilityOnlyLocal(StelCore* core, const PlanetP& earth, con
 namespace occultation
 {
 
+void setWorkerCalculationContext(const astro::AstroCalcContext* ctx, const std::atomic<bool>* cancelFlag)
+{
+	t_occultationContext = ctx;
+	t_occultationCancel = cancelFlag;
+}
+
 QJsonObject computeSatelliteTransitEvents(StelCore* core, const QString& arg, const QVector<SatelliteInput>& satellites)
 {
 	QJsonObject result;
 	result["ok"] = false;
-	if (!core)
+	if (!occCoreAvailable(core))
 	{
 		result["error"] = QStringLiteral("core unavailable");
 		return result;
 	}
-	SolarSystem* ssys = GETSTELMODULE(SolarSystem);
-	const PlanetP earth = ssys ? ssys->getEarth() : PlanetP();
+	const PlanetP earth = occEarth();
 	if (!earth)
 	{
 		result["error"] = QStringLiteral("Earth ephemeris unavailable");
@@ -2880,8 +2948,8 @@ QJsonObject computeSatelliteTransitEvents(StelCore* core, const QString& arg, co
 	const QJsonDocument doc = QJsonDocument::fromJson(arg.toUtf8(), &parseError);
 	const QJsonObject req = (parseError.error == QJsonParseError::NoError && doc.isObject()) ? doc.object() : QJsonObject();
 
-	double fromJd = jsonNumber(req, "fromJd", jsonNumber(req, "startJD", core->getJD()));
-	if (!std::isfinite(fromJd) || fromJd < 2400000.0) fromJd = core->getJD();
+	double fromJd = jsonNumber(req, "fromJd", jsonNumber(req, "startJD", occCurrentJd(core)));
+	if (!std::isfinite(fromJd) || fromJd < 2400000.0) fromJd = occCurrentJd(core);
 	double toJd = jsonNumber(req, "toJd", fromJd + 1.0);
 	if (!std::isfinite(toJd) || toJd <= fromJd) toJd = fromJd + 1.0;
 	toJd = std::min(toJd, fromJd + 15.0);
@@ -2972,7 +3040,7 @@ QJsonObject computeSatelliteTransitEvents(StelCore* core, const QString& arg, co
 		if (!ephem.valid) return;
 		for (const QString& id : satelliteIds)
 		{
-			if (events.size() >= limit || timer.elapsed() > 5000) break;
+			if (events.size() >= limit || (!t_occultationContext && timer.elapsed() > 5000) || occCancelled()) break;
 			const SatelliteInput* satInput = nullptr;
 			for (const SatelliteInput& candidate : satellites)
 			{
@@ -2996,7 +3064,11 @@ QJsonObject computeSatelliteTransitEvents(StelCore* core, const QString& arg, co
 				skippedSatellites.append(id);
 		}
 	};
-	for (const auto& entry : targetEphems) processTarget(entry.first, entry.second);
+	for (const auto& entry : targetEphems)
+	{
+		if (occCancelled()) break;
+		processTarget(entry.first, entry.second);
+	}
 
 	// Parse, filter and sort events; dedupe by stable ID.
 	QJsonArray filtered;
@@ -3032,7 +3104,7 @@ QJsonObject computeSatelliteTransitEvents(StelCore* core, const QString& arg, co
 	}
 	result["skippedSatellites"] = skippedSatellites;
 	QJsonArray satelliteStatus;
-	const double statusJd = core ? core->getJD() : fromJd;
+	const double statusJd = occCoreAvailable(core) ? occCurrentJd(core) : fromJd;
 	for (const SatelliteInput& input : satellites)
 	{
 		QJsonObject item;
@@ -3064,7 +3136,7 @@ QJsonObject computeSatelliteTransitEvents(StelCore* core, const QString& arg, co
 	result["elapsedMs"] = timer.elapsed();
 	QJsonArray warnings;
 	if (skippedSizeCount > 0) warnings.append(QStringLiteral("satellite-size-unknown"));
-	if (timer.elapsed() > 5000) warnings.append(QStringLiteral("scan-truncated"));
+	if (!t_occultationContext && timer.elapsed() > 5000) warnings.append(QStringLiteral("scan-truncated"));
 	result["warnings"] = warnings;
 	return result;
 }
@@ -3073,7 +3145,7 @@ QJsonObject computeSatelliteTransitLocal(StelCore* core, const QString& arg, con
 {
 	QJsonObject result;
 	result["ok"] = false;
-	if (!core)
+	if (!occCoreAvailable(core))
 	{
 		result["error"] = QStringLiteral("core unavailable");
 		return result;
@@ -3126,8 +3198,7 @@ QJsonObject computeSatelliteTransitLocal(StelCore* core, const QString& arg, con
 		result["error"] = QStringLiteral("satellite not found or TLE invalid");
 		return result;
 	}
-	SolarSystem* ssys = GETSTELMODULE(SolarSystem);
-	const PlanetP earth = ssys ? ssys->getEarth() : PlanetP();
+	const PlanetP earth = occEarth();
 	if (!earth)
 	{
 		result["error"] = QStringLiteral("Earth ephemeris unavailable");
@@ -3561,12 +3632,25 @@ QJsonObject getForecastDataStatus()
 }
 
 QHash<QString, QJsonObject> g_lastLocalPredictions;
+std::mutex g_lastLocalPredictionsMutex;
+
+QHash<QString, QJsonObject> localPredictionsSnapshot()
+{
+	std::lock_guard<std::mutex> lock(g_lastLocalPredictionsMutex);
+	return g_lastLocalPredictions;
+}
+
+void storeLocalPrediction(const QString& kind, const QJsonObject& result)
+{
+	std::lock_guard<std::mutex> lock(g_lastLocalPredictionsMutex);
+	g_lastLocalPredictions[kind] = result;
+}
 
 QJsonObject computeForecastLocal(StelCore* core, const QString& arg)
 {
 	QJsonObject result;
 	result["ok"] = false;
-	if (!core)
+	if (!occCoreAvailable(core))
 	{
 		result["error"] = QStringLiteral("core unavailable");
 		return result;
@@ -3610,7 +3694,8 @@ QJsonObject computeForecastLocal(StelCore* core, const QString& arg)
 	}
 	if (event.isEmpty())
 	{
-		for (auto it = g_lastLocalPredictions.constBegin(); it != g_lastLocalPredictions.constEnd() && event.isEmpty(); ++it)
+		const QHash<QString, QJsonObject> localSnapshot = localPredictionsSnapshot();
+		for (auto it = localSnapshot.constBegin(); it != localSnapshot.constEnd() && event.isEmpty(); ++it)
 		{
 			for (const QJsonValue& v : it.value().value("events").toArray())
 			{
@@ -3629,10 +3714,9 @@ QJsonObject computeForecastLocal(StelCore* core, const QString& arg)
 		result["error"] = QStringLiteral("forecast event not found");
 		return result;
 	}
-	SolarSystem* ssys = GETSTELMODULE(SolarSystem);
-	const PlanetP earth = ssys ? ssys->getEarth() : PlanetP();
-	const PlanetP sun = ssys ? ssys->getSun() : PlanetP();
-	const PlanetP moon = ssys ? ssys->getMoon() : PlanetP();
+	const PlanetP earth = occEarth();
+	const PlanetP sun = occSun();
+	const PlanetP moon = occMoon();
 	if (!earth || !sun || !moon)
 	{
 		result["error"] = QStringLiteral("solar system ephemeris unavailable");
@@ -3697,7 +3781,7 @@ QJsonObject getBand(StelCore* core, const QString& arg, const SatelliteResolver&
 		}
 	}
 	// Satellite events are recomputed from TLE around the encoded timestamp.
-	if (eventId.startsWith(QStringLiteral("occl:")) && core)
+	if (eventId.startsWith(QStringLiteral("occl:")) && occCoreAvailable(core))
 	{
 		const QStringList parts = eventId.split(':');
 		if (parts.size() == 5 &&
@@ -3713,8 +3797,7 @@ QJsonObject getBand(StelCore* core, const QString& arg, const SatelliteResolver&
 				result["error"] = QStringLiteral("invalid satellite event timestamp");
 				return result;
 			}
-			SolarSystem* ssys = GETSTELMODULE(SolarSystem);
-			const PlanetP earth = ssys ? ssys->getEarth() : PlanetP();
+			const PlanetP earth = occEarth();
 			if (!earth)
 			{
 				result["error"] = QStringLiteral("Earth ephemeris unavailable");
@@ -3798,28 +3881,20 @@ constexpr double ARCSEC2RAD = M_PI / (180.0 * 3600.0);
 constexpr double PREDICT_STEP_SECONDS = 300.0;
 constexpr double LUNAR_GRAZE_TOLERANCE_RAD = 3.0 * ARCSEC2RAD;
 
-struct StarRecord
-{
-	quint64 id = 0;
-	quint32 raUnit = 0;
-	qint32 decUnit = 0;
-	qint16 pmRa = 0;
-	qint16 pmDec = 0;
-	quint16 magCenti = 0;
-	quint16 flags = 0;
-};
-
 struct StarIndexData
 {
 	bool loaded = false;
-	bool attempted = false;
 	QString error;
-	QString path;
+	const StarCatalogIndex* catalog = nullptr;
+	const QVector<int>* order = nullptr;
 	int magLimitCenti = 1200;
 	double epochJd = STAR_INDEX_EPOCH;
-	QVector<StarRecord> records;
+
+	int size() const { return order ? order->size() : 0; }
+	const StarRecord& at(int index) const { return catalog->records().at(order->at(index)); }
 };
 
+StarCatalogIndex g_starCatalog;
 StarIndexData g_lunarStarIndex;
 StarIndexData g_skyStarIndex;
 
@@ -3837,125 +3912,34 @@ QString findOccultationDataFile(const QString& fileName)
 	return QString();
 }
 
-bool loadStarIndex(StarIndexData& index, const QString& fileName)
+bool loadStarIndex(StarIndexData& index, const QString& kind)
 {
-	if (index.loaded || index.attempted) return index.loaded;
-	index.attempted = true;
-	index.path = findOccultationDataFile(fileName);
-	if (index.path.isEmpty())
+	if (index.loaded) return true;
+	if (!g_starCatalog.load(t_occultationCancel))
 	{
-		index.error = QStringLiteral("star index not found: ") + fileName;
+		index.error = g_starCatalog.error();
 		return false;
 	}
-	QFile file(index.path);
-	if (!file.open(QIODevice::ReadOnly))
-	{
-		index.error = QStringLiteral("star index cannot be opened");
-		return false;
-	}
-	const QByteArray header = file.read(40);
-	if (header.size() < 40 || header.left(8) != QByteArray("OCCLSTAR"))
-	{
-		index.error = QStringLiteral("star index header is invalid");
-		return false;
-	}
-	const uchar* hp = reinterpret_cast<const uchar*>(header.constData());
-	const quint32 version = qFromLittleEndian<quint32>(hp + 8);
-	const quint32 recordSize = qFromLittleEndian<quint32>(hp + 12);
-	const quint32 count = qFromLittleEndian<quint32>(hp + 16);
-	quint64 epochBits = 0;
-	for (int i = 0; i < 8; ++i) epochBits |= (quint64(hp[24 + i]) << (8 * i));
-	double epoch = 0.0;
-	std::memcpy(&epoch, &epochBits, sizeof(double));
-	quint64 magBits = 0;
-	for (int i = 0; i < 8; ++i) magBits |= (quint64(hp[32 + i]) << (8 * i));
-	double magLimit = 0.0;
-	std::memcpy(&magLimit, &magBits, sizeof(double));
-	if (version != 1 || recordSize != 24 || count == 0 || count > 20000000u)
-	{
-		index.error = QStringLiteral("star index format is unsupported");
-		return false;
-	}
-	const QByteArray body = file.readAll();
-	if (quint64(body.size()) < quint64(count) * 24ull)
-	{
-		index.error = QStringLiteral("star index is truncated");
-		return false;
-	}
-	index.records.resize(static_cast<int>(count));
-	const uchar* p = reinterpret_cast<const uchar*>(body.constData());
-	for (quint32 i = 0; i < count; ++i)
-	{
-		const uchar* r = p + quint64(i) * 24ull;
-		StarRecord rec;
-		rec.raUnit = qFromLittleEndian<quint32>(r);
-		rec.decUnit = qFromLittleEndian<qint32>(r + 4);
-		rec.pmRa = qFromLittleEndian<qint16>(r + 8);
-		rec.pmDec = qFromLittleEndian<qint16>(r + 10);
-		rec.magCenti = qFromLittleEndian<quint16>(r + 12);
-		rec.flags = qFromLittleEndian<quint16>(r + 14);
-		rec.id = qFromLittleEndian<quint64>(r + 16);
-		index.records[static_cast<int>(i)] = rec;
-	}
-	index.epochJd = std::isfinite(epoch) ? epoch : STAR_INDEX_EPOCH;
-	index.magLimitCenti = std::isfinite(magLimit) ? static_cast<int>(std::round(magLimit * 100.0)) : 1200;
+	const bool sky = kind == QLatin1String("sky") || kind.startsWith(QLatin1String("sky"));
+	index.catalog = &g_starCatalog;
+	index.order = sky ? &g_starCatalog.skyOrder() : &g_starCatalog.lunarOrder();
+	index.epochJd = StarCatalogIndex::kEpochJd;
+	index.magLimitCenti = sky ? StarCatalogIndex::kSkyMagLimitCenti : StarCatalogIndex::kLunarMagLimitCenti;
+	index.error.clear();
 	index.loaded = true;
 	return true;
 }
 
-StarIndexData& starIndexForKind(const QString& kind)
-{
-	if (kind == QLatin1String("sky")) return g_skyStarIndex;
-	return g_lunarStarIndex;
-}
-
-const char* starIndexFileName(const QString& kind)
-{
-	return kind == QLatin1String("sky") ? "sky-stars-v1.bin" : "lunar-stars-v1.bin";
-}
-
 QJsonObject starIndexStatus(const QString& kind)
 {
-	const QString binName = QString::fromLatin1(starIndexFileName(kind));
-	const QString metaName = binName.left(binName.size() - 4) + QStringLiteral(".json");
-	QJsonObject info;
-	info["kind"] = kind;
-	info["file"] = binName;
-	info["available"] = false;
-	const QString binPath = findOccultationDataFile(binName);
-	if (!binPath.isEmpty())
-	{
-		info["available"] = true;
-		info["path"] = binPath;
-		info["bytes"] = QFileInfo(binPath).size();
-	}
-	const QString metaPath = findOccultationDataFile(metaName);
-	if (!metaPath.isEmpty())
-	{
-		QFile file(metaPath);
-		if (file.open(QIODevice::ReadOnly))
-		{
-			QJsonParseError err;
-			const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &err);
-			if (err.error == QJsonParseError::NoError && doc.isObject())
-			{
-				const QJsonObject meta = doc.object();
-				info["version"] = meta.value("schemaVersion").toInt(1);
-				info["format"] = meta.value("format").toString();
-				info["count"] = meta.value("count").toInt();
-				info["magLimit"] = meta.value("magLimit").toDouble();
-				info["epochJd"] = meta.value("epochJd").toDouble(STAR_INDEX_EPOCH);
-				info["sha256"] = meta.value("sha256").toString();
-				info["source"] = meta.value("source").toObject();
-				info["notes"] = meta.value("notes").toString();
-			}
-		}
-	}
-	if (!info.value("available").toBool())
-	{
-		info["error"] = QStringLiteral("star index not found: ") + binName;
-	}
-	return info;
+	return g_starCatalog.statusJson(kind == QLatin1String("sky") ? QStringLiteral("sky") : QStringLiteral("lunar"));
+}
+
+QString starCatalogVersionTag()
+{
+	if (g_starCatalog.isLoaded() && !g_starCatalog.sourceVersion().isEmpty())
+		return QStringLiteral("hip-gaia3-") + g_starCatalog.sourceVersion();
+	return QStringLiteral("hip-gaia3-bundled");
 }
 
 double starRaRad(const StarRecord& rec)
@@ -4026,29 +4010,47 @@ double equatorialPositionAngle(const Vec3d& fromUnit, const Vec3d& toUnit)
 	return pa;
 }
 
-bool findRaRange(const QVector<StarRecord>& records, quint32 lowUnit, quint32 highUnit,
+bool findRaRange(const StarIndexData& index, quint32 lowUnit, quint32 highUnit,
 	QVector<int>& out)
 {
 	out.clear();
-	if (records.isEmpty()) return true;
-	auto lower = [](const StarRecord& rec, quint32 value) { return rec.raUnit < value; };
+	const int n = index.size();
+	if (n <= 0) return true;
+	auto lowerBound = [&](quint32 value) {
+		int lo = 0, hi = n;
+		while (lo < hi)
+		{
+			const int mid = (lo + hi) / 2;
+			if (index.at(mid).raUnit < value) lo = mid + 1;
+			else hi = mid;
+		}
+		return lo;
+	};
+	auto upperBound = [&](quint32 value) {
+		int lo = 0, hi = n;
+		while (lo < hi)
+		{
+			const int mid = (lo + hi) / 2;
+			if (value < index.at(mid).raUnit) hi = mid;
+			else lo = mid + 1;
+		}
+		return lo;
+	};
 	if (lowUnit <= highUnit)
 	{
-		auto it0 = std::lower_bound(records.constBegin(), records.constEnd(), lowUnit, lower);
-		auto it1 = std::upper_bound(records.constBegin(), records.constEnd(), highUnit,
-			[](quint32 value, const StarRecord& rec) { return value < rec.raUnit; });
-		for (auto it = it0; it != it1; ++it)
-			out.append(static_cast<int>(it - records.constBegin()));
+		const int a = lowerBound(lowUnit);
+		const int b = upperBound(highUnit);
+		for (int i = a; i < b; ++i)
+			out.append(i);
 	}
 	else
 	{
-		auto it0 = std::lower_bound(records.constBegin(), records.constEnd(), lowUnit, lower);
-		auto it1 = std::upper_bound(records.constBegin(), records.constEnd(), highUnit,
-			[](quint32 value, const StarRecord& rec) { return value < rec.raUnit; });
-		for (auto it = it0; it != records.constEnd(); ++it)
-			out.append(static_cast<int>(it - records.constBegin()));
-		for (auto it = records.constBegin(); it != it1; ++it)
-			out.append(static_cast<int>(it - records.constBegin()));
+		const int a = lowerBound(lowUnit);
+		const int b = upperBound(highUnit);
+		for (int i = a; i < n; ++i)
+			out.append(i);
+		for (int i = 0; i < b; ++i)
+			out.append(i);
 	}
 	return true;
 }
@@ -4128,8 +4130,8 @@ LunarEval evaluateLunarStar(const StarIndexData& index, int starIndex, double jd
 	const TargetEphemeris& ephem, const Site& site, const Vec3d& aberration, const Mat4d& toEq)
 {
 	LunarEval out;
-	if (starIndex < 0 || starIndex >= index.records.size() || !ephem.valid) return out;
-	const StarRecord& rec = index.records.at(starIndex);
+	if (starIndex < 0 || starIndex >= index.size() || !ephem.valid) return out;
+	const StarRecord& rec = index.at(starIndex);
 	out.starDir = starDateDirectionFast(rec, jde, aberration, toEq);
 	out.moonGeo = ephem.at(jd);
 	const Vec3d obs = observerGeocentricKm(site, jd);
@@ -4150,9 +4152,9 @@ QJsonObject buildLunarPredictionEvent(const StarIndexData& index, int starIndex,
 {
 	QJsonObject event;
 	const double jd = greatestJd;
-	const double jde = jd + core->computeDeltaT(jd) / SECONDS_PER_DAY;
+	const double jde = jd + occDeltaT(core,jd) / SECONDS_PER_DAY;
 	const Vec3d aberration = aberrationForEarth(earth, jde);
-	const StarRecord& rec = index.records.at(starIndex);
+	const StarRecord& rec = index.at(starIndex);
 	const double mag = starMag(rec);
 	if (mag > job.magLimit + 1e-6) return event;
 
@@ -4255,8 +4257,8 @@ QJsonObject buildLunarPredictionEvent(const StarIndexData& index, int starIndex,
 	event["grazeCandidate"] = nearGraze;
 	event["localVisible"] = targetAltDeg > 0.0;
 	event["confidence"] = confidence;
-	event["dataEpoch"] = QStringLiteral("lunar-stars-v1 / ELP82 mean-limb");
-	event["revision"] = QStringLiteral("lunar-stars-v1|elp82|mean-limb");
+	event["dataEpoch"] = starCatalogVersionTag() + QStringLiteral(" / ELP82 mean-limb");
+	event["revision"] = starCatalogVersionTag() + QStringLiteral("|elp82|mean-limb");
 	event["note"] = nearGraze
 		? QStringLiteral("mean-limb; near-graze candidate (limb terrain needed to confirm)")
 		: QStringLiteral("mean-limb; total occultation");
@@ -4290,7 +4292,7 @@ void finalizeLunarGraze(LunarPredictJob& job, int starIndex, const LunarStarStat
 void processLunarStep(LunarPredictJob& job, double jd, StelCore* core, const PlanetP& earth, const PlanetP& sun)
 {
 	if (!job.index || !job.index->loaded || !job.moonEphem.valid) return;
-	const double deltaT = core->computeDeltaT(jd);
+	const double deltaT = occDeltaT(core,jd);
 	const double jde = jd + deltaT / SECONDS_PER_DAY;
 	const Vec3d aberration = aberrationForEarth(earth, jde);
 	const Mat4d toEq = vsopToEqMatrix(jde);
@@ -4323,7 +4325,7 @@ void processLunarStep(LunarPredictJob& job, double jd, StelCore* core, const Pla
 	qint64 high = (moonRaUnit + halfUnits) % totalUnits;
 	if (high < 0) high += totalUnits;
 	QVector<int> candidateIndices;
-	findRaRange(job.index->records, static_cast<quint32>(low), static_cast<quint32>(high), candidateIndices);
+	findRaRange(*job.index, static_cast<quint32>(low), static_cast<quint32>(high), candidateIndices);
 	if (candidateIndices.isEmpty()) return;
 	const double dyrs = (jde - STAR_INDEX_EPOCH) / 365.25;
 	Q_UNUSED(dyrs);
@@ -4532,15 +4534,14 @@ bool initLunarPredictJob(LunarPredictJob& job, const QJsonObject& req, StelCore*
 	job.maxSunAltitudeDeg = req.value("maxSunAltitudeDeg").toDouble();
 	job.site = Site{job.latitude, wrapLon(job.longitude), job.altKm};
 	job.index = &g_lunarStarIndex;
-	if (!loadStarIndex(*job.index, QStringLiteral("lunar-stars-v1.bin")))
+	if (!loadStarIndex(*job.index, QStringLiteral("lunar")))
 	{
 		error = job.index->error;
 		return false;
 	}
 	if (!earth) { error = QStringLiteral("Earth ephemeris unavailable"); return false; }
 	job.timer.start();
-	SolarSystem* ssys = GETSTELMODULE(SolarSystem);
-	const PlanetP moon = ssys ? ssys->getMoon() : PlanetP();
+	const PlanetP moon = occMoon();
 	job.moonEphem = buildLunarEphemerisFast(moon, core, job.fromJd - 0.01, job.toJd + 0.01, PREDICT_STEP_SECONDS);
 	if (!job.moonEphem.valid)
 	{
@@ -4557,16 +4558,21 @@ bool initLunarPredictJob(LunarPredictJob& job, const QJsonObject& req, StelCore*
 	job.states.clear();
 	// Approximate date-frame unit vectors at mid-range for fast cone prefilter.
 	const double midJd = 0.5 * (job.fromJd + job.toJd);
-	const double midJde = midJd + core->computeDeltaT(midJd) / SECONDS_PER_DAY;
+	const double midJde = midJd + occDeltaT(core,midJd) / SECONDS_PER_DAY;
 	const Mat4d toEq = vsopToEqMatrix(midJde);
 	const double eps0 = 23.439291111 * DEG2RAD;
 	const double ce = std::cos(eps0);
 	const double se = std::sin(eps0);
-	const int n = job.index->records.size();
+	const int n = job.index->size();
 	job.approxDateUnits.resize(n);
 	for (int i = 0; i < n; ++i)
 	{
-		const Vec3d u = starJ2000Unit(job.index->records.at(i));
+		if ((i & 4095) == 0 && occCancelled())
+		{
+			error = QStringLiteral("cancelled");
+			return false;
+		}
+		const Vec3d u = starJ2000Unit(job.index->at(i));
 		const Vec3d ecl(u[0], u[1] * ce + u[2] * se, -u[1] * se + u[2] * ce);
 		job.approxDateUnits[i] = normalized(toEq * ecl);
 	}
@@ -4621,12 +4627,12 @@ QJsonObject buildPredictorResult(const LunarPredictJob& job, StelCore* core, con
 	result["count"] = sorted.size();
 	result["local"] = true;
 	result["networkUsed"] = false;
-	result["dataEpoch"] = QStringLiteral("lunar-stars-v1 / ELP82 mean-limb");
+	result["dataEpoch"] = starCatalogVersionTag() + QStringLiteral(" / ELP82 mean-limb");
 	result["limbModel"] = QStringLiteral("mean-limb");
 	result["source"] = QJsonObject{
 		{"provider", "local-lunar-ephemeris"},
 		{"product", "Stellarium local occultation predictor"},
-		{"version", "lunar-stars-v1|elp82|mean-limb"},
+		{"version", starCatalogVersionTag() + QStringLiteral("|elp82|mean-limb")},
 		{"license", "bundled catalog terms"},
 		{"attribution", "ESA/Gaia/DPAC; Hipparcos; ELP2000-82B"}
 	};
@@ -4706,7 +4712,7 @@ struct AsteroidPlanetGrid
 struct AsteroidSkyGrid
 {
 	bool built = false;
-	const QVector<StarRecord>* records = nullptr;
+	const StarIndexData* view = nullptr;
 	int raBins = 720;
 	int decBins = 360;
 	QVector<int> starts;
@@ -4714,16 +4720,17 @@ struct AsteroidSkyGrid
 
 	void build(const StarIndexData& index)
 	{
-		if (built && records == &index.records) return;
-		records = &index.records;
+		if (built && view == &index) return;
+		view = &index;
 		const int cells = raBins * decBins;
 		QVector<int> counts(cells + 1, 0);
-		const int n = index.records.size();
+		const int n = index.size();
 		QVector<int> cellOf;
 		cellOf.reserve(n);
 		for (int i = 0; i < n; ++i)
 		{
-			const StarRecord& rec = index.records.at(i);
+			if ((i & 4095) == 0 && occCancelled()) { built = false; return; }
+			const StarRecord& rec = index.at(i);
 			const double raDeg = starRaRad(rec) * RAD2DEG;
 			const double decDeg = clampDouble(starDecRad(rec) * RAD2DEG, -89.999, 89.999);
 			int rb = static_cast<int>(std::floor(raDeg * (raBins / 360.0)));
@@ -4740,6 +4747,7 @@ struct AsteroidSkyGrid
 		QVector<int> cursor = counts;
 		for (int i = 0; i < n; ++i)
 		{
+			if ((i & 4095) == 0 && occCancelled()) { built = false; return; }
 			const int cell = cellOf.at(i);
 			const int pos = cursor[cell];
 			indices[pos] = i;
@@ -5083,8 +5091,7 @@ Vec3d asteroidGeocentricJ2000Equatorial(const AsteroidPackEntry& entry, const As
 	if (grid.ready) asteroidGridPlanetState(grid, 2, jde, earth, nullptr);
 	else
 	{
-		SolarSystem* ssys = GETSTELMODULE(SolarSystem);
-		PlanetP ep = ssys ? ssys->getEarth() : PlanetP();
+		PlanetP ep = occEarth();
 		Vec3d ev;
 		if (ep) helioState(ep, jde, earth, ev);
 	}
@@ -5133,8 +5140,7 @@ AsteroidTopoEval evaluateAsteroidTopo(const StarRecord& starRec, const AsteroidP
 	if (grid.ready) asteroidGridPlanetState(grid, 2, jde, earth, &earthVel);
 	else
 	{
-		SolarSystem* ssys = GETSTELMODULE(SolarSystem);
-		PlanetP ep = ssys ? ssys->getEarth() : PlanetP();
+		PlanetP ep = occEarth();
 		if (ep) helioState(ep, jde, earth, earthVel);
 	}
 	Vec3d ast(0,0,0), astV(0,0,0);
@@ -5490,19 +5496,18 @@ bool initAsteroidPredictJob(AsteroidPredictJob& job, const QJsonObject& req, Ste
 		error = g_asteroidPack.error.isEmpty() ? QStringLiteral("asteroid pack unavailable") : g_asteroidPack.error;
 		return false;
 	}
-	if (!loadStarIndex(g_skyStarIndex, QStringLiteral("sky-stars-v1.bin")))
+	if (!loadStarIndex(g_skyStarIndex, QStringLiteral("sky")))
 	{
 		error = g_skyStarIndex.error;
 		return false;
 	}
-	SolarSystem* ssys = GETSTELMODULE(SolarSystem);
-	if (!core || !ssys) { error = QStringLiteral("solar system unavailable"); return false; }
+	if (!occCoreAvailable(core)) { error = QStringLiteral("solar system unavailable"); return false; }
 	job.grid.planets.clear();
 	static const char* names[8] = {"Mercury","Venus","Earth","Mars","Jupiter","Saturn","Uranus","Neptune"};
 	for (int i = 0; i < 8; ++i)
 	{
-		PlanetP p = ssys->searchByEnglishName(QString::fromLatin1(names[i]));
-		if (!p && i == 2) p = ssys->getEarth();
+		PlanetP p = occFindPlanet(QString::fromLatin1(names[i]));
+		if (!p && i == 2) p = occEarth();
 		if (!p) { error = QStringLiteral("major planet ephemeris unavailable"); return false; }
 		job.grid.planets.append(p);
 	}
@@ -5634,11 +5639,10 @@ QJsonObject predictLocalAsteroid(StelCore* core, const QJsonObject& parsed)
 {
 	QJsonObject result;
 	result["ok"] = false;
-	if (!core) { result["error"] = QStringLiteral("core unavailable"); return result; }
-	SolarSystem* ssys = GETSTELMODULE(SolarSystem);
-	const PlanetP earth = ssys ? ssys->getEarth() : PlanetP();
-	const PlanetP sun = ssys ? ssys->getSun() : PlanetP();
-	const PlanetP moon = ssys ? ssys->getMoon() : PlanetP();
+	if (!occCoreAvailable(core)) { result["error"] = QStringLiteral("core unavailable"); return result; }
+	const PlanetP earth = occEarth();
+	const PlanetP sun = occSun();
+	const PlanetP moon = occMoon();
 	const QString key = predictionCacheKey(parsed);
 	if (!g_asteroidPredictJob || g_asteroidPredictJob->key != key)
 	{
@@ -5803,7 +5807,6 @@ QJsonObject predictLocalAsteroid(StelCore* core, const QJsonObject& parsed)
 			const int raBin1 = raToBin(raHighDeg);
 			const int decBin0 = qBound(0, static_cast<int>(std::floor((decLowDeg + 90.0) * (g_asteroidSkyGrid.decBins / 180.0))), g_asteroidSkyGrid.decBins - 1);
 			const int decBin1 = qBound(0, static_cast<int>(std::floor((decHighDeg + 90.0) * (g_asteroidSkyGrid.decBins / 180.0))), g_asteroidSkyGrid.decBins - 1);
-			const QVector<StarRecord>& records = g_skyStarIndex.records;
 			for (int db = decBin0; db <= decBin1; ++db)
 			{
 				const int raSteps = (raBin1 - raBin0 + g_asteroidSkyGrid.raBins) % g_asteroidSkyGrid.raBins;
@@ -5816,8 +5819,8 @@ QJsonObject predictLocalAsteroid(StelCore* core, const QJsonObject& parsed)
 					for (int ii = start; ii < end; ++ii)
 					{
 						const int starIndex = g_asteroidSkyGrid.indices.at(ii);
-						if (starIndex < 0 || starIndex >= records.size()) continue;
-						const StarRecord& rec = records.at(starIndex);
+						if (starIndex < 0 || starIndex >= g_skyStarIndex.size()) continue;
+						const StarRecord& rec = g_skyStarIndex.at(starIndex);
 						if (starMag(rec) > job.magLimit + 1e-6) continue;
 						const double sra = starRaRad(rec);
 						const double sdec = starDecRad(rec);
@@ -5846,8 +5849,8 @@ QJsonObject predictLocalAsteroid(StelCore* core, const QJsonObject& parsed)
 		for (auto it = candidateStars.constBegin(); it != candidateStars.constEnd(); ++it)
 		{
 			const int starIndex = it.key();
-			if (starIndex < 0 || starIndex >= g_skyStarIndex.records.size()) continue;
-			const StarRecord& rec = g_skyStarIndex.records.at(starIndex);
+			if (starIndex < 0 || starIndex >= g_skyStarIndex.size()) continue;
+			const StarRecord& rec = g_skyStarIndex.at(starIndex);
 			if (starMag(rec) > job.magLimit + 1e-6) continue;
 			const double jdApprox = it.value();
 			auto evalSep = [&](double jd, AsteroidTopoEval* outPtr) -> double {
@@ -6005,7 +6008,7 @@ QJsonObject predictLocalAsteroid(StelCore* core, const QJsonObject& parsed)
 	if (job.nextCandidate >= job.candidates.size())
 	{
 		const QJsonObject finalResult = buildAsteroidResult(job, false);
-		g_lastLocalPredictions[QStringLiteral("asteroid-occultation")] = finalResult;
+		storeLocalPrediction(QStringLiteral("asteroid-occultation"), finalResult);
 		delete g_asteroidPredictJob;
 		g_asteroidPredictJob = nullptr;
 		return finalResult;
@@ -6120,7 +6123,7 @@ QJsonObject buildLunarPlanetPredictionEvent(const LunarPlanetPredictJob& job, in
 	if (targetIndex < 0 || targetIndex >= job.targets.size()) return event;
 	const LunarPlanetTarget& target = job.targets.at(targetIndex);
 	const double jd = greatestJd;
-	const double jde = jd + core->computeDeltaT(jd) / SECONDS_PER_DAY;
+	const double jde = jd + occDeltaT(core,jd) / SECONDS_PER_DAY;
 	const Vec3d moonGeo = job.moonEphem.at(jd);
 	const Vec3d planetGeo = target.ephem.at(jd);
 	const Vec3d obs = observerGeocentricKm(job.site, jd);
@@ -6352,8 +6355,7 @@ bool initLunarPlanetPredictJob(LunarPlanetPredictJob& job, const QJsonObject& re
 	job.maxSunAltitudeDeg = req.value("maxSunAltitudeDeg").toDouble();
 	job.site = Site{job.latitude, wrapLon(job.longitude), job.altKm};
 	if (!earth) { error = QStringLiteral("Earth ephemeris unavailable"); return false; }
-	SolarSystem* ssys = GETSTELMODULE(SolarSystem);
-	const PlanetP moon = ssys ? ssys->getMoon() : PlanetP();
+	const PlanetP moon = occMoon();
 	if (!moon) { error = QStringLiteral("lunar ephemeris unavailable"); return false; }
 	job.moonEphem = buildLunarEphemerisFast(moon, core, job.fromJd - 0.01, job.toJd + 0.01, PREDICT_STEP_SECONDS);
 	if (!job.moonEphem.valid)
@@ -6432,10 +6434,9 @@ QJsonObject predictLocalLunarPlanets(StelCore* core, const QJsonObject& parsed)
 {
 	QJsonObject result;
 	result["ok"] = false;
-	if (!core) { result["error"] = QStringLiteral("core unavailable"); return result; }
-	SolarSystem* ssys = GETSTELMODULE(SolarSystem);
-	const PlanetP earth = ssys ? ssys->getEarth() : PlanetP();
-	const PlanetP sun = ssys ? ssys->getSun() : PlanetP();
+	if (!occCoreAvailable(core)) { result["error"] = QStringLiteral("core unavailable"); return result; }
+	const PlanetP earth = occEarth();
+	const PlanetP sun = occSun();
 	if (!earth || !sun) { result["error"] = QStringLiteral("Earth ephemeris unavailable"); return result; }
 	const QString key = predictionCacheKey(parsed);
 	if (!g_lunarPlanetPredictJob || g_lunarPlanetPredictJob->key != key)
@@ -6472,7 +6473,7 @@ QJsonObject predictLocalLunarPlanets(StelCore* core, const QJsonObject& parsed)
 			finalizeLunarPlanetGraze(job, i, job.states.at(i), core, earth, sun);
 		job.done = true;
 		result = buildLunarPlanetResult(job, false);
-		g_lastLocalPredictions[job.kind] = result;
+		storeLocalPrediction(job.kind, result);
 		delete g_lunarPlanetPredictJob;
 		g_lunarPlanetPredictJob = nullptr;
 		return result;
@@ -6576,8 +6577,8 @@ struct PlanetSatEval
 PlanetSatEval evaluatePlanetSat(StelCore* core, const PlanetSatPredictJob& job, const PlanetSatBody& body, double jd)
 {
 	PlanetSatEval out;
-	if (!core || !body.moon || !body.planetEphem.valid) return out;
-	const double jde = jd + core->computeDeltaT(jd) / SECONDS_PER_DAY;
+	if (!occCoreAvailable(core) || !body.moon || !body.planetEphem.valid) return out;
+	const double jde = jd + occDeltaT(core,jd) / SECONDS_PER_DAY;
 	const Vec3d planetGeo = body.planetEphem.at(jd);
 	const double planetDistGeo = planetGeo.norm();
 	if (!std::isfinite(planetDistGeo) || planetDistGeo <= 1.0) return out;
@@ -6822,8 +6823,7 @@ bool initPlanetSatPredictJob(PlanetSatPredictJob& job, const QJsonObject& req, S
 	job.minDurationSec = req.value("minDurationSec").toDouble();
 	job.objectQuery = req.value("objectQuery").toString().trimmed();
 	if (!earth) { error = QStringLiteral("Earth ephemeris unavailable"); return false; }
-	SolarSystem* ssys = GETSTELMODULE(SolarSystem);
-	if (!ssys || !core) { error = QStringLiteral("solar system unavailable"); return false; }
+	if (!occCoreAvailable(core)) { error = QStringLiteral("solar system unavailable"); return false; }
 	const QString queryLower = job.objectQuery.toLower();
 	QHash<QString, TargetEphemeris> planetEphems;
 	job.bodies.clear();
@@ -6850,8 +6850,8 @@ bool initPlanetSatPredictJob(PlanetSatPredictJob& job, const QJsonObject& req, S
 			if (!ephem.valid) continue;
 			planetEphems.insert(planetName, ephem);
 		}
-		const PlanetP planet = ssys->searchByEnglishName(planetName);
-		const PlanetP moon = ssys->searchByEnglishName(moonName);
+		const PlanetP planet = occFindPlanet(planetName);
+		const PlanetP moon = occFindPlanet(moonName);
 		if (!planet || !moon) continue;
 		const double planetRadiusKm = planet->getEquatorialRadius() * AU;
 		const double moonRadiusKm = moon->getEquatorialRadius() * AU;
@@ -6926,11 +6926,10 @@ QJsonObject predictLocalPlanetSatellites(StelCore* core, const QJsonObject& pars
 {
 	QJsonObject result;
 	result["ok"] = false;
-	if (!core) { result["error"] = QStringLiteral("core unavailable"); return result; }
-	SolarSystem* ssys = GETSTELMODULE(SolarSystem);
-	const PlanetP earth = ssys ? ssys->getEarth() : PlanetP();
-	const PlanetP sun = ssys ? ssys->getSun() : PlanetP();
-	const PlanetP earthMoon = ssys ? ssys->getMoon() : PlanetP();
+	if (!occCoreAvailable(core)) { result["error"] = QStringLiteral("core unavailable"); return result; }
+	const PlanetP earth = occEarth();
+	const PlanetP sun = occSun();
+	const PlanetP earthMoon = occMoon();
 	if (!earth) { result["error"] = QStringLiteral("Earth ephemeris unavailable"); return result; }
 	const QString key = predictionCacheKey(parsed);
 	if (!g_planetSatPredictJob || g_planetSatPredictJob->key != key)
@@ -6964,7 +6963,7 @@ QJsonObject predictLocalPlanetSatellites(StelCore* core, const QJsonObject& pars
 	if (job.nextStep >= job.totalSteps)
 	{
 		result = buildPlanetSatResult(job, false);
-		g_lastLocalPredictions[job.kind] = result;
+		storeLocalPrediction(job.kind, result);
 		delete g_planetSatPredictJob;
 		g_planetSatPredictJob = nullptr;
 		return result;
@@ -7039,8 +7038,8 @@ PlanetStarEval evaluatePlanetStar(const StarIndexData& index, int starIndex, dou
 	const PlanetStarBody& body, const Site& site, const Vec3d& aberration, const Mat4d& toEq)
 {
 	PlanetStarEval out;
-	if (starIndex < 0 || starIndex >= index.records.size() || !body.ephem.valid) return out;
-	const StarRecord& rec = index.records.at(starIndex);
+	if (starIndex < 0 || starIndex >= index.size() || !body.ephem.valid) return out;
+	const StarRecord& rec = index.at(starIndex);
 	out.starDir = starDateDirectionFast(rec, jde, aberration, toEq);
 	out.planetGeo = body.ephem.at(jd);
 	const Vec3d obs = observerGeocentricKm(site, jd);
@@ -7061,13 +7060,13 @@ QJsonObject buildPlanetStarPredictionEvent(const PlanetStarPredictJob& job, int 
 {
 	QJsonObject event;
 	if (!job.index || planetIndex < 0 || planetIndex >= job.planets.size() ||
-		starIndex < 0 || starIndex >= job.index->records.size()) return event;
+		starIndex < 0 || starIndex >= job.index->size()) return event;
 	const PlanetStarBody& body = job.planets.at(planetIndex);
-	const StarRecord& rec = job.index->records.at(starIndex);
+	const StarRecord& rec = job.index->at(starIndex);
 	const double mag = starMag(rec);
 	if (mag > job.magLimit + 1e-6) return event;
 	const double jd = greatestJd;
-	const double jde = jd + core->computeDeltaT(jd) / SECONDS_PER_DAY;
+	const double jde = jd + occDeltaT(core,jd) / SECONDS_PER_DAY;
 	const Vec3d aberration = aberrationForEarth(earth, jde);
 	const Vec3d starDir = starDateDirection(rec, jde, aberration);
 	const Vec3d planetGeo = body.ephem.at(jd);
@@ -7164,8 +7163,8 @@ QJsonObject buildPlanetStarPredictionEvent(const PlanetStarPredictJob& job, int 
 	event["grazeCandidate"] = nearGraze;
 	event["localVisible"] = targetAltDeg > 0.0;
 	event["confidence"] = confidence;
-	event["dataEpoch"] = QStringLiteral("sky-stars-v1 / VSOP87 planets / geometric-disk");
-	event["revision"] = QStringLiteral("planet-star-v1|vsop87|sky-stars-v1");
+	event["dataEpoch"] = starCatalogVersionTag() + QStringLiteral(" / VSOP87 planets / geometric-disk");
+	event["revision"] = QStringLiteral("planet-star-v1|vsop87|") + starCatalogVersionTag();
 	event["note"] = nearGraze
 		? QStringLiteral("planet geometric disk; star near-graze candidate")
 		: QStringLiteral("planet geometric disk; star occultation");
@@ -7202,7 +7201,7 @@ void processPlanetStarStep(PlanetStarPredictJob& job, double jd, StelCore* core,
 	const PlanetP& earth, const PlanetP& sun, const PlanetP& earthMoon)
 {
 	if (!job.index || !job.index->loaded || job.planets.isEmpty()) return;
-	const double deltaT = core->computeDeltaT(jd);
+	const double deltaT = occDeltaT(core,jd);
 	const double jde = jd + deltaT / SECONDS_PER_DAY;
 	const Vec3d aberration = aberrationForEarth(earth, jde);
 	const Mat4d toEq = vsopToEqMatrix(jde);
@@ -7232,17 +7231,17 @@ void processPlanetStarStep(PlanetStarPredictJob& job, double jd, StelCore* core,
 		qint64 high = (raUnit + halfUnits) % totalUnits;
 		if (high < 0) high += totalUnits;
 		QVector<int> candidateIndices;
-		findRaRange(job.index->records, static_cast<quint32>(low), static_cast<quint32>(high), candidateIndices);
+		findRaRange(*job.index, static_cast<quint32>(low), static_cast<quint32>(high), candidateIndices);
 		if (candidateIndices.isEmpty()) continue;
 		for (int starIndex : candidateIndices)
 		{
 			if (starIndex < 0 || starIndex >= job.approxDateUnits.size()) continue;
-			if (starMag(job.index->records.at(starIndex)) > job.magLimit + 1e-6) continue;
+			if (starMag(job.index->at(starIndex)) > job.magLimit + 1e-6) continue;
 			const Vec3d& approxUnit = job.approxDateUnits.at(starIndex);
 			if (approxUnit.dot(planetDir) < cosSearch) continue;
 			if (job.objectQuery.length() > 0 && !job.queryMatchesPlanet)
 			{
-				const StarRecord& rec = job.index->records.at(starIndex);
+				const StarRecord& rec = job.index->at(starIndex);
 				const QString starHay = (starDisplayName(rec) + ' ' + QString::number(rec.id)).toLower();
 				if (!starHay.contains(job.objectQuery)) continue;
 			}
@@ -7353,7 +7352,7 @@ bool initPlanetStarPredictJob(PlanetStarPredictJob& job, const QJsonObject& req,
 	job.maxSunAltitudeDeg = req.value("maxSunAltitudeDeg").toDouble();
 	job.site = Site{job.latitude, wrapLon(job.longitude), job.altKm};
 	job.index = &g_skyStarIndex;
-	if (!loadStarIndex(*job.index, QStringLiteral("sky-stars-v1.bin")))
+	if (!loadStarIndex(*job.index, QStringLiteral("sky")))
 	{
 		error = job.index->error;
 		return false;
@@ -7408,16 +7407,21 @@ bool initPlanetStarPredictJob(PlanetStarPredictJob& job, const QJsonObject& req,
 	job.states.clear();
 	job.timer.start();
 	const double midJd = 0.5 * (job.fromJd + job.toJd);
-	const double midJde = midJd + core->computeDeltaT(midJd) / SECONDS_PER_DAY;
+	const double midJde = midJd + occDeltaT(core,midJd) / SECONDS_PER_DAY;
 	const Mat4d toEq = vsopToEqMatrix(midJde);
 	const double eps0 = 23.439291111 * DEG2RAD;
 	const double ce = std::cos(eps0);
 	const double se = std::sin(eps0);
-	const int n = job.index->records.size();
+	const int n = job.index->size();
 	job.approxDateUnits.resize(n);
 	for (int i = 0; i < n; ++i)
 	{
-		const Vec3d u = starJ2000Unit(job.index->records.at(i));
+		if ((i & 4095) == 0 && occCancelled())
+		{
+			error = QStringLiteral("cancelled");
+			return false;
+		}
+		const Vec3d u = starJ2000Unit(job.index->at(i));
 		const Vec3d ecl(u[0], u[1] * ce + u[2] * se, -u[1] * se + u[2] * ce);
 		job.approxDateUnits[i] = normalized(toEq * ecl);
 	}
@@ -7448,14 +7452,14 @@ QJsonObject buildPlanetStarResult(const PlanetStarPredictJob& job, bool pending)
 	result["local"] = true;
 	result["networkUsed"] = false;
 	result["limbModel"] = QStringLiteral("geometric-disk");
-	result["dataEpoch"] = QStringLiteral("sky-stars-v1 / VSOP87 planets");
-	result["revision"] = QStringLiteral("planet-star-v1|vsop87|sky-stars-v1");
+	result["dataEpoch"] = starCatalogVersionTag() + QStringLiteral(" / VSOP87 planets");
+	result["revision"] = QStringLiteral("planet-star-v1|vsop87|") + starCatalogVersionTag();
 	result["source"] = QJsonObject{
 		{"provider", "local-planet-star-ephemeris"},
 		{"product", "Stellarium local planet-star occultation predictor"},
-		{"version", "planet-star-v1|vsop87|sky-stars-v1"},
+		{"version", QStringLiteral("planet-star-v1|vsop87|") + starCatalogVersionTag()},
 		{"license", "bundled catalog terms"},
-		{"attribution", "VSOP87; sky-stars-v1 stellar catalog"}
+		{"attribution", "VSOP87; Stellarium hip_gaia3 catalog (ESA/Gaia/DPAC; Hipparcos)"}
 	};
 	result["elapsedMs"] = job.timer.elapsed();
 	return result;
@@ -7465,11 +7469,10 @@ QJsonObject predictLocalPlanetStars(StelCore* core, const QJsonObject& parsed)
 {
 	QJsonObject result;
 	result["ok"] = false;
-	if (!core) { result["error"] = QStringLiteral("core unavailable"); return result; }
-	SolarSystem* ssys = GETSTELMODULE(SolarSystem);
-	const PlanetP earth = ssys ? ssys->getEarth() : PlanetP();
-	const PlanetP sun = ssys ? ssys->getSun() : PlanetP();
-	const PlanetP earthMoon = ssys ? ssys->getMoon() : PlanetP();
+	if (!occCoreAvailable(core)) { result["error"] = QStringLiteral("core unavailable"); return result; }
+	const PlanetP earth = occEarth();
+	const PlanetP sun = occSun();
+	const PlanetP earthMoon = occMoon();
 	if (!earth) { result["error"] = QStringLiteral("Earth ephemeris unavailable"); return result; }
 	const QString key = predictionCacheKey(parsed);
 	if (!g_planetStarPredictJob || g_planetStarPredictJob->key != key)
@@ -7505,7 +7508,7 @@ QJsonObject predictLocalPlanetStars(StelCore* core, const QJsonObject& parsed)
 		for (auto it = job.states.constBegin(); it != job.states.constEnd(); ++it)
 			finalizePlanetStarGraze(job, it.key(), it.value(), core, earth, sun, earthMoon);
 		result = buildPlanetStarResult(job, false);
-		g_lastLocalPredictions[job.kind] = result;
+		storeLocalPrediction(job.kind, result);
 		delete g_planetStarPredictJob;
 		g_planetStarPredictJob = nullptr;
 		return result;
@@ -7519,7 +7522,7 @@ QJsonObject predictLocalOccultations(StelCore* core, const QString& arg)
 {
 	QJsonObject result;
 	result["ok"] = false;
-	if (!core)
+	if (!occCoreAvailable(core))
 	{
 		result["error"] = QStringLiteral("core unavailable");
 		return result;
@@ -7618,9 +7621,8 @@ QJsonObject predictLocalOccultations(StelCore* core, const QString& arg)
 	g_planetSatPredictJob = nullptr;
 	delete g_planetStarPredictJob;
 	g_planetStarPredictJob = nullptr;
-	SolarSystem* ssys = GETSTELMODULE(SolarSystem);
-	const PlanetP earth = ssys ? ssys->getEarth() : PlanetP();
-	const PlanetP sun = ssys ? ssys->getSun() : PlanetP();
+	const PlanetP earth = occEarth();
+	const PlanetP sun = occSun();
 	if (!earth)
 	{
 		result["error"] = QStringLiteral("Earth ephemeris unavailable");
@@ -7664,7 +7666,7 @@ QJsonObject predictLocalOccultations(StelCore* core, const QString& arg)
 		}
 		job.done = true;
 		result = buildPredictorResult(job, core, earth, sun, false);
-		g_lastLocalPredictions[job.kind] = result;
+		storeLocalPrediction(job.kind, result);
 		delete g_lunarPredictJob;
 		g_lunarPredictJob = nullptr;
 		return result;
@@ -7682,15 +7684,16 @@ QJsonObject getLocalOccultationPredictions(const QString& arg)
 	const QString kind = req.value("kind").toString().trimmed().toLower();
 	QJsonArray events;
 	QString resultKind;
-	if (!kind.isEmpty() && g_lastLocalPredictions.contains(kind))
+	const QHash<QString, QJsonObject> localSnapshot = localPredictionsSnapshot();
+	if (!kind.isEmpty() && localSnapshot.contains(kind))
 	{
-		const QJsonObject cached = g_lastLocalPredictions.value(kind);
+		const QJsonObject cached = localSnapshot.value(kind);
 		events = cached.value("events").toArray();
 		resultKind = cached.value("kind").toString();
 	}
 	else if (kind.isEmpty())
 	{
-		for (auto it = g_lastLocalPredictions.constBegin(); it != g_lastLocalPredictions.constEnd(); ++it)
+		for (auto it = localSnapshot.constBegin(); it != localSnapshot.constEnd(); ++it)
 		{
 			const QJsonArray arr = it.value().value("events").toArray();
 			for (const QJsonValue& v : arr) events.append(v);
@@ -7712,12 +7715,12 @@ QJsonObject getPredictorDataStatus()
 	result["ok"] = true;
 	result["networkUsed"] = false;
 	QJsonObject lunar = starIndexStatus(QStringLiteral("lunar-stars"));
-	lunar["indexVersion"] = QStringLiteral("lunar-stars-v1");
+	lunar["indexVersion"] = starCatalogVersionTag();
 	lunar["ephemeris"] = QStringLiteral("ELP2000-82B");
 	lunar["limbModel"] = QStringLiteral("mean-limb");
 	result["lunar"] = lunar;
 	QJsonObject sky = starIndexStatus(QStringLiteral("sky"));
-	sky["indexVersion"] = QStringLiteral("sky-stars-v1");
+	sky["indexVersion"] = starCatalogVersionTag();
 	sky["limbModel"] = QStringLiteral("mean-limb");
 	result["sky"] = sky;
 	result["lunarIndex"] = lunar;
@@ -7742,7 +7745,7 @@ QJsonObject getPredictorDataStatus()
 	QJsonObject planetStars = sky;
 	planetStars["kind"] = QStringLiteral("planet-star-occultation");
 	planetStars["planetCount"] = 7;
-	planetStars["ephemeris"] = QStringLiteral("VSOP87 planets + sky-stars-v1");
+	planetStars["ephemeris"] = QStringLiteral("VSOP87 planets + bundled hip_gaia3 catalog");
 	planetStars["limbModel"] = QStringLiteral("geometric-disk");
 	result["planetStars"] = planetStars;
 	return result;

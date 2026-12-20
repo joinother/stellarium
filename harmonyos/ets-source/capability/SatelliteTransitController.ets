@@ -332,7 +332,7 @@ export class SatelliteTransitController {
     this.store.localResult = undefined
     this.store.selectedId = itemId
     this.hooks.publishAstroPanelState()
-    port.requestInteractive('computeSatelliteTransitLocal', JSON.stringify(payload), (r: StellariumBridgeResponse) => {
+    port.requestLongRunning('computeSatelliteTransitLocal', JSON.stringify(payload), (r: StellariumBridgeResponse) => {
       if (requestId !== this.localSequence) return
       this.store.localLoading = false
       const raw = r as Object as SatelliteTransitLocalResult
@@ -348,7 +348,7 @@ export class SatelliteTransitController {
       this.store.localLoading = false
       this.store.localError = typeof failure.error === 'string' ? failure.error : '卫星本地重算超时'
       this.hooks.publishAstroPanelState()
-    })
+    }, (_progress: StellariumBridgeResponse) => {}, 240, () => requestId !== this.localSequence)
   }
 
   jumpToItem(item: SatelliteTransitItem, localOnly: boolean): void {
@@ -477,7 +477,7 @@ export class SatelliteTransitController {
         longitude: longitude,
         altKm: context.altitudeM / 1000
       }
-      port.requestInteractive('computeSatelliteTransitLocal', JSON.stringify(payload), (r: StellariumBridgeResponse) => {
+      port.requestLongRunning('computeSatelliteTransitLocal', JSON.stringify(payload), (r: StellariumBridgeResponse) => {
         const raw = r as Object as SatelliteTransitLocalResult
         if (raw.ok !== true) { resolve(undefined); return }
         const contacts = raw.geometricTransit === true
@@ -495,7 +495,7 @@ export class SatelliteTransitController {
           eventSubtype: event.subtype,
           siteKey: event.kind + '|' + (item.id ?? '')
         })
-      }, () => { resolve(undefined) })
+      }, () => { resolve(undefined) }, (_progress: StellariumBridgeResponse) => {}, 240)
     })
   }
 }

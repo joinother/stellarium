@@ -180,7 +180,7 @@ public:
 		double N6;
 		double N7;
 	};
-	static PlanetCorrections planetCorrections;
+	static thread_local PlanetCorrections planetCorrections;
 	//! Update the planet corrections. planet=3(Moon), 4 (Mars), 5(Jupiter), 6(Saturn), 7(Uranus), 8(Neptune).
 	//! The values are immediately converted to radians.
 	static void updatePlanetCorrections(const double JDE, const PlanetCorrection planet);
