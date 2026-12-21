@@ -301,6 +301,11 @@ test('stargazing strip/card layout and location-panel embedding follow panel con
   // Quick panel: clear-sky strip moved out of scrolling content into title-bar chrome.
   assert.doesNotMatch(quick, /StargazingIndexCard/)
   assert.match(strip, /StargazingIndexCard\(\{[\s\S]{0,220}compact: true/)
+  assert.match(strip, /@Prop routeOpacity: number = 1/)
+  assert.match(strip, /@Prop routeOffsetX: number = 0/)
+  assert.match(strip, /\.opacity\(this\.routeOpacity\)/)
+  assert.match(strip, /\.translate\(\{ x: this\.routeOffsetX, y: 0 \}\)/)
+  assert.match(hostSrc, /QuickStargazingStrip\(\{[\s\S]{0,220}routeOpacity: this\.panelRouteOpacity,[\s\S]{0,80}routeOffsetX: this\.panelRouteOffsetX/)
   assert.match(strip, /onRestoreRealisticMatch: \(\) => \{ this\.onRestoreRealisticMatch\(\) \}/)
   assert.match(card, /\.margin\(\{ top: 8, bottom: 8 \}\)/)
   assert.match(hostSrc, /quickPanelStargazingStripExtra\(\): number \{[\s\S]{0,180}\(8 \+ 42 \+ 8\)/)

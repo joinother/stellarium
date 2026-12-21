@@ -1,6 +1,13 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
 
+## [2026-12-21] 快捷面板观星条件条随面板切换与标题栏同步淡入淡出
+
+- **修改文件：** `harmonyos/ets-source/panels/quick/QuickStargazingStrip.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-stargazing-power.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** `QuickStargazingStrip` 新增 `routeOpacity` / `routeOffsetX` 两个 `@Prop`，用 `Column` 包裹 `StargazingIndexCard` 并应用与 `PanelHeader` 标题一致的 `.opacity(this.routeOpacity)` 与 `.translate({ x: this.routeOffsetX, y: 0 })`；宿主 `quickPanelStargazingStrip()` 传入 `this.panelRouteOpacity` / `this.panelRouteOffsetX`，使快捷面板条件条在切换/关闭/打开面板时与标题栏内容同步淡出淡入并带相同位移，不再在切换中点突兀出现或消失。
+- **验证结果：** `test-ohos-stargazing-power.mjs` 新增淡入淡出接线断言（既有 `nightWindowScore` 失败与本次无关）；`check-ohos-ui-contract.mjs` 通过；HAP 构建成功（825.2 MB）并安装到 `192.168.1.5:36717`；真机快捷面板条件条位置/间距保持正常（顶部距标题栏 28px，opacity=1），面板高度 295.1vp 与新的 8vp 间距一致。未执行 commit。
+
+
 ## [2026-12-21] 修复 RemoteControl 夜间红光入口只切换内核、不同步 ArkUI 主题
 
 - **修改文件：** `harmonyos/ets-source/state/NightModeStore.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-remote-control.mjs`、`docs/harmonyos/CHANGELOG.md`。

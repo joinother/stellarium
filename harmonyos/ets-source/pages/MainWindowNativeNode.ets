@@ -13277,6 +13277,8 @@ export struct WindowNativeNode {
     QuickStargazingStrip({
       layerStore: this.layerStore,
       layerViewStore: this.layerViewStore,
+      routeOpacity: this.panelRouteOpacity,
+      routeOffsetX: this.panelRouteOffsetX,
       onMatchRealisticSky: (bortle: number) => { this.layerCtl().matchStargazingSky(bortle) },
       onRestoreRealisticMatch: () => { this.layerCtl().restoreStargazingMatch() },
       onOpenDetail: () => { this.viewTab = 0; this.openSubPanel('layers') }

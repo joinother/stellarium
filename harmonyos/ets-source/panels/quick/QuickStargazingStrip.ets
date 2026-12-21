@@ -8,19 +8,26 @@ import { StargazingIndexCard } from '../layers/StargazingIndexCard'
 export struct QuickStargazingStrip {
   @ObjectLink layerStore: LayerStore
   @ObjectLink layerViewStore: LayerViewStore
+  @Prop routeOpacity: number = 1
+  @Prop routeOffsetX: number = 0
   onMatchRealisticSky: (bortle: number) => void = () => {}
   onRestoreRealisticMatch: () => void = () => {}
   onOpenDetail: () => void = () => {}
 
   build() {
-    StargazingIndexCard({
-      layerStore: this.layerStore,
-      layerViewStore: this.layerViewStore,
-      onEarth: true,
-      compact: true,
-      onMatchRealisticSky: (bortle: number) => { this.onMatchRealisticSky(bortle) },
-      onRestoreRealisticMatch: () => { this.onRestoreRealisticMatch() },
-      onOpenDetail: () => { this.onOpenDetail() }
-    })
+    Column() {
+      StargazingIndexCard({
+        layerStore: this.layerStore,
+        layerViewStore: this.layerViewStore,
+        onEarth: true,
+        compact: true,
+        onMatchRealisticSky: (bortle: number) => { this.onMatchRealisticSky(bortle) },
+        onRestoreRealisticMatch: () => { this.onRestoreRealisticMatch() },
+        onOpenDetail: () => { this.onOpenDetail() }
+      })
+    }
+      .width('100%')
+      .opacity(this.routeOpacity)
+      .translate({ x: this.routeOffsetX, y: 0 })
   }
 }
