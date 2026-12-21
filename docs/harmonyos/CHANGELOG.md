@@ -1,6 +1,14 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
 
+## [2026-12-21] 修复 RemoteControl 夜间红光入口只切换内核、不同步 ArkUI 主题
+
+- **修改文件：** `harmonyos/ets-source/state/NightModeStore.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-remote-control.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **根因：** `http://<平板IP>:8090/`（RemoteControl 插件）的「夜间红光」按钮走 `/api/stelaction/do` 触发 `actionShow_Night_Mode`，只会改变 Qt/星图内核的 `StelApp::visionModeNight` 与 `nightModeEffect`；ArkUI 只在本地切换或 `getState` 回读时更新 `NightModeStore`，外部 HTTP 操作不会触发这条路径，导致页面仍是普通蓝白主题。
+- **修改内容：** `NightModeStore` 新增 `refreshFromEngine()`，使用 `requestInteractive('getNightMode', '')` 以 ~1s 节流 + 单飞回读引擎权威夜间模式，并沿用 `requestEpoch` 防止在途旧回包覆盖本地刚完成的切换；宿主前台 1s Dock 时钟 tick（`syncDockClockTimer` / 初始立即调用）触发该回读，从而覆盖 RemoteControl `stelaction/do`、脚本或 CLI `setNightMode` 等外部入口，联动 `stellariumNightMode` AppStorage 与全部 ArkUI 主题。
+- **验证结果：** `scripts/test-ohos-remote-control.mjs` 7/7 通过（新增外部回读、单飞节流、epoch 忽略旧回包断言）；`check-ohos-ui-contract.mjs`、`check-ohos-i18n.mjs` 通过；HAP 构建成功（825.2 MB）并安装到 `192.168.1.5:36717`。真机用 RemoteControl API 触发 `actionShow_Night_Mode`：内核 `nightMode`/`actionShow_Night_Mode` 变为 true 后约 2 秒内 ArkUI 快捷面板、标题栏、图标与背景全部切换为红光主题；再次远程触发关闭后内核与 ArkUI 均恢复普通主题。未执行 commit。
+
+
 ## [2026-12-21] 大气环境标题、观星指数全卡背景统一与气温调整归属
 
 - **修改文件：** `harmonyos/ets-source/panels/location/PlaceEnvironmentSection.ets`、`harmonyos/ets-source/panels/layers/StargazingIndexCard.ets`、`harmonyos/ets-source/capability/I18n.ets`、`scripts/test-ohos-place-atmosphere.mjs`、`scripts/test-ohos-stargazing-power.mjs`、`docs/harmonyos/CHANGELOG.md`。

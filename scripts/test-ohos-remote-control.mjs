@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 
 const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -14,6 +15,15 @@ const consoleHtml = read('../plugins/RemoteControl/resources/ohos_console.html')
 const mainView = read('../src/StelMainView.cpp');
 const settingsPanel = read('../harmonyos/ets-source/panels/panels/SettingsPanel.ets');
 const hostPage = read('../harmonyos/ets-source/pages/MainWindowNativeNode.ets');
+const nightModeStoreSource = read('../harmonyos/ets-source/state/NightModeStore.ets');
+
+function loadNightModeStore(appStorage) {
+  const source = stripTypeScriptTypes(nightModeStoreSource
+    .replace(/^import[\s\S]*?from\s+'[^']+'\r?\n/gm, '')
+    .replace(/^@Observed\r?\n/gm, '')
+    .replaceAll('export ', ''));
+  return new Function('AppStorage', `${source}; return NightModeStore;`)(appStorage);
+}
 
 test('RequestHandler enforces constant-time multi-format auth and JSON 401 on /api/*', () => {
   assert.match(requestHandlerHeader, /QMutex authMutex;/);
@@ -82,4 +92,53 @@ test('HttpRequest normalizes HTTP header names case-insensitively per RFC 9110',
   assert.match(httpRequest, /getHeader\("content-length"\)/);
   assert.match(httpRequest, /getHeader\("content-type"\)/);
   assert.doesNotMatch(httpRequest, /headers\.value\("Content-Type"\)/);
+});
+
+test('external night-mode changes from RemoteControl actions sync back into ArkUI theme', () => {
+  // The host dock-clock timer polls the engine night mode so RemoteControl stelaction/do
+  // (and scripts) update ArkUI, not only the Qt sky.
+  assert.match(hostPage, /this\.nightModeStore\.refreshFromEngine\(\)/);
+  const timerStart = hostPage.indexOf('private syncDockClockTimer(): void');
+  assert.ok(timerStart > 0);
+  const timerBlock = hostPage.slice(timerStart, timerStart + 700);
+  assert.match(timerBlock, /this\.nightModeStore\.refreshFromEngine\(\)/);
+  assert.match(nightModeStoreSource, /refreshFromEngine\(\): void/);
+  assert.match(nightModeStoreSource, /port\.requestInteractive\('getNightMode', ''/);
+  assert.match(nightModeStoreSource, /syncNightModeFromEngine\(r\.night === true, epoch\)/);
+
+  const appStorage = { setOrCreate: (key, value) => { if (key === 'stellariumNightMode') appStorage.stored = value; }, stored: false };
+  const Store = loadNightModeStore(appStorage);
+  const pending = {};
+  const calls = [];
+  const port = {
+    request: () => ({ ok: false }),
+    requestWhenReady: () => {},
+    requestInteractive: (name, payload, onOk) => {
+      calls.push({ name, payload });
+      if (name === 'getNightMode') pending.night = onOk;
+      else if (name === 'setNightMode') pending.set = onOk;
+    },
+    requestLongRunning: () => {},
+    fire: () => {}
+  };
+  const store = new Store();
+  store.attachPort(port);
+  store.refreshFromEngine();
+  assert.deepEqual(calls[0], { name: 'getNightMode', payload: '' });
+  // Single-flight: a second tick before reply does not queue another poll.
+  store.refreshFromEngine();
+  assert.equal(calls.length, 1);
+  pending.night({ ok: true, night: true });
+  assert.equal(store.nightMode, true);
+  assert.equal(appStorage.stored, true);
+
+  // A local toggle during an in-flight poll makes the stale engine reply get ignored.
+  const second = new Store();
+  second.attachPort(port);
+  second.refreshFromEngine();
+  const stalePoll = pending.night;
+  second.applyNightMode(false, false);
+  assert.equal(second.nightMode, false);
+  stalePoll({ ok: true, night: true });
+  assert.equal(second.nightMode, false);
 });

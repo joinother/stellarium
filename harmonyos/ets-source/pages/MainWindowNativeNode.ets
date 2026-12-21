@@ -10959,8 +10959,10 @@ export struct WindowNativeNode {
     if (this.timeWheelController !== undefined) { this.timeWheelController.stop() }
     if (!this.applicationInForeground) { return }
     this.refreshDockClock()
+    this.nightModeStore.refreshFromEngine()
     this.dockClockTimer = setInterval(() => {
       this.refreshDockClock()
+      this.nightModeStore.refreshFromEngine()
     }, 1000)
   }
 
