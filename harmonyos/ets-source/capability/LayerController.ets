@@ -18,6 +18,7 @@ import { ViewSettingsStore } from '../state/ViewSettingsStore'
 import { ScriptStore } from '../state/ScriptStore'
 import { PluginStore } from '../state/PluginStore'
 import { BehaviorHostHooks } from './ControllerHooks'
+import { isStargazingMatchRestorable } from '../common/derive/stargazingIndex'
 
 // 「全部网格与标记」总闸的 action id（= 引擎 GridLinesMgr::gridlinesDisplayed）。见 applyLayerSwitch 的联动。
 const GRIDLINES_MASTER_ACTION = 'actionShow_Gridlines'
@@ -35,6 +36,8 @@ export interface LayerHostHooks extends BehaviorHostHooks {
   applyNightMode(enabled: boolean): void
   // 用户手动修改图层/天空设置：锁定预设时标脏，否则清除所选预设。
   noteLayerPresetManualChange(): void
+  // 开启现实星等：宿主收起星点亮度 HUD（匹配肉眼星等与手动开关共用）。
+  onRealisticStarVisibilityEnabled(): void
   // 星空文化「时间跟随」定时器收口（宿主保留）。
   syncSkyCultureTimeFollowTimer(): void
   // 通知/后台提醒状态回读（NotificationController 持有）；进入「设备与隐私」页时刷新。
@@ -76,6 +79,8 @@ export class LayerController {
   // 标签切换去重序号：草稿字段随控制器走，不入 @Observed store。
   private viewTabTransitionId: number = 0
   private configTabTransitionId: number = 0
+  // 匹配/恢复内部写值时不清理匹配前快照（仅用户手动改 Bortle/现实星等时清理）。
+  private preserveStargazingMatchSnapshot: boolean = false
 
   constructor(
     port: CommandPort,
@@ -265,6 +270,11 @@ export class LayerController {
   // 星空显示设置写回（布尔项写 LayerStore，数值项写 LayerViewStore）。
   setSkyDisplaySetting(setting: string, value: boolean | number): void {
     this.hooks.noteLayerPresetManualChange()
+    // 手动修改 Bortle 或现实星等后，旧的匹配前快照不再对应当前状态，直接清理恢复入口。
+    if (!this.preserveStargazingMatchSnapshot &&
+        (setting === 'bortleScale' || setting === 'realisticStarVisibility')) {
+      this.clearStargazingMatchSnapshot()
+    }
     // 现实星等开启时星点亮度固定 1.0×：滑杆或旧入口的偏移写入统一改写成归位命令。
     const pinStarBrightness = setting === 'absoluteStarScale' && this.layerStore.realisticStarVisibility
     if (pinStarBrightness) {
@@ -275,8 +285,9 @@ export class LayerController {
     else if (setting === 'realisticStarVisibility') {
       const nextRealistic = value as boolean
       this.layerStore.realisticStarVisibility = nextRealistic
-      // 现实星等开启时星点亮度固定 1.0×：开启瞬间无条件归位；此前手动偏移过则回写引擎。
+      // 开启现实星等时星点亮度固定 1.0×：开启瞬间无条件归位；此前手动偏移过则回写引擎。
       if (nextRealistic) {
+        this.hooks.onRealisticStarVisibilityEnabled()
         if (Math.abs(this.layerViewStore.starBrightnessScale - 1.0) > 0.001) {
           resetStarScaleForRealistic = true
         }
@@ -350,6 +361,58 @@ export class LayerController {
         this.hooks.refreshState()
       }
     })
+  }
+
+  private clearStargazingMatchSnapshot(): void {
+    this.layerViewStore.stargazingPreMatchBortle = -1
+    this.layerViewStore.stargazingPreMatchRealistic = true
+    this.layerViewStore.stargazingMatchedBortle = -1
+  }
+
+  private stargazingMatchRestorable(): boolean {
+    return isStargazingMatchRestorable(
+      this.layerViewStore.stargazingPreMatchBortle,
+      this.layerViewStore.stargazingPreMatchRealistic,
+      this.layerViewStore.stargazingMatchedBortle,
+      this.layerViewStore.bortleScale,
+      this.layerStore.realisticStarVisibility)
+  }
+
+  // 按估算 Bortle 匹配肉眼星等（Bortle + 现实星等一起调整），并保存匹配前状态供一键恢复。
+  matchStargazingSky(bortle: number): void {
+    const target = Math.max(1, Math.min(9, Math.round(Number.isFinite(bortle) ? bortle : 4)))
+    if (!this.stargazingMatchRestorable()) {
+      this.layerViewStore.stargazingPreMatchBortle = this.layerViewStore.bortleScale
+      this.layerViewStore.stargazingPreMatchRealistic = this.layerStore.realisticStarVisibility
+    }
+    this.layerViewStore.stargazingMatchedBortle = target
+    this.preserveStargazingMatchSnapshot = true
+    try {
+      this.setSkyDisplaySetting('bortleScale', target)
+      this.setSkyDisplaySetting('realisticStarVisibility', true)
+    } finally {
+      this.preserveStargazingMatchSnapshot = false
+    }
+    this.hooks.flashHint('已按 Bortle ' + target.toString() + ' 匹配肉眼星等')
+  }
+
+  // 一键恢复匹配前的 Bortle 与现实星等；状态已被手动改动时静默丢弃快照。
+  restoreStargazingMatch(): void {
+    if (!this.stargazingMatchRestorable()) {
+      this.clearStargazingMatchSnapshot()
+      return
+    }
+    const preBortle = this.layerViewStore.stargazingPreMatchBortle
+    const preRealistic = this.layerViewStore.stargazingPreMatchRealistic
+    this.clearStargazingMatchSnapshot()
+    this.preserveStargazingMatchSnapshot = true
+    try {
+      this.setSkyDisplaySetting('bortleScale', preBortle)
+      this.setSkyDisplaySetting('realisticStarVisibility', preRealistic)
+    } finally {
+      this.preserveStargazingMatchSnapshot = false
+    }
+    this.hooks.flashHint('已恢复匹配前状态')
   }
 
   // 命名桥命令的通用写回（本地 @State 同步 + viewLock 分支）。

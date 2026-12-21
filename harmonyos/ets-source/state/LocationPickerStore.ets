@@ -59,7 +59,7 @@ export class LocationPickerStore {
   gpsPlaceDetail: string = ''
   // 设备定位请求进行中标志：供标题栏单次定位按钮、位置面板状态栏与悬浮指示器展示鸿蒙 LoadingProgress。
   deviceLocating: boolean = false
-  // 移动定位（持续跟随）开关：默认关闭，仅在用户显式开启后才会随位置变化自动更新。
+  // 位置跟踪（持续跟随）开关：默认关闭，仅在用户显式开启后才会随位置变化自动更新。
   gpsAutoFollowEnabled: boolean = false
   locationPickMode: string = 'map'
   observerTimeZone: string = ''

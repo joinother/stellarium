@@ -313,6 +313,7 @@
     "panels/panels/WidgetStudioPanel.ets",
     "panels/quick/QuickActionCell.ets",
     "panels/quick/QuickActionGrid.ets",
+    "panels/quick/QuickStargazingStrip.ets",
     "panels/satellite/SatelliteGroupSelector.ets",
     "panels/satellite/SatellitePassAlertCard.ets",
     "panels/search/CatalogFilterRow.ets",

@@ -5,7 +5,7 @@ import { LayerViewStore } from '../../state/LayerViewStore'
 import { UI_RADIUS_CARD, UI_RADIUS_CONTROL, UI_RADIUS_PILL, UI_RADIUS_TAG } from '../../common/ui/UiTokens'
 import { panelFontSize } from '../../common/ui/UiTypography'
 import { InfoTipButton } from '../../common/ui/InfoTipButton'
-import { computeStargazingIndex, StargazingGrade, StargazingIndexSummary } from '../../common/derive/stargazingIndex'
+import { computeStargazingIndex, isStargazingMatchRestorable, StargazingGrade, StargazingIndexSummary } from '../../common/derive/stargazingIndex'
 
 // 观星指数与光污染提示组件（与「今夜星」严格同源）：
 // - 在线且已同意联网时：展示与今夜星完全一致的实时总分（天气分 × 暗空分 ÷ 100）、云量、最佳窗口与推荐深空目标；
@@ -21,7 +21,8 @@ export struct StargazingIndexCard {
   @Prop compact: boolean = false
   @State private c: ThemeSlots = DEFAULT_SLOTS
   onApplyEstimatedBortle: (bortle: number) => void = () => {}
-  onMatchRealisticSky: (bortle: number, enableRealistic: boolean) => void = () => {}
+  onMatchRealisticSky: (bortle: number) => void = () => {}
+  onRestoreRealisticMatch: () => void = () => {}
   onOpenDetail: () => void = () => {}
   onOpenNightWindow: () => void = () => {}
   onRefreshOnlineScore: () => void = () => {}
@@ -145,6 +146,15 @@ export struct StargazingIndexCard {
       Math.abs(this.layerViewStore.bortleScale - s.estimatedBortle) <= 1
   }
 
+  private canRestoreMatch(): boolean {
+    return isStargazingMatchRestorable(
+      this.layerViewStore.stargazingPreMatchBortle,
+      this.layerViewStore.stargazingPreMatchRealistic,
+      this.layerViewStore.stargazingMatchedBortle,
+      this.layerViewStore.bortleScale,
+      this.layerStore.realisticStarVisibility)
+  }
+
   build() {
     if (this.compact) {
       Row({ space: 8 }) {
@@ -169,7 +179,16 @@ export struct StargazingIndexCard {
           .layoutWeight(1)
           .alignItems(HorizontalAlign.Start)
           .onClick(() => { this.onOpenDetail() })
-        if (this.summary().shouldSuggestRealisticMatch) {
+        if (this.canRestoreMatch()) {
+          Text('恢复 B' + this.layerViewStore.stargazingPreMatchBortle.toString())
+            .fontSize(11)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.c.accent)
+            .backgroundColor(this.c.accentSoft)
+            .borderRadius(UI_RADIUS_PILL)
+            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+            .onClick(() => { this.onRestoreRealisticMatch() })
+        } else if (this.summary().shouldSuggestRealisticMatch) {
           Text('匹配 B' + this.summary().estimatedBortle.toString())
             .fontSize(11)
             .fontWeight(FontWeight.Medium)
@@ -178,7 +197,7 @@ export struct StargazingIndexCard {
             .borderRadius(UI_RADIUS_PILL)
             .padding({ left: 10, right: 10, top: 5, bottom: 5 })
             .onClick(() => {
-              this.onMatchRealisticSky(this.summary().estimatedBortle, true)
+              this.onMatchRealisticSky(this.summary().estimatedBortle)
             })
         } else {
           Text('B' + this.layerViewStore.bortleScale.toString() + ' ›')
@@ -194,7 +213,7 @@ export struct StargazingIndexCard {
         .width('100%')
         .height(42)
         .padding({ left: 12, right: 8 })
-        .margin({ top: 10, bottom: 8 })
+        .margin({ top: 8, bottom: 8 })
         .borderRadius(UI_RADIUS_PILL)
         .backgroundColor(this.c.input)
         .border({ width: 0.5, color: this.c.border })
@@ -305,22 +324,28 @@ export struct StargazingIndexCard {
 
         if (this.onEarth) {
           Row({ space: 6 }) {
-            Button(this.isAlreadyMatched()
-              ? '已匹配本地肉眼星等（点击恢复全星表）'
-              : ((this.summary().estimatedBortleSource === 'viirs' ? '按 VIIRS B' : '按估算 B') + this.summary().estimatedBortle.toString() + ' 匹配肉眼星等'))
+            Button(this.canRestoreMatch()
+              ? ('恢复匹配前（B' + this.layerViewStore.stargazingPreMatchBortle.toString() + '）')
+              : (this.isAlreadyMatched()
+                ? '已匹配本地肉眼星等'
+                : ((this.summary().estimatedBortleSource === 'viirs' ? '按 VIIRS B' : '按估算 B') + this.summary().estimatedBortle.toString() + ' 匹配肉眼星等')))
               .fontSize(11.5)
               .fontWeight(FontWeight.Medium)
-              .fontColor(this.isAlreadyMatched() ? this.c.text : this.c.onAccent)
-              .backgroundColor(this.isAlreadyMatched() ? this.c.softStrong : this.c.accent)
+              .fontColor(this.canRestoreMatch()
+                ? this.c.accent
+                : (this.isAlreadyMatched() ? this.c.text : this.c.onAccent))
+              .backgroundColor(this.canRestoreMatch()
+                ? this.c.accentSoft
+                : (this.isAlreadyMatched() ? this.c.softStrong : this.c.accent))
               .borderRadius(UI_RADIUS_CONTROL)
               .height(32)
               .layoutWeight(1)
               .padding({ left: 10, right: 10 })
               .onClick(() => {
-                if (this.isAlreadyMatched()) {
-                  this.onMatchRealisticSky(this.layerViewStore.bortleScale, false)
-                } else {
-                  this.onMatchRealisticSky(this.summary().estimatedBortle, true)
+                if (this.canRestoreMatch()) {
+                  this.onRestoreRealisticMatch()
+                } else if (!this.isAlreadyMatched()) {
+                  this.onMatchRealisticSky(this.summary().estimatedBortle)
                 }
               })
             if (this.summary().mismatchWithEstimated) {
@@ -362,8 +387,8 @@ export struct StargazingIndexCard {
         .width('100%')
         .padding(10)
         .borderRadius(UI_RADIUS_CARD)
-        .backgroundColor(this.c.input)
-        .border({ width: 0.5, color: this.c.border })
+        .backgroundColor(this.c.soft)
+        .border({ width: 1, color: this.c.softStrong })
         .margin({ bottom: 6 })
     }
   }

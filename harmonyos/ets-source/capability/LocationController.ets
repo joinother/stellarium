@@ -248,7 +248,7 @@ export class LocationController {
         current.accuracy > LocationController.INDOOR_ACCURACY_SKIP_GNSS_M
       const inRefineCooldown = this.lastAltitudeRefineFailAt > 0 &&
         (Date.now() - this.lastAltitudeRefineFailAt) < LocationController.ALTITUDE_REFINE_FAIL_COOLDOWN_MS
-      // 单次定位只发出这一次快速定位；仅当用户显式开启「移动定位」时才在后台补查
+      // 单次定位只发出这一次快速定位；仅当用户显式开启「位置跟踪」时才在后台补查
       // 高精度 GNSS 海拔，避免关闭开关时仍有隐藏的持续 GPS 调用。
       if (this.pickerStore.gpsAutoFollowEnabled && this.gpsAltitudeUnavailable &&
         this.locationPort.getQuickCurrentLocation !== undefined &&
@@ -294,7 +294,7 @@ export class LocationController {
     }
   }
 
-  // Plan 1 门禁：仅在「地球 + GPS 来源 + 用户已开启移动定位 + 隐私已同意 + 前台」下允许自动位置更新。
+  // Plan 1 门禁：仅在「地球 + GPS 来源 + 用户已开启位置跟踪 + 隐私已同意 + 前台」下允许自动位置更新。
   // 用户一旦手动选了城市/地图点或切离地球，自动跟踪立刻停止，绝不覆盖手动位置。
   private isGpsAutoTrackEligible(): boolean {
     return this.sessionToolStore.observerPlanet === 'Earth' &&
@@ -305,7 +305,7 @@ export class LocationController {
       this.hooks.hasPrivacyConsent()
   }
 
-  // 移动定位开关：默认关闭；开启后仅在 GPS 来源 + 地球 + 隐私/前台允许时启动低功耗监听。
+  // 位置跟踪开关：默认关闭；开启后仅在 GPS 来源 + 地球 + 隐私/前台允许时启动低功耗监听。
   // 关闭时立即注销前台监听并丢弃后台海拔精修结果，后续不再有任何自动 GPS 调用。
   setGpsAutoFollow(enabled: boolean): void {
     this.pickerStore.gpsAutoFollowEnabled = enabled
@@ -764,7 +764,7 @@ export class LocationController {
         void this.resolveMapPlaceName(latitude, longitude, requestId)
       }
     }
-    // Plan 1 & 3：仅在「地球 + GPS 模式 + 移动定位开关开启」下维持前台低功耗大位移监听；
+    // Plan 1 & 3：仅在「地球 + GPS 模式 + 位置跟踪开关开启」下维持前台低功耗大位移监听；
     // 切手动位置、离地或关闭开关立刻停止并复位开关，绝不覆盖手动位置。
     if (targetPlanet === 'Earth' && source === 'gps') {
       if (this.restoreAutoRefreshPending && this.pickerStore.gpsAutoFollowEnabled) {

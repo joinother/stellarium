@@ -144,9 +144,18 @@ test('GPS auto-follow is opt-in, single locate is one-shot, and the locate butto
   assert.match(controller, /if \(this\.pickerStore\.gpsAutoFollowEnabled && this\.gpsAltitudeUnavailable/);
   assert.match(controller, /else \{\s*this\.pickerStore\.gpsAutoFollowEnabled = false\s*this\.restoreAutoRefreshPending = false\s*this\.stopForegroundLocationWatch\(\)/);
   // Auto-locate is explicitly a single GPS fix; it stays accent-colored after completion.
-  assert.match(i18n, /'i0052': \{ 'en': 'Locate once', 'zh_CN': '单次定位'/);
+  assert.match(i18n, /'i0052': \{ 'en': 'Auto locate', 'zh_CN': '自动定位'/);
+  assert.match(i18n, /'loc_move_follow_title': \{ 'en': 'Location tracking', 'zh_CN': '位置跟踪'/);
+  assert.match(i18n, /'loc_move_follow_title':[^\n]*'zh_HK': '位置追蹤', 'zh_TW': '位置追蹤'/);
   assert.match(host, /headerActionAccent: this\.activePanel === 'place'/);
   assert.match(shellHeader, /this\.headerActionAccent \? this\.c\.accent : \(this\.hoveredAction \? this\.c\.overlayButton : this\.c\.input\)/);
+  const actionStart = shellHeader.indexOf("id('panel-header-action')");
+  const actionEnd = shellHeader.indexOf("id('panel-close')");
+  assert.ok(actionStart > 0 && actionEnd > actionStart);
+  const actionButton = shellHeader.slice(actionStart, actionEnd);
+  assert.match(actionButton, /stateEffect\(false\)/);
+  assert.doesNotMatch(actionButton, /stateStyles\(\{ pressed: \{ \.opacity\(0\.62\) \} \}\)/);
+  assert.match(actionButton, /clickEffect\(\{ level: ClickEffectLevel\.LIGHT \}\)/);
   assert.doesNotMatch(fullScreen, /opacity\(this\.gpsBusy \? 0\.6 : 1\)/);
   assert.match(fullScreen, /MapToolIconButton\(/)
   assert.match(readFileSync(new URL('../harmonyos/ets-source/common/ui/MapChrome.ets', import.meta.url), 'utf8'),

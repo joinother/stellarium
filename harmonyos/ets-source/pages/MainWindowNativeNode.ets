@@ -354,6 +354,7 @@ import { MorePanel } from '../panels/panels/MorePanel'
 import { DevToolsPanel } from '../panels/panels/DevToolsPanel'
 import { AR_FEATURE_ENABLED, DEV_TOOLS_ENABLED, WIDGETS_FEATURE_ENABLED } from '../common/config/OhosFeatureFlags'
 import { QuickPanel, QuickPanelStore } from '../panels/panels/QuickPanel'
+import { QuickStargazingStrip } from '../panels/quick/QuickStargazingStrip'
 import { TimePanel } from '../panels/panels/TimePanel'
 import { HelpPanel } from '../panels/panels/HelpPanel'
 import { MeteorShowersPanel } from '../panels/panels/MeteorShowersPanel'
@@ -4041,6 +4042,11 @@ export struct WindowNativeNode {
         persistNightMode: (): void => { this.nightModeStore.persistNightMode() },
         applyNightMode: (enabled: boolean): void => { this.nightModeStore.applyNightMode(enabled, true) },
         noteLayerPresetManualChange: (): void => { this.layerPresetStore.noteManualChange() },
+        onRealisticStarVisibilityEnabled: (): void => {
+          this.clearStarBrightnessHudTimer()
+          this.starBrightnessHudVisible = false
+          this.starBrightnessValue = 0.5
+        },
         syncSkyCultureTimeFollowTimer: (): void => { this.skyCultureCtl().syncSkyCultureTimeFollowTimer() },
         refreshNotificationStatus: (): void => { this.notificationCtl().refreshStatus() },
         loadSurveyState: (): void => { this.surveyCtl().loadSurveyState() },
@@ -4823,12 +4829,23 @@ export struct WindowNativeNode {
     }, 0)
   }
 
+  private quickPanelStargazingStripVisible(): boolean {
+    return this.activePanel === 'quick' &&
+      this.sessionToolStore.observerPlanet === 'Earth' &&
+      !this.quickPanelStore.editable
+  }
+
+  private quickPanelStargazingStripExtra(): number {
+    // 上下间距与标题栏按钮间隙一致（8vp），保持标题栏各组件间距统一。
+    return this.quickPanelStargazingStripVisible() ? (8 + 42 + 8) : 0
+  }
+
   private panelTopChromeHeight(isCompact: boolean): number {
     const hasSubtitle = this.timeStore.panelSubtitle(this.activePanel).length > 0
     const controlScale = clampUiScale(AppStorage.get<number>('stellariumControlScale') ?? 1.0)
     const headerH = uiControlHeight(hasSubtitle ? 54 : 44, this.isLargeDesktopCanvas(), controlScale)
-    // 顶部内边距（18/12）+ PanelHandle(30) + PanelHeader + 底部柔和留白(10)
-    return (isCompact ? 12 : 18) + 30 + headerH + 10
+    // 顶部内边距（18/12）+ PanelHandle(30) + PanelHeader + 观星条件条 + 底部柔和留白(10)
+    return (isCompact ? 12 : 18) + 30 + headerH + this.quickPanelStargazingStripExtra() + 10
   }
 
   // 恢复默认设置成功后退出应用：main/restore_defaults 只在下一次启动时生效。
@@ -8387,18 +8404,18 @@ export struct WindowNativeNode {
     const editableExtra = this.quickPanelStore.editable ? (8 + 28) : 0
     // 开启转动手机（陀螺仪）且非编辑态时，下方伸出 38vp 的「AR 实景相机」快捷标签（受 AR_FEATURE_ENABLED 门控）。
     const arTabExtra = (AR_FEATURE_ENABLED && this.gyroStore.gyroscopeVisualEnabled() && !this.quickPanelStore.editable) ? (10 + 38) : 0
-    // 地球观测态且非编辑态时，标题栏下方 / 图标网格上方展示 42vp 的「今夜观星指数」晴空状况栏。
-    const stargazingStripExtra = (this.sessionToolStore.observerPlanet === 'Earth' && !this.quickPanelStore.editable) ? (10 + 42 + 8) : 0
-    const grid = slots + arTabExtra + stargazingStripExtra + candidates + editableExtra + this.getUIContext().px2vp(4)
+    // 地球观测态且非编辑态时，42vp 的「今夜观星指数」条位于标题栏 chrome 内（见 quickPanelStargazingStripVisible）。
+    const stargazingStripExtra = this.quickPanelStargazingStripExtra()
+    const grid = slots + arTabExtra + candidates + editableExtra + this.getUIContext().px2vp(4)
     const header = this.timeStore.panelSubtitle(this.activePanel).length > 0 ? 56 : 44
     const damp = this.quickPanelStore.editable ? 0 : this.quickDampOffset
     if (this.isExpandedLayout) {
       // PanelHandle 高 30（28 + margin 2），floatingPanel 内边距 18。
-      const height = 18 + 30 + header + 14 + grid + 18 + damp
+      const height = 18 + 30 + header + stargazingStripExtra + 14 + grid + 18 + damp
       return clamp(height, 160, this.expandedPanelUsableHeight())
     }
     // PanelHandle 高 30（28 + margin 2），compactPanel 内边距 top 12 / bottom 16。
-    const height = 12 + 30 + header + 14 + grid + 16 + damp
+    const height = 12 + 30 + header + stargazingStripExtra + 14 + grid + 16 + damp
     return clamp(height, 160, this.compactPanelUsableHeight())
   }
 
@@ -13253,6 +13270,17 @@ export struct WindowNativeNode {
       .onClick(() => { this.launchPlaceAction(app.id) })
   }
 
+  @Builder
+  quickPanelStargazingStrip() {
+    QuickStargazingStrip({
+      layerStore: this.layerStore,
+      layerViewStore: this.layerViewStore,
+      onMatchRealisticSky: (bortle: number) => { this.layerCtl().matchStargazingSky(bortle) },
+      onRestoreRealisticMatch: () => { this.layerCtl().restoreStargazingMatch() },
+      onOpenDetail: () => { this.viewTab = 0; this.openSubPanel('layers') }
+    })
+  }
+
   // 平板/桌面浮动面板与手机底部面板：体内调用 this.panelContent()。
   // ArkUI 不能在子组件里调用宿主 @Builder（会整应用退出，，
   // 故二者是刻意的宿主薄 @Builder，不是遗漏（定论，复核仍然成立）。
@@ -13319,6 +13347,9 @@ export struct WindowNativeNode {
             onHeaderAction: () => { this.handlePanelHeaderAction() },
             onTitleTap: () => { this.openSubPanel('place') }
           })
+          if (this.quickPanelStargazingStripVisible()) {
+            this.quickPanelStargazingStrip()
+          }
           Blank()
           PanelScrollBlurDivider({ dividerColor: this.hostSlots().border })
         }
@@ -13422,6 +13453,9 @@ export struct WindowNativeNode {
             onHeaderAction: () => { this.handlePanelHeaderAction() },
             onTitleTap: () => { this.openSubPanel('place') }
           })
+          if (this.quickPanelStargazingStripVisible()) {
+            this.quickPanelStargazingStrip()
+          }
           Blank()
           PanelScrollBlurDivider({ dividerColor: this.hostSlots().border })
         }
@@ -13641,13 +13675,10 @@ export struct WindowNativeNode {
           this.astroCalcCtl().applyAtmosphere(pressure, temperature, this.atmosphereStore.atmoExtinction)
         },
         onSetSkyDisplay: (setting: string, value: boolean | number) => {
-          if (setting === 'realisticStarVisibility' && value === true) {
-            this.clearStarBrightnessHudTimer()
-            this.starBrightnessHudVisible = false
-            this.starBrightnessValue = 0.5
-          }
           this.layerCtl().setSkyDisplaySetting(setting, value)
         },
+        onMatchRealisticSky: (bortle: number) => { this.layerCtl().matchStargazingSky(bortle) },
+        onRestoreRealisticMatch: () => { this.layerCtl().restoreStargazingMatch() },
         onOpenNightWindow: () => {
           void this.hostPlatformPort.openNightWindow(
             this.observerLatLive,
@@ -13703,14 +13734,10 @@ export struct WindowNativeNode {
         onAddCustomHips: (url: string, title: string) => { this.surveyCtl().addCustomHipsSource(url, title) },
         onRemoveCustomHips: (url: string) => { this.surveyCtl().removeCustomHipsSource(url) },
         onSetSkyDisplay: (setting: string, value: boolean | number) => {
-          // 开启现实星等时立即收起星点亮度 HUD；亮度随后固定为 1.0×。
-          if (setting === 'realisticStarVisibility' && value === true) {
-            this.clearStarBrightnessHudTimer()
-            this.starBrightnessHudVisible = false
-            this.starBrightnessValue = 0.5
-          }
           this.layerCtl().setSkyDisplaySetting(setting, value)
         },
+        onMatchRealisticSky: (bortle: number) => { this.layerCtl().matchStargazingSky(bortle) },
+        onRestoreRealisticMatch: () => { this.layerCtl().restoreStargazingMatch() },
         onLoadAtmosphere: () => { this.loadAtmosphereParams() },
         onStarMagLimit: (value: number) => { this.layerCtl().applyStarMagLimit(value) },
         onMilkyWayBright: (value: number) => { this.layerCtl().applyMilkyWayBright(value) },
@@ -13790,10 +13817,7 @@ export struct WindowNativeNode {
       QuickPanel({
         store: this.quickPanelStore,
         nightModeStore: this.nightModeStore,
-        layerStore: this.layerStore,
-        layerViewStore: this.layerViewStore,
         values: this.quickActionValues(),
-        onEarth: this.sessionToolStore.observerPlanet === 'Earth',
         gyroActive: this.gyroStore.gyroscopeVisualEnabled(),
         arCameraActive: this.arStore.arCameraActive,
         arCameraStarting: this.arStore.arCameraStarting,
@@ -13802,12 +13826,6 @@ export struct WindowNativeNode {
         candidateScroller: this.quickCandidateScroller,
         onToggle: (id: string, value: boolean) => { this.quickToggle(id, value) },
         onToggleExpand: () => { this.commitQuickExpandState(!this.quickPanelStore.expanded) },
-        onMatchRealisticSky: (bortle: number, enableRealistic: boolean) => {
-          this.layerCtl().setSkyDisplaySetting('bortleScale', bortle)
-          this.layerCtl().setSkyDisplaySetting('realisticStarVisibility', enableRealistic)
-          this.flashHint(enableRealistic ? ('已按 Bortle ' + bortle.toString() + ' 匹配肉眼星等') : '已恢复全星表视野')
-        },
-        onOpenStargazingDetail: () => { this.viewTab = 0; this.openSubPanel('layers') },
         onToggleArCamera: () => {
           const willEnable = !this.arStore.arCameraActive
           void this.arCtl().toggleArCamera().then(() => {

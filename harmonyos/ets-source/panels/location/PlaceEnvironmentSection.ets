@@ -7,7 +7,7 @@ import { UI_RADIUS_CARD, UI_RADIUS_CONTROL } from '../../common/ui/UiTokens'
 import { InfoTipButton } from '../../common/ui/InfoTipButton'
 import { panelFontSize } from '../../common/ui/UiTypography'
 
-// 共享的观测环境模块（仅地球观测点）：按海拔推算站点气压与基准气温，
+// 共享的大气环境模块（仅地球观测点）：按海拔推算站点气压与基准气温，
 // 或直接用设备气压计测量站点气压。位置面板和「图层 → 天空 → 观测条件」
 // 都嵌入本组件，保证两处的交互与视觉一致。结果需显式应用，避免编辑海拔时
 // 反复触发 native 命令。外星观测点不套用地球标准大气，由调用方隐藏。

@@ -61,6 +61,17 @@ export function clampBortle(bortle: number, fallback: number = 4): number {
   return Math.max(1, Math.min(9, Math.round(bortle)))
 }
 
+// 「匹配肉眼星等」恢复入口判定：仅当存在匹配前快照、当前状态仍是本次匹配应用的状态
+// （手动改 Bortle、关现实星等、应用预设后自动失效），且恢复确实会改变当前状态时可用。
+export function isStargazingMatchRestorable(
+  preBortle: number, preRealistic: boolean, matchedBortle: number,
+  currentBortle: number, currentRealistic: boolean): boolean {
+  if (!Number.isFinite(preBortle) || preBortle < 1) return false
+  if (!Number.isFinite(matchedBortle) || matchedBortle < 1) return false
+  if (!currentRealistic || Math.round(currentBortle) !== Math.round(matchedBortle)) return false
+  return Math.round(preBortle) !== Math.round(matchedBortle) || !preRealistic
+}
+
 function isZhLanguage(lang?: string): boolean {
   if (!lang || lang.length === 0) return true
   const lower = lang.toLowerCase()

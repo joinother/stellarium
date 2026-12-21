@@ -23,6 +23,11 @@ export class LayerViewStore {
   // 星等上限随已加载星表调整（最低支持到 21 等），启动时由 StartupBridge 回读。
   starMagLimitMax: number = 21.0
   bortleScale: number = 3
+  // 「匹配肉眼星等」前快照（会话内临时状态，不落盘）：恢复时 Bortle 与现实星等一起还原。
+  // stargazingPreMatchBortle < 1 表示无快照；stargazingMatchedBortle 记录本次匹配应用的 Bortle。
+  stargazingPreMatchBortle: number = -1
+  stargazingPreMatchRealistic: boolean = true
+  stargazingMatchedBortle: number = -1
   // 离线观星条件快照（由 getState 随地点/时间刷新同步，零额外轮询）。
   sunAltitudeDeg: number = -30
   moonAltitudeDeg: number = -30

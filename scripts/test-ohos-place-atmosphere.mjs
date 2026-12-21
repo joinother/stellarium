@@ -76,11 +76,15 @@ test('place environment derives pressure/temperature and applies explicitly', ()
   assert.match(section, /this\.lastAppliedPressure = pressure/)
   assert.match(section, /this\.onApply\(pressure, temperature\)/)
   assert.match(section, /place_env_current_model/)
+  // Reference temperature stays derived from altitude here; manual adjustment lives in the rows below.
+  assert.match(section, /private activeTemperature\(\): number \{\s*return this\.estimatedTemperature\(\)\s*\}/)
+  assert.doesNotMatch(section, /TextInput\(/)
   // The module itself carries the group backing requested in the panel.
   assert.match(section, /\.backgroundColor\(this\.c\.soft\)/)
   assert.match(section, /\.border\(\{ width: 1, color: this\.c\.softStrong \}\)/)
   assert.match(section, /\.id\('place-environment'\)/)
   assert.match(section, /\.id\('place-environment-apply'\)/)
+  assert.match(i18n, /'place_env_title': \{ 'en': 'Atmospheric environment', 'zh_CN': '大气环境'/)
   for (const key of ['place_env_title', 'place_env_hint', 'place_env_mode_estimate',
     'place_env_mode_barometer', 'place_env_apply', 'place_env_applied', 'place_env_current_model']) {
     assert.match(i18n, new RegExp(`'${key}'\\s*:\\s*\\{`))

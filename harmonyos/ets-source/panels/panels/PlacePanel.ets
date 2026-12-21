@@ -65,6 +65,8 @@ export struct PlacePanel {
   onSelectPlanet: (name: string) => void = () => {}
   onApplyEnvironment: (pressure: number, temperature: number) => void = () => {}
   onSetSkyDisplay: (setting: string, value: boolean | number) => void = () => {}
+  onMatchRealisticSky: (bortle: number) => void = () => {}
+  onRestoreRealisticMatch: () => void = () => {}
   onOpenNightWindow: () => void = () => {}
   onRefreshOnlineScore: () => void = () => {}
   // 进入位置面板时从引擎回读已持久化的大气参数，避免显示 store 默认值。
@@ -189,10 +191,8 @@ export struct PlacePanel {
           onApplyEstimatedBortle: (bortle: number) => {
             this.onSetSkyDisplay('bortleScale', bortle)
           },
-          onMatchRealisticSky: (bortle: number, enableRealistic: boolean) => {
-            this.onSetSkyDisplay('bortleScale', bortle)
-            this.onSetSkyDisplay('realisticStarVisibility', enableRealistic)
-          },
+          onMatchRealisticSky: (bortle: number) => { this.onMatchRealisticSky(bortle) },
+          onRestoreRealisticMatch: () => { this.onRestoreRealisticMatch() },
           onOpenNightWindow: () => { this.onOpenNightWindow() },
           onRefreshOnlineScore: () => { this.onRefreshOnlineScore() }
         })
