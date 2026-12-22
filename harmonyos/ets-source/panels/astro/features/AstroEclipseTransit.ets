@@ -8,7 +8,8 @@ import { EclipseItem, PlanetaryTransitItem, OccultationGenericProbe } from '../.
 import { OccultationTransitDiagram } from '../OccultationTransitDiagram'
 import { OccultationMapPreview } from '../OccultationMapPreview'
 import { CalendarEclipsePetalModal } from '../../calendar/CalendarEclipsePetalModal'
-import { OccultationMapLayerFlags, OccultationMapOverlay, occultationMapOverlay } from '../../../common/derive/occultationMap'
+import { OccultationMapLayerFlags, OccultationMapOverlay } from '../../../common/derive/occultationMap'
+import { mapSceneController } from '../../../capability/MapSceneController'
 import { OccultationViewRequest, occultationViewFromMapSelection } from '../../../common/derive/occultationView'
 import { AstroStore } from '../../../state/AstroStore'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../../state/StellariumTheme'
@@ -61,6 +62,8 @@ export interface AstroEclipseTransitHost {
   simulateEclipseAtLocation: (event: OccultationEvent, lat: number, lon: number, label: string, targetJd: number) => void
 }
 
+const ASTRO_TRANSIT_MAP_FILTERS: Array<string> = ['selected']
+
 function noopAstroEclipseTransitHost(): AstroEclipseTransitHost {
   return {
     selectEclipseMode: () => {},
@@ -98,6 +101,7 @@ export struct AstroEclipseTransit {
   @StorageProp('stellariumReadableUi') readableUi: boolean = false
   @StorageProp('stellariumUiFontScale') uiFontScale: number = 1.0
   @StorageProp('stellariumControlScale') controlScale: number = 1.0
+  @StorageProp('stellariumMapSceneRevision') private mapSceneRevision: number = 0
   @State private c: ThemeSlots = DEFAULT_SLOTS
   @State private optionsOpen: boolean = false
   @State private draftMonths: number = 36
@@ -108,6 +112,18 @@ export struct AstroEclipseTransit {
   @State private transitLayerBounds: boolean = true
   @State private transitLayerUncertainty: boolean = true
   @State private transitLayerDayNight: boolean = true
+  private calendarEventCacheItem: EclipseItem | undefined = undefined
+  private calendarEventCacheLanguage: string = ''
+  private calendarEventCache: AstronomyCalendarEvent | undefined = undefined
+  private transitEventCacheItem: PlanetaryTransitItem | undefined = undefined
+  private transitEventCacheLanguage: string = ''
+  private transitEventCache: OccultationEvent | undefined = undefined
+  private transitEventListCacheItem: PlanetaryTransitItem | undefined = undefined
+  private transitEventListCache: Array<OccultationEvent> = []
+  private transitFlagsCacheKey: string = ''
+  private transitFlagsCache: OccultationMapLayerFlags = {
+    centerlines: true, bounds: true, uncertainty: true, dayNight: true
+  }
   host: AstroEclipseTransitHost = noopAstroEclipseTransitHost()
 
   onWillApplyTheme(theme: Theme): void {
@@ -397,7 +413,15 @@ export struct AstroEclipseTransit {
   }
 
   private calendarEventFor(e: EclipseItem): AstronomyCalendarEvent {
-    return astroEclipseCalendarEvent(e, this.language)
+    if (this.calendarEventCacheItem === e && this.calendarEventCacheLanguage === this.language &&
+      this.calendarEventCache !== undefined) {
+      return this.calendarEventCache
+    }
+    const event = astroEclipseCalendarEvent(e, this.language)
+    this.calendarEventCacheItem = e
+    this.calendarEventCacheLanguage = this.language
+    this.calendarEventCache = event
+    return event
   }
 
   private eclipseModeLabels(): string[] {
@@ -669,21 +693,47 @@ export struct AstroEclipseTransit {
   }
 
   private transitEvent(item: PlanetaryTransitItem): OccultationEvent {
-    return occultationEventFromPlanetaryTransit(item, this.language)
+    if (this.transitEventCacheItem === item && this.transitEventCacheLanguage === this.language &&
+      this.transitEventCache !== undefined) {
+      return this.transitEventCache
+    }
+    const event = occultationEventFromPlanetaryTransit(item, this.language)
+    this.transitEventCacheItem = item
+    this.transitEventCacheLanguage = this.language
+    this.transitEventCache = event
+    return event
+  }
+
+  private transitEvents(item: PlanetaryTransitItem): Array<OccultationEvent> {
+    if (this.transitEventListCacheItem === item && this.transitEventListCache.length > 0 &&
+      this.transitEventListCache[0] === this.transitEvent(item)) {
+      return this.transitEventListCache
+    }
+    this.transitEventListCache = [this.transitEvent(item)]
+    this.transitEventListCacheItem = item
+    return this.transitEventListCache
   }
 
   private transitLayerFlags(): OccultationMapLayerFlags {
-    return {
-      centerlines: this.transitLayerCenterlines,
-      bounds: this.transitLayerBounds,
-      uncertainty: this.transitLayerUncertainty,
-      dayNight: this.transitLayerDayNight
+    const key = (this.transitLayerCenterlines ? '1' : '0') + (this.transitLayerBounds ? '1' : '0') +
+      (this.transitLayerUncertainty ? '1' : '0') + (this.transitLayerDayNight ? '1' : '0')
+    if (key !== this.transitFlagsCacheKey) {
+      this.transitFlagsCacheKey = key
+      this.transitFlagsCache = {
+        centerlines: this.transitLayerCenterlines,
+        bounds: this.transitLayerBounds,
+        uncertainty: this.transitLayerUncertainty,
+        dayNight: this.transitLayerDayNight
+      }
     }
+    return this.transitFlagsCache
   }
 
-  private transitMapOverlay(item: PlanetaryTransitItem): OccultationMapOverlay {
+  private transitMapOverlay(item: PlanetaryTransitItem): OccultationMapOverlay | undefined {
+    if (this.mapSceneRevision < 0) return undefined
     const event = this.transitEvent(item)
-    return occultationMapOverlay([event], event.id, 'selected', this.transitLayerFlags(), this.language, 0)
+    return mapSceneController.overlayScene(this.transitEvents(item), event.id, 'selected',
+      this.transitLayerFlags(), this.language, 0)
   }
 
   private toggleTransitMapLayer(layer: string): void {
@@ -711,7 +761,7 @@ export struct AstroEclipseTransit {
       mapDialog: this.mapDialog,
       genericOverlay: this.transitMapOverlay(item),
       genericLayerFlags: this.transitLayerFlags(),
-      genericFilters: ['selected'],
+      genericFilters: ASTRO_TRANSIT_MAP_FILTERS,
       genericFilter: 'selected',
       onProbeGeneric: (lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {
         return this.host.probePlanetaryTransitLocal(item, lat, lon)

@@ -12,6 +12,7 @@ import { CommandPort } from '../bridge/CommandPort'
 import { FileExportPort, MediaSaveResult } from '../bridge/MediaPort'
 import { EphemerisOptions, RtsCalendarOptions, EclipseOptions, PhenomenaOptions, HeliocentricPositionOptions, CelestialPositionOptions } from '../pages/MainWindowModels'
 import { AstroStore } from '../state/AstroStore'
+import { mapSceneController } from './MapSceneController'
 import { EphemerisStore } from '../state/EphemerisStore'
 import { WutStore } from '../state/WutStore'
 import { SearchStore } from '../state/SearchStore'
@@ -1215,6 +1216,7 @@ export class AstroCalcController {
     this.astroStore.eclipseMapError = ''
     const cached = this.eclipseMapCache.get(key)
     if (cached !== undefined) {
+      mapSceneController.eclipseScene(cached)
       this.astroStore.eclipseMapLoading = false
       this.astroStore.eclipseMapData = cached
       this.hooks.publishAstroPanelState()
@@ -1234,6 +1236,7 @@ export class AstroCalcController {
         this.astroStore.eclipseMapLoading = false
         if (mapResponse.eclipseMap !== undefined) {
           this.eclipseMapCache.set(key, mapResponse.eclipseMap)
+          mapSceneController.eclipseScene(mapResponse.eclipseMap)
           this.astroStore.eclipseMapData = mapResponse.eclipseMap
         } else {
           this.astroStore.eclipseMapError = mapResponse.error ?? '食带地图生成失败，请重试。'

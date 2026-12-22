@@ -372,7 +372,7 @@ plugins/Satellites                            数据源与星图轨道/卫星图
 ### 9.4 图层、性能与离线
 
 - 图层：带形填充、中心线、南北界、不确定区、昼夜线/照亮半球、观测点、最佳点、月下点、搜索半径圈；图例统一（品红圈=当前搜索半径）；窄带（卫星凌行星/小行星掩星）填充与界/中心线均使用测地线；跨昼夜/跨反经线裁剪闭合。
-- 性能：覆盖物仅首尾/接触关键点传回并简化；卫星默认视野拟合搜索半径圈；地图操作/点击只对当前选中事件重算；大量点不逐帧重建；LRU ≤50 MB（按需加载）。
+- 性能：覆盖物仅首尾/接触关键点传回并简化；卫星默认视野拟合搜索半径圈；地图操作/点击只对当前选中事件重算；大量点不逐帧重建；LRU ≤50 MB（按需加载）。**2026-12-22 落地：** 日/月食、掩星、卫星凌星、行星凌日统一由 `common/derive/eclipseMapScene.ets` + `occultationMap.ets` 生成 `OccultationMapOverlay` 场景，`capability/MapSceneController.ets` 持有有界 LRU（16 个场景/权重预算）与单飞缓存，`bridge/ohos/MapSceneWorkerPort.ets` 通过 TaskPool 在后台线程运行 `MapSceneConcurrent.computeMapScene`（调用前对 ArkUI Proxy 做 JSON 扁平化）；组件 build/onWillApplyTheme/Canvas.onReady 不再直接调用轮廓/可见半球构建，图层开关只从缓存场景筛选可见层，主题切换只重绘。`StellariumTheme` 的日/夜 `ThemeSlots` 改为缓存单例，降低宿主重建时的主题槽写入。
 - 离线/失败：花瓣地图不可用自动切本地地球球/离线 Canvas 平图；底图缺失/隐私未同意/前台门禁时显示可重试错误而非静默空白；外部导航复用宿主导航/地图选择面板。
 
 ---

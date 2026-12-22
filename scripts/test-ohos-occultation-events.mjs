@@ -237,10 +237,11 @@ test('stage A wiring reuses existing eclipse service, map layers, controller and
   assert.match(host, /if \(!eclipseIdKind && occultationTool\)/);
   assert.match(host, /commandName === 'setOccultationFilter'/);
   assert.match(host, /commandName === 'gotoOccultationEvent'/);
-  assert.match(modal, /occultationMapLayers\(data\)/);
+  const eclipseScene = read('harmonyos/ets-source/common/derive/eclipseMapScene.ets');
+  assert.match(eclipseScene, /occultationMapLayers\(data\)/);
   assert.match(modal, /occultationGeometryFromMap\(this\.mapData\)/);
-  assert.match(modal, /hasLayer\('partial-fill'\)/);
-  assert.match(modal, /hasLayer\('umbra-corridor'\)/);
+  assert.match(eclipseScene, /hasLayer\('partial-fill'\)/);
+  assert.match(eclipseScene, /hasLayer\('umbra-corridor'\)/);
   assert.match(ability, /getOccultationEvents/);
   assert.match(ability, /handleOccultationQueryCli/);
   assert.match(ability, /getOccultationMapState/);

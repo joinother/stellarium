@@ -154,6 +154,8 @@ import { speakSelectedObject } from '../common/SpeechService'
 import { StartupBridge, StartupHooks } from '../capability/StartupBridge'
 import { SensorController, GyroGuideLayout, SensorHostHooks } from '../capability/SensorController'
 import { NotificationController, NotificationHostHooks, SyncedWidgetReminderEntry, CloudPushSyncPayload, CloudPushSyncOutcome } from '../capability/NotificationController'
+import { mapSceneController } from '../capability/MapSceneController'
+import { MapSceneWorkerPort } from '../bridge/ohos/MapSceneWorkerPort'
 import { AstronomyQuietHours } from '../qability/AstronomyNotificationPolicy'
 import { AstronomySubscriptionFeedLoader, SubscriptionNativeResponse, SubscriptionObserver, SubscriptionStarlinkTrainPass, decodeSubscriptionNativeResponse } from '../capability/AstronomySubscriptionFeed'
 import { PushTokenFetcher, PushTokenResult } from '../capability/PushTokenFetcher'
@@ -751,6 +753,7 @@ export struct WindowNativeNode {
   @State private morePanelContentHeight: number = 0
   private lastInfoWinCloseMs: number = 0
   private dismissedObjectName: string = ''
+  private mapSceneRevision: number = 0
   @State private panelContentKey: number = 0
   // 文本输入聚焦标志：聚焦时天空键盘处理器让位给输入法（搜索/位置输入）。
   @State private keyboardTextInputFocused: boolean = false
@@ -1513,6 +1516,12 @@ export struct WindowNativeNode {
     // store，复用同一 HostCommandPort；两 store 无 publish* 发布点，故仅注入端口与跨域/UI hooks。
     this.nightModeStore.attachPort(hostPort)
     this.nightModeStore.attachPersistFn((night: boolean) => { this.persistNightModePreference(night) })
+    this.mapSceneRevision = 0
+    mapSceneController.attachComputePort(new MapSceneWorkerPort())
+    mapSceneController.setChangeNotifier(() => {
+      this.mapSceneRevision += 1
+      AppStorage.setOrCreate('stellariumMapSceneRevision', this.mapSceneRevision)
+    })
     this.julianStore.attachPort(hostPort)
     this.julianStore.attachHooks({
       syncWheelFromSimulation: (jd: number): void => { this.wheel().syncFromSimulation(jd) },

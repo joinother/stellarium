@@ -40,9 +40,9 @@ import {
   OccultationMapLayerFlags,
   OccultationMapOverlay,
   occultationConfidenceLabel,
-  occultationMapOverlay,
   occultationKindLabel
 } from '../../common/derive/occultationMap'
+import { mapSceneController } from '../../capability/MapSceneController'
 import {
   forecastDetailLines,
   forecastLocalLines,
@@ -93,6 +93,9 @@ const OCCULTATION_TARGET_CHOICES: Array<OccultationChoiceItem> = [
   { key: 'mars', zh: '火星', en: 'Mars' },
   { key: 'mercury', zh: '水星', en: 'Mercury' }
 ]
+
+const OCCULTATION_SATELLITE_MAP_FILTERS: Array<string> = ['all', 'solar', 'lunar', 'planet', 'selected']
+const OCCULTATION_FORECAST_MAP_FILTERS: Array<string> = ['all', 'lunar', 'planet', 'asteroid', 'selected']
 
 export interface OccultationEventsHost {
   setOccultationLocalVisibleOnly: (enabled: boolean) => void
@@ -185,6 +188,7 @@ export struct OccultationEventsPanel {
   @StorageProp('stellariumReadableUi') readableUi: boolean = false
   @StorageProp('stellariumUiFontScale') uiFontScale: number = 1.0
   @StorageProp('stellariumControlScale') controlScale: number = 1.0
+  @StorageProp('stellariumMapSceneRevision') private mapSceneRevision: number = 0
   @State private c: ThemeSlots = DEFAULT_SLOTS
   @State private draftSats: Array<string> = []
   @State private draftTargets: Array<string> = []
@@ -205,6 +209,24 @@ export struct OccultationEventsPanel {
   @State private draftPredictMinDropMag: number = 0
   @State private draftPredictObjectQuery: string = ''
   @State private expandedOptionRow: string = ''
+  private satFilteredCacheBase: Array<SatelliteTransitItem> | undefined = undefined
+  private satFilteredCacheLocalOnly: boolean = false
+  private satFilteredCache: Array<SatelliteTransitItem> = []
+  private forecastFilteredCacheBase: Array<OccultationForecastItem> | undefined = undefined
+  private forecastFilteredCacheKind: string = ''
+  private forecastFilteredCacheLocalOnly: boolean = false
+  private forecastFilteredCache: Array<OccultationForecastItem> = []
+  private satEventsCacheSource: Array<SatelliteTransitItem> | undefined = undefined
+  private satEventsCacheLang: string = ''
+  private satEventsCache: Array<OccultationEvent> = []
+  private forecastEventsCacheSource: Array<OccultationForecastItem> | undefined = undefined
+  private forecastEventsCacheLang: string = ''
+  private forecastEventsCacheMeta: string = ''
+  private forecastEventsCache: Array<OccultationEvent> = []
+  private mapFlagsCacheKey: string = ''
+  private mapFlagsCache: OccultationMapLayerFlags = {
+    centerlines: true, bounds: true, uncertainty: true, dayNight: true
+  }
   host: OccultationEventsHost = noopOccultationEventsHost()
 
   aboutToAppear(): void {
@@ -462,8 +484,53 @@ export struct OccultationEventsPanel {
     this.host.openOccultationOptions()
   }
 
+  private visibleSatellites(): Array<SatelliteTransitItem> {
+    const base = this.satelliteStore.data
+    const only = this.satelliteStore.localVisibleOnly
+    if (base === this.satFilteredCacheBase && only === this.satFilteredCacheLocalOnly) {
+      return this.satFilteredCache
+    }
+    let list: Array<SatelliteTransitItem> = base
+    if (only) {
+      list = []
+      for (let i = 0; i < base.length; i++) {
+        if (base[i].localVisible === true) list.push(base[i])
+      }
+    }
+    this.satFilteredCacheBase = base
+    this.satFilteredCacheLocalOnly = only
+    this.satFilteredCache = list
+    return list
+  }
+
+  private visibleForecasts(): Array<OccultationForecastItem> {
+    const base = this.occultationStore.useLocalResults
+      ? this.occultationStore.localData : this.occultationStore.forecastData
+    const filter = this.occultationStore.kindFilter
+    const only = this.occultationStore.localVisibleOnly
+    if (base === this.forecastFilteredCacheBase && filter === this.forecastFilteredCacheKind &&
+      only === this.forecastFilteredCacheLocalOnly) {
+      return this.forecastFilteredCache
+    }
+    let list: Array<OccultationForecastItem> = base
+    if ((filter.length > 0 && filter !== 'all') || only) {
+      list = []
+      for (let i = 0; i < base.length; i++) {
+        const item = base[i]
+        if (filter.length > 0 && filter !== 'all' && item.kind !== filter) continue
+        if (only && item.localVisible !== true) continue
+        list.push(item)
+      }
+    }
+    this.forecastFilteredCacheBase = base
+    this.forecastFilteredCacheKind = filter
+    this.forecastFilteredCacheLocalOnly = only
+    this.forecastFilteredCache = list
+    return list
+  }
+
   private selectedSatellite(): SatelliteTransitItem | undefined {
-    const list = this.satelliteStore.filtered()
+    const list = this.visibleSatellites()
     for (let i = 0; i < list.length; i++) {
       if (list[i].id === this.satelliteStore.selectedId) return list[i]
     }
@@ -471,7 +538,7 @@ export struct OccultationEventsPanel {
   }
 
   private selectedForecast(): OccultationForecastItem | undefined {
-    const list = this.occultationStore.filtered()
+    const list = this.visibleForecasts()
     for (let i = 0; i < list.length; i++) {
       if (list[i].id === this.occultationStore.selectedId) return list[i]
     }
@@ -490,21 +557,38 @@ export struct OccultationEventsPanel {
   }
 
   private satelliteEvents(): Array<OccultationEvent> {
-    const source = this.satelliteStore.filtered()
+    const source = this.visibleSatellites()
+    if (source === this.satEventsCacheSource && this.language === this.satEventsCacheLang) {
+      return this.satEventsCache
+    }
     const events: Array<OccultationEvent> = []
     for (let i = 0; i < source.length; i++) {
       events.push(occultationEventFromSatelliteTransit(source[i], this.language))
     }
+    this.satEventsCacheSource = source
+    this.satEventsCacheLang = this.language
+    this.satEventsCache = events
     return events
   }
 
   private forecastEvents(): Array<OccultationEvent> {
-    const source = this.occultationStore.filtered()
+    const source = this.visibleForecasts()
+    const metaKey = this.occultationStore.provider + '|' + this.occultationStore.product + '|' +
+      this.occultationStore.revision + '|' + this.occultationStore.license + '|' +
+      this.occultationStore.attribution + '|' + (this.occultationStore.useLocalResults ? '1' : '0')
+    if (source === this.forecastEventsCacheSource && this.language === this.forecastEventsCacheLang &&
+      metaKey === this.forecastEventsCacheMeta) {
+      return this.forecastEventsCache
+    }
     const events: Array<OccultationEvent> = []
     const meta = this.forecastSource()
     for (let i = 0; i < source.length; i++) {
       events.push(occultationEventFromForecast(source[i], this.language, meta))
     }
+    this.forecastEventsCacheSource = source
+    this.forecastEventsCacheLang = this.language
+    this.forecastEventsCacheMeta = metaKey
+    this.forecastEventsCache = events
     return events
   }
 
@@ -679,24 +763,26 @@ export struct OccultationEventsPanel {
   }
 
   private mapOverlay(): OccultationMapOverlay | undefined {
+    if (this.mapSceneRevision < 0) return undefined
     const events = this.isSatelliteMode() ? this.satelliteEvents() : this.forecastEvents()
     const selectedId = this.isSatelliteMode()
-      ? this.satelliteStore.selectedId
-      : this.occultationStore.selectedId
-    return occultationMapOverlay(events, selectedId, this.occultationStore.mapFilter, this.mapLayerFlags(), this.language,
-      this.mapObserverRadiusKm())
+      ? (this.selectedSatellite()?.id ?? '')
+      : (this.selectedForecast()?.id ?? '')
+    return mapSceneController.overlayScene(events, selectedId, this.occultationStore.mapFilter,
+      this.mapLayerFlags(), this.language, this.mapObserverRadiusKm())
   }
 
   private detailOverlay(): OccultationMapOverlay | undefined {
+    if (this.mapSceneRevision < 0) return undefined
     if (this.isSatelliteMode()) {
       const item = this.selectedSatellite()
       if (item === undefined) return undefined
-      return occultationMapOverlay(this.satelliteEvents(), item.id ?? '', 'selected',
+      return mapSceneController.overlayScene(this.satelliteEvents(), item.id ?? '', 'selected',
         this.mapLayerFlags(), this.language, this.mapObserverRadiusKm())
     }
     const item = this.selectedForecast()
     if (item === undefined) return undefined
-    return occultationMapOverlay(this.forecastEvents(), item.id ?? '', 'selected',
+    return mapSceneController.overlayScene(this.forecastEvents(), item.id ?? '', 'selected',
       this.mapLayerFlags(), this.language, 0)
   }
 
@@ -706,22 +792,29 @@ export struct OccultationEventsPanel {
   }
 
   private mapLayerFlags(): OccultationMapLayerFlags {
-    return {
-      centerlines: this.occultationStore.mapLayerCenterlines,
-      bounds: this.occultationStore.mapLayerBounds,
-      uncertainty: this.occultationStore.mapLayerUncertainty,
-      dayNight: this.occultationStore.mapLayerDayNight
+    const key = (this.occultationStore.mapLayerCenterlines ? '1' : '0') +
+      (this.occultationStore.mapLayerBounds ? '1' : '0') +
+      (this.occultationStore.mapLayerUncertainty ? '1' : '0') +
+      (this.occultationStore.mapLayerDayNight ? '1' : '0')
+    if (key !== this.mapFlagsCacheKey) {
+      this.mapFlagsCacheKey = key
+      this.mapFlagsCache = {
+        centerlines: this.occultationStore.mapLayerCenterlines,
+        bounds: this.occultationStore.mapLayerBounds,
+        uncertainty: this.occultationStore.mapLayerUncertainty,
+        dayNight: this.occultationStore.mapLayerDayNight
+      }
     }
+    return this.mapFlagsCache
   }
 
   private mapFilters(): Array<string> {
-    if (this.isSatelliteMode()) return ['all', 'solar', 'lunar', 'planet', 'selected']
-    return ['all', 'lunar', 'planet', 'asteroid', 'selected']
+    return this.isSatelliteMode() ? OCCULTATION_SATELLITE_MAP_FILTERS : OCCULTATION_FORECAST_MAP_FILTERS
   }
 
   private mapEventCount(): number {
-    if (this.isSatelliteMode()) return this.satelliteStore.filtered().length
-    return this.occultationStore.filtered().length
+    if (this.isSatelliteMode()) return this.visibleSatellites().length
+    return this.visibleForecasts().length
   }
 
   private satelliteLocalTextLines(): Array<string> {
@@ -899,7 +992,7 @@ export struct OccultationEventsPanel {
   private forecastOptionsSummary(): string {
     return this.predictOptionsSummary() +
       ' · ' + (this.occultationStore.localVisibleOnly ? this.t('仅本地可见', 'local only') : this.t('含近旁', 'incl. near-graze')) +
-      ' · ' + this.occultationStore.filtered().length.toString() +
+      ' · ' + this.visibleForecasts().length.toString() +
       this.t(' 条', ' events')
   }
 
@@ -1552,12 +1645,12 @@ export struct OccultationEventsPanel {
         Text(this.t('点击「扫描卫星凌日 / 凌月」，或在「搜寻选项」中调整卫星、目标天体、可见半径、天数与高度角后开始扫描。',
           'Tap Scan satellite transits, or adjust satellites, targets, visible radius, days and altitude in Options first.'))
           .fontSize(this.fs(11.5)).lineHeight(this.fs(11.5) * 1.5).fontColor(this.c.sub).width('100%').padding({ left: 8 })
-      } else if (this.satelliteStore.filtered().length === 0) {
+      } else if (this.visibleSatellites().length === 0) {
         Text(this.t('所选范围内没有满足条件的卫星凌日/凌月/凌行星走廊。可在「搜寻选项」中增大可见半径/天数或选择其他目标天体；CSS/ISS 请确认 OEM 星历已加载，其他卫星可导入较新 TLE。',
           'No matching satellite transit corridors in this range. Increase visible radius/days or choose other targets in Options; confirm OEM ephemerides are loaded for CSS/ISS, or import newer TLEs for other satellites.'))
           .fontSize(this.fs(11.5)).lineHeight(this.fs(11.5) * 1.5).fontColor(this.c.sub).width('100%').padding({ left: 8 })
       } else {
-        ForEach(this.satelliteStore.filtered(), (item: SatelliteTransitItem) => {
+        ForEach(this.visibleSatellites(), (item: SatelliteTransitItem) => {
           this.satelliteListCard(item)
         }, (item: SatelliteTransitItem, index: number) => (item.id ?? index.toString()) + ':' + (item.jd ?? 0).toString())
       }
@@ -1665,7 +1758,7 @@ export struct OccultationEventsPanel {
       } else if (this.occultationStore.forecastError.length > 0 && !this.occultationStore.useLocalResults) {
         Text(this.occultationStore.forecastError).fontSize(this.fs(11.5)).fontColor(this.c.sub).width('100%').padding({ left: 8 })
       }
-      if (this.occultationStore.filtered().length === 0) {
+      if (this.visibleForecasts().length === 0) {
         Text(this.occultationStore.predictRunning
           ? this.t('正在计算，请稍候或取消。', 'Calculating; please wait or cancel.')
           : (this.occultationStore.useLocalResults
@@ -1675,7 +1768,7 @@ export struct OccultationEventsPanel {
               'No external forecast imported. Use Options → External forecast (optional), or compute locally above.')))
           .fontSize(this.fs(11.5)).lineHeight(this.fs(11.5) * 1.5).fontColor(this.c.sub).width('100%').padding({ left: 8 })
       } else {
-        ForEach(this.occultationStore.filtered(), (item: OccultationForecastItem) => {
+        ForEach(this.visibleForecasts(), (item: OccultationForecastItem) => {
           this.forecastListCard(item)
         }, (item: OccultationForecastItem, index: number) => (item.id ?? index.toString()) + ':' + (item.jd ?? 0).toString())
       }

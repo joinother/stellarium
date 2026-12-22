@@ -757,7 +757,7 @@ test('stage B/C list cards open detail pages and search options use a centered p
   assert.match(panel, /occultationOcculters\(\)/);
   assert.ok(!panel.includes('occultation-forecast-filter-'));
   assert.match(panel, /occultation-map-filter-|genericFilters: this\.mapFilters\(\)/);
-  assert.match(panel, /return \['all', 'solar', 'lunar', 'planet', 'selected'\]/);
+  assert.match(panel, /OCCULTATION_SATELLITE_MAP_FILTERS: Array<string> = \['all', 'solar', 'lunar', 'planet', 'selected'\]/);
 
   // inline preview component draws the unified overlay offline and opens the full-screen modal
   assert.match(preview, /export struct OccultationMapPreview/);
@@ -772,7 +772,7 @@ test('stage B/C list cards open detail pages and search options use a centered p
   assert.match(preview, /occultationPreviewCircle/);
   assert.match(preview, /rgba\(255, 105, 205, 0\.13\)/);
   assert.match(preview, /onOpen/);
-  assert.match(modal, /buildObserverRadiusRing/);
+  assert.match(modal, /buildMapGeodesicCircle/);
   assert.match(modal, /overlay\.observerRadiusKm/);
   assert.match(modal, /0xF0FF8ADF/);
   assert.match(modal, /addCircle\(/);
@@ -933,7 +933,7 @@ test('transit diagram model and UI reuse the flyby illustration for list icons a
   assert.match(panel, /private forecastDetailKeys\(\): Array<string>/);
   // radius circle uses native MapCircle API with magenta high-contrast style
   assert.match(modal, /controller\.addCircle\(\{/);
-  assert.match(modal, /radius: overlay\.observerRadiusKm \* 1000\.0/);
+  assert.match(modal, /radius: scene\.observerRadiusKm \* 1000\.0/);
   assert.match(modal, /0x24FF66CC/);
   assert.match(modal, /0xF0FF8ADF/);
   assert.ok(!modal.includes('OHOS_RADIUS'));
@@ -1206,7 +1206,7 @@ test('occultation map modal fixes centerline alpha, night theme, radius framing,
   assert.match(modal, /topPanelHeight: number = 0/);
   assert.match(modal, /this\.topPanelHeight > 0 \? this\.topPanelHeight : undefined/);
   assert.match(modal, /\.onAreaChange\(\(_oldArea: Area, newArea: Area\) => \{/);
-  assert.match(modal, /geodesic: false,\s*\r?\n\s*clickable: false,\s*\r?\n\s*zIndex: 6/);
+  assert.match(modal, /geodesic: polygon\.layer === 'umbra-corridor' \? true : polygon\.geodesic/);
   assert.match(modal, /geodesic: line\.geodesic,\s*\r?\n\s*clickable: false,\s*\r?\n\s*zIndex: line\.zIndex/);
   assert.match(modal, /id\('occultation-map-view-selected'\)/);
   assert.match(modal, /id\('occultation-map-layer-type-' \+ type\)/);
@@ -1214,8 +1214,8 @@ test('occultation map modal fixes centerline alpha, night theme, radius framing,
   // Best-observation point beacon keeps only the centered circular gold marker icon
   // (no outer halo; MapCircle is not rendered in Petal 3D globe mode) and is clickable.
   assert.match(modal, /private async addBestPointMarker\(controller: map\.MapComponentController, lat: number, lon: number,\s*\r?\n?\s*zIndex: number = 16\): Promise<void>/);
-  assert.match(modal, /addBestPointMarker\(controller, greatest\[0\], greatest\[1\]\)/);
-  assert.match(modal, /addBestPointMarker\(controller, marker\.point\.latitude, marker\.point\.longitude(?:, marker\.zIndex)?\)/);
+  assert.match(modal, /for \(let m = 0; m < scene\.markers\.length; m\+\+\)/);
+  assert.match(modal, /addBestPointMarker\(controller, marker\.point\.latitude, marker\.point\.longitude, marker\.zIndex\)/);
   assert.match(modal, /icon: \$r\('app\.media\.ic_best_point_gold'\)/);
   assert.match(modal, /anchorU: 0\.5,\s*\r?\n\s*anchorV: 0\.5/);
   assert.match(modal, /icon: \$r\('app\.media\.ic_best_point_gold'\),[\s\S]*?clickable: true/);

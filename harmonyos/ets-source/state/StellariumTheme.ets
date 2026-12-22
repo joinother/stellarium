@@ -269,7 +269,7 @@ export const DEFAULT_SLOTS: ThemeSlots = {
   badgePurple: '#C9A6FF',
 }
 
-function slotsFromColors(colors: CustomColors, night: boolean): ThemeSlots {
+function buildSlotsFromColors(colors: CustomColors, night: boolean): ThemeSlots {
   return {
     text: colors.fontPrimary ?? DEFAULT_SLOTS.text,
     textStrong: colors.fontEmphasize ?? DEFAULT_SLOTS.textStrong,
@@ -339,6 +339,21 @@ function slotsFromColors(colors: CustomColors, night: boolean): ThemeSlots {
 // the active palette from a stable sentinel instead of AppStorage: AppStorage
 // can lag behind the theme during cold start, which used to leave panels with
 // day colors while the rest of the shell was already in night mode.
+let cachedDaySlots: ThemeSlots | undefined = undefined
+let cachedNightSlots: ThemeSlots | undefined = undefined
+
+function slotsFromColors(colors: CustomColors, night: boolean): ThemeSlots {
+  if (colors === DAY_COLORS) {
+    if (cachedDaySlots === undefined) cachedDaySlots = buildSlotsFromColors(colors, false)
+    return cachedDaySlots
+  }
+  if (colors === NIGHT_COLORS) {
+    if (cachedNightSlots === undefined) cachedNightSlots = buildSlotsFromColors(colors, true)
+    return cachedNightSlots
+  }
+  return buildSlotsFromColors(colors, night)
+}
+
 function themeIsNight(colors: CustomColors | undefined): boolean {
   return colors?.fontPrimary === '#F00000' || colors?.backgroundPrimary === '#150505'
 }

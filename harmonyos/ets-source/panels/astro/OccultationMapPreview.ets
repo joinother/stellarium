@@ -11,6 +11,7 @@ import {
   splitOccultationRingAtDateline
 } from '../../common/derive/occultationMap'
 import { calendarText } from '../../state/AstronomyCalendarText'
+import { buildMapGeodesicCircle } from '../../common/derive/mapGeometry'
 
 function occultationPreviewColorAlpha(color: string): string {
   const clean = color.startsWith('#') ? color.slice(1) : color
@@ -52,62 +53,54 @@ function occultationPreviewClampLat(v: number): number {
 
 function occultationPreviewCircle(centerLatDeg: number, centerLonDeg: number,
   radiusKm: number, segments: number): Array<OccultationGeoPoint> {
-  const earthRadiusKm = 6371.0
-  const angDist = Math.max(1e-7, Math.min(0.35, radiusKm / earthRadiusKm))
-  const deg2rad = Math.PI / 180
-  const lat1 = centerLatDeg * deg2rad
-  const lon1 = centerLonDeg * deg2rad
-  const sinLat1 = Math.sin(lat1)
-  const cosLat1 = Math.cos(lat1)
-  const sinD = Math.sin(angDist)
-  const cosD = Math.cos(angDist)
-  const pts: Array<OccultationGeoPoint> = []
-  for (let i = 0; i < segments; i++) {
-    const brng = (i / segments) * Math.PI * 2
-    const lat2 = Math.asin(Math.max(-1, Math.min(1,
-      sinLat1 * cosD + cosLat1 * sinD * Math.cos(brng))))
-    const lon2 = lon1 + Math.atan2(Math.sin(brng) * sinD * cosLat1,
-      cosD - sinLat1 * Math.sin(lat2))
-    let lonDeg = lon2 / deg2rad
-    while (lonDeg > 180) lonDeg -= 360
-    while (lonDeg < -180) lonDeg += 360
-    pts.push({
-      latitude: Math.max(-89.5, Math.min(89.5, lat2 / deg2rad)),
-      longitude: lonDeg
-    })
-  }
-  return pts
+  return buildMapGeodesicCircle(centerLatDeg, centerLonDeg, radiusKm, segments, 89.5)
 }
 
 @Component
 export struct OccultationMapPreview {
   @Prop @Watch('onPreviewOverlayChanged') mapOverlay: OccultationMapOverlay | undefined = undefined
-  @Prop observerLat: number = 39.9
-  @Prop observerLon: number = 116.4
+  @Prop @Watch('onObserverChanged') observerLat: number = 39.9
+  @Prop @Watch('onObserverChanged') observerLon: number = 116.4
   @Prop language: string = 'zh'
   @State private c: ThemeSlots = DEFAULT_SLOTS
   private settings: RenderingContextSettings = new RenderingContextSettings(true)
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings)
+  private drawnOverlay: OccultationMapOverlay | undefined = undefined
+  private drawnOverlayValid: boolean = false
+  private drawnObserverKey: string = ''
   onOpen?: () => void
 
   onWillApplyTheme(theme: Theme): void {
     this.c = slotsFromTheme(theme)
-    if (this.ctx.width > 2 && this.ctx.height > 2) this.drawOverlay()
+    if (this.ctx.width > 2 && this.ctx.height > 2) this.drawOverlay(true)
   }
 
   onPreviewOverlayChanged(): void {
     if (this.ctx.width > 2 && this.ctx.height > 2) this.drawOverlay()
   }
 
+  onObserverChanged(): void {
+    if (this.ctx.width > 2 && this.ctx.height > 2) this.drawOverlay()
+  }
+
+  private sameDrawnInputs(): boolean {
+    const key = this.observerLat.toFixed(4) + '|' + this.observerLon.toFixed(4)
+    return this.drawnOverlayValid && this.drawnOverlay === this.mapOverlay && this.drawnObserverKey === key
+  }
+
   private t(zh: string, en: string): string {
     return calendarText(this.language, zh, en)
   }
 
-  private drawOverlay(): void {
+  private drawOverlay(force: boolean = false): void {
     const ctx = this.ctx
     const w = ctx.width
     const h = ctx.height
     if (w <= 2 || h <= 2) return
+    if (!force && this.sameDrawnInputs()) return
+    this.drawnOverlay = this.mapOverlay
+    this.drawnOverlayValid = true
+    this.drawnObserverKey = this.observerLat.toFixed(4) + '|' + this.observerLon.toFixed(4)
     ctx.clearRect(0, 0, w, h)
     ctx.fillStyle = this.c.isNight ? 'rgba(14, 10, 12, 0.22)' : 'rgba(130, 152, 182, 0.16)'
     ctx.fillRect(0, 0, w, h)

@@ -514,7 +514,9 @@ test('calendar eclipse map integrates Petal Maps fullscreen explorer with shared
   const localGlobeSrc = read('panels/location/LocalGlobeMapSupport.ets');
   const headerSrc = read('common/ui/MapGlassHeader.ets');
   assert.ok(modalSrc.includes("from '@kit.MapKit'"), 'eclipse modal must use HarmonyOS Map Kit');
-  assert.ok(modalSrc.includes('addPolygon') && modalSrc.includes('buildSolarEclipseVectorLayersForMap'),
+  const eclipseSceneSrc = read('common/derive/eclipseMapScene.ets');
+  assert.ok(modalSrc.includes('addPolygon') && modalSrc.includes('mapSceneController.eclipseScene') &&
+    eclipseSceneSrc.includes('buildSolarEclipseVectorLayersForMap'),
     'eclipse modal must render seamless vector eclipse-region layers');
   assert.ok(modalSrc.includes('addPolyline'), 'solar eclipse modal must render central totality path polyline');
   assert.ok(modalSrc.includes('rectifyCoordinate'), 'observer blue pin must rectify WGS84 to GCJ02 inside China');

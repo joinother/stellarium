@@ -1,6 +1,7 @@
 import { CommandPort } from '../bridge/CommandPort'
 import { StellariumBridgeResponse } from '../pages/StellariumTypes'
 import { AstronomyCalendarStore } from '../state/AstronomyCalendarStore'
+import { mapSceneController } from './MapSceneController'
 import { AstronomyCalendarCache } from '../state/AstronomyCalendarCache'
 import { AstronomyCalendarEvent, CalendarNativeResponse, calendarMonth, calendarDays, calendarQuery, calendarNativeEvents } from '../state/AstronomyCalendarEvent'
 import { CalendarObserverContext, calendarPlanetName, calendarText } from '../state/AstronomyCalendarText'
@@ -622,7 +623,9 @@ export class AstronomyCalendarController {
   }
 
   selectEvent(id: string): void {
-    if (this.disposed || !this.store.events.some((event: AstronomyCalendarEvent) => event.id === id)) return
+    const event = this.store.events.find((item: AstronomyCalendarEvent) => item.id === id)
+    if (this.disposed || event === undefined) return
+    if (event.eclipseMap !== undefined) mapSceneController.eclipseScene(event.eclipseMap)
     this.store.selectedEventId = id
     this.store.actionMessage = ''
   }

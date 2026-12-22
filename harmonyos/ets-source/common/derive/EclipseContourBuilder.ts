@@ -640,35 +640,3 @@ export function buildLunarEclipseVectorLayers(
     fullVisible: buildLayerFromVertexField(minVerts, cols, rows, -0.008, 1.0)
   }
 }
-
-// Build a spherical geodesic circle polygon around (centerLat, centerLon) with given radius in km.
-// Used for the Greatest Eclipse golden beacon so it drapes crisply on the 3D globe.
-export function buildGeodesicCircle(
-  centerLatDeg: number,
-  centerLonDeg: number,
-  radiusKm: number,
-  segments: number = 28
-): GeoPoint[] {
-  const earthRadiusKm = 6371.0
-  const angDist = clamp(radiusKm / earthRadiusKm, 0.001, 0.35)
-  const lat1 = clamp(centerLatDeg, -84.0, 84.0) * RAD_PER_DEG
-  const lon1 = centerLonDeg * RAD_PER_DEG
-  const sinLat1 = Math.sin(lat1)
-  const cosLat1 = Math.cos(lat1)
-  const sinD = Math.sin(angDist)
-  const cosD = Math.cos(angDist)
-  const pts: GeoPoint[] = []
-  for (let i = 0; i < segments; i++) {
-    const brng = (i / segments) * Math.PI * 2
-    const lat2 = Math.asin(clamp(sinLat1 * cosD + cosLat1 * sinD * Math.cos(brng), -1, 1))
-    const lon2 = lon1 + Math.atan2(Math.sin(brng) * sinD * cosLat1, cosD - sinLat1 * Math.sin(lat2))
-    let lonDeg = lon2 / RAD_PER_DEG
-    while (lonDeg > 180) lonDeg -= 360
-    while (lonDeg < -180) lonDeg += 360
-    pts.push({
-      latitude: clamp(lat2 / RAD_PER_DEG, -84.8, 84.8),
-      longitude: clamp(lonDeg, -MAX_LON_CLAMP, MAX_LON_CLAMP)
-    })
-  }
-  return pts
-}
