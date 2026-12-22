@@ -673,10 +673,19 @@ UI 空闲时按 180ms 周期尝试更新；桥接未返回或用户拖动星图�
 
 ## 空间站凌掩保存条件导入天象日历、自动计算与凌掩优先提醒（2026-12-22，一期）
 
+- **掩星结果导入天象日历与自动月掩亮星（2026-12-22）：**
+  - `saveOccultationToCalendar [name]`：把当前「掩星计算」可见结果（本机结果或外部导入预报）与观测地/来源元数据保存到 `filesDir/occultation_calendar_v1.json` 并导入天象日历（`includeInCalendar=true`）；同条件指纹更新既有手动条目。仍为整次/整表导入：不会创建单条条目，并会从该快照包含的事件中清除持久化 `hiddenEvents`（恢复此前用详情按钮移除的事件）。
+  - **详情页单条事件切换（无专用语义 CLI 命令）：** tab 11 掩星详情按钮 `occultation-forecast-calendar-toggle`（与 tab 10 卫星详情 `occultation-satellite-save-calendar` 同构）按当前事件是否在日历中在“导入本条到天象日历”/“从天象日历移除”间切换；导入写入 `singleEvent:true` 单条条目（`single-occ-<hash>`/`single-sat-<hash>`、仅含当前事件、不参与自动重算），移除写入持久化 `hiddenEvents` 并删除匹配单条条目，不删除/修改 `auto-lunar-bright`、`auto-current` 或多事件手动条目；自动同步/自动月掩重算不清除隐藏。该按钮目前没有专用 CLI 命令（按 UI 约定记录缺口；真机测试以控件树边界命中验证，不新增坐标导航）；需在脚本中整次导入/恢复隐藏项时仍用 `saveOccultationToCalendar`。
+  - `setOccultationCalendarAutoLunar on|off`：开关自动月掩亮星（`auto-lunar-bright`）：滚动 30 天、月掩恒星、`magLimit=3.0`（1–3 等亮星）、目标高度 ≥ 10°、太阳高度 ≤ −6°、当前站点离线本机计算；关闭移除自动条目并保留手动条目（不清除 `hiddenEvents`）。
+  - `setOccultationCalendarEntry <entryId>|include|on|off`：切换保存掩星条目的日历导入开关；`removeOccultationCalendarEntry <entryId>`：删除手动保存条目（自动条目由开关管理；单条条目按事件级隐藏并移除，其他条目保留）。保存文件上限：普通条目 12、单条条目 40、隐藏事件 200、总事件 120、8 MiB。
+  - `getAstroPanelState` 回读 `occultationCalendarMessage`、`occultationCalendarAutoLunarEnabled`、`occultationCalendarAutoSyncRunning`、`occultationCalendarAutoSyncLastError`、`occultationCalendarAutoSyncLastSuccessAt`、`occultationCalendarCount`、`occultationCalendarIds`、`occultationCalendarIncludeIds`；`getCalendarState` 事件新增五种掩星预报 kind（筛选类别 `occultation`“掩星 / Occultations”）。
+
+
 - **新 CLI 命令（前台 UI 命令，`getAstroPanelState` 回读状态）：**
-  - `saveSatelliteTransitToCalendar [name]`：把当前卫星凌掩扫描的筛选条件与结果快照（含精确 `maxJd/bestJd`、站点/海拔、来源/置信度、OEM 元数据）保存到 `filesDir/satellite_transit_saved_v1.json` 并导入天象日历（`includeInCalendar=true`）；同名/同条件指纹覆盖更新。
-  - `setSatelliteTransitAutoSync on|off`：开关当前筛选设置的滚动窗口自动同步条目 `auto-current`（默认开；应用进程存活且引擎就绪/回前台/观测地或窗口变化/`SatelliteStore.notifyCatalogUpdated()` 卫星目录、TLE、OEM 更新时防抖单飞自动重算，失败保留上次有效快照并 60 s 重试）。
-  - `setSatelliteTransitSavedEntry <entryId>|include|on|off`：切换保存条目的日历导入开关；`<entryId>|autoUpdate|on|off`：命名条目是否随卫星数据更新自动重算（默认关，数据更新仅标记过期）。
+  - `saveSatelliteTransitToCalendar [name]`：把当前卫星凌掩扫描的筛选条件与结果快照（含精确 `maxJd/bestJd`、站点/海拔、来源/置信度、OEM 元数据）保存到 `filesDir/satellite_transit_saved_v1.json` 并导入天象日历（`includeInCalendar=true`）；同名/同条件指纹覆盖更新。仍为整次导入：会从该快照包含的事件中清除持久化 `hiddenEvents` 并恢复此前用详情按钮移除的事件，不创建单条条目。
+  - **详情页单条事件切换（无专用语义 CLI 命令）：** tab 10 卫星详情按钮 `occultation-satellite-save-calendar`（与 tab 11 `occultation-forecast-calendar-toggle` 同构）按当前事件已导入/未导入在“导入本条到天象日历”/“从天象日历移除”间切换；导入写入 `singleEvent:true` 单条条目（`single-sat-<hash>`、`sourceKind:'single-event'`、仅含当前事件，不参与扫描/自动重算），移除写入 `hiddenEvents` 并仅删除匹配单条条目，不修改/删除 `auto-current` 或多事件手动条目；日历投影与本地订阅过滤隐藏事件，自动同步/目录更新不清除隐藏。该按钮未提供专用 CLI 命令（记录缺口；真机验证用控件树边界命中）；脚本整次导入/恢复隐藏项继续使用 `saveSatelliteTransitToCalendar`。
+  - `setSatelliteTransitAutoSync on|off`：开关当前筛选设置的滚动窗口自动同步条目 `auto-current`（默认开；应用进程存活且引擎就绪/回前台/观测地或窗口变化/`SatelliteStore.notifyCatalogUpdated()` 卫星目录、TLE、OEM 更新时防抖单飞自动重算，失败保留上次有效快照并 60 s 重试；不清除 `hiddenEvents`）。
+  - `setSatelliteTransitSavedEntry <entryId>|include|on|off`：切换保存条目的日历导入开关（单条条目按事件级隐藏/恢复）；`<entryId>|autoUpdate|on|off`：命名条目是否随卫星数据更新自动重算（默认关，数据更新仅标记过期；单条条目拒绝开启）。保存文件上限：普通条目 20、单条条目 40、隐藏事件 200、总事件 60。
   - `recomputeSatelliteTransitSaved auto|first|<entryId>`：按保存条件/当前滚动窗口重新计算并替换快照（失败保留旧快照）。
   - `removeSatelliteTransitSaved <entryId>`：删除命名条目（`auto-current` 不可删除，通过自动同步开关关闭）。
 - **`getAstroPanelState` 新增状态字段：** `satelliteTransitSavedMessage`、`satelliteTransitSavedBusyId`、`satelliteTransitSavedAutoSyncEnabled`、`satelliteTransitSavedAutoSyncRunning`、`satelliteTransitSavedAutoSyncLastError`、`satelliteTransitSavedAutoSyncLastSuccessAt`、`satelliteTransitSavedCount`、`satelliteTransitSavedIds`、`satelliteTransitSavedIncludeIds`。

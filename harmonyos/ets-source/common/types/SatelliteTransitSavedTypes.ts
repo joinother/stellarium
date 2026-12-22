@@ -53,16 +53,28 @@ export interface SatelliteTransitSavedEntry {
   autoSync?: boolean
   windowMode?: 'fixed' | 'rolling'
   autoUpdate?: boolean
+  singleEvent?: boolean
   condition: SatelliteTransitSavedCondition
   result: SatelliteTransitSavedResult
   fingerprint: string
   updatedAt: number
 }
 
+export interface SatelliteTransitHiddenEvent {
+  physicalId: string
+  identityKey: string
+  kind: string
+  targetKey: string
+  satelliteId: string
+  jd: number
+  hiddenAt: number
+}
+
 export interface SatelliteTransitSavedFile {
   schemaVersion: number
   autoSyncEnabled?: boolean
   entries: Array<SatelliteTransitSavedEntry>
+  hiddenEvents?: Array<SatelliteTransitHiddenEvent>
   updatedAt?: number
 }
 

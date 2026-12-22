@@ -1,5 +1,37 @@
 # Local astronomy calendar
 
+## 2026-12-23 详情页单条事件导入/移除与持久化隐藏记录（已实施）
+
+- **共享详情页操作行：** `OccultationDetailPage` 通过 `OccultationDetailBuildOptions.calendarImport?: { enabled, imported }` 控制事件级导入/移除按钮；卫星凌掩沿用动作 id `occultation-satellite-save-calendar`，掩星预报新增 `occultation-forecast-calendar-toggle`，标签动态为“导入本条到天象日历”/“从天象日历移除”。tab 10/11 仅在地球观测点传入该选项；天象日历详情不传，故日历详情不显示导入/移除行。`OccultationDetailPage` 操作按钮 ForEach key 包含 `label/enabled/style`，面板详情 key 纳入保存存储 revision/message/loading/predictRunning，`:label` 变化会立即重建按钮。
+- **单条条目：** 点击导入时由 `buildSatelliteTransitSingleEntry` / `buildOccultationCalendarSingleEntry` 生成 `singleEvent:true` 条目：确定性 ID `single-sat-<hash>` / `single-occ-<hash>`、`fingerprint:'single|'+identityKey`、`windowMode:'fixed'`、`autoSync:false`、`autoUpdate:false`、结果仅含当前事件（卫星 `sourceKind:'single-event'`；掩星保留当前快照的站点/来源/条件元数据）。单条条目与整次条目独立限额（卫星普通条目 20 + 单条条目 40，掩星普通条目 12 + 单条条目 40，单条不挤占整次条目）；不参与扫描指纹匹配、stale 标记、自动重算或 `autoUpdate`。
+- **事件级移除与隐藏记录：** 点击“从天象日历移除”时不修改/删除自动条目（`auto-current`、`auto-lunar-bright`）或包含多事件的手动条目，而是写入持久化 `hiddenEvents`（保存文件 schema v1 可选字段，上限 200，旧文件缺省 `[]`）并删除匹配单条条目。隐藏记录包含 `physicalId`、共享次身份 `identityKey`、`kind`、`targetKey`、`satelliteId`/`occulterKey`、`jd`、`hiddenAt`；匹配条件为物理 ID 相等、次身份相等，或同 `kind/target/satelliteId|occulterKey` 且 JD 在容差内（卫星 ±600 s、掩星 ±1800 s），重算后 ID/秒级抖动仍保持隐藏。日历投影（`calendarEventsFromSavedSatelliteTransits` / `calendarEventsFromSavedOccultations` 的尾参数 `hiddenEvents`）与本地卫星订阅投影均过滤隐藏事件；自动同步/重新扫描、自动月掩亮星刷新/重试与目录更新不清除隐藏记录。
+- **恢复与整次导入：** 详情页再次点击“导入本条到天象日历”（或对单条条目重新启用）会清除匹配隐藏记录并创建/更新单条条目。显式整次导入（`saveAndImportToCalendar`、`saveOccultationToCalendar` 及 CLI 同名命令）保持整表快照语义，但会从隐藏记录中恢复其快照包含的事件（`upsertEntry(entry, reinstateItems)` / `importSnapshot`）。`setEntryIncludeInCalendar`/`removeEntry` 对单条条目走事件级显隐；`removeSavedEntry` 单条路径同样走事件隐藏，避免自动条目重新显示该事件。
+- **选项弹窗与提示：** 保存条目列表对单条条目标注“单条导入 · ”，隐藏 `autoUpdate`/重新计算操作；删除/开关保持其他保存条目不变；详情页显示保存/移除提示消息。普通条目/单条条目/隐藏记录上限独立，单条条目数量不影响既有多事件条件快照。
+- **语义 CLI 缺口：** 详情页单条切换按钮暂无专用语义 CLI 命令；现有 `saveSatelliteTransitToCalendar`/`saveOccultationToCalendar` 保持整次导入语义并恢复隐藏事件，`set*Entry` 仅管理条目级开关/删除。真机验证通过 `uitest dumpLayout` 定位按钮边界后做命中测试，未新增坐标导航命令。
+- **验证记录（2026-12-23）：** 真机 `192.168.1.5:36717` 验证 tab 10/11 导入↔移除切换、按钮标签与选项弹窗刷新、自动同步/自动月掩重算后隐藏保持、整次导入恢复隐藏事件、日历详情不显示导入行；测试后清理测试条目。相关 Node 测试见 CHANGELOG。
+
+## 2026-12-22 掩星结果复用、日历卡片视觉统一、卫星自动窗口收敛与掩星导入（已实施）
+
+### 共享结果视图与卡片
+
+- `common/derive/occultationResultView.ets` 提供掩星/卫星凌掩共用结果视图（标题、类型、状态、精确时间、示意图参数/配色、指标与详情文本）；`panels/astro/OccultationResultCard.ets` 用于列表/搜索卡片，唯一完整详情页 `panels/astro/OccultationDetailPage.ets`（数据由纯派生 `common/derive/occultationDetailModel.ets` 构造）同时服务「天体计算」tab 10/11 与天象日历结果详情，不再在任一面板内维护独立详情或全屏地图实现。
+- `AstronomyCalendarPanel` 列表对带原始结果（`event.occultation` 或 `event.satelliteTransit.resultItem`）的凌掩/掩星事件渲染共享结果卡（高度 108），详情只调用 `OccultationDetailPage`（`showHeader:false`，带条件/站点/来源附加行、日期元信息、预约提醒/查看星图动作与智能提醒说明）；页面内统一渲染共享示意图 hero（高度 176）、摘要、地图预览（经 `MapSceneController.overlayScene()`）、接触时刻、来源详情与提示；无原始结果的旧事件降级为摘要卡或原日历详情。
+- **共享详情页与全屏地图弹窗：** `OccultationDetailPage` 内统一承载可选详情顶栏、hero/摘要/地图预览/图例/接触条、附加与详情文本、本地重算状态与接触条、太阳安全/可见性提示、IOTA 指引、来源署名字段、页面元信息与声明式操作行；面板只装配模型和回调。点击 `occultation-map-preview` 由页面内同一 `bindContentCover` 打开 `CalendarEclipsePetalModal({ mapMode:'generic', ... })`，日历单事件只保留图例/图层/外部导航并在无事件切换回调时隐藏上下箭头；overlay 未就绪显示可关闭的加载占位且不出现日食标题/图例；地图事件数组按内容 token 缓存，父面板重渲染不会使 TaskPool 场景请求复用失效；卫星保存条件把 `radiusKm` 写入日历元数据供地图观测半径使用。
+- `OccultationEventsPanel` 列表与详情改用共享结果卡/详情；`SearchCalendarStrip` 的卫星凌日/凌月/凌行星与掩星事件使用共享结果示意图作为满幅背景，CSS 凌日不再落入行星插画兜底，精选条至多保留 1 条卫星过境与 1 条凌掩/掩星结果卡。
+- 合成卡片（卫星过境、卫星/掩星结果、搜索条）统一使用 `common/ui/CalendarCardTokens.ts` 的深空底色、标题遮罩与底部暗角，不再各自使用独立蓝/紫色板。
+
+### 掩星结果导入与自动月掩亮星
+
+- 新增版本化快照文件 `filesDir/occultation_calendar_v1.json`（schema v1，原子临时文件→替换写，最多 12 条目 / 120 条事件 / 8 MiB；损坏或未知版本容错），由 `OccultationCalendarStore` 持久化，`OccultationCalendarController` 管理导入/删除/开关与自动任务（不 import ArkUI/@ohos，自持计时与 generation）。
+- 「天体计算 → 掩星计算」预报列表新增「导入天象日历」（`saveOccultationToCalendar`）；筛选选项新增「天象日历导入」区：自动月掩亮星开关（`setOccultationCalendarAutoLunar`）、保存条目的日历导入开关（`setOccultationCalendarEntry`）与手动条目删除（`removeOccultationCalendarEntry`）。
+- 自动月掩亮星默认开启，滚动计算未来 30 天、当前观测地、月掩恒星、极限星等 ≤ 3.0（1–3 等亮星）、目标高度 ≥ 10°、太阳高度 ≤ −6°、`maxDistanceKm=300`，请求直接走 `predictLocalOccultations`（不联网）；结果写入 `auto-lunar-bright` 条目，失败保留旧快照并记录 `lastAttemptError`/`stale` 与 60 s 重试；与手动本机预报互斥（手动计算开始即让路，结束再调度），并与卫星自动同步/保存重算/长任务通过共享 `AstroWorkerCoordinator` 排队，避免原生单活动槽 latest-wins 互杀。
+- 日历新增 `occultation` 筛选类别（掩星 / Occultations，圆点 `#B39DDB`）、物理 ID 去重/条件名合并、搜索与高亮（本地可见优先）；`viewSky` 与通知落地识别五种掩星预报 kind（含 `unknown-occultation`），经 `OccultationCalendarController.jumpToEvent()` 找回原始条目与来源并复用统一 `OccultationViewRequest` 预览。
+
+### 卫星凌掩自动窗口
+
+- 天象日历自动计算的人造卫星凌掩最多覆盖 5 天（`SATELLITE_TRANSIT_CALENDAR_AUTO_MAX_DAYS = 5`）：`auto-current` 滚动条目、自动触发扫描、目录更新与开启 `autoUpdate` 等自动触发的固定条目重算均把 `days` 与 `toJd` 收敛到 `fromJd + 5 天` 并回写实际窗口；用户手动重算固定条目与手动扫描/保存条件仍按上方设置保留最多 15 天，选项弹窗补充文案说明。
+
+
 ## 2026-12-22 空间站凌掩保存条件结果导入、自动重算与凌掩优先提醒（一期已实施）
 
 ### 当前基线补注

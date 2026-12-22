@@ -39,11 +39,14 @@ const bootstrap = read('harmonyos/ets-source/qability/StellariumResourceBootstra
 const controller = read('harmonyos/ets-source/capability/OccultationPredictController.ets');
 const store = read('harmonyos/ets-source/state/OccultationPredictStore.ets');
 const panel = read('harmonyos/ets-source/panels/astro/OccultationEventsPanel.ets');
+const resultView = read('harmonyos/ets-source/common/derive/occultationResultView.ets');
+const detailModel = read('harmonyos/ets-source/common/derive/occultationDetailModel.ets');
 const wrapper = read('harmonyos/ets-source/panels/astro/features/AstroOccultationCalc.ets');
 const astroPanel = read('harmonyos/ets-source/panels/astro/AstroPanel.ets');
 const host = read('harmonyos/ets-source/pages/MainWindowNativeNode.ets');
 const ability = read('harmonyos/ets-source/qability/QAbility.ets');
-const types = read('harmonyos/ets-source/common/types/StellariumTypes.ets');
+const types = read('harmonyos/ets-source/common/types/StellariumTypes.ets') +
+  read('harmonyos/ets-source/common/types/OccultationForecastTypes.ts');
 const cliDoc = read('docs/harmonyos/CLI.md');
 const starIndexSource = read('src/core/occultation/StarCatalogIndex.cpp');
 const starIndexHeader = read('src/core/occultation/StarCatalogIndex.hpp');
@@ -188,7 +191,7 @@ test('store and UI expose local prediction controls, filter sheet and optional e
   assert.match(store, /item\.localVisible === true/);
 
   const listStart = panel.indexOf('forecastListView() {');
-  const listEnd = panel.indexOf('// ================= 详情页', listStart);
+  const listEnd = panel.indexOf('// ================= 共享详情页', listStart);
   assert.ok(listStart > 0 && listEnd > listStart);
   const listSection = panel.slice(listStart, listEnd);
   assert.ok(listSection.includes("'occultation-predict-run'"));
@@ -213,10 +216,10 @@ test('store and UI expose local prediction controls, filter sheet and optional e
   assert.ok(panel.includes("'occultation-predict-alt-'"));
   assert.ok(panel.includes("'occultation-predict-sun-'"));
   assert.match(panel, /forecastLocalStatusLabel/);
-  assert.match(panel, /近掠候选/);
-  assert.match(panel, /平均月缘|平均月缘/);
-  assert.match(panel, /掩始 D/);
-  assert.match(panel, /item\.sourceKind !== 'local'/);
+  assert.match(resultView, /近掠候选/);
+  assert.match(panel + resultView, /平均月缘/);
+  assert.match(resultView + detailModel, /掩始 D/);
+  assert.match(detailModel, /item\.sourceKind !== 'local'/);
   assert.match(panel, /asteroidPredictAvailable\(\): boolean/);
   assert.ok(wrapper.includes('startLocalPredict') && wrapper.includes('cancelLocalPredict'));
   assert.ok(wrapper.includes('setPredictKind') && wrapper.includes('applyPredictOptions'));
@@ -367,10 +370,10 @@ test('asteroid UI exposes band filters, status labels and asteroid pack status',
     'occultation-predict-mindia-', 'occultation-predict-mindrop-', 'occultation-predict-object-query']) {
     assert.ok(panel.includes(id), id);
   }
-  assert.match(panel, /带内可见|带外 · 距中心线/);
-  assert.match(panel, /H\/albedo 估计|known\)/);
-  assert.match(panel, /等效圆；数据包未提供可靠 σ/);
-  assert.match(panel, /小行星数据包/);
+  assert.match(resultView, /带内可见|带外 · 距中心线/);
+  assert.match(resultView + panel, /H\/albedo 估计|known\)/);
+  assert.match(resultView + panel, /等效圆；数据包未提供可靠 σ/);
+  assert.match(resultView + panel, /小行星数据包/);
   assert.ok(store.includes('asteroidPackAvailable: boolean'));
   assert.ok(store.includes('asteroidPackKnownDiameterCount: number'));
   assert.ok(store.includes('predictObjectQuery: string'));

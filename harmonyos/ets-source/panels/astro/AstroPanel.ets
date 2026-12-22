@@ -19,6 +19,7 @@ import { SatelliteTransitStore } from '../../state/SatelliteTransitStore'
 import { SatelliteTransitSavedStore } from '../../state/SatelliteTransitSavedStore'
 import { MapDialogLayout, defaultMapDialogLayout } from '../../common/derive/mapChrome'
 import { OccultationPredictStore } from '../../state/OccultationPredictStore'
+import { OccultationCalendarStore } from '../../state/OccultationCalendarStore'
 import { WutStore } from '../../state/WutStore'
 import { ObjectDetailStore } from '../../state/ObjectDetailStore'
 import { SessionToolStore } from '../../state/SessionToolStore'
@@ -169,6 +170,8 @@ export interface AstroPanelHost {
   applySatelliteSearchOptions: (satellites: Array<string>, targets: Array<string>, customIds: string,
     radiusKm: number, days: number, minAltitudeDeg: number, localVisibleOnly: boolean) => void
   satelliteTransitSavedAction: (action: string, entryId: string, enabled: boolean) => void
+  toggleSatelliteTransitEventInCalendar: (item: SatelliteTransitItem) => void
+  toggleOccultationForecastEventInCalendar: (item: OccultationForecastItem) => void
   setOccultationForecastKindFilter: (filter: string) => void
   startLocalPredict: () => void
   cancelLocalPredict: () => void
@@ -182,6 +185,10 @@ export interface AstroPanelHost {
   openOccultationOptions: () => void
   closeOccultationOptions: () => void
   openExternalUrl: (url: string) => void
+  saveOccultationToCalendar: () => void
+  setOccultationCalendarAutoLunar: (enabled: boolean) => void
+  setOccultationCalendarEntryInCalendar: (entryId: string, enabled: boolean) => void
+  removeOccultationCalendarEntry: (entryId: string) => void
   switchObserverPlanet: (planetEn: string) => void
   openCalendarsPanel: () => void
   openAstroHub: () => void
@@ -314,6 +321,8 @@ function noopAstroPanelHost(): AstroPanelHost {
     probeOccultationLocalAt: () => Promise.resolve(undefined),
     applySatelliteSearchOptions: () => {},
     satelliteTransitSavedAction: () => {},
+    toggleSatelliteTransitEventInCalendar: () => {},
+    toggleOccultationForecastEventInCalendar: () => {},
     setOccultationForecastKindFilter: () => {},
     startLocalPredict: () => {},
     cancelLocalPredict: () => {},
@@ -325,6 +334,10 @@ function noopAstroPanelHost(): AstroPanelHost {
     openOccultationOptions: () => {},
     closeOccultationOptions: () => {},
     openExternalUrl: () => {},
+    saveOccultationToCalendar: () => {},
+    setOccultationCalendarAutoLunar: () => {},
+    setOccultationCalendarEntryInCalendar: () => {},
+    removeOccultationCalendarEntry: () => {},
     switchObserverPlanet: () => {},
     openCalendarsPanel: () => {},
     openAstroHub: () => {},
@@ -348,6 +361,7 @@ export struct AstroPanel {
   @ObjectLink satelliteTransitStore: SatelliteTransitStore
   @ObjectLink satelliteTransitSavedStore: SatelliteTransitSavedStore
   @ObjectLink occultationPredictStore: OccultationPredictStore
+  @ObjectLink occultationCalendarStore: OccultationCalendarStore
   @ObjectLink wutStore: WutStore
   @ObjectLink objectDetailStore: ObjectDetailStore
   @ObjectLink sessionToolStore: SessionToolStore
@@ -823,7 +837,9 @@ export struct AstroPanel {
                 satelliteStore: this.satelliteTransitStore,
                 satelliteTransitSavedStore: this.satelliteTransitSavedStore,
                 occultationStore: this.occultationPredictStore,
+                occultationCalendarStore: this.occultationCalendarStore,
                 language: this.language,
+                observerPlanet: this.store.observerPlanet,
                 observerLat: this.observerLat(),
                 observerLon: this.observerLon(),
                 earthMapUri: this.earthMapUri,
@@ -852,13 +868,21 @@ export struct AstroPanel {
                   satelliteTransitSavedAction: (action: string, entryId: string, enabled: boolean): void => {
                     this.host.satelliteTransitSavedAction(action, entryId, enabled)
                   },
+                  toggleSatelliteTransitEventInCalendar: (item: SatelliteTransitItem) => {
+                    this.host.toggleSatelliteTransitEventInCalendar(item)
+                  },
+                  toggleOccultationForecastEventInCalendar: () => {},
                   openExternalMap: (name: string, lat: number, lon: number) => { this.host.openExternalMap(name, lat, lon) },
                   executeOccultationView: (request: OccultationViewRequest) => { this.host.executeOccultationView(request) },
                   openOccultationDetail: (eventId: string) => { this.host.openOccultationDetail(eventId) },
                   closeOccultationDetail: () => { this.host.closeOccultationDetail() },
                   openOccultationOptions: () => { this.host.openOccultationOptions() },
                   closeOccultationOptions: () => { this.host.closeOccultationOptions() },
-                  openExternalUrl: (url: string) => { this.host.openExternalUrl(url) }
+                  openExternalUrl: (url: string) => { this.host.openExternalUrl(url) },
+                  saveOccultationToCalendar: () => {},
+                  setOccultationCalendarAutoLunar: () => {},
+                  setOccultationCalendarEntryInCalendar: () => {},
+                  removeOccultationCalendarEntry: () => {}
                 }
               })
             } else if (this.store.astroTab === 11) {
@@ -866,7 +890,9 @@ export struct AstroPanel {
                 satelliteStore: this.satelliteTransitStore,
                 satelliteTransitSavedStore: this.satelliteTransitSavedStore,
                 occultationStore: this.occultationPredictStore,
+                occultationCalendarStore: this.occultationCalendarStore,
                 language: this.language,
+                observerPlanet: this.store.observerPlanet,
                 observerLat: this.observerLat(),
                 observerLon: this.observerLon(),
                 earthMapUri: this.earthMapUri,
@@ -906,7 +932,15 @@ export struct AstroPanel {
                   closeOccultationDetail: () => { this.host.closeOccultationDetail() },
                   openOccultationOptions: () => { this.host.openOccultationOptions() },
                   closeOccultationOptions: () => { this.host.closeOccultationOptions() },
-                  openExternalUrl: (url: string) => { this.host.openExternalUrl(url) }
+                  openExternalUrl: (url: string) => { this.host.openExternalUrl(url) },
+                  saveOccultationToCalendar: () => { this.host.saveOccultationToCalendar() },
+                  toggleSatelliteTransitEventInCalendar: () => {},
+                  toggleOccultationForecastEventInCalendar: (item: OccultationForecastItem) => {
+                    this.host.toggleOccultationForecastEventInCalendar(item)
+                  },
+                  setOccultationCalendarAutoLunar: (enabled: boolean) => { this.host.setOccultationCalendarAutoLunar(enabled) },
+                  setOccultationCalendarEntryInCalendar: (entryId: string, enabled: boolean) => { this.host.setOccultationCalendarEntryInCalendar(entryId, enabled) },
+                  removeOccultationCalendarEntry: (entryId: string) => { this.host.removeOccultationCalendarEntry(entryId) }
                 }
               })
             } else if (this.store.astroTab === 8) {

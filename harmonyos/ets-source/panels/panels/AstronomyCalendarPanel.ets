@@ -52,6 +52,26 @@ import { UI_MOTION_STANDARD_MS, UI_OPTION_ANIMATION_MS, UI_RADIUS_CARD, UI_RADIU
 import { uiFadeUpTransition, uiEnterSlideTransition } from '../../common/ui/UiMotion'
 import { InfoTipButton } from '../../common/ui/InfoTipButton'
 import { getIcon } from '../../common/ui/ShellIcons'
+import { calendarSyntheticCardBackdrop } from '../../common/ui/CalendarCardTokens'
+import { isOccultationForecastKind, occultationCalendarMetaSummaryLines } from '../../common/derive/occultationCalendar'
+import {
+  OccultationForecastSourceInfo,
+  OccultationResultPlaceLookup,
+  OccultationResultView,
+  emptyOccultationResultView,
+  occultationResultViewFromForecast,
+  occultationResultViewFromSatellite
+} from '../../common/derive/occultationResultView'
+import {
+  OccultationDetailBuildOptions,
+  OccultationDetailCalendarOptions,
+  OccultationDetailModel,
+  emptyOccultationDetailModel,
+  occultationDetailModelFromForecast,
+  occultationDetailModelFromSatellite
+} from '../../common/derive/occultationDetailModel'
+import { OccultationResultCard } from '../astro/OccultationResultCard'
+import { OccultationDetailPage } from '../astro/OccultationDetailPage'
 import { tintMatrixFor } from '../../common/ui/IconTint'
 
 export interface AstronomyCalendarPanelHost {
@@ -80,6 +100,7 @@ export interface AstronomyCalendarPanelHost {
   reentrySimHost?: ReentrySimHost
   queryEclipseAtLocation?(kind: 'solar' | 'lunar', jd: number, lat: number, lon: number): Promise<EclipseLocalProbeResult | undefined>
   describePlace?(lat: number, lon: number): string
+  openExternalUrl?(url: string): void
   simulateEclipseAtLocation?(event: OccultationEvent, lat: number, lon: number, label: string, targetJd: number): void
   openExternalMap?(name: string, latitude: number, longitude: number): void
   queryMeteorShowerForecast?(showerCode: string, peakJD: number, lat: number, lon: number, bortle: number): Promise<MeteorShowerForecastResult | undefined>
@@ -239,7 +260,7 @@ export struct AstronomyCalendarPanel {
   }
 
   private eventPriority(event: AstronomyCalendarEvent): number {
-    if (isSatelliteTransitKind(event.kind)) return 0
+    if (isSatelliteTransitKind(event.kind) || this.isOccultationEvent(event)) return 0
     if (event.isRemote === true) return 0
     if (event.kind === 'solar-eclipse' || event.kind === 'lunar-eclipse') return 0
     if (event.kind === 'meteor-peak' || event.kind === 'companion-eclipse') return 0
@@ -265,6 +286,7 @@ export struct AstronomyCalendarPanel {
       event.kind === 'spaceflight' || event.kind === 'transient' || event.kind === 'editorial') return '#CE93D8'
     if (event.kind === 'solar-eclipse' || event.kind === 'lunar-eclipse' || event.kind === 'companion-eclipse') return '#FF7043'
     if (isSatelliteTransitKind(event.kind)) return '#F48FB1'
+    if (this.isOccultationEvent(event)) return '#B39DDB'
     if (event.kind === 'satellite-pass') return '#4DD0E1'
     if (event.kind === 'meteor-peak') return '#64B5F6'
     if (event.kind === 'planetary-event') return '#FFB74D'
@@ -296,14 +318,14 @@ export struct AstronomyCalendarPanel {
       ? findObserverRegionPreset(this.calendarStore.regionId) : undefined
     if (preset !== undefined) {
       const timeStr = formatRegionDateTime(event.at, preset.utcOffsetMinutes, this.isZh())
-      if (isSatelliteTransitKind(event.kind)) {
+      if (isSatelliteTransitKind(event.kind) || this.isOccultationEvent(event)) {
         const sec = String(new Date(event.at + preset.utcOffsetMinutes * 60000).getUTCSeconds()).padStart(2, '0')
         return `${timeStr}:${sec} (${this.isZh() ? preset.tzLabelZh : preset.tzLabelEn})`
       }
       return `${timeStr} (${this.isZh() ? preset.tzLabelZh : preset.tzLabelEn})`
     }
     const base = calendarEventTime(event)
-    if (isSatelliteTransitKind(event.kind)) {
+    if (isSatelliteTransitKind(event.kind) || this.isOccultationEvent(event)) {
       return base + ':' + String(new Date(event.at).getSeconds()).padStart(2, '0')
     }
     return base
@@ -772,16 +794,170 @@ export struct AstronomyCalendarPanel {
     const d = date.getDate()
     const prefixZh = y !== this.calendarStore.year ? `${y}年` : ''
     const prefixEn = y !== this.calendarStore.year ? `${y}-` : ''
-    if (event.kind === 'satellite-pass' || event.kind === 'rocket-launch' || isSatelliteTransitKind(event.kind)) {
+    if (event.kind === 'satellite-pass' || event.kind === 'rocket-launch' || isSatelliteTransitKind(event.kind) || this.isOccultationEvent(event)) {
       const hh = String(date.getHours()).padStart(2, '0')
       const mm = String(date.getMinutes()).padStart(2, '0')
-      if (isSatelliteTransitKind(event.kind)) {
+      if (isSatelliteTransitKind(event.kind) || this.isOccultationEvent(event)) {
         const ss = String(date.getSeconds()).padStart(2, '0')
         return this.t(`${prefixZh}${m}月${d}日 ${hh}:${mm}:${ss}`, `${prefixEn}${m}/${d} ${hh}:${mm}:${ss}`)
       }
       return this.t(`${prefixZh}${m}月${d}日 ${hh}:${mm}`, `${prefixEn}${m}/${d} ${hh}:${mm}`)
     }
     return this.t(`${prefixZh}${m}月${d}日`, `${prefixEn}${m}/${d}`)
+  }
+
+  private isOccultationEvent(event: AstronomyCalendarEvent): boolean {
+    return event.occultation !== undefined || isOccultationForecastKind(event.kind)
+  }
+
+  private hasResultDetail(event: AstronomyCalendarEvent): boolean {
+    if (event.occultation !== undefined) return true
+    return event.satelliteTransit !== undefined && event.satelliteTransit.resultItem !== undefined
+  }
+
+  private eventForecastItem(event: AstronomyCalendarEvent) {
+    return event.occultation !== undefined ? event.occultation.item : undefined
+  }
+
+  private eventSatelliteItem(event: AstronomyCalendarEvent) {
+    return event.satelliteTransit !== undefined ? event.satelliteTransit.resultItem : undefined
+  }
+
+  private resultCardView(event: AstronomyCalendarEvent): OccultationResultView {
+    const occ = event.occultation
+    if (occ !== undefined) return occultationResultViewFromForecast(occ.item, this.language)
+    const satItem = event.satelliteTransit !== undefined ? event.satelliteTransit.resultItem : undefined
+    if (satItem !== undefined) return occultationResultViewFromSatellite(satItem, this.language)
+    return emptyOccultationResultView()
+  }
+
+  private resultForecastSourceInfo(event: AstronomyCalendarEvent): OccultationForecastSourceInfo {
+    const occ = event.occultation
+    if (occ === undefined) {
+      return {
+        provider: '', product: '', version: '', license: '', attribution: '', updatedAt: ''
+      }
+    }
+    return {
+      provider: occ.provider,
+      product: occ.product,
+      version: occ.version,
+      license: occ.license,
+      attribution: occ.attribution,
+      updatedAt: occ.updatedAt
+    }
+  }
+
+  private placeLookup(): OccultationResultPlaceLookup {
+    return {
+      describePlace: (lat: number, lon: number): string => {
+        if (this.host.describePlace === undefined) return ''
+        return this.host.describePlace(lat, lon)
+      }
+    }
+  }
+
+  private resultExtraLines(event: AstronomyCalendarEvent): Array<string> {
+    const lines: Array<string> = []
+    const occ = event.occultation
+    if (occ !== undefined) return occultationCalendarMetaSummaryLines(occ, this.language)
+    const meta = event.satelliteTransit
+    if (meta !== undefined && meta.resultItem !== undefined) {
+      const siteText = this.transitSiteText(event)
+      if (siteText.length > 0) lines.push(siteText)
+      const sourceText = this.transitSourceText(event)
+      if (sourceText.length > 0) lines.push(sourceText)
+      if (meta.stale === true) {
+        lines.push(this.t('星历已更新，需重新计算。', 'Ephemeris updated; recompute recommended.'))
+      }
+    }
+    return lines
+  }
+
+  private detailCalendarOptions(event: AstronomyCalendarEvent): OccultationDetailCalendarOptions {
+    const reminded = this.isEventReminded(event.id)
+    return {
+      timeText: this.eventDisplayTime(event),
+      tipTitle: this.t('观测说明', 'Observation Note'),
+      tip: this.t('时间按当前地球观测位置与设备时区显示。点击「查看」，星图将前往事件时刻；是否可见取决于观测地点和天气。图案为示意。',
+        'Times follow your current Earth observer location and device timezone. View sky goes to the event instant; visibility depends on location and weather.'),
+      note: event.at > Date.now()
+        ? this.t('智能提醒时机：', 'Smart alert: ') + this.timingPreviewForEvent(event) : '',
+      reminded: reminded,
+      reminderEnabled: this.calendarStore.reminderPendingId === '' && (event.at > Date.now() || reminded)
+    }
+  }
+
+  private detailModel(event: AstronomyCalendarEvent): OccultationDetailModel {
+    const occ = event.occultation
+    const satItem = event.satelliteTransit !== undefined ? event.satelliteTransit.resultItem : undefined
+    const options: OccultationDetailBuildOptions = {
+      extraLines: this.resultExtraLines(event),
+      placeLookup: this.placeLookup(),
+      calendar: this.detailCalendarOptions(event)
+    }
+    if (occ !== undefined) {
+      options.sourceInfo = this.resultForecastSourceInfo(event)
+      return occultationDetailModelFromForecast(occ.item, this.language, options)
+    }
+    if (satItem !== undefined) {
+      const meta = event.satelliteTransit
+      if (meta !== undefined && meta.radiusKm !== undefined && Number.isFinite(meta.radiusKm)) {
+        options.mapRadiusKm = Math.max(0, meta.radiusKm)
+      }
+      return occultationDetailModelFromSatellite(satItem, this.language, options)
+    }
+    return emptyOccultationDetailModel()
+  }
+
+  private detailAction(event: AstronomyCalendarEvent, actionId: string): void {
+    if (actionId === 'calendar-occultation-remind') {
+      void this.host.remind(event.id)
+      return
+    }
+    if (actionId === 'calendar-occultation-view-sky') {
+      this.host.viewSky(event.id)
+    }
+  }
+
+  @Builder
+  resultDetailPage(event: AstronomyCalendarEvent) {
+    OccultationDetailPage({
+      model: this.detailModel(event),
+      forecastItem: this.eventForecastItem(event),
+      satelliteItem: this.eventSatelliteItem(event),
+      sourceInfo: event.occultation !== undefined ? this.resultForecastSourceInfo(event) : undefined,
+      language: this.language,
+      observerLat: this.observerLatitude,
+      observerLon: this.observerLongitude,
+      showHeader: false,
+      earthMapUri: this.earthMapUri,
+      onlineMapAllowed: this.onlineMapAllowed,
+      localGlobeAllowed: this.localGlobeAllowed,
+      mapDialog: this.mapDialog,
+      onAction: (actionId: string): void => { this.detailAction(event, actionId) },
+      onDescribePlace: (lat: number, lon: number): string => {
+        return this.host.describePlace !== undefined ? this.host.describePlace(lat, lon) : ''
+      },
+      onOpenExternalUrl: (url: string): void => {
+        if (this.host.openExternalUrl !== undefined) this.host.openExternalUrl(url)
+      },
+      onOpenExternalMap: (name: string, latitude: number, longitude: number): void => {
+        if (this.host.openExternalMap !== undefined) this.host.openExternalMap(name, latitude, longitude)
+      }
+    })
+  }
+
+  @Builder
+  resultListCard(event: AstronomyCalendarEvent) {
+    OccultationResultCard({
+      view: this.resultCardView(event),
+      language: this.language,
+      cardHeight: 108,
+      showStatus: true,
+      bottomMargin: 0,
+      titleSize: 14
+    })
   }
 
   private transitBadgeText(event: AstronomyCalendarEvent): string {
@@ -835,9 +1011,7 @@ export struct AstronomyCalendarPanel {
         .height(detail ? 176 : 108)
         .linearGradient({
           angle: 135,
-          colors: this.c.isNight
-            ? [['#2A0A1A', 0.0], ['#14040A', 1.0]]
-            : [['#3A1830', 0.0], ['#1B0F28', 0.6], ['#0E0A1B', 1.0]]
+          colors: calendarSyntheticCardBackdrop(this.c.isNight)
         })
       Row({ space: 12 }) {
         Column({ space: 5 }) {
@@ -919,9 +1093,7 @@ export struct AstronomyCalendarPanel {
         .height(detail ? 176 : 108)
         .linearGradient({
           angle: 135,
-          colors: this.c.isNight
-            ? [['#250806', 0.0], ['#140404', 1.0]]
-            : [['#102B3D', 0.0], ['#0B1A2B', 0.6], ['#0A1522', 1.0]]
+          colors: calendarSyntheticCardBackdrop(this.c.isNight)
         })
       Row({ space: 12 }) {
         Column({ space: 6 }) {
@@ -1065,7 +1237,9 @@ export struct AstronomyCalendarPanel {
 
   @Builder
   eventCard(event: AstronomyCalendarEvent, detail: boolean) {
-    if (isSatelliteTransitKind(event.kind)) {
+    if (this.hasResultDetail(event) && !detail) {
+      this.resultListCard(event)
+    } else if (isSatelliteTransitKind(event.kind) || this.isOccultationEvent(event)) {
       this.satelliteTransitCard(event, detail)
     } else if (event.kind === 'satellite-pass') {
       this.satellitePassCard(event, detail)
@@ -1391,7 +1565,10 @@ export struct AstronomyCalendarPanel {
         Column({ space: 14 }) {
           // 统一使用顶栏唯一的「< 天象详情」返回键退回列表，不再在内容区堆叠第二个返回按钮。
           ForEach(this.calendarStore.selectedEvents(), (event: AstronomyCalendarEvent) => {
-            this.eventCard(event, true)
+            if (this.hasResultDetail(event)) {
+              this.resultDetailPage(event)
+            } else {
+              this.eventCard(event, true)
             Row({ space: 8 }) {
               Row({ space: 2 }) {
                 Text(this.eventDisplayTime(event)).fontSize(this.panelFontSize - 1).fontColor(this.c.sub)
@@ -1438,7 +1615,7 @@ export struct AstronomyCalendarPanel {
                 onJumpToMeteorTime: this.host.jumpToMeteorTime
               })
             }
-            if (isSatelliteTransitKind(event.kind)) {
+            if (isSatelliteTransitKind(event.kind) || this.isOccultationEvent(event)) {
               this.satelliteTransitDetailBlock(event)
             }
             Text(event.body).fontSize(this.panelFontSize + 1).lineHeight(this.panelFontSize * 1.8)
@@ -1523,6 +1700,7 @@ export struct AstronomyCalendarPanel {
                 host: this.host.rocketSimHost
               })
             }
+            }
           }, (event: AstronomyCalendarEvent) => `${event.id}:${event.title}:${this.isEventReminded(event.id) ? 1 : 0}:${this.calendarStore.regionId}`)
         }.width('100%').alignItems(HorizontalAlign.Start).transition(this.enableInnerTransition ? uiEnterSlideTransition(1) : TransitionEffect.IDENTITY)
       }
@@ -1537,8 +1715,11 @@ export struct AstronomyCalendarPanel {
           .width('100%')
       }
     }.width('100%').padding({ top: 4, bottom: 16 })
-      .bindContentCover($$this.rocketSimOpen, this.rocketSimModalBuilder(), {
-        modalTransition: ModalTransition.DEFAULT
+      .bindContentCover(this.rocketSimOpen, this.rocketSimModalBuilder(), {
+        modalTransition: ModalTransition.DEFAULT,
+        onDisappear: () => {
+          this.rocketSimOpen = false
+        }
       })
   }
 }

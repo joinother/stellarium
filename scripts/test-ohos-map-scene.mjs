@@ -185,12 +185,13 @@ test('map scene controller caches base overlays independently of layer flags and
 
 test('scene pipeline stays off UI build paths and worker remains pure', () => {
   const panel = read('harmonyos/ets-source/panels/astro/OccultationEventsPanel.ets');
+  const detail = read('harmonyos/ets-source/panels/astro/OccultationDetailPage.ets');
   const card = read('harmonyos/ets-source/panels/calendar/CalendarEventVisuals.ets');
   const modal = read('harmonyos/ets-source/panels/calendar/CalendarEclipsePetalModal.ets');
   const transit = read('harmonyos/ets-source/panels/astro/features/AstroEclipseTransit.ets');
   const host = read('harmonyos/ets-source/pages/MainWindowNativeNode.ets');
   assert.ok(!panel.includes('occultationMapOverlay('));
-  assert.match(panel, /mapSceneController\.overlayScene\(/);
+  assert.match(detail, /mapSceneController\.overlayScene\(/);
   assert.ok(!card.includes('buildSolarEclipseVectorLayersForMap'));
   assert.ok(!card.includes('buildLunarEclipseVectorLayers'));
   assert.match(card, /mapSceneController\.eclipseScene\(data\)/);

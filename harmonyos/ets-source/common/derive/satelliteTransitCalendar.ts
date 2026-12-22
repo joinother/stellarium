@@ -6,6 +6,7 @@ import type {
   SatelliteTransitSourceStatus
 } from '../types/SatelliteTransitTypes'
 import type {
+  SatelliteTransitHiddenEvent,
   SatelliteTransitSavedCondition,
   SatelliteTransitSavedEntry,
   SatelliteTransitSavedFile,
@@ -22,8 +23,13 @@ import type {
 export const SATELLITE_TRANSIT_SAVED_SCHEMA_VERSION: number = 1
 export const SATELLITE_TRANSIT_SAVED_FILE_NAME: string = 'satellite_transit_saved_v1.json'
 export const SATELLITE_TRANSIT_SAVED_MAX_ENTRIES: number = 20
+export const SATELLITE_TRANSIT_SAVED_MAX_SINGLE_ENTRIES: number = 40
+export const SATELLITE_TRANSIT_SAVED_MAX_HIDDEN_EVENTS: number = 200
 export const SATELLITE_TRANSIT_SAVED_MAX_ITEMS: number = 60
+export const SATELLITE_TRANSIT_EVENT_MATCH_WINDOW_SEC: number = 600
 export const SATELLITE_TRANSIT_AUTO_ENTRY_ID: string = 'auto-current'
+// 天象日历自动计算的人造卫星凌掩预报最多覆盖 5 天；手动扫描/保存仍可按设置最多 15 天。
+export const SATELLITE_TRANSIT_CALENDAR_AUTO_MAX_DAYS: number = 5
 export const SATELLITE_TRANSIT_KINDS: Array<string> = [
   'satellite-solar-transit',
   'satellite-lunar-transit',
@@ -111,6 +117,201 @@ export function satelliteTransitExactJd(item: SatelliteTransitItem): number {
   const jd = item.jd
   if (typeof jd === 'number' && Number.isFinite(jd) && jd > 0) return jd
   return NaN
+}
+
+function satelliteTransitItemSatId(item: SatelliteTransitItem): string {
+  return (item.satelliteId ?? item.occulter ?? '').trim()
+}
+
+export function satelliteTransitEventIdentityKey(item: SatelliteTransitItem): string {
+  const kind = satelliteTransitKindForItem(item)
+  const targetKey = satelliteTransitTargetKey(item)
+  const satId = satelliteTransitItemSatId(item)
+  const jd = satelliteTransitExactJd(item)
+  const second = Number.isFinite(jd) ? Math.round(jd * 86400) : 0
+  return `${kind}|${targetKey}|${satId}|${second}`
+}
+
+export function satelliteTransitSamePhysicalEvent(left: SatelliteTransitItem,
+  right: SatelliteTransitItem): boolean {
+  if (satelliteTransitPhysicalId(left) === satelliteTransitPhysicalId(right)) return true
+  if (satelliteTransitEventIdentityKey(left) === satelliteTransitEventIdentityKey(right)) return true
+  if (satelliteTransitKindForItem(left) !== satelliteTransitKindForItem(right)) return false
+  if (satelliteTransitTargetKey(left) !== satelliteTransitTargetKey(right)) return false
+  if (satelliteTransitItemSatId(left) !== satelliteTransitItemSatId(right)) return false
+  const leftJd = satelliteTransitExactJd(left)
+  const rightJd = satelliteTransitExactJd(right)
+  if (!Number.isFinite(leftJd) || !Number.isFinite(rightJd)) return false
+  return Math.abs(leftJd - rightJd) * 86400 <= SATELLITE_TRANSIT_EVENT_MATCH_WINDOW_SEC
+}
+
+export function satelliteTransitHiddenEventForItem(item: SatelliteTransitItem,
+  hiddenAt: number = Date.now()): SatelliteTransitHiddenEvent {
+  const jd = satelliteTransitExactJd(item)
+  const event: SatelliteTransitHiddenEvent = {
+    physicalId: satelliteTransitPhysicalId(item),
+    identityKey: satelliteTransitEventIdentityKey(item),
+    kind: satelliteTransitKindForItem(item),
+    targetKey: satelliteTransitTargetKey(item),
+    satelliteId: satelliteTransitItemSatId(item),
+    jd: Number.isFinite(jd) && jd > 0 ? jd : 0,
+    hiddenAt: Number.isFinite(hiddenAt) && hiddenAt > 0 ? Math.round(hiddenAt) : Date.now()
+  }
+  return event
+}
+
+export function normalizeSatelliteTransitHiddenEvent(
+  raw: SatelliteTransitHiddenEvent | undefined
+): SatelliteTransitHiddenEvent | undefined {
+  if (raw === undefined || raw === null) return undefined
+  const physicalId = typeof raw.physicalId === 'string' ? raw.physicalId.trim() : ''
+  const identityKey = typeof raw.identityKey === 'string' ? raw.identityKey.trim() : ''
+  if (physicalId.length === 0 && identityKey.length === 0) return undefined
+  const jd = typeof raw.jd === 'number' && Number.isFinite(raw.jd) && raw.jd > 0 ? raw.jd : 0
+  const hiddenAt = typeof raw.hiddenAt === 'number' && Number.isFinite(raw.hiddenAt) && raw.hiddenAt > 0
+    ? Math.round(raw.hiddenAt) : Date.now()
+  const normalized: SatelliteTransitHiddenEvent = {
+    physicalId: physicalId,
+    identityKey: identityKey,
+    kind: typeof raw.kind === 'string' ? raw.kind.trim() : '',
+    targetKey: typeof raw.targetKey === 'string' ? raw.targetKey.trim() : '',
+    satelliteId: typeof raw.satelliteId === 'string' ? raw.satelliteId.trim() : '',
+    jd: jd,
+    hiddenAt: hiddenAt
+  }
+  return normalized
+}
+
+export function satelliteTransitHiddenMatchesItem(hidden: SatelliteTransitHiddenEvent,
+  item: SatelliteTransitItem): boolean {
+  if (hidden.physicalId.length > 0 && hidden.physicalId === satelliteTransitPhysicalId(item)) return true
+  if (hidden.identityKey.length > 0 && hidden.identityKey === satelliteTransitEventIdentityKey(item)) return true
+  if (hidden.kind.length > 0 && hidden.kind !== satelliteTransitKindForItem(item)) return false
+  if (hidden.targetKey.length > 0 && hidden.targetKey !== satelliteTransitTargetKey(item)) return false
+  if (hidden.satelliteId.length > 0 && hidden.satelliteId !== satelliteTransitItemSatId(item)) return false
+  const itemJd = satelliteTransitExactJd(item)
+  if (hidden.jd <= 0 || !Number.isFinite(itemJd) || itemJd <= 0) return false
+  return Math.abs(hidden.jd - itemJd) * 86400 <= SATELLITE_TRANSIT_EVENT_MATCH_WINDOW_SEC
+}
+
+export function satelliteTransitItemMatchesHidden(item: SatelliteTransitItem,
+  hiddenEvents: Array<SatelliteTransitHiddenEvent>): boolean {
+  if (!Array.isArray(hiddenEvents) || hiddenEvents.length === 0) return false
+  for (let i = 0; i < hiddenEvents.length; i++) {
+    if (satelliteTransitHiddenMatchesItem(hiddenEvents[i], item)) return true
+  }
+  return false
+}
+
+export function isSatelliteTransitSingleEventEntry(entry: SatelliteTransitSavedEntry): boolean {
+  return entry.singleEvent === true
+}
+
+function satelliteTransitStableHash(value: string): string {
+  let hash = 2166136261
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0).toString(16)
+}
+
+export function satelliteTransitSingleEntryId(item: SatelliteTransitItem): string {
+  return 'single-sat-' + satelliteTransitStableHash(satelliteTransitEventIdentityKey(item))
+}
+
+export function buildSatelliteTransitSingleEntry(item: SatelliteTransitItem,
+  observer: SatelliteTransitSavedObserver, name: string, now: number = Date.now(),
+  radiusKm?: number): SatelliteTransitSavedEntry | undefined {
+  const exactJd = satelliteTransitExactJd(item)
+  if (!Number.isFinite(exactJd) || exactJd <= 0) return undefined
+  const normalizedObserver = normalizeSatelliteTransitObserver(observer)
+  if (normalizedObserver === undefined) return undefined
+  const satId = satelliteTransitItemSatId(item)
+  const condition: SatelliteTransitSavedCondition = {
+    observer: normalizedObserver,
+    fromJd: exactJd,
+    toJd: exactJd + 1,
+    satellites: satId.length > 0 ? [satId] : [],
+    targets: [satelliteTransitTargetKey(item)],
+    customIds: '',
+    radiusKm: typeof radiusKm === 'number' && Number.isFinite(radiusKm)
+      ? Math.max(0, Math.min(2000, radiusKm)) : 0,
+    days: 1,
+    minAltitudeDeg: 0,
+    localVisibleOnly: false
+  }
+  const fingerprint = 'single|' + satelliteTransitEventIdentityKey(item)
+  const stamp = Number.isFinite(now) && now > 0 ? Math.round(now) : Date.now()
+  const result: SatelliteTransitSavedResult = {
+    resultId: satelliteTransitResultId(fingerprint, stamp),
+    generatedAt: stamp,
+    sourceKind: 'single-event',
+    warnings: [],
+    skippedSatellites: [],
+    eventCount: 1,
+    truncated: false,
+    lastSuccessAt: stamp,
+    items: [cloneSatelliteTransitItem(item)]
+  }
+  const cleanName = name.trim()
+  const entry: SatelliteTransitSavedEntry = {
+    schemaVersion: SATELLITE_TRANSIT_SAVED_SCHEMA_VERSION,
+    id: satelliteTransitSingleEntryId(item),
+    name: cleanName.length > 0 ? cleanName : '单条导入',
+    includeInCalendar: true,
+    autoSync: false,
+    windowMode: 'fixed',
+    autoUpdate: false,
+    singleEvent: true,
+    condition: condition,
+    result: result,
+    fingerprint: fingerprint,
+    updatedAt: stamp
+  }
+  return entry
+}
+
+export function satelliteTransitEventIncludedInCalendar(entries: Array<SatelliteTransitSavedEntry>,
+  hiddenEvents: Array<SatelliteTransitHiddenEvent>, item: SatelliteTransitItem): boolean {
+  if (!Array.isArray(entries)) return false
+  if (satelliteTransitItemMatchesHidden(item, hiddenEvents)) return false
+  const exactJd = satelliteTransitExactJd(item)
+  if (!Number.isFinite(exactJd) || exactJd <= 0) return false
+  for (let e = 0; e < entries.length; e++) {
+    const entry = entries[e]
+    if (entry === undefined || entry === null) continue
+    if (entry.includeInCalendar !== true) continue
+    if ((entry.condition.observer.planet ?? 'Earth').trim().toLowerCase() !== 'earth') continue
+    const items = entry.result !== undefined && Array.isArray(entry.result.items) ? entry.result.items : []
+    for (let i = 0; i < items.length; i++) {
+      const stored = items[i]
+      if (stored === undefined || stored === null) continue
+      if (!Number.isFinite(satelliteTransitExactJd(stored))) continue
+      if (satelliteTransitSamePhysicalEvent(stored, item)) return true
+    }
+  }
+  return false
+}
+
+export function sortAndCapSatelliteTransitSavedEntries(
+  entries: Array<SatelliteTransitSavedEntry>): Array<SatelliteTransitSavedEntry> {
+  const autoEntries: Array<SatelliteTransitSavedEntry> = []
+  const normalEntries: Array<SatelliteTransitSavedEntry> = []
+  const singleEntries: Array<SatelliteTransitSavedEntry> = []
+  const source = Array.isArray(entries) ? entries.slice() : []
+  source.sort((a: SatelliteTransitSavedEntry, b: SatelliteTransitSavedEntry) =>
+    b.updatedAt - a.updatedAt)
+  for (let i = 0; i < source.length; i++) {
+    const entry = source[i]
+    const isAuto = entry.id === SATELLITE_TRANSIT_AUTO_ENTRY_ID || entry.autoSync === true
+    if (isAuto) autoEntries.push(entry)
+    else if (isSatelliteTransitSingleEventEntry(entry)) singleEntries.push(entry)
+    else normalEntries.push(entry)
+  }
+  return autoEntries
+    .concat(normalEntries.slice(0, SATELLITE_TRANSIT_SAVED_MAX_ENTRIES))
+    .concat(singleEntries.slice(0, SATELLITE_TRANSIT_SAVED_MAX_SINGLE_ENTRIES))
 }
 
 export function satelliteTransitArchetype(catalogId: string, name: string): string {
@@ -299,23 +500,35 @@ export function normalizeSatelliteTransitSavedEntry(
   const result = normalizeSatelliteTransitResult(entry.result)
   if (condition === undefined || result === undefined) return undefined
   const id = entry.id.trim()
-  const isAuto = id === SATELLITE_TRANSIT_AUTO_ENTRY_ID || entry.autoSync === true
-  const fingerprint = typeof entry.fingerprint === 'string' && entry.fingerprint.length > 0
-    ? entry.fingerprint : satelliteTransitConditionFingerprint(condition)
+  const isSingle = entry.singleEvent === true
+  const isAuto = !isSingle && (id === SATELLITE_TRANSIT_AUTO_ENTRY_ID || entry.autoSync === true)
+  let fingerprint = typeof entry.fingerprint === 'string' && entry.fingerprint.length > 0
+    ? entry.fingerprint : ''
+  if (fingerprint.length === 0) {
+    if (isSingle && result.items.length > 0) {
+      fingerprint = 'single|' + satelliteTransitEventIdentityKey(result.items[0])
+    } else {
+      fingerprint = satelliteTransitConditionFingerprint(condition)
+    }
+  }
   const normalized: SatelliteTransitSavedEntry = {
     schemaVersion: SATELLITE_TRANSIT_SAVED_SCHEMA_VERSION,
     id: id,
     name: typeof entry.name === 'string' && entry.name.trim().length > 0
-      ? entry.name.trim() : (isAuto ? '自动同步' : '卫星凌掩条件'),
+      ? entry.name.trim() : (isAuto ? '自动同步' : (isSingle ? '单条导入' : '卫星凌掩条件')),
     includeInCalendar: entry.includeInCalendar !== false,
     autoSync: isAuto,
     windowMode: isAuto || entry.windowMode === 'rolling' ? 'rolling' : 'fixed',
-    autoUpdate: entry.autoUpdate === true,
+    autoUpdate: !isSingle && entry.autoUpdate === true,
     condition: condition,
     result: result,
     fingerprint: fingerprint,
     updatedAt: typeof entry.updatedAt === 'number' && Number.isFinite(entry.updatedAt) && entry.updatedAt > 0
       ? entry.updatedAt : Date.now()
+  }
+  if (isSingle) {
+    normalized.windowMode = 'fixed'
+    normalized.singleEvent = true
   }
   return normalized
 }
@@ -422,6 +635,7 @@ export function parseSavedSatelliteTransitEntry(raw: Object): SatelliteTransitSa
     autoSync: boolField(rec, 'autoSync', false),
     windowMode: windowModeRaw === 'rolling' ? 'rolling' : 'fixed',
     autoUpdate: boolField(rec, 'autoUpdate', false),
+    singleEvent: boolField(rec, 'singleEvent', false),
     condition: condition,
     result: result,
     fingerprint: stringField(rec, 'fingerprint', ''),
@@ -450,18 +664,43 @@ export function parseSavedSatelliteTransitFile(rawText: string): SatelliteTransi
     if (entry === undefined) continue
     byId.set(entry.id, entry)
   }
-  const entries: Array<SatelliteTransitSavedEntry> = []
-  const all: Array<SatelliteTransitSavedEntry> = Array.from(byId.values())
-  all.sort((a: SatelliteTransitSavedEntry, b: SatelliteTransitSavedEntry) => b.updatedAt - a.updatedAt)
-  for (let i = 0; i < all.length && entries.length < SATELLITE_TRANSIT_SAVED_MAX_ENTRIES; i++) {
-    entries.push(all[i])
-  }
+  const entries = sortAndCapSatelliteTransitSavedEntries(Array.from(byId.values()))
   return {
     schemaVersion: SATELLITE_TRANSIT_SAVED_SCHEMA_VERSION,
     autoSyncEnabled: boolField(rec, 'autoSyncEnabled', true),
     entries: entries,
+    hiddenEvents: parseSatelliteTransitHiddenEvents(rec['hiddenEvents']),
     updatedAt: numberField(rec, 'updatedAt', 0)
   }
+}
+
+function parseSatelliteTransitHiddenEvents(raw: Object | undefined): Array<SatelliteTransitHiddenEvent> {
+  const out: Array<SatelliteTransitHiddenEvent> = []
+  if (!Array.isArray(raw)) return out
+  const src = raw as Array<Object>
+  for (let i = 0; i < src.length && out.length < SATELLITE_TRANSIT_SAVED_MAX_HIDDEN_EVENTS; i++) {
+    const rec = asRecord(src[i])
+    if (rec === undefined) continue
+    const hidden = normalizeSatelliteTransitHiddenEvent({
+      physicalId: stringField(rec, 'physicalId', ''),
+      identityKey: stringField(rec, 'identityKey', ''),
+      kind: stringField(rec, 'kind', ''),
+      targetKey: stringField(rec, 'targetKey', ''),
+      satelliteId: stringField(rec, 'satelliteId', ''),
+      jd: numberField(rec, 'jd', 0),
+      hiddenAt: numberField(rec, 'hiddenAt', 0)
+    })
+    if (hidden === undefined) continue
+    let duplicate = false
+    for (let j = 0; j < out.length; j++) {
+      if (out[j].physicalId === hidden.physicalId && out[j].identityKey === hidden.identityKey) {
+        duplicate = true
+        break
+      }
+    }
+    if (!duplicate) out.push(hidden)
+  }
+  return out
 }
 
 export function cloneSatelliteTransitItem(item: SatelliteTransitItem): SatelliteTransitItem {
@@ -633,7 +872,11 @@ export function satelliteTransitCalendarEventFromSavedItem(
     savedSite: savedSite,
     savedAtCurrentSite: savedTransitSiteMatchesObserver(savedSite, currentLatitude, currentLongitude, currentAltitudeM),
     revision: item.revision,
-    oemCatalogEpoch: item.oemCatalogEpoch
+    oemCatalogEpoch: item.oemCatalogEpoch,
+    resultItem: item
+  }
+  if (typeof entry.condition.radiusKm === 'number' && Number.isFinite(entry.condition.radiusKm)) {
+    meta.radiusKm = Math.max(0, entry.condition.radiusKm)
   }
   if (entry.result.stale === true) meta.stale = true
   const event: AstronomyCalendarEvent = {
@@ -679,7 +922,8 @@ export function calendarEventsFromSavedSatelliteTransits(
   currentLongitude?: number,
   currentAltitudeM?: number,
   localVisibleOnly: boolean = false,
-  requireCurrentSite: boolean = false
+  requireCurrentSite: boolean = false,
+  hiddenEvents: Array<SatelliteTransitHiddenEvent> = []
 ): Array<AstronomyCalendarEvent> {
   const events: Array<AstronomyCalendarEvent> = []
   const byId: Map<string, AstronomyCalendarEvent> = new Map<string, AstronomyCalendarEvent>()
@@ -694,6 +938,7 @@ export function calendarEventsFromSavedSatelliteTransits(
     for (let i = 0; i < items.length; i++) {
       const item = items[i]
       if (item === undefined || item === null) continue
+      if (satelliteTransitItemMatchesHidden(item, hiddenEvents)) continue
       if (localVisibleOnly && item.localVisible !== true) continue
       const candidate = satelliteTransitCalendarEventFromSavedItem(entry, item, language,
         currentLatitude, currentLongitude, currentAltitudeM)
@@ -705,7 +950,7 @@ export function calendarEventsFromSavedSatelliteTransits(
       const meta = candidate.satelliteTransit
       let secondKey = idKey
       if (meta !== undefined) {
-        secondKey = `${candidate.kind}|${meta.targetKey}|${meta.satelliteId}|${Math.round(candidate.jd * 86400)}`
+        secondKey = satelliteTransitEventIdentityKey(item)
       }
       const existing = byId.get(idKey) ?? bySecondKey.get(secondKey)
       if (existing === undefined) {
@@ -776,4 +1021,30 @@ export function listSavedTransitConditions(entries: Array<SatelliteTransitSavedE
     if (entries[i].includeInCalendar && entries[i].name.trim().length > 0) names.push(entries[i].name.trim())
   }
   return names
+}
+
+export interface SatelliteTransitSavedRecomputeWindow {
+  rolling: boolean
+  fromJd: number
+  toJd: number
+  days: number
+}
+
+// 自动重算（滚动自动条目，或星历更新自动触发的固定条目）最多覆盖 5 天；
+// 用户手动重算固定条目保持最多 15 天。自动触发的固定条目同样把 toJd 收敛到 5 天窗口内。
+export function satelliteTransitSavedRecomputeWindow(rolling: boolean, autoTriggered: boolean,
+  nowJd: number, conditionFromJd: number, conditionToJd: number, conditionDays: number): SatelliteTransitSavedRecomputeWindow {
+  const requestedDays = Number.isFinite(conditionDays) ? conditionDays : 15
+  const maxDays = rolling || autoTriggered ? SATELLITE_TRANSIT_CALENDAR_AUTO_MAX_DAYS : 15
+  const days = Math.max(0.25, Math.min(maxDays, requestedDays))
+  if (rolling) {
+    const from = Number.isFinite(nowJd) && nowJd > 0 ? nowJd : 0
+    const out: SatelliteTransitSavedRecomputeWindow = { rolling: true, fromJd: from, toJd: from + days, days: days }
+    return out
+  }
+  const from = Number.isFinite(conditionFromJd) && conditionFromJd > 0 ? conditionFromJd : nowJd
+  const to = autoTriggered || !Number.isFinite(conditionToJd) || conditionToJd <= from
+    ? from + days : conditionToJd
+  const out: SatelliteTransitSavedRecomputeWindow = { rolling: false, fromJd: from, toJd: to, days: days }
+  return out
 }

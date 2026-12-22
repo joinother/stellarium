@@ -114,6 +114,9 @@ export struct CalendarEclipsePetalModal {
   @Prop localGlobeAllowed: boolean = false
   // 大屏设备：与位置选点一致，以面板尺寸的小窗显示事件地图；手机为全屏。
   @Prop mapDialog: MapDialogLayout = defaultMapDialogLayout()
+  // 显式地图模式：'eclipse'（日/月食，默认）或 'generic'（掩凌/凌日通用覆盖层）。
+  // generic 模式在 overlay 未就绪时不得回退为日食标题/图例。
+  @Prop mapMode: string = 'eclipse'
   onQueryEclipseAtLocation?: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number) => Promise<EclipseLocalProbeResult | undefined>
   onDescribePlace?: (lat: number, lon: number) => string
   onSimulateEclipseAtLocation?: (event: OccultationEvent, lat: number, lon: number, label: string, targetJd: number) => void
@@ -320,11 +323,26 @@ export struct CalendarEclipsePetalModal {
     return mapChromeSafeInset(inset, this.isDialogMode())
   }
 
+  private isGenericMode(): boolean {
+    return this.mapMode === 'generic' || this.genericOverlay !== undefined
+  }
+
   private topPanelModel(): MapTopPanelModel {
-    if (this.genericOverlay !== undefined) {
-      return genericMapTopPanelModel(this.genericOverlay.subtitle,
-        occultationFormatDateTime(this.genericOverlay.selectedJd),
-        this.genericFilters, this.genericFilter)
+    if (this.isGenericMode()) {
+      if (this.genericOverlay !== undefined) {
+        return genericMapTopPanelModel(this.genericOverlay.subtitle,
+          occultationFormatDateTime(this.genericOverlay.selectedJd),
+          this.genericFilters, this.genericFilter)
+      }
+      return {
+        kind: 'generic',
+        legend: [],
+        switcherVisible: false,
+        eventSubtitle: this.t('正在准备事件地图…', 'Preparing event map…'),
+        eventTime: '',
+        filters: this.genericFilters.slice(),
+        activeFilter: this.genericFilter
+      }
     }
     return eclipseMapTopPanelModel(this.mapData?.kind ?? 'solar', this.language)
   }
@@ -394,6 +412,7 @@ export struct CalendarEclipsePetalModal {
 
   private headerTitleText(): string {
     if (this.genericOverlay !== undefined) return this.genericOverlay.title
+    if (this.isGenericMode()) return this.t('掩凌地图', 'Occultation map')
     const rawTitle = this.event?.title?.trim() ?? (this.mapData?.kind === 'lunar' ? this.t('月食', 'Lunar Eclipse') : this.t('日食', 'Solar Eclipse'))
     const dateStr = formatEventDateShort(this.event?.at)
     return dateStr.length > 0 ? `${rawTitle} · ${dateStr}` : rawTitle
@@ -671,7 +690,7 @@ export struct CalendarEclipsePetalModal {
   }
 
   private currentScene(): OccultationMapOverlay | undefined {
-    if (this.genericOverlay !== undefined) return this.genericOverlay
+    if (this.isGenericMode()) return this.genericOverlay
     return mapSceneController.eclipseScene(this.mapData)
   }
 
@@ -1494,44 +1513,48 @@ export struct CalendarEclipsePetalModal {
             Text(this.genericOverlay.subtitle)
               .fontSize(11).fontColor(this.c.sub).maxLines(1)
           }
-          Row({ space: 4 }) {
-            Row() {
-              Image($r('app.media.ic_back')).width(16).height(16)
-                .supportSvg2(true).colorFilter(tintMatrixFor(this.c.text))
+          if (this.onSelectGenericEvent !== undefined) {
+            Row({ space: 4 }) {
+              Row() {
+                Image($r('app.media.ic_back')).width(16).height(16)
+                  .supportSvg2(true).colorFilter(tintMatrixFor(this.c.text))
+              }
+                .width(32).height(32).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
+                .backgroundColor(this.c.soft)
+                .borderRadius(UI_RADIUS_PILL)
+                .clickEffect({ level: ClickEffectLevel.LIGHT })
+                .onClick(() => { if (this.onSelectGenericEvent !== undefined) this.onSelectGenericEvent(-1) })
+              Row() {
+                Image($r('app.media.ic_back')).width(16).height(16)
+                  .supportSvg2(true).colorFilter(tintMatrixFor(this.c.text))
+                  .rotate({ angle: 180 })
+              }
+                .width(32).height(32).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
+                .backgroundColor(this.c.soft)
+                .borderRadius(UI_RADIUS_PILL)
+                .clickEffect({ level: ClickEffectLevel.LIGHT })
+                .onClick(() => { if (this.onSelectGenericEvent !== undefined) this.onSelectGenericEvent(1) })
             }
-              .width(32).height(32).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
-              .backgroundColor(this.c.soft)
-              .borderRadius(UI_RADIUS_PILL)
-              .clickEffect({ level: ClickEffectLevel.LIGHT })
-              .onClick(() => { if (this.onSelectGenericEvent !== undefined) this.onSelectGenericEvent(-1) })
-            Row() {
-              Image($r('app.media.ic_back')).width(16).height(16)
-                .supportSvg2(true).colorFilter(tintMatrixFor(this.c.text))
-                .rotate({ angle: 180 })
-            }
-              .width(32).height(32).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
-              .backgroundColor(this.c.soft)
-              .borderRadius(UI_RADIUS_PILL)
-              .clickEffect({ level: ClickEffectLevel.LIGHT })
-              .onClick(() => { if (this.onSelectGenericEvent !== undefined) this.onSelectGenericEvent(1) })
           }
         }.width('100%').alignItems(VerticalAlign.Center)
 
-        Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(5), cross: LengthMetrics.vp(5) } }) {
-          ForEach(this.genericFilters, (filter: string) => {
-            Text(this.genericFilterLabel(filter))
-              .id('occultation-map-filter-' + filter)
-              .fontSize(10.5)
-              .fontColor(this.genericFilter === filter ? this.c.onAccent : this.c.sub)
-              .padding({ left: 9, right: 9, top: 5, bottom: 5 })
-              .backgroundColor(this.genericFilter === filter ? this.c.accent : this.overlayBgSoft())
-              .borderRadius(UI_RADIUS_PILL)
-              .clickEffect({ level: ClickEffectLevel.LIGHT })
-              .onClick(() => {
-                if (this.onSetGenericFilter !== undefined) this.onSetGenericFilter(filter)
-              })
-          }, (filter: string) => filter)
-        }.width('100%')
+        if (this.genericFilters.length > 0) {
+          Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(5), cross: LengthMetrics.vp(5) } }) {
+            ForEach(this.genericFilters, (filter: string) => {
+              Text(this.genericFilterLabel(filter))
+                .id('occultation-map-filter-' + filter)
+                .fontSize(10.5)
+                .fontColor(this.genericFilter === filter ? this.c.onAccent : this.c.sub)
+                .padding({ left: 9, right: 9, top: 5, bottom: 5 })
+                .backgroundColor(this.genericFilter === filter ? this.c.accent : this.overlayBgSoft())
+                .borderRadius(UI_RADIUS_PILL)
+                .clickEffect({ level: ClickEffectLevel.LIGHT })
+                .onClick(() => {
+                  if (this.onSetGenericFilter !== undefined) this.onSetGenericFilter(filter)
+                })
+            }, (filter: string) => filter)
+          }.width('100%')
+        }
       }
         .width('100%')
     }
@@ -1858,7 +1881,7 @@ export struct CalendarEclipsePetalModal {
         subtitle: this.mapSurfaceLabel(),
         onBack: () => { this.onClose() }
       })
-      if (this.genericOverlay !== undefined) {
+      if (this.isGenericMode()) {
         this.genericControlsBar()
       } else {
         this.legendContent()

@@ -62,6 +62,7 @@ export struct OccultationMapPreview {
   @Prop @Watch('onObserverChanged') observerLat: number = 39.9
   @Prop @Watch('onObserverChanged') observerLon: number = 116.4
   @Prop language: string = 'zh'
+  @Prop showOpenHint: boolean = true
   @State private c: ThemeSlots = DEFAULT_SLOTS
   private settings: RenderingContextSettings = new RenderingContextSettings(true)
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings)
@@ -236,15 +237,17 @@ export struct OccultationMapPreview {
       .aspectRatio(2.0)
       .clip(true)
 
-      Text(this.t('轻点打开全屏地图 ↗', 'Tap for full map ↗'))
-        .fontSize(10)
-        .fontColor(this.c.text)
-        .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-        .backgroundColor(this.c.isNight ? 'rgba(26, 7, 5, 0.80)' : 'rgba(10, 14, 24, 0.72)')
-        .border({ width: 0.6, color: this.c.border })
-        .borderRadius(UI_RADIUS_PILL)
-        .margin({ right: 8, bottom: 8 })
-        .hitTestBehavior(HitTestMode.None)
+      if (this.showOpenHint) {
+        Text(this.t('轻点打开全屏地图 ↗', 'Tap for full map ↗'))
+          .fontSize(10)
+          .fontColor(this.c.text)
+          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+          .backgroundColor(this.c.isNight ? 'rgba(26, 7, 5, 0.80)' : 'rgba(10, 14, 24, 0.72)')
+          .border({ width: 0.6, color: this.c.border })
+          .borderRadius(UI_RADIUS_PILL)
+          .margin({ right: 8, bottom: 8 })
+          .hitTestBehavior(HitTestMode.None)
+      }
     }
     .width('100%')
     .borderRadius(UI_RADIUS_CARD)

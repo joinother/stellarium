@@ -70,9 +70,13 @@ test('native solar and lunar eclipse map commands emit calendar-compatible map d
 });
 
 test('controller unified event-id detail loads and caches solar/lunar maps; close resets detail', () => {
-  const names = ['resetEclipseMapState', 'resetEclipseDetailState', 'isEarthEclipseItem', 'ensureEclipseMap',
-    'language', 'eclipseItemForEventId', 'transitItemForEventId', 'openOccultationDetailEvent', 'closeOccultationDetail'];
-  const source = 'class Controller {\n' + names.map(ctlMethod).join('\n') + '\n}';
+  const names = ['beginForeground', 'endForeground', 'resetEclipseMapState', 'resetEclipseDetailState',
+    'isEarthEclipseItem', 'ensureEclipseMap', 'language', 'eclipseItemForEventId', 'transitItemForEventId',
+    'openOccultationDetailEvent', 'closeOccultationDetail'];
+  const source = "const WORKER_FG_ECLIPSE_MAP = 'astro-eclipse-map';\n" +
+    "const WORKER_FG_ECLIPSES = 'astro-eclipses';\n" +
+    "const WORKER_FG_PLANETARY_TRANSITS = 'astro-planetary-transits';\n" +
+    'class Controller {\n' + names.map(ctlMethod).join('\n') + '\n}';
   const eventIdFor = (item) => 'occl:' + (item.kind === 'lunar' ? 'lunar-eclipse' : (item.kind === 'transit' ? 'planetary-transit' : 'solar-eclipse')) +
     ':sun:moon:JD' + String(item.jd).replace('.', '_');
   const Controller = new Function('occultationEventFromEclipse', 'occultationEventFromPlanetaryTransit', 'mapSceneController',

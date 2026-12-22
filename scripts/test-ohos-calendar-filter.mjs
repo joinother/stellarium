@@ -17,7 +17,7 @@ const {
 
 test('Earth and off-Earth worlds expose appropriate calendar filter categories', () => {
   const earthCats = calendarCategoriesForPlanet('Earth').map(c => c.id);
-  assert.deepEqual(earthCats, ['dynamic', 'eclipse', 'moon', 'planet', 'meteor', 'solar', 'satellite', 'transit']);
+  assert.deepEqual(earthCats, ['dynamic', 'eclipse', 'moon', 'planet', 'meteor', 'solar', 'satellite', 'transit', 'occultation']);
 
   const marsCats = calendarCategoriesForPlanet('Mars').map(c => c.id);
   assert.deepEqual(marsCats, ['planet', 'companion', 'eclipse', 'season']);

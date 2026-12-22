@@ -69,6 +69,12 @@ export function isCalendarSatelliteTransitKind(kind: string): boolean {
     kind === 'satellite-planet-transit'
 }
 
+export function isCalendarOccultationKind(kind: string): boolean {
+  return kind === 'lunar-occultation' || kind === 'lunar-planet-occultation' ||
+    kind === 'planet-star-occultation' || kind === 'planet-satellite-occultation' ||
+    kind === 'asteroid-occultation' || kind === 'unknown-occultation'
+}
+
 // 卡片/通知/推送路由的卫星目标：eventId 前缀或纯数字 target 中的 NORAD 编号。
 export function calendarRouteSatelliteId(eventId: string, target: string): string {
   const match = /^(?:satellite-pass-|pass:|occl:satellite-[a-z]+-transit:[^:]+:)(\d+)(?:[-:]|$)/.exec(eventId)

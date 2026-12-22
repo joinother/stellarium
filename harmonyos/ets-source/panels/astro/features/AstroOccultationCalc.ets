@@ -2,12 +2,13 @@
 // 过渡期承接既有本地掩星预报导入/重算列表与详情（切片 3/4 替换为端侧本机计算）；
 // 通过窄接口 AstroOccultationCalcHost 与宿主隔离，不依赖旧食凌现象页。
 
-import { OccultationForecastItem, OccultationGenericProbe } from '../../../pages/StellariumTypes'
+import { SatelliteTransitItem, OccultationForecastItem, OccultationGenericProbe } from '../../../pages/StellariumTypes'
 import { OccultationViewRequest } from '../../../common/derive/occultationView'
 import { MapDialogLayout, defaultMapDialogLayout } from '../../../common/derive/mapChrome'
 import { SatelliteTransitStore } from '../../../state/SatelliteTransitStore'
 import { SatelliteTransitSavedStore } from '../../../state/SatelliteTransitSavedStore'
 import { OccultationPredictStore } from '../../../state/OccultationPredictStore'
+import { OccultationCalendarStore } from '../../../state/OccultationCalendarStore'
 import { OccultationEventsPanel } from '../OccultationEventsPanel'
 
 export interface AstroOccultationCalcHost {
@@ -39,6 +40,12 @@ export interface AstroOccultationCalcHost {
   openOccultationOptions: () => void
   closeOccultationOptions: () => void
   openExternalUrl: (url: string) => void
+  saveOccultationToCalendar: () => void
+  toggleSatelliteTransitEventInCalendar: (item: SatelliteTransitItem) => void
+  toggleOccultationForecastEventInCalendar: (item: OccultationForecastItem) => void
+  setOccultationCalendarAutoLunar: (enabled: boolean) => void
+  setOccultationCalendarEntryInCalendar: (entryId: string, enabled: boolean) => void
+  removeOccultationCalendarEntry: (entryId: string) => void
 }
 
 function noopAstroOccultationCalcHost(): AstroOccultationCalcHost {
@@ -68,7 +75,13 @@ function noopAstroOccultationCalcHost(): AstroOccultationCalcHost {
     closeOccultationDetail: () => {},
     openOccultationOptions: () => {},
     closeOccultationOptions: () => {},
-    openExternalUrl: () => {}
+    openExternalUrl: () => {},
+    saveOccultationToCalendar: () => {},
+    toggleSatelliteTransitEventInCalendar: () => {},
+    toggleOccultationForecastEventInCalendar: () => {},
+    setOccultationCalendarAutoLunar: () => {},
+    setOccultationCalendarEntryInCalendar: () => {},
+    removeOccultationCalendarEntry: () => {}
   }
 }
 
@@ -77,7 +90,9 @@ export struct AstroOccultationCalc {
   @ObjectLink satelliteStore: SatelliteTransitStore
   @ObjectLink satelliteTransitSavedStore: SatelliteTransitSavedStore
   @ObjectLink occultationStore: OccultationPredictStore
+  @ObjectLink occultationCalendarStore: OccultationCalendarStore
   @Prop language: string = 'zh'
+  @Prop observerPlanet: string = 'Earth'
   @Prop observerLat: number = 39.9
   @Prop observerLon: number = 116.4
   @Prop earthMapUri: string = ''
@@ -91,8 +106,10 @@ export struct AstroOccultationCalc {
       satelliteStore: this.satelliteStore,
       satelliteTransitSavedStore: this.satelliteTransitSavedStore,
       occultationStore: this.occultationStore,
+      occultationCalendarStore: this.occultationCalendarStore,
       language: this.language,
       mode: 'forecast',
+      observerPlanet: this.observerPlanet,
       observerLat: this.observerLat,
       observerLon: this.observerLon,
       earthMapUri: this.earthMapUri,
@@ -139,7 +156,17 @@ export struct AstroOccultationCalc {
         closeOccultationDetail: () => { this.host.closeOccultationDetail() },
         openOccultationOptions: () => { this.host.openOccultationOptions() },
         closeOccultationOptions: () => { this.host.closeOccultationOptions() },
-        openExternalUrl: (url: string) => { this.host.openExternalUrl(url) }
+        openExternalUrl: (url: string) => { this.host.openExternalUrl(url) },
+        saveOccultationToCalendar: () => { this.host.saveOccultationToCalendar() },
+        toggleSatelliteTransitEventInCalendar: (item: SatelliteTransitItem) => {
+          this.host.toggleSatelliteTransitEventInCalendar(item)
+        },
+        toggleOccultationForecastEventInCalendar: (item: OccultationForecastItem) => {
+          this.host.toggleOccultationForecastEventInCalendar(item)
+        },
+        setOccultationCalendarAutoLunar: (enabled: boolean) => { this.host.setOccultationCalendarAutoLunar(enabled) },
+        setOccultationCalendarEntryInCalendar: (entryId: string, enabled: boolean) => { this.host.setOccultationCalendarEntryInCalendar(entryId, enabled) },
+        removeOccultationCalendarEntry: (entryId: string) => { this.host.removeOccultationCalendarEntry(entryId) }
       }
     })
   }

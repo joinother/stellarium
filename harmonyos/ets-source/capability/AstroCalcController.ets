@@ -25,6 +25,7 @@ import { OccultationViewRequest, occultationViewFromEclipse, occultationViewFrom
 import { occultationEventFromEclipse, occultationEventFromPlanetaryTransit } from '../common/derive/occultationEvents'
 import { occultationContactsForTransit } from '../common/derive/occultationContacts'
 import { planetaryTransitLocalLines } from '../common/derive/occultationFormat'
+import { AstroWorkerCoordinator } from './AstroWorkerCoordinator'
 
 interface SolarEclipseMapResponse extends StellariumBridgeResponse {
   eclipseMap?: CalendarEclipseMapData
@@ -77,7 +78,12 @@ export interface AstroCalcHostHooks extends BehaviorHostHooks {
   cancelOccultationToolLoads(): void
   resetOccultationToolStores(): void
   currentLanguage?: () => string
+  workerCoordinator?: AstroWorkerCoordinator
 }
+
+const WORKER_FG_ECLIPSES: string = 'astro-eclipses'
+const WORKER_FG_PLANETARY_TRANSITS: string = 'astro-planetary-transits'
+const WORKER_FG_ECLIPSE_MAP: string = 'astro-eclipse-map'
 
 export class AstroCalcController {
   private port: CommandPort
@@ -1185,7 +1191,16 @@ export class AstroCalcController {
     return `${mode}|${planetKey}|${loc}|${jdBucket}|${this.astroStore.eclipseMonths}|${startKey}`
   }
 
+  private beginForeground(owner: string): void {
+    if (this.hooks.workerCoordinator !== undefined) this.hooks.workerCoordinator.beginForeground(owner)
+  }
+
+  private endForeground(owner: string): void {
+    if (this.hooks.workerCoordinator !== undefined) this.hooks.workerCoordinator.endForeground(owner)
+  }
+
   private resetEclipseMapState(): void {
+    if (this.astroStore.eclipseMapLoading) this.endForeground(WORKER_FG_ECLIPSE_MAP)
     ++this.eclipseMapLoadSequence
     this.astroStore.eclipseMapJd = 0
     this.astroStore.eclipseMapData = undefined
@@ -1210,6 +1225,7 @@ export class AstroCalcController {
     const kind = item.kind === 'lunar' ? 'lunar' : 'solar'
     if (!Number.isFinite(jd) || jd <= 0) return
     const key = kind + '|' + jd.toFixed(6)
+    if (this.astroStore.eclipseMapLoading) this.endForeground(WORKER_FG_ECLIPSE_MAP)
     ++this.eclipseMapLoadSequence
     const requestId = this.eclipseMapLoadSequence
     this.astroStore.eclipseMapJd = jd
@@ -1230,8 +1246,10 @@ export class AstroCalcController {
     try {
       // 原生命令在 Qt 渲染泵执行，首包必为 pending；requestInteractive 按帧
       // 轮询至结果就绪，不阻塞 ArkUI 线程，也不像 requestWhenReady 那样对真实失败重试 60 次。
+      this.beginForeground(WORKER_FG_ECLIPSE_MAP)
       this.port.requestInteractive(command, JSON.stringify({ jd: jd }), (response: StellariumBridgeResponse) => {
         if (!isCurrent()) return
+        this.endForeground(WORKER_FG_ECLIPSE_MAP)
         const mapResponse = response as Object as SolarEclipseMapResponse
         this.astroStore.eclipseMapLoading = false
         if (mapResponse.eclipseMap !== undefined) {
@@ -1244,12 +1262,14 @@ export class AstroCalcController {
         this.hooks.publishAstroPanelState()
       }, (failure: StellariumBridgeResponse) => {
         if (!isCurrent()) return
+        this.endForeground(WORKER_FG_ECLIPSE_MAP)
         this.astroStore.eclipseMapLoading = false
         this.astroStore.eclipseMapError = failure.error ?? '食带地图生成失败，请重试。'
         this.hooks.publishAstroPanelState()
       })
     } catch (_) {
       if (isCurrent()) {
+        this.endForeground(WORKER_FG_ECLIPSE_MAP)
         this.astroStore.eclipseMapLoading = false
         this.astroStore.eclipseMapError = '食带地图生成失败，请重试。'
       }
@@ -1362,9 +1382,13 @@ export class AstroCalcController {
       }
       return
     }
+    if (this.astroStore.eclipseLoading) this.endForeground(WORKER_FG_ECLIPSES)
+    if (this.astroStore.planetaryTransitLoading) {
+      this.endForeground(WORKER_FG_PLANETARY_TRANSITS)
+      this.cancelNativeJob('getPlanetaryTransits')
+    }
     ++this.eclipseLoadSequence
     ++this.planetaryTransitRequestSequence
-    if (this.astroStore.planetaryTransitLoading) this.cancelNativeJob('getPlanetaryTransits')
     this.astroStore.eclipseLoading = false
     this.astroStore.planetaryTransitLoading = false
     this.astroStore.planetaryTransitProgress = 0
@@ -1418,8 +1442,10 @@ export class AstroCalcController {
     this.resolveEclipseStartJD(requestId, (startJD: number) => {
       const options: EclipseOptions = { months: this.astroStore.eclipseMonths, kind }
       if (startJD > 0) options.jd = startJD
+      this.beginForeground(WORKER_FG_ECLIPSES)
       port.requestLongRunning('getEclipses', JSON.stringify(options), (r: StellariumBridgeResponse) => {
         if (requestId !== this.eclipseLoadSequence) return
+        this.endForeground(WORKER_FG_ECLIPSES)
         this.astroStore.eclipseLoading = false
         if (typeof r.observerPlanet === 'string' && r.observerPlanet.length > 0) {
           this.astroStore.observerPlanet = r.observerPlanet
@@ -1442,6 +1468,7 @@ export class AstroCalcController {
         this.hooks.publishAstroPanelState()
       }, () => {
         if (requestId !== this.eclipseLoadSequence) return
+        this.endForeground(WORKER_FG_ECLIPSES)
         this.astroStore.eclipseLoading = false
         this.astroStore.eclipseProgress = 0
         this.astroStore.eclipseError = '星食计算时间较长，请缩短预测范围后重试。'
@@ -1464,6 +1491,7 @@ export class AstroCalcController {
   }
 
   reloadEclipses(): void {
+    if (this.astroStore.eclipseLoading) this.endForeground(WORKER_FG_ECLIPSES)
     ++this.eclipseLoadSequence
     this.eclipseCache.clear()
     this.eclipseCacheKeys.clear()
@@ -1481,6 +1509,7 @@ export class AstroCalcController {
   // 离开工具页/关闭面板：停止在途轮询并让原生丢弃分片任务。
   private cancelEclipsePolling(): void {
     if (!this.astroStore.eclipseLoading) return
+    this.endForeground(WORKER_FG_ECLIPSES)
     ++this.eclipseLoadSequence
     this.astroStore.eclipseLoading = false
     this.astroStore.eclipseProgress = 0
@@ -1494,6 +1523,7 @@ export class AstroCalcController {
   cancelAstroToolLoads(): void {
     this.cancelEclipsePolling()
     if (this.astroStore.planetaryTransitLoading) {
+      this.endForeground(WORKER_FG_PLANETARY_TRANSITS)
       ++this.planetaryTransitRequestSequence
       this.cancelNativeJob('getPlanetaryTransits')
       this.astroStore.planetaryTransitLoading = false
@@ -1572,6 +1602,7 @@ export class AstroCalcController {
       // restart the native slice job (a second payload with a fresh JD would flip
       // the native job key on every poll and the scan would never finish).
       if (this.planetaryTransitJobYears === years) return
+      this.endForeground(WORKER_FG_PLANETARY_TRANSITS)
       ++this.planetaryTransitRequestSequence
       this.cancelNativeJob('getPlanetaryTransits')
       this.astroStore.planetaryTransitLoading = false
@@ -1587,11 +1618,13 @@ export class AstroCalcController {
       this.astroStore.planetaryTransitTotal = 0
       this.hooks.publishAstroPanelState()
       const isCancelled = (): boolean => requestId !== this.planetaryTransitRequestSequence
+      this.beginForeground(WORKER_FG_PLANETARY_TRANSITS)
       port.requestLongRunning('getPlanetaryTransits', JSON.stringify({
         years: years,
         jd: currentSystemJD()
       }), (r: StellariumBridgeResponse) => {
         if (requestId !== this.planetaryTransitRequestSequence) return
+        this.endForeground(WORKER_FG_PLANETARY_TRANSITS)
         this.astroStore.planetaryTransitLoading = false
         this.planetaryTransitJobYears = -1
         this.astroStore.planetaryTransitProgress = this.astroStore.planetaryTransitTotal
@@ -1611,6 +1644,7 @@ export class AstroCalcController {
         this.hooks.publishAstroPanelState()
       }, () => {
         if (requestId !== this.planetaryTransitRequestSequence) return
+        this.endForeground(WORKER_FG_PLANETARY_TRANSITS)
         this.astroStore.planetaryTransitLoading = false
         this.planetaryTransitJobYears = -1
         this.astroStore.planetaryTransitLoaded = true

@@ -22,8 +22,10 @@ import {
 import { RocketCatalogData, RocketLaunchPresetInfo } from '../state/RocketLaunchTypes'
 import { ReentryCatalogData, ReentryMissionPresetInfo } from '../state/SpacecraftReentryTypes'
 import { ROCKET_LAUNCH_FEATURE_ENABLED } from '../common/config/OhosFeatureFlags'
-import { SatelliteTransitSavedEntry } from '../common/types/SatelliteTransitSavedTypes'
+import { SatelliteTransitHiddenEvent, SatelliteTransitSavedEntry } from '../common/types/SatelliteTransitSavedTypes'
+import { OccultationCalendarEntry, OccultationCalendarHiddenEvent } from '../common/types/OccultationCalendarTypes'
 import { calendarEventsFromSavedSatelliteTransits } from '../common/derive/satelliteTransitCalendar'
+import { calendarEventsFromSavedOccultations } from '../common/derive/occultationCalendar'
 
 export interface AstronomyCalendarReminderResult extends AstronomyReminderResult {
   message?: string
@@ -37,6 +39,9 @@ export interface AstronomyCalendarHostHooks {
   onFilterChanged?(): void
   remoteEntries?(): RemoteCalendarEntry[]
   savedTransitEntries?(): Array<SatelliteTransitSavedEntry>
+  savedTransitHiddenEvents?(): Array<SatelliteTransitHiddenEvent>
+  occultationEntries?(): Array<OccultationCalendarEntry>
+  occultationHiddenEvents?(): Array<OccultationCalendarHiddenEvent>
 }
 
 export class AstronomyCalendarController {
@@ -107,10 +112,23 @@ export class AstronomyCalendarController {
       const savedEntries = this.hooks.savedTransitEntries !== undefined ? this.hooks.savedTransitEntries() : []
       if (savedEntries.length > 0) {
         const ctx = this.effectiveObserverContext()
+        const transitHidden = this.hooks.savedTransitHiddenEvents !== undefined
+          ? this.hooks.savedTransitHiddenEvents() : []
         const transitEvents = calendarEventsFromSavedSatelliteTransits(
           savedEntries, startRange.start, endRange.end, this.language,
-          ctx?.latitude, ctx?.longitude, ctx?.altitudeM)
+          ctx?.latitude, ctx?.longitude, ctx?.altitudeM, false, false, transitHidden)
         if (transitEvents.length > 0) working = working.concat(transitEvents)
+      }
+      const occultationEntries = this.hooks.occultationEntries !== undefined
+        ? this.hooks.occultationEntries() : []
+      if (occultationEntries.length > 0) {
+        const ctx = this.effectiveObserverContext()
+        const occultationHidden = this.hooks.occultationHiddenEvents !== undefined
+          ? this.hooks.occultationHiddenEvents() : []
+        const occultationEvents = calendarEventsFromSavedOccultations(
+          occultationEntries, startRange.start, endRange.end, this.language,
+          ctx?.latitude, ctx?.longitude, ctx?.altitudeM, occultationHidden)
+        if (occultationEvents.length > 0) working = working.concat(occultationEvents)
       }
     }
     if (ROCKET_LAUNCH_FEATURE_ENABLED && isEarthCalendarPlanet(this.store.observerPlanet) && this.rocketPresets.length > 0) {
@@ -271,6 +289,15 @@ export class AstronomyCalendarController {
     } catch (_) {}
   }
 
+  // Saved occultation-forecast snapshots changed (import/update/delete/auto lunar):
+  // rebuild the loaded calendar months with the refreshed overlay without native recalculation.
+  refreshOccultationOverlay(): void {
+    if (this.disposed || this.response === undefined) return
+    try {
+      this.rebuildFromLoadedResponses()
+    } catch (_) {}
+  }
+
   // 卫星目录更新 / 导入本地 TLE / 切换观测地后，立即重新拉取近 48 小时卫星过境并刷新天象日历与探索页卡片。
   refreshSatellitePasses(): void {
     if (this.disposed || !this.store.loaded) return
@@ -420,16 +447,22 @@ export class AstronomyCalendarController {
     const remoteSuffixZh = remoteCount > 0 ? `，另含 ${remoteCount} 条云端动态天象` : ''
     const remoteSuffixEn = remoteCount > 0 ? `, plus ${remoteCount} live alert(s)` : ''
     let transitCount = 0
+    let occultationCount = 0
     for (let i = 0; i < this.store.events.length; i++) {
       const kind = this.store.events[i].kind
       if (kind === 'satellite-solar-transit' || kind === 'satellite-lunar-transit' ||
         kind === 'satellite-planet-transit') transitCount += 1
+      if (kind === 'lunar-occultation' || kind === 'lunar-planet-occultation' ||
+        kind === 'planet-star-occultation' || kind === 'planet-satellite-occultation' ||
+        kind === 'asteroid-occultation') occultationCount += 1
     }
     const transitSuffixZh = transitCount > 0 ? `，已导入 ${transitCount} 条卫星凌掩` : ''
     const transitSuffixEn = transitCount > 0 ? `, ${transitCount} imported satellite transit(s)` : ''
+    const occultationSuffixZh = occultationCount > 0 ? `，已导入 ${occultationCount} 条掩星` : ''
+    const occultationSuffixEn = occultationCount > 0 ? `, ${occultationCount} imported occultation(s)` : ''
     this.store.coverage = calendarText(this.language,
-      `已载入日月食、节气、主要月相、流星雨极大、行星/亮星合相及近 48 小时卫星过境${transitSuffixZh}${remoteSuffixZh}；按设备时区显示。`,
-      `Eclipses, solar terms, lunar phases, meteor peaks, planetary/star alignments, 48h satellite passes${transitSuffixEn}${remoteSuffixEn} loaded; times use the device time zone.`)
+      `已载入日月食、节气、主要月相、流星雨极大、行星/亮星合相及近 48 小时卫星过境${transitSuffixZh}${occultationSuffixZh}${remoteSuffixZh}；按设备时区显示。`,
+      `Eclipses, solar terms, lunar phases, meteor peaks, planetary/star alignments, 48h satellite passes${transitSuffixEn}${occultationSuffixEn}${remoteSuffixEn} loaded; times use the device time zone.`)
   }
 
   loadMore(onDone?: () => void): void {
