@@ -4,7 +4,9 @@
 
 import { SatelliteTransitItem, OccultationGenericProbe } from '../../../pages/StellariumTypes'
 import { OccultationViewRequest } from '../../../common/derive/occultationView'
+import { MapDialogLayout, defaultMapDialogLayout } from '../../../common/derive/mapChrome'
 import { SatelliteTransitStore } from '../../../state/SatelliteTransitStore'
+import { SatelliteTransitSavedStore } from '../../../state/SatelliteTransitSavedStore'
 import { OccultationPredictStore } from '../../../state/OccultationPredictStore'
 import { OccultationEventsPanel } from '../OccultationEventsPanel'
 
@@ -22,6 +24,7 @@ export interface AstroSatelliteTransitsHost {
   describePlace: (lat: number, lon: number) => string
   applySatelliteSearchOptions: (satellites: Array<string>, targets: Array<string>, customIds: string,
     radiusKm: number, days: number, minAltitudeDeg: number, localVisibleOnly: boolean) => void
+  satelliteTransitSavedAction: (action: string, entryId: string, enabled: boolean) => void
   openExternalMap: (name: string, latitude: number, longitude: number) => void
   executeOccultationView: (request: OccultationViewRequest) => void
   openOccultationDetail: (eventId: string) => void
@@ -45,6 +48,7 @@ function noopAstroSatelliteTransitsHost(): AstroSatelliteTransitsHost {
     probeOccultationLocalAt: () => Promise.resolve(undefined),
     describePlace: () => '',
     applySatelliteSearchOptions: () => {},
+    satelliteTransitSavedAction: () => {},
     openExternalMap: () => {},
     executeOccultationView: () => {},
     openOccultationDetail: () => {},
@@ -58,6 +62,7 @@ function noopAstroSatelliteTransitsHost(): AstroSatelliteTransitsHost {
 @Component
 export struct AstroSatelliteTransits {
   @ObjectLink satelliteStore: SatelliteTransitStore
+  @ObjectLink satelliteTransitSavedStore: SatelliteTransitSavedStore
   @ObjectLink occultationStore: OccultationPredictStore
   @Prop language: string = 'zh'
   @Prop observerLat: number = 39.9
@@ -65,11 +70,13 @@ export struct AstroSatelliteTransits {
   @Prop earthMapUri: string = ''
   @Prop onlineMapAllowed: boolean = false
   @Prop localGlobeAllowed: boolean = false
+  @Prop mapDialog: MapDialogLayout = defaultMapDialogLayout()
   host: AstroSatelliteTransitsHost = noopAstroSatelliteTransitsHost()
 
   build() {
     OccultationEventsPanel({
       satelliteStore: this.satelliteStore,
+      satelliteTransitSavedStore: this.satelliteTransitSavedStore,
       occultationStore: this.occultationStore,
       language: this.language,
       mode: 'satellite',
@@ -78,6 +85,7 @@ export struct AstroSatelliteTransits {
       earthMapUri: this.earthMapUri,
       onlineMapAllowed: this.onlineMapAllowed,
       localGlobeAllowed: this.localGlobeAllowed,
+      mapDialog: this.mapDialog,
       detailOpen: this.occultationStore.extraDetailOpen,
       optionsOpen: this.occultationStore.optionsOpen,
       host: {
@@ -105,6 +113,9 @@ export struct AstroSatelliteTransits {
           radiusKm: number, days: number, minAltitudeDeg: number, localVisibleOnly: boolean) => {
           this.host.applySatelliteSearchOptions(satellites, targets, customIds, radiusKm, days,
             minAltitudeDeg, localVisibleOnly)
+        },
+        satelliteTransitSavedAction: (action: string, entryId: string, enabled: boolean) => {
+          this.host.satelliteTransitSavedAction(action, entryId, enabled)
         },
         setOccultationForecastKindFilter: () => {},
         startLocalPredict: () => {},

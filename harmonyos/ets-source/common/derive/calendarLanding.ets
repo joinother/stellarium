@@ -64,9 +64,14 @@ export function parseCalendarCardRoute(raw: string): CalendarCardRoute | null {
   }
 }
 
+export function isCalendarSatelliteTransitKind(kind: string): boolean {
+  return kind === 'satellite-solar-transit' || kind === 'satellite-lunar-transit' ||
+    kind === 'satellite-planet-transit'
+}
+
 // 卡片/通知/推送路由的卫星目标：eventId 前缀或纯数字 target 中的 NORAD 编号。
 export function calendarRouteSatelliteId(eventId: string, target: string): string {
-  const match = /^(?:satellite-pass-|pass:)(\d+)(?:[-:]|$)/.exec(eventId)
+  const match = /^(?:satellite-pass-|pass:|occl:satellite-[a-z]+-transit:[^:]+:)(\d+)(?:[-:]|$)/.exec(eventId)
   if (match) return match[1]
   return /^\d+$/.test(target) ? target : ''
 }

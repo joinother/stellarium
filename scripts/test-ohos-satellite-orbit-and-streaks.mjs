@@ -56,8 +56,18 @@ test('adaptive orbit sampling scales cleanly for LEO, MEO, and GSO while preserv
   const compute = satCpp.slice(satCpp.indexOf('void Satellite::computeOrbitPoints()'), satCpp.indexOf('bool operator <'));
   assert.match(compute, /orbitalPeriodMin > 900\.0/);
   assert.match(compute, /orbitalPeriodMin > 150\.0/);
-  assert.equal((compute.match(/if \(!validSample\(\)\) return;/g) ?? []).length, 3);
-  assert.match(compute, /pSatWrapper->setEpoch\(epochTime\);\r?\n\}/);
+  assert.match(compute, /const bool centerOem = pSatWrapper->oemCovers\(epochTime\);/);
+  assert.match(compute, /oemCoversRange\(epochTime - halfSegments \* effectiveSegSec \* dayPerSec/);
+  assert.match(compute, /samplePoint = \[this, &validSample\]\(double jd, bool allowOem, double& altKmOut\)/);
+  assert.match(compute, /pSatWrapper->setEpoch\(jd, allowOem\);/);
+  assert.match(compute, /if \(!validSample\(allowOem\)\) return false;/);
+  assert.match(compute, /lastOrbitArcOem = centerOem;/);
+  assert.match(compute, /if \(centerOem && !pSatWrapper->oemCovers\(epochTm\.getGmtTm\(\)\)\)/);
+  const gSatWrapperCpp = readFileSync(new URL('../plugins/Satellites/src/gSatWrapper.cpp', import.meta.url), 'utf8');
+  assert.match(gSatWrapperCpp, /bool gSatWrapper::oemCoversRange\(double startJd, double endJd\) const/);
+  assert.match(gSatWrapperCpp, /void gSatWrapper::resetObserverCache\(\)/);
+  assert.match(satsCpp, /gSatWrapper::resetObserverCache\(\);/);
+  assert.match(satsCpp, /sat->recalculateOrbitLines\(\);/);
 });
 
 test('fast-time satellite streaks are razor-sharp needles without wide halos and use smoothstep(clamp(2t,0,1))', () => {

@@ -35,6 +35,7 @@ import {
 import { OccultationEvent, occultationEventFromEclipse, occultationEventFromPlanetaryTransit, occultationVisibilityHint } from '../../../common/derive/occultationEvents'
 import { OccultationContact } from '../../../common/derive/occultationContacts'
 import { OccultationContactStrip } from '../../../common/ui/OccultationContactStrip'
+import { MapDialogLayout, defaultMapDialogLayout } from '../../../common/derive/mapChrome'
 
 export interface AstroEclipseTransitHost {
   selectEclipseMode: (mode: number) => void
@@ -93,6 +94,7 @@ export struct AstroEclipseTransit {
   @Prop earthMapUri: string = ''
   @Prop onlineMapAllowed: boolean = false
   @Prop localGlobeAllowed: boolean = false
+  @Prop mapDialog: MapDialogLayout = defaultMapDialogLayout()
   @StorageProp('stellariumReadableUi') readableUi: boolean = false
   @StorageProp('stellariumUiFontScale') uiFontScale: number = 1.0
   @StorageProp('stellariumControlScale') controlScale: number = 1.0
@@ -588,6 +590,7 @@ export struct AstroEclipseTransit {
             earthMapUri: this.earthMapUri,
             onlineMapAllowed: this.onlineMapAllowed,
             localGlobeAllowed: this.localGlobeAllowed,
+            mapDialog: this.mapDialog,
             onQueryEclipseAtLocation: this.host.queryEclipseAtLocation,
             onDescribePlace: this.host.describePlace,
             onSimulateEclipseAtLocation: this.host.simulateEclipseAtLocation,
@@ -705,6 +708,7 @@ export struct AstroEclipseTransit {
       earthMapUri: this.earthMapUri,
       onlineMapAllowed: this.onlineMapAllowed,
       localGlobeAllowed: this.localGlobeAllowed,
+      mapDialog: this.mapDialog,
       genericOverlay: this.transitMapOverlay(item),
       genericLayerFlags: this.transitLayerFlags(),
       genericFilters: ['selected'],

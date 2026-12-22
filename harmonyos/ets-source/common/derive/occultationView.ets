@@ -27,6 +27,7 @@ export interface OccultationViewRequest {
   siteMode: OccultationViewSiteMode
   latitude: number
   longitude: number
+  altitudeM: number
   placeLabel: string
   target: string
   selectType: string
@@ -44,8 +45,10 @@ interface OccultationViewOverrides {
   siteMode?: OccultationViewSiteMode
   latitude?: number
   longitude?: number
+  altitudeM?: number
   placeLabel?: string
   satelliteTrajectory?: boolean
+  bannerTitle?: string
 }
 
 function bannerTitleFor(eventTitle: string, placeLabel: string, moving: boolean): string {
@@ -77,7 +80,9 @@ function requestFromPlan(event: OccultationEvent, plan: OccultationJumpPlan, jd:
   const lon = overrides?.longitude !== undefined ? overrides.longitude : plan.longitude
   const placeLabel = overrides?.placeLabel !== undefined ? overrides.placeLabel
     : (moving ? plan.placeLabel : '')
+  const altitudeM = overrides?.altitudeM !== undefined ? overrides.altitudeM : plan.altitudeM
   const target = plan.target
+  const title = bannerTitleFor(event.title.length > 0 ? event.title : plan.label, placeLabel, moving)
   return {
     eventId: event.id,
     eventKind: event.kind,
@@ -87,6 +92,7 @@ function requestFromPlan(event: OccultationEvent, plan: OccultationJumpPlan, jd:
     siteMode: siteMode,
     latitude: lat,
     longitude: lon,
+    altitudeM: altitudeM,
     placeLabel: placeLabel,
     target: target,
     selectType: plan.selectType,
@@ -95,7 +101,7 @@ function requestFromPlan(event: OccultationEvent, plan: OccultationJumpPlan, jd:
     isSolar: plan.isSolar,
     satelliteTrajectory: satellite,
     restoreLocationOnExit: moving,
-    bannerTitle: bannerTitleFor(event.title.length > 0 ? event.title : plan.label, placeLabel, moving)
+    bannerTitle: overrides?.bannerTitle !== undefined ? overrides.bannerTitle : title
   }
 }
 
@@ -129,24 +135,83 @@ export function occultationViewFromForecast(item: OccultationForecastItem, local
   return viewFromEvent(event, localOnly, { phase: cleanPhase(phase, 'start') }, language)
 }
 
+export interface OccultationSatelliteViewSite {
+  latitude: number
+  longitude: number
+  altitudeM?: number
+  placeLabel?: string
+}
+
 export function occultationViewFromSatellite(item: SatelliteTransitItem, localOnly: boolean,
   currentLatitude: number, currentLongitude: number,
-  language: string = 'zh'): OccultationViewRequest | undefined {
+  language: string = 'zh', currentAltitudeM: number = 0,
+  savedSite?: OccultationSatelliteViewSite): OccultationViewRequest | undefined {
   const event = occultationEventFromSatelliteTransit(item, language)
   const plan = occultationJumpPlanForEvent(event, localOnly, language)
   if (!plan.valid) return undefined
   const moving = plan.moveObserver
-  const lat = moving ? plan.latitude : currentLatitude
-  const lon = moving ? plan.longitude : currentLongitude
+  let lat = moving ? plan.latitude : currentLatitude
+  let lon = moving ? plan.longitude : currentLongitude
+  let altitudeM = moving ? plan.altitudeM : (Number.isFinite(currentAltitudeM) ? Math.max(0, currentAltitudeM) : 0)
+  let placeLabel = moving ? plan.placeLabel : ''
+  if (!moving && savedSite !== undefined) {
+    const siteLat = savedSite.latitude
+    const siteLon = savedSite.longitude
+    if (Number.isFinite(siteLat) && Number.isFinite(siteLon) && siteLat >= -90 && siteLat <= 90 &&
+      siteLon >= -180 && siteLon <= 180) {
+      lat = siteLat
+      lon = siteLon
+      if (typeof savedSite.altitudeM === 'number' && Number.isFinite(savedSite.altitudeM)) {
+        altitudeM = Math.max(0, savedSite.altitudeM)
+      }
+      if (savedSite.placeLabel !== undefined && savedSite.placeLabel.length > 0) {
+        placeLabel = savedSite.placeLabel
+      }
+    }
+  }
+  // When the saved site differs from the current observer, recompute local maxJd
+  // upstream (controller) and pass the latest item; here the exact time is used.
   const request = requestFromPlan(event, plan, plan.jd, {
     phase: 'max',
     siteMode: moving ? 'event-best' : 'stay',
     latitude: Number.isFinite(lat) ? lat : plan.latitude,
     longitude: Number.isFinite(lon) ? lon : plan.longitude,
-    placeLabel: moving ? plan.placeLabel : '',
+    altitudeM: altitudeM,
+    placeLabel: placeLabel,
     satelliteTrajectory: true
   })
   return request
+}
+
+// Saved-condition / calendar transit preview: explicitly choose the saved site and exact
+// local transit epoch (latest OEM/TLE computed by the caller) without moving to the corridor.
+export function occultationViewForSavedTransit(item: SatelliteTransitItem,
+  site: OccultationSatelliteViewSite, language: string = 'zh', exactJd: number = 0,
+  placeLabel: string = ''): OccultationViewRequest | undefined {
+  const event = occultationEventFromSatelliteTransit(item, language)
+  const plan = occultationJumpPlanForEvent(event, true, language)
+  if (!plan.valid) return undefined
+  if (!Number.isFinite(site.latitude) || !Number.isFinite(site.longitude) ||
+    site.latitude < -90 || site.latitude > 90 || site.longitude < -180 || site.longitude > 180) return undefined
+  const eventJd = typeof event.maxJd === 'number' && Number.isFinite(event.maxJd) && event.maxJd > 0
+    ? event.maxJd : event.jdUtc
+  const jd = Number.isFinite(exactJd) && exactJd > 0 ? exactJd : eventJd
+  if (!Number.isFinite(jd) || jd <= 0) return undefined
+  const rawLabel = placeLabel.trim().length > 0 ? placeLabel.trim()
+    : ((site.placeLabel ?? '').trim().length > 0 ? (site.placeLabel ?? '').trim()
+      : (language.toLowerCase().startsWith('zh') ? '保存地点' : 'Saved site'))
+  const altitudeM = typeof site.altitudeM === 'number' && Number.isFinite(site.altitudeM)
+    ? Math.max(0, site.altitudeM) : 0
+  return requestFromPlan(event, plan, jd, {
+    phase: 'max',
+    siteMode: 'map-point',
+    latitude: site.latitude,
+    longitude: site.longitude,
+    altitudeM: altitudeM,
+    placeLabel: rawLabel,
+    satelliteTrajectory: true,
+    bannerTitle: bannerTitleFor(event.title, rawLabel, true)
+  })
 }
 
 // 面板地图“模拟此地观测”统一入口：与事件查看共用时间过渡 + 点选地点，卫星显示轨迹。
@@ -171,6 +236,7 @@ export function occultationViewFromMapSelection(event: OccultationEvent, latitud
     siteMode: 'map-point',
     latitude: latitude,
     longitude: longitude,
+    altitudeM: 0,
     placeLabel: safePlace,
     target: target,
     selectType: plan.selectType,

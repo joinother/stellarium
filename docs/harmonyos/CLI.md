@@ -671,6 +671,19 @@ UI 空闲时按 180ms 周期尝试更新；桥接未返回或用户拖动星图�
 - **月球可见区球面绘制：** 月掩星/月掩行星/行星掩恒星/行星凌日的可见半球改用 `common/derive/sphericalField.ts` 的八分仪标量场提取（`buildVisibleHemisphereLayer`），输出闭合填充多边形（`geodesic:false`）与按 ±180° 切分的轮廓线；地图覆盖物带显式 `geodesic/zIndex/layer/dashed`，全屏地图按序号防止旧异步覆盖物残留；虚线由短折线段实现。
 - **旧接口清理：** `viewAstroEclipse`/`setAstroEclipseMap`/`setAstroEclipseDetail`、`openEclipseDetail`/`closeEclipseDetail`、`openPlanetaryTransitDetail`/`closePlanetaryTransitDetail`、`viewEclipseAtLocation`、`occultationViewFromLegacyParams` 与 `eclipseDetailJd`/`planetaryTransitDetailJd` 已删除；地图模拟回调改为事件/阶段驱动，详情状态统一为 `detailEventId`。
 
+## 空间站凌掩保存条件导入天象日历、自动计算与凌掩优先提醒（2026-12-22，一期）
+
+- **新 CLI 命令（前台 UI 命令，`getAstroPanelState` 回读状态）：**
+  - `saveSatelliteTransitToCalendar [name]`：把当前卫星凌掩扫描的筛选条件与结果快照（含精确 `maxJd/bestJd`、站点/海拔、来源/置信度、OEM 元数据）保存到 `filesDir/satellite_transit_saved_v1.json` 并导入天象日历（`includeInCalendar=true`）；同名/同条件指纹覆盖更新。
+  - `setSatelliteTransitAutoSync on|off`：开关当前筛选设置的滚动窗口自动同步条目 `auto-current`（默认开；应用进程存活且引擎就绪/回前台/观测地或窗口变化/`SatelliteStore.notifyCatalogUpdated()` 卫星目录、TLE、OEM 更新时防抖单飞自动重算，失败保留上次有效快照并 60 s 重试）。
+  - `setSatelliteTransitSavedEntry <entryId>|include|on|off`：切换保存条目的日历导入开关；`<entryId>|autoUpdate|on|off`：命名条目是否随卫星数据更新自动重算（默认关，数据更新仅标记过期）。
+  - `recomputeSatelliteTransitSaved auto|first|<entryId>`：按保存条件/当前滚动窗口重新计算并替换快照（失败保留旧快照）。
+  - `removeSatelliteTransitSaved <entryId>`：删除命名条目（`auto-current` 不可删除，通过自动同步开关关闭）。
+- **`getAstroPanelState` 新增状态字段：** `satelliteTransitSavedMessage`、`satelliteTransitSavedBusyId`、`satelliteTransitSavedAutoSyncEnabled`、`satelliteTransitSavedAutoSyncRunning`、`satelliteTransitSavedAutoSyncLastError`、`satelliteTransitSavedAutoSyncLastSuccessAt`、`satelliteTransitSavedCount`、`satelliteTransitSavedIds`、`satelliteTransitSavedIncludeIds`。
+- **天象日历：** `getCalendarState` 事件包含 `kind: satellite-solar-transit|satellite-lunar-transit|satellite-planet-transit` 与 `satelliteTransit` 元数据（物理事件 ID、条件 ID/名称、卫星/目标、精确时刻、持续时间、保存地点可见性、来源/置信度、`savedAtCurrentSite`、`stale`）；新增筛选类别 `transit`；跨条件同物理事件按物理 ID 去重并合并条件名；`viewCalendarEvent` 按保存地点精确时刻走统一凌掩预览（地点不一致时按最新 OEM/TLE 在该保存地点重算精确 `maxJd`）。
+- **提醒与本地订阅：** 应用内过境弹窗（`SatellitePassAlertCard`）复用为过境/凌掩共用，同一卫星本地可见凌掩落在过境窗口内时优先显示凌掩并覆盖该过境；关闭凌掩后不降级补弹，凌掩过期/不再本地可见后恢复过境。现有 `satellite` 本地通知/订阅纳入三种 `satellite-*` 事件并执行同一覆盖优先级。`CalendarLandingController` 识别 `occl:satellite-*` 落地路由。
+- **大屏事件地图：** 日月食/行星凌日/卫星凌掩/掩星/日历食域地图在展开布局（大屏）下改用与位置选点一致的小窗呈现（宿主 `makeMapDialogLayout()` 传给 `CalendarEclipsePetalModal` 的 `dialogMode`，窗口锚点/尺寸与面板坐标一致，圆角裁剪与阴影；手机仍为全屏）。
+
 ## 交互式天文导览（2026-09-08）
 
 `startGuide solar-neighbours` 或 `startGuide deep-sky-discovery` 启动原生触屏导览；`guideAction` 接受 `next/previous/pause/resume/explore/return/closer/wider/center/auto-on/auto-off/retry/stop`。`getGuideState` 返回状态、导览清单和最近请求结果：必须核对 `lastRequestId`、`result.ok` 与 `state.phase`，不能把命令 accepted 当作完成。导览默认手动推进，后台暂停，退出恢复原生完整脚本快照。`beginGuidedSession/endGuidedSession` 是播放器内部快照接口，不直接替代 startGuide/guideAction。详见 `INTERACTIVE-ASTRONOMY-GUIDES.md`。

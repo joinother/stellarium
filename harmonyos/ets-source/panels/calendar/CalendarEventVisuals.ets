@@ -7,6 +7,7 @@ import { UI_RADIUS_CARD, UI_RADIUS_PILL } from '../../common/ui/UiTokens'
 import { CalendarEclipsePetalModal } from './CalendarEclipsePetalModal'
 import { buildLunarEclipseVectorLayers, buildSolarEclipseVectorLayersForMap, GeoPoint, SolarVectorLayers } from './EclipseContourBuilder'
 import { OccultationEvent } from '../../common/derive/occultationEvents'
+import { MapDialogLayout, defaultMapDialogLayout } from '../../common/derive/mapChrome'
 
 // 日食 / 月食全球可见区域地图卡片（基于真实贝塞尔食带网格与月下点球面几何绘制：
 // 内嵌卡采用纯自然地貌 earth_cmap.png 离线秒开预览，点击全屏后在线态优先挂载华为花瓣地图支持缩放至城市查看，
@@ -21,6 +22,7 @@ export struct CalendarEclipseMapCard {
   @Prop earthMapUri: string = ''
   @Prop onlineMapAllowed: boolean = false
   @Prop localGlobeAllowed: boolean = false
+  @Prop mapDialog: MapDialogLayout = defaultMapDialogLayout()
   onQueryEclipseAtLocation?: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number) => Promise<EclipseLocalProbeResult | undefined>
   onDescribePlace?: (lat: number, lon: number) => string
   onSimulateEclipseAtLocation?: (event: OccultationEvent, lat: number, lon: number, label: string, targetJd: number) => void
@@ -229,6 +231,7 @@ export struct CalendarEclipseMapCard {
       earthMapUri: this.earthMapUri,
       onlineMapAllowed: this.onlineMapAllowed,
       localGlobeAllowed: this.localGlobeAllowed,
+      mapDialog: this.mapDialog,
       onQueryEclipseAtLocation: this.onQueryEclipseAtLocation,
       onDescribePlace: this.onDescribePlace,
       onSimulateEclipseAtLocation: (event: OccultationEvent, lat: number, lon: number, label: string, targetJd: number) => {

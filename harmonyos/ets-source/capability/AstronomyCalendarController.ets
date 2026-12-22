@@ -21,6 +21,8 @@ import {
 import { RocketCatalogData, RocketLaunchPresetInfo } from '../state/RocketLaunchTypes'
 import { ReentryCatalogData, ReentryMissionPresetInfo } from '../state/SpacecraftReentryTypes'
 import { ROCKET_LAUNCH_FEATURE_ENABLED } from '../common/config/OhosFeatureFlags'
+import { SatelliteTransitSavedEntry } from '../common/types/SatelliteTransitSavedTypes'
+import { calendarEventsFromSavedSatelliteTransits } from '../common/derive/satelliteTransitCalendar'
 
 export interface AstronomyCalendarReminderResult extends AstronomyReminderResult {
   message?: string
@@ -33,6 +35,7 @@ export interface AstronomyCalendarHostHooks {
   observerContext?(): CalendarObserverContext
   onFilterChanged?(): void
   remoteEntries?(): RemoteCalendarEntry[]
+  savedTransitEntries?(): Array<SatelliteTransitSavedEntry>
 }
 
 export class AstronomyCalendarController {
@@ -67,6 +70,8 @@ export class AstronomyCalendarController {
     if (preset !== undefined && isEarthCalendarPlanet(this.store.observerPlanet)) {
       return {
         latitude: preset.latitude,
+        longitude: preset.longitude,
+        altitudeM: preset.altitude,
         bortleScale: preset.bortleHint,
         observerPlanet: base?.observerPlanet ?? 'Earth'
       }
@@ -95,6 +100,16 @@ export class AstronomyCalendarController {
       ) as AstronomyCalendarEvent[]
       if (satEvents.length > 0) {
         working = working.concat(satEvents)
+      }
+    }
+    if (isEarthCalendarPlanet(this.store.observerPlanet)) {
+      const savedEntries = this.hooks.savedTransitEntries !== undefined ? this.hooks.savedTransitEntries() : []
+      if (savedEntries.length > 0) {
+        const ctx = this.effectiveObserverContext()
+        const transitEvents = calendarEventsFromSavedSatelliteTransits(
+          savedEntries, startRange.start, endRange.end, this.language,
+          ctx?.latitude, ctx?.longitude, ctx?.altitudeM)
+        if (transitEvents.length > 0) working = working.concat(transitEvents)
       }
     }
     if (ROCKET_LAUNCH_FEATURE_ENABLED && isEarthCalendarPlanet(this.store.observerPlanet) && this.rocketPresets.length > 0) {
@@ -240,6 +255,15 @@ export class AstronomyCalendarController {
   }
 
   refreshRemoteOverlay(): void {
+    if (this.disposed || this.response === undefined) return
+    try {
+      this.rebuildFromLoadedResponses()
+    } catch (_) {}
+  }
+
+  // Saved satellite-transit conditions changed (save/update/delete/toggle/auto sync):
+  // rebuild the existing calendar response with the new overlay without recomputing native events.
+  refreshSavedTransitOverlay(): void {
     if (this.disposed || this.response === undefined) return
     try {
       this.rebuildFromLoadedResponses()
@@ -394,9 +418,17 @@ export class AstronomyCalendarController {
     }
     const remoteSuffixZh = remoteCount > 0 ? `，另含 ${remoteCount} 条云端动态天象` : ''
     const remoteSuffixEn = remoteCount > 0 ? `, plus ${remoteCount} live alert(s)` : ''
+    let transitCount = 0
+    for (let i = 0; i < this.store.events.length; i++) {
+      const kind = this.store.events[i].kind
+      if (kind === 'satellite-solar-transit' || kind === 'satellite-lunar-transit' ||
+        kind === 'satellite-planet-transit') transitCount += 1
+    }
+    const transitSuffixZh = transitCount > 0 ? `，已导入 ${transitCount} 条卫星凌掩` : ''
+    const transitSuffixEn = transitCount > 0 ? `, ${transitCount} imported satellite transit(s)` : ''
     this.store.coverage = calendarText(this.language,
-      `已载入日月食、节气、主要月相、流星雨极大、行星/亮星合相及近 48 小时卫星过境${remoteSuffixZh}；按设备时区显示。`,
-      `Eclipses, solar terms, lunar phases, meteor peaks, planetary/star alignments and 48h satellite passes${remoteSuffixEn} loaded; times use the device time zone.`)
+      `已载入日月食、节气、主要月相、流星雨极大、行星/亮星合相及近 48 小时卫星过境${transitSuffixZh}${remoteSuffixZh}；按设备时区显示。`,
+      `Eclipses, solar terms, lunar phases, meteor peaks, planetary/star alignments, 48h satellite passes${transitSuffixEn}${remoteSuffixEn} loaded; times use the device time zone.`)
   }
 
   loadMore(onDone?: () => void): void {

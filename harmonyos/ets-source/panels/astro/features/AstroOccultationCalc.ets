@@ -4,7 +4,9 @@
 
 import { OccultationForecastItem, OccultationGenericProbe } from '../../../pages/StellariumTypes'
 import { OccultationViewRequest } from '../../../common/derive/occultationView'
+import { MapDialogLayout, defaultMapDialogLayout } from '../../../common/derive/mapChrome'
 import { SatelliteTransitStore } from '../../../state/SatelliteTransitStore'
+import { SatelliteTransitSavedStore } from '../../../state/SatelliteTransitSavedStore'
 import { OccultationPredictStore } from '../../../state/OccultationPredictStore'
 import { OccultationEventsPanel } from '../OccultationEventsPanel'
 
@@ -73,6 +75,7 @@ function noopAstroOccultationCalcHost(): AstroOccultationCalcHost {
 @Component
 export struct AstroOccultationCalc {
   @ObjectLink satelliteStore: SatelliteTransitStore
+  @ObjectLink satelliteTransitSavedStore: SatelliteTransitSavedStore
   @ObjectLink occultationStore: OccultationPredictStore
   @Prop language: string = 'zh'
   @Prop observerLat: number = 39.9
@@ -80,11 +83,13 @@ export struct AstroOccultationCalc {
   @Prop earthMapUri: string = ''
   @Prop onlineMapAllowed: boolean = false
   @Prop localGlobeAllowed: boolean = false
+  @Prop mapDialog: MapDialogLayout = defaultMapDialogLayout()
   host: AstroOccultationCalcHost = noopAstroOccultationCalcHost()
 
   build() {
     OccultationEventsPanel({
       satelliteStore: this.satelliteStore,
+      satelliteTransitSavedStore: this.satelliteTransitSavedStore,
       occultationStore: this.occultationStore,
       language: this.language,
       mode: 'forecast',
@@ -93,6 +98,7 @@ export struct AstroOccultationCalc {
       earthMapUri: this.earthMapUri,
       onlineMapAllowed: this.onlineMapAllowed,
       localGlobeAllowed: this.localGlobeAllowed,
+      mapDialog: this.mapDialog,
       detailOpen: this.occultationStore.extraDetailOpen,
       optionsOpen: this.occultationStore.optionsOpen,
       host: {
@@ -117,6 +123,7 @@ export struct AstroOccultationCalc {
         },
         describePlace: (lat: number, lon: number): string => this.host.describePlace(lat, lon),
         applySatelliteSearchOptions: () => {},
+        satelliteTransitSavedAction: () => {},
         setOccultationForecastKindFilter: (filter: string) => { this.host.setOccultationForecastKindFilter(filter) },
         startLocalPredict: () => { this.host.startLocalPredict() },
         cancelLocalPredict: () => { this.host.cancelLocalPredict() },

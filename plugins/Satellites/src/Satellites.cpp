@@ -4329,12 +4329,15 @@ void Satellites::updateObserverLocation(const StelLocation &loc)
 	motionTrailIdleSec = 0.0;
 	smoothedTimeVelSecPerSec = 0.0;
 	timeStepIdleSec = 0.0;
+	gSatWrapper::resetObserverCache();
 	for (const auto& sat : std::as_const(satellites))
 	{
 		if (sat)
+		{
 			sat->clearMotionTrail();
+			sat->recalculateOrbitLines();
+		}
 	}
-	recalculateOrbitLines();
 }
 
 void Satellites::setFlagOrbitLines(bool b)

@@ -369,6 +369,7 @@ export function mergeRemoteCalendarEvents(
         satStartAz: local.satStartAz,
         satEndAz: local.satEndAz,
         satMag: local.satMag,
+        satelliteTransit: local.satelliteTransit,
         eclipseMagnitude: local.eclipseMagnitude,
         umbralMagnitude: local.umbralMagnitude,
         penumbralMagnitude: local.penumbralMagnitude,

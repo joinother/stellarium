@@ -21,6 +21,11 @@ export class SatelliteTransitStore {
   localLoading: boolean = false
   localError: string = ''
   localVisibleOnly: boolean = false
+  savedMessage: string = ''
+  savedBusyId: string = ''
+  autoSyncRunning: boolean = false
+  autoSyncLastError: string = ''
+  autoSyncLastSuccessAt: number = 0
 
   filtered(): Array<SatelliteTransitItem> {
     if (!this.localVisibleOnly) return this.data

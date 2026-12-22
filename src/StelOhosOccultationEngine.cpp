@@ -70,6 +70,8 @@ bool buildSatelliteInput(const SatelliteP& sat, occultation::SatelliteInput& out
 	// OEM priority: Satellites plugin already merges user-imported over official online
 	// tracks in Satellite::stationOemTracks and syncs them to Satellite::oemTrack.
 	// Use OEM whenever the requested epoch is covered; otherwise fall back to SGP4/TLE.
+	Satellites* satsModule = static_cast<Satellites*>(StelApp::getInstance().getModuleMgr().getModule(QStringLiteral("Satellites"), true));
+	const quint64 oemCatalogEpoch = satsModule ? satsModule->getOemCatalogEpoch() : 0;
 	const StationOemTrackP oemTrack = sat->getOemTrack();
 	if (oemTrack && oemTrack->isValid())
 	{
@@ -86,6 +88,7 @@ bool buildSatelliteInput(const SatelliteP& sat, occultation::SatelliteInput& out
 		out.oem.points = oemTrack->totalPoints();
 		out.oem.segments = oemTrack->segments.size();
 		out.oem.userImported = oemTrack->userImported;
+		out.oem.catalogEpoch = oemCatalogEpoch;
 		out.oemCoversJd = [oemTrack](double jd) -> bool {
 			return oemTrack && oemTrack->coversJd(jd);
 		};
@@ -223,6 +226,7 @@ QJsonObject satelliteMetaJson(const occultation::SatelliteInput& sat, const QStr
 		meta["oemSegments"] = sat.oem.segments;
 		meta["oemUserImported"] = sat.oem.userImported;
 		if (!sat.oem.importedAt.isEmpty()) meta["oemImportedAt"] = sat.oem.importedAt;
+		meta["oemCatalogEpoch"] = static_cast<qint64>(sat.oem.catalogEpoch);
 	}
 	meta["dataSource"] = satelliteSourceJson(sat, propagationSource);
 	return meta;

@@ -26,6 +26,7 @@ import { CalendarSubscriptionMapping } from '../state/AstronomyCalendarFilter'
 import { MoonPhaseItem, SeasonEvent } from '../common/types/StellariumTypes'
 import { MeteorShowerItem } from '../common/types/MainWindowModels'
 import { ROCKET_LAUNCH_FEATURE_ENABLED } from '../common/config/OhosFeatureFlags'
+import { isSatelliteTransitKind } from '../common/derive/satelliteTransitCalendar'
 
 export interface SyncedWidgetReminderEntry {
   eventId: string
@@ -740,7 +741,8 @@ export class NotificationController {
           title: notificationText('星象仪 · ') + event.title,
           content: timingPlan.contentZh,
           eventId: normalizeCanonicalEventId(event.id), kind: event.kind, target: event.target,
-          panel: category === 'astronomy' ? 'calendar' : event.panel, tab: event.tab,
+          panel: category === 'astronomy' ? 'calendar'
+            : (isSatelliteTransitKind(event.kind) ? 'sky' : event.panel), tab: event.tab,
           leadMinutes: leadMinutes
         }
         const result = await AstronomyReminderService.schedule(payload, this.hooks.hostContext().abilityInfo.bundleName,

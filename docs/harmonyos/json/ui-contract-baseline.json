@@ -444,6 +444,7 @@
     "state/PluginStore.ets",
     "state/PolarScopeStore.ets",
     "state/SatelliteStore.ets",
+    "state/SatelliteTransitSavedStore.ets",
     "state/SatelliteTransitStore.ets",
     "state/SceneryStore.ets",
     "state/ScriptStore.ets",
@@ -526,6 +527,7 @@
     "eclipse-map-external-nav",
     "eclipse-map-external-nav-empty",
     "eclipse-map-simulate-here",
+    "event-map-dialog-window",
     "guide-content",
     "guide-stop",
     "loc-open-map-current",
@@ -662,7 +664,9 @@
     "occultation-satellite-local",
     "occultation-satellite-local-view",
     "occultation-satellite-options",
+    "occultation-satellite-save-calendar",
     "occultation-satellite-scan",
+    "occultation-saved-auto-sync",
     "ocular-equipment-add",
     "ocular-equipment-delete",
     "ocular-equipment-export",
@@ -777,6 +781,10 @@
     "occultation-predict-sun-",
     "occultation-predict-target-",
     "occultation-satellite-item-",
+    "occultation-saved-auto-update-",
+    "occultation-saved-include-",
+    "occultation-saved-recompute-",
+    "occultation-saved-remove-",
     "ocular-equipment-edit-",
     "ocular-equipment-row-",
     "ocular-reticle-preset-",
@@ -791,11 +799,11 @@
     "satellites-",
     "search-category-"
   ],
-  "totalIdAnchors": 292,
+  "totalIdAnchors": 299,
   "count": {
     "panels": 40,
-    "staticIds": 204,
-    "dynamicIdPrefixes": 77,
-    "totalIdAnchors": 292
+    "staticIds": 207,
+    "dynamicIdPrefixes": 81,
+    "totalIdAnchors": 299
   }
 }

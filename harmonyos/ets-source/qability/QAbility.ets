@@ -403,7 +403,7 @@ export default class QAbility extends UIAbility {
   private isUiCliCommand(commandName: string): boolean {
     if (commandName === 'startGuide' || commandName === 'guideAction') return true;
     if (commandName === 'setSearchBrowserPage' || commandName === 'selectSearchCategory' || commandName === 'setSearchBrowserFilter') return true;
-    if (commandName === 'setAstroTab' || commandName === 'setAstroGroup' || commandName === 'setAstroFilter' || commandName === 'setAstroScroll' || commandName === 'setAstroEclipseMode' || commandName === 'gotoOccultationEvent' || commandName === 'setOccultationFilter' || commandName === 'selectOccultationEvent' || commandName === 'openOccultationDetail' || commandName === 'closeOccultationDetail' || commandName === 'openOccultationMap' || commandName === 'closeOccultationMap' || commandName === 'openOccultationOptions' || commandName === 'closeOccultationOptions' || commandName === 'setOccultationMapFilter' || commandName === 'setOccultationMapLayer' || commandName === 'setOccultationSearch' || commandName === 'setOccultationPredictKind' || commandName === 'setOccultationPredictOptions') return true;
+    if (commandName === 'setAstroTab' || commandName === 'setAstroGroup' || commandName === 'setAstroFilter' || commandName === 'setAstroScroll' || commandName === 'setAstroEclipseMode' || commandName === 'gotoOccultationEvent' || commandName === 'setOccultationFilter' || commandName === 'selectOccultationEvent' || commandName === 'openOccultationDetail' || commandName === 'closeOccultationDetail' || commandName === 'openOccultationMap' || commandName === 'closeOccultationMap' || commandName === 'openOccultationOptions' || commandName === 'closeOccultationOptions' || commandName === 'setOccultationMapFilter' || commandName === 'setOccultationMapLayer' || commandName === 'setOccultationSearch' || commandName === 'setOccultationPredictKind' || commandName === 'setOccultationPredictOptions' || commandName === 'saveSatelliteTransitToCalendar' || commandName === 'setSatelliteTransitAutoSync' || commandName === 'setSatelliteTransitSavedEntry' || commandName === 'recomputeSatelliteTransitSaved' || commandName === 'removeSatelliteTransitSaved') return true;
     if (commandName === 'setSatellitePanelGroup' || commandName === 'setSatellitePanelScroll' || commandName === 'setSatellitePanelSection') return true;
     if (commandName === 'setObjectDetailTab') return true;
     if (commandName === 'setObjectModelView') return true;
@@ -873,6 +873,28 @@ export default class QAbility extends UIAbility {
       if (request.commandName === 'setOccultationFilter' &&
         !/^(all|localVisible|local-visible|kind\|(all|lunar-occultation|lunar-planet-occultation|planet-star-occultation|planet-satellite-occultation|asteroid-occultation|lunar|lunar-planet|planet-star|planet-satellite|asteroid))$/.test(value)) {
         this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected all, localVisible or kind|all|lunar-occultation|lunar-planet-occultation|planet-star-occultation|planet-satellite-occultation|asteroid-occultation' }));
+        return;
+      }
+      if (request.commandName === 'setSatelliteTransitAutoSync' &&
+        !/^(on|off|true|false|1|0)$/.test(value.toLowerCase())) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected on or off' }));
+        return;
+      }
+      if (request.commandName === 'setSatelliteTransitSavedEntry') {
+        const parts = value.split('|');
+        if (parts.length !== 3 || parts[0].trim().length === 0 ||
+          !['include', 'autoUpdate', 'autoupdate'].includes(parts[1].trim()) ||
+          !/^(on|off|true|false|1|0)$/.test(parts[2].trim().toLowerCase())) {
+          this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected entryId|include|on|off or entryId|autoUpdate|on|off' }));
+          return;
+        }
+      }
+      if (request.commandName === 'recomputeSatelliteTransitSaved' && value.length === 0) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected auto, first or entryId' }));
+        return;
+      }
+      if (request.commandName === 'removeSatelliteTransitSaved' && value.length === 0) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected entryId' }));
         return;
       }
       if (request.commandName === 'setOcularsTab' && !/^[0-5]$/.test(value)) {

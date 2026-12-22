@@ -151,10 +151,11 @@ function routeFixture(events) {
   const code = stripTypeScriptTypes('class Host {\n' + glue + '\n}');
   const Host = new Function('CalendarLandingController', 'parseCalendarCardRoute', 'AppStorage', 'I18n',
     'hasCurrentPrivacyConsent', 'isCliPanelName', 'hilog', 'peekPendingCardRoute', 'isEngineReady',
-    'WIDGETS_FEATURE_ENABLED', code + ';return Host')(
+    'WIDGETS_FEATURE_ENABLED', 'isSatelliteTransitKind', code + ';return Host')(
     landingBundle.CalendarLandingController, landingBundle.parseCalendarCardRoute, app, i18n,
     () => true, value => ['calendar', 'astro'].includes(value), { info() {}, warn() {} },
-    () => '', () => false, false);
+    () => '', () => false, false,
+    kind => kind === 'satellite-solar-transit' || kind === 'satellite-lunar-transit' || kind === 'satellite-planet-transit');
   const host = new Host();
   const feedSource = block(main, '        feedChanged: (events:', '\n      }\n      this.calendarController');
   const feedCode = stripTypeScriptTypes('const hooks = {\n' + feedSource + '\n};') + '; return hooks.feedChanged';

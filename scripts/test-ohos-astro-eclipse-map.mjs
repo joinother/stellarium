@@ -264,6 +264,9 @@ test('eclipse contour builder traces adaptive continuous Bessel-field contours',
   assert.match(glassHeader, /onBack/);
   assert.match(glassHeader, /panelGlassStrong/);
   assert.match(glassHeader, /borderRadius\(UI_RADIUS_PANEL\)/);
+  const mapChrome = read('harmonyos/ets-source/common/ui/MapChrome.ets');
+  assert.match(mapChrome, /Text\(this\.title\)[\s\S]{0,160}maxLines\(3\)/);
+  assert.doesNotMatch(mapChrome, /Text\(this\.title\)[\s\S]{0,160}maxLines\(1\)/);
 
   const fieldSrc = read('harmonyos/ets-source/common/derive/sphericalField.ts');
   const stripTsModule = (s) => s

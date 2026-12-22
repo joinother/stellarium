@@ -20,6 +20,33 @@ export function mapChromeSafeInset(insetVp: number, dialogMode: boolean = false)
   return Math.max(safe, 24) + 8
 }
 
+export interface MapDialogLayout {
+  dialogMode: boolean
+  panelWidth: number
+  panelHeight: number
+  panelLeft: number
+  panelTop: number
+  skyWidth: number
+  skyHeight: number
+}
+
+export function defaultMapDialogLayout(): MapDialogLayout {
+  return { dialogMode: false, panelWidth: 0, panelHeight: 0, panelLeft: 0, panelTop: 0, skyWidth: 0, skyHeight: 0 }
+}
+
+export function makeMapDialogLayout(dialogMode: boolean, panelWidth: number, panelHeight: number,
+  panelLeft: number, panelTop: number, skyWidth: number, skyHeight: number): MapDialogLayout {
+  return {
+    dialogMode: dialogMode === true,
+    panelWidth: Number.isFinite(panelWidth) ? Math.max(0, panelWidth) : 0,
+    panelHeight: Number.isFinite(panelHeight) ? Math.max(0, panelHeight) : 0,
+    panelLeft: Number.isFinite(panelLeft) ? Math.max(0, panelLeft) : 0,
+    panelTop: Number.isFinite(panelTop) ? Math.max(0, panelTop) : 0,
+    skyWidth: Number.isFinite(skyWidth) ? Math.max(0, skyWidth) : 0,
+    skyHeight: Number.isFinite(skyHeight) ? Math.max(0, skyHeight) : 0
+  }
+}
+
 export type MapTopPanelKind = 'header' | 'eclipse' | 'generic'
 
 // 顶部玻璃卡实际高度（vp）：header-only 约 56，含图例约 84，含事件切换+筛选约 128。

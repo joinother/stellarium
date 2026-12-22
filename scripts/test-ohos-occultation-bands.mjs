@@ -555,7 +555,10 @@ test('OEM-first satellite source flows through events, detail lines and local li
   assert.ok(coreSource.includes('propagationSourceForTimes'));
   assert.ok(coreSource.includes('confidenceForSource'));
   assert.ok(coreSource.includes('oem-hermite'));
-  assert.ok(coreSource.includes('appendSatelliteOemFields(event, sat, propagationSource)'));
+  assert.ok(coreSource.includes('appendSatelliteOemFields(event, sat, propagationSource, maxJd)'));
+  assert.ok(coreSource.includes('event["bestJd"] = bestAroundJd'));
+  assert.ok(coreSource.includes('satelliteRevision') && coreSource.includes('sat.oem.catalogEpoch'));
+  assert.ok(coreSource.includes('oemCatalogEpoch'));
   assert.ok(nativeSource.includes('sat->getOemTrack()'));
   assert.ok(nativeSource.includes('StationOemEphemeris::evaluateTeme'));
   assert.ok(nativeSource.includes('out.oemCoversJd'));
@@ -1247,7 +1250,9 @@ test('occultation map modal fixes centerline alpha, night theme, radius framing,
   assert.match(host, /private objectSelectionArg\(selectType: string, selectId: string, fallbackTarget: string\): string/);
   assert.match(host, /`object\|\$\{type\}\|\$\{id\}`/);
   assert.match(host, /request\.fovDeg\.toFixed\(1\)/);
-  assert.match(satelliteController, /occultationViewFromSatellite\(item, localOnly, context\.latitude, context\.longitude, lang\)/);
+  assert.match(satelliteController, /occultationViewFromSatellite\(item, localOnly, context\.latitude, context\.longitude,\s*lang, context\.altitudeM\)/);
+  assert.match(satelliteController, /computeSatelliteTransitLocal[\s\S]*?applyFreshLocalToItem/);
+  assert.match(satelliteController, /jumpToSavedTransit/);
   assert.match(satelliteController, /this\.hooks\.executeOccultationView\(request\)/);
   assert.match(occultationController, /occultationViewFromForecast\(item, localOnly, phase, this\.forecastSource\(\), this\.language\(\)\)/);
   assert.match(host, /executeOccultationView: \(request: OccultationViewRequest\): void => \{[\s\S]{0,120}this\.executeOccultationView\(request\)/);

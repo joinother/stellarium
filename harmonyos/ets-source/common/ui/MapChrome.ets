@@ -33,7 +33,7 @@ export struct MapHeaderRow {
         .onClick(() => { this.onBack() })
       Text(this.title)
         .fontSize(15).fontWeight(FontWeight.Medium)
-        .fontColor(this.c.text).maxLines(1)
+        .fontColor(this.c.text).maxLines(3)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
       if (this.badge.length > 0) {

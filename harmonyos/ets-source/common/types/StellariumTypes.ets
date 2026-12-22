@@ -1,6 +1,21 @@
 // Auto-extracted from MainWindowNativeNode.ets — shared types & constants
 // Do NOT add @Component or @Builder here; this file is import-only.
 
+import type {
+  OccultationBandGeometryRaw,
+  OccultationGeoJsonPoint
+} from './SatelliteTransitTypes'
+
+export {
+  OccultationBandGeometryRaw,
+  OccultationGeoJsonPoint,
+  SatelliteTransitItem,
+  SatelliteTransitListResponse,
+  SatelliteTransitLocalResult,
+  SatelliteTransitLocalSite,
+  SatelliteTransitSourceStatus
+} from './SatelliteTransitTypes'
+
 export interface LangOption { code: string; name: ResourceStr }
 
 export interface ObserverPlanetItem {
@@ -1520,154 +1535,6 @@ export interface PlanetaryTransitLocalResult {
   subSolarLonDeg?: number
 }
 // —— 掩凌事件（阶段 B/C）：卫星凌日/凌月走廊与月掩/小行星掩星预报 ——
-export interface OccultationGeoJsonPoint {
-  latitude?: number
-  longitude?: number
-}
-
-export interface OccultationBandGeometryRaw {
-  centralPath?: number[][]
-  north?: number[][]
-  south?: number[][]
-  northLimit?: number[][]
-  southLimit?: number[][]
-  grazeNorth?: number[][]
-  grazeSouth?: number[][]
-  uncertaintyPolygon?: number[][]
-  bestPoint?: OccultationGeoJsonPoint
-}
-
-export interface SatelliteTransitLocalResult {
-  ok?: boolean
-  error?: string
-  geometricTransit?: boolean
-  aboveHorizon?: boolean
-  localVisible?: boolean
-  maxJd?: number
-  ingressJd?: number
-  egressJd?: number
-  durationSec?: number
-  separationDeg?: number
-  targetAltitudeDeg?: number
-  targetAzimuthDeg?: number
-  sunAltitudeDeg?: number
-  moonAltitudeDeg?: number
-  satelliteAltitudeDeg?: number
-  satelliteAzimuthDeg?: number
-  satelliteRangeKm?: number
-  skyOffsetPositionAngleDeg?: number
-  skyTrackPositionAngleDeg?: number
-  skyDirectionSource?: string
-  satelliteAngularDiameterArcsec?: number
-  targetAngularDiameterArcsec?: number
-  transitRadiusDeg?: number
-  satelliteLit?: boolean
-  shadowState?: string
-  tleAgeDays?: number
-  propagationSource?: string
-  oemAvailable?: boolean
-  oemActive?: boolean
-  oemSource?: string
-  oemOriginator?: string
-  oemFrame?: string
-  oemTimeSystem?: string
-  oemValidFromUtc?: string
-  oemValidUntilUtc?: string
-  oemPoints?: number
-  oemSegments?: number
-  oemUserImported?: boolean
-  confidence?: string
-  localRecompute?: boolean
-  eventId?: string
-  eventKind?: string
-  elapsedMs?: number
-}
-
-export interface SatelliteTransitItem {
-  id?: string
-  kind?: string
-  subtype?: string
-  title?: string
-  jd?: number
-  maxJd?: number
-  ingressJd?: number
-  egressJd?: number
-  observerPlanet?: string
-  target?: string
-  targetName?: string
-  occulter?: string
-  satelliteId?: string
-  satelliteName?: string
-  satelliteEnglishName?: string
-  localVisible?: boolean
-  bestPoint?: OccultationGeoJsonPoint
-  nearestDistanceKm?: number
-  durationSec?: number
-  angularDiameterArcsec?: number
-  separationDeg?: number
-  transitRadiusDeg?: number
-  targetAngularDiameterArcsec?: number
-  targetAltitudeDeg?: number
-  targetAzimuthDeg?: number
-  sunAltitudeDeg?: number
-  satelliteAltitudeDeg?: number
-  satelliteAzimuthDeg?: number
-  satelliteSpeedKmS?: number
-  satelliteRangeKm?: number
-  skyOffsetPositionAngleDeg?: number
-  skyTrackPositionAngleDeg?: number
-  skyDirectionSource?: string
-  satelliteLit?: boolean
-  shadowState?: string
-  tleAgeDays?: number
-  tleEpoch?: string
-  tleEpochJD?: number
-  propagationSource?: string
-  oemAvailable?: boolean
-  oemActive?: boolean
-  oemSource?: string
-  oemOriginator?: string
-  oemFrame?: string
-  oemTimeSystem?: string
-  oemValidFromUtc?: string
-  oemValidUntilUtc?: string
-  oemValidFromJd?: number
-  oemValidUntilJd?: number
-  oemPoints?: number
-  oemSegments?: number
-  oemUserImported?: boolean
-  oemImportedAt?: string
-  diameterM?: number
-  sizeKnown?: boolean
-  confidence?: string
-  supportsLocalRecompute?: boolean
-  geometryAvailable?: boolean
-  geometry?: OccultationBandGeometryRaw
-  local?: SatelliteTransitLocalResult
-  source?: Record<string, Object>
-  revision?: string
-}
-
-export interface SatelliteTransitSourceStatus {
-  satelliteId?: string
-  name?: string
-  tleEpoch?: string
-  tleEpochJD?: number
-  oemAvailable?: boolean
-  oemActiveNow?: boolean
-  propagationSourceAtNow?: string
-  confidenceAtNow?: string
-  oemSource?: string
-  oemOriginator?: string
-  oemFrame?: string
-  oemTimeSystem?: string
-  oemValidFromUtc?: string
-  oemValidUntilUtc?: string
-  oemPoints?: number
-  oemSegments?: number
-  oemUserImported?: boolean
-}
-
 export interface OccultationForecastItem {
   id?: string
   kind?: string
@@ -1857,20 +1724,6 @@ export interface OccultationImportFailure {
   index?: number
   id?: string
   reason?: string
-}
-
-export interface SatelliteTransitListResponse {
-  ok?: boolean
-  error?: string
-  events?: Array<SatelliteTransitItem>
-  satellites?: Array<SatelliteTransitSourceStatus>
-  count?: number
-  fromJd?: number
-  toJd?: number
-  elapsedMs?: number
-  warnings?: Array<string>
-  skippedSatellites?: Array<string>
-  skippedNoSizeCount?: number
 }
 
 export interface OccultationForecastListResponse {

@@ -325,6 +325,8 @@ void Satellite::applyExternalMetadata()
 			pSatWrapper->setOemTrack(oemTrack);
 		orbitPoints.clear();
 		visibilityPoints.clear();
+		lastOrbitArcClipped = false;
+		lastOrbitArcOem = false;
 		lastEpochCompForOrbit = 0.;
 	}
 
@@ -2544,6 +2546,7 @@ void Satellite::recalculateOrbitLines(void)
 	orbitPoints.clear();
 	visibilityPoints.clear();
 	lastOrbitStepSeconds = 0.0;
+	lastOrbitArcClipped = false;
 }
 
 void Satellite::updateOrbitLines()
@@ -3414,7 +3417,14 @@ float Satellite::calculateOrbitSegmentIntensity(int segNum)
 
 void Satellite::computeOrbitPoints()
 {
-	const auto validSample = [this]() {
+	if (!pSatWrapper)
+		return;
+	// Single-source preview arc: if the center epoch is OEM-covered, the whole
+	// visible arc must come from OEM; samples beyond the OEM segment are clipped
+	// instead of silently switching to SGP4/TLE mid-arc. If the center epoch is
+	// not OEM-covered, force TLE for every sample of the arc.
+	const bool centerOem = pSatWrapper->oemCovers(epochTime);
+	const auto validSample = [this](bool allowOem) {
 		if (pSatWrapper->getPropagationStatus() == QLatin1String("valid"))
 		{
 			const Vec3d sample = pSatWrapper->getAltAz();
@@ -3423,7 +3433,17 @@ void Satellite::computeOrbitPoints()
 		}
 		recalculateOrbitLines();
 		pSatWrapper->setEpoch(epochTime);
+		Q_UNUSED(allowOem)
 		return false;
+	};
+	const auto samplePoint = [this, &validSample](double jd, bool allowOem, double& altKmOut) -> bool {
+		pSatWrapper->setEpoch(jd, allowOem);
+		if (!validSample(allowOem)) return false;
+		const Vec3d sat = pSatWrapper->getAltAz();
+		orbitPoints.append(Vec4d(sat[0], sat[1], sat[2], pSatWrapper->getSubPoint()[2]));
+		visibilityPoints.append(pSatWrapper->getVisibilityPredict());
+		altKmOut = pSatWrapper->getSubPoint()[2];
+		return true;
 	};
 	// Adaptive per-satellite sampling step: keeps LEO passes silky-smooth (~6s chords over ±9 min)
 	// while scaling proportionally for MEO/HEO/GSO so high-altitude satellites also reveal a full arc.
@@ -3443,35 +3463,85 @@ void Satellite::computeOrbitPoints()
 		orbitPoints.clear();
 		visibilityPoints.clear();
 	}
+	if (orbitPoints.isEmpty() || centerOem != lastOrbitArcOem)
+	{
+		orbitPoints.clear();
+		visibilityPoints.clear();
+	}
+	lastOrbitArcOem = centerOem;
 	orbitStepSeconds = static_cast<double>(effectiveSegSec);
 	lastOrbitStepSeconds = orbitStepSeconds;
 
 	const int halfSegments = orbitLineSegments / 2;
+	const int tailSegments = orbitLineSegments - halfSegments;
 	const gTimeSpan computeInterval(0, 0, 0, effectiveSegSec);
 	const gTimeSpan orbitSpan(0, 0, 0, halfSegments * effectiveSegSec);
-	const gTimeSpan tailSpan(0, 0, 0, (orbitLineSegments - halfSegments) * effectiveSegSec);
+	const gTimeSpan tailSpan(0, 0, 0, tailSegments * effectiveSegSec);
+	const double dayPerSec = 1.0 / 86400.0; // matches gTimeSpan day arithmetic
+	Q_UNUSED(dayPerSec)
 	gTime epochTm;
 	gTime epoch(epochTime);
 	gTime lastEpochComp(lastEpochCompForOrbit);
 	int diffSlots = 0;
 
-	const auto rebuildCenteredOrbit = [&]() {
+	const auto rebuildSymmetricArc = [&](int halfCount) -> bool {
+		// Build an odd-length arc centered exactly on epochTime; shared by the full
+		// (halfCount = halfSegments) and OEM-clipped (halfCount < halfSegments) paths.
 		orbitPoints.clear();
 		visibilityPoints.clear();
-		epochTm = epoch - orbitSpan;
-		for (int i = 0; i <= orbitLineSegments; i++)
+		const gTimeSpan span(0, 0, 0, halfCount * effectiveSegSec);
+		epochTm = epoch - span;
+		for (int i = 0; i <= halfCount * 2; ++i)
 		{
-			pSatWrapper->setEpoch(epochTm.getGmtTm());
-			if (!validSample()) return;
-			Vec3d sat = pSatWrapper->getAltAz();
-			orbitPoints.append(Vec4d(sat[0], sat[1], sat[2], pSatWrapper->getSubPoint()[2]));
-			visibilityPoints.append(pSatWrapper->getVisibilityPredict());
+			if (centerOem && !pSatWrapper->oemCovers(epochTm.getGmtTm()))
+			{
+				orbitPoints.clear();
+				visibilityPoints.clear();
+				lastEpochCompForOrbit = epochTime;
+				return false;
+			}
+			double altKm = 0.0;
+			if (!samplePoint(epochTm.getGmtTm(), centerOem, altKm)) return false;
 			epochTm += computeInterval;
 		}
 		lastEpochCompForOrbit = epochTime;
+		return true;
 	};
 
-	if (orbitPoints.size() != orbitLineSegments + 1 || visibilityPoints.size() != orbitLineSegments + 1)
+	const auto rebuildCenteredOrbit = [&]() {
+		const bool oemFull = centerOem && pSatWrapper->oemCoversRange(epochTime - halfSegments * effectiveSegSec * dayPerSec,
+			epochTime + tailSegments * effectiveSegSec * dayPerSec);
+		const bool oemFullSymmetric = centerOem && pSatWrapper->oemCoversRange(epochTime - halfSegments * effectiveSegSec * dayPerSec,
+			epochTime + halfSegments * effectiveSegSec * dayPerSec);
+		lastOrbitArcClipped = false;
+		if (centerOem && !oemFullSymmetric)
+		{
+			// Clipped OEM arc: keep the largest symmetric coverage around the epoch.
+			int halfCount = halfSegments - 1;
+			while (halfCount >= 1 && !pSatWrapper->oemCoversRange(epochTime - halfCount * effectiveSegSec * dayPerSec,
+				epochTime + halfCount * effectiveSegSec * dayPerSec))
+				--halfCount;
+			if (halfCount >= 1)
+			{
+				lastOrbitArcClipped = true;
+				if (rebuildSymmetricArc(halfCount)) return;
+			}
+			orbitPoints.clear();
+			visibilityPoints.clear();
+			lastEpochCompForOrbit = epochTime;
+			return;
+		}
+		Q_UNUSED(oemFull)
+		if (rebuildSymmetricArc(halfSegments))
+		{
+			lastOrbitArcClipped = false;
+			return;
+		}
+		// A non-OEM failure during a full rebuild means an invalid sample; leave cleared.
+		lastEpochCompForOrbit = epochTime;
+	};
+
+	if (lastOrbitArcClipped || orbitPoints.size() != orbitLineSegments + 1 || visibilityPoints.size() != orbitLineSegments + 1)
 	{
 		rebuildCenteredOrbit();
 	}
@@ -3493,11 +3563,8 @@ void Satellite::computeOrbitPoints()
 			{
 				orbitPoints.removeFirst();
 				visibilityPoints.removeFirst();
-				pSatWrapper->setEpoch(epochTm.getGmtTm());
-				if (!validSample()) return;
-				Vec3d sat = pSatWrapper->getAltAz();
-				orbitPoints.append(Vec4d(sat[0], sat[1], sat[2], pSatWrapper->getSubPoint()[2]));
-				visibilityPoints.append(pSatWrapper->getVisibilityPredict());
+				double altKm = 0.0;
+				if (!samplePoint(epochTm.getGmtTm(), centerOem, altKm)) return;
 				epochTm += computeInterval;
 			}
 			lastEpochComp += gTimeSpan(0, 0, 0, diffSlots * effectiveSegSec);
@@ -3518,17 +3585,19 @@ void Satellite::computeOrbitPoints()
 		else if (diffSlots > 0)
 		{
 			epochTm = lastEpochComp - orbitSpan - computeInterval;
+			QList<Vec4d> prepended;
+			QList<gSatWrapper::Visibility> prependedVis;
 			for (int i = 0; i < diffSlots; i++)
 			{
-				orbitPoints.removeLast();
-				visibilityPoints.removeLast();
-				pSatWrapper->setEpoch(epochTm.getGmtTm());
-				if (!validSample()) return;
+				pSatWrapper->setEpoch(epochTm.getGmtTm(), centerOem);
+				if (!validSample(centerOem)) return;
 				Vec3d sat = pSatWrapper->getAltAz();
-				orbitPoints.push_front(Vec4d(sat[0], sat[1], sat[2], pSatWrapper->getSubPoint()[2]));
-				visibilityPoints.push_front(pSatWrapper->getVisibilityPredict());
+				prepended.prepend(Vec4d(sat[0], sat[1], sat[2], pSatWrapper->getSubPoint()[2]));
+				prependedVis.prepend(pSatWrapper->getVisibilityPredict());
 				epochTm -= computeInterval;
 			}
+			for (const Vec4d& pt : std::as_const(prepended)) orbitPoints.prepend(pt);
+			for (const gSatWrapper::Visibility& vis : std::as_const(prependedVis)) visibilityPoints.prepend(vis);
 			lastEpochComp -= gTimeSpan(0, 0, 0, diffSlots * effectiveSegSec);
 			lastEpochCompForOrbit = lastEpochComp.getGmtTm();
 		}

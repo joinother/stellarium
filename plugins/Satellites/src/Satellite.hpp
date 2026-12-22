@@ -663,6 +663,8 @@ private:
 	double    epochTime;  //measured in Julian Days
 	double    orbitStepSeconds = 5.0; // actual sample step (seconds) for current orbitPoints
 	double    lastOrbitStepSeconds = 0.0;
+	bool      lastOrbitArcOem = false;
+	bool      lastOrbitArcClipped = false;
 	float     orbitExpandProgress = 0.f; // 0..1 outward expansion/fade for selected orbit arc
 	QList<Vec4d> orbitPoints; //orbit points represented by ElAzPos vectors and altitudes
 	QList<gSatWrapper::Visibility> visibilityPoints; //orbit visibility points

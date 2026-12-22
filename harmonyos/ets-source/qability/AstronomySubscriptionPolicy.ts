@@ -7,6 +7,8 @@ import {
   normalizeTimingMode,
   resolveReminderTimingPlan
 } from './AstronomyNotificationTiming'
+import { applySatelliteAlertPriority } from '../common/derive/satelliteTransitAlert'
+import { isSatelliteTransitKind } from '../common/derive/satelliteTransitCalendar'
 
 export type AstronomySubscriptionCategory = 'astronomy' | 'satellite'
 
@@ -14,6 +16,10 @@ export interface AstronomySubscriptionFeed {
   events: AstronomyCalendarEvent[]
   generatedAt: number
   observerKey?: string
+}
+
+function isSatelliteSubscriptionEvent(event: AstronomyCalendarEvent): boolean {
+  return event.kind === 'satellite-pass' || isSatelliteTransitKind(event.kind)
 }
 
 export function topicFlagsFromPreferences(preferences: NotificationPreferenceSnapshot): SubscriptionTopicFlags {
@@ -45,17 +51,27 @@ export function subscriptionCandidates(feed: AstronomySubscriptionFeed, category
     (category === 'satellite' && (typeof feed.observerKey !== 'string' || !feed.observerKey.trim()))) {
     throw new Error('订阅数据不可用，请检查观测地点与本地数据。')
   }
-  const flags = topicFlagsFromPreferences(preferences)
-  const timingMode = normalizeTimingMode(preferences.timingMode)
-  const seen = new Set<string>()
-  const selected: AstronomyCalendarEvent[] = []
-  for (const event of feed.events) {
+  for (let i = 0; i < feed.events.length; i++) {
+    const event = feed.events[i]
     if (!event || typeof event.id !== 'string' || !event.id.trim() || typeof event.title !== 'string' || !event.title.trim() ||
       !Number.isFinite(event.at) || !Number.isFinite(event.jd) || Math.abs((event.jd - 2440587.5) * 86400000 - event.at) > 1000 ||
       typeof event.target !== 'string' || typeof event.kind !== 'string' ||
-      (category === 'satellite' ? event.kind !== 'satellite-pass' : event.kind === 'satellite-pass' || event.kind === 'digest')) {
+      (category === 'satellite' ? !isSatelliteSubscriptionEvent(event) :
+        isSatelliteSubscriptionEvent(event) || event.kind === 'digest')) {
       throw new Error('订阅数据不可用，请检查观测地点与本地数据。')
     }
+  }
+  const flags = topicFlagsFromPreferences(preferences)
+  const timingMode = normalizeTimingMode(preferences.timingMode)
+  // Phase 1 satellite priority: a locally visible transit replaces any same-satellite
+  // pass whose window overlaps it, before reminders are selected or re-registered.
+  const sourceEvents = category === 'satellite'
+    ? applySatelliteAlertPriority(feed.events, undefined, now)
+    : feed.events
+  const seen = new Set<string>()
+  const selected: AstronomyCalendarEvent[] = []
+  for (let i = 0; i < sourceEvents.length; i++) {
+    const event = sourceEvents[i]
     if (category === 'astronomy' && !eventMatchesTopicFlags(event, flags)) continue
     const plan = resolveReminderTimingPlan(event, {
       nowMs: now,

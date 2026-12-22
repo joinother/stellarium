@@ -77,6 +77,8 @@ export interface SubscriptionNativeHooks {
   observer(): Promise<SubscriptionObserver | undefined>
   remoteEntries?(): RemoteCalendarEntry[]
   starlinkTrainPasses?(fromMs: number): Promise<SubscriptionStarlinkTrainPass[]>
+  // Phase 1: locally visible saved-condition satellite transits for the current observer.
+  localTransitEvents?(fromMs: number, untilMs: number): AstronomyCalendarEvent[]
 }
 
 interface SubscriptionMonthCacheEntry {
@@ -97,6 +99,29 @@ export class AstronomySubscriptionFeedLoader {
   private satelliteCache: Map<string, SubscriptionSatelliteCacheEntry> = new Map()
   private cacheGeneration: number = 0
   constructor(hooks: SubscriptionNativeHooks) { this.hooks = hooks }
+
+  private appendLocalTransitEvents(base: AstronomyCalendarEvent[], from: number, until: number): AstronomyCalendarEvent[] {
+    if (this.hooks.localTransitEvents === undefined) return base
+    let local: AstronomyCalendarEvent[] = []
+    try {
+      local = this.hooks.localTransitEvents(from, until)
+    } catch (_err) {
+      return base
+    }
+    if (!Array.isArray(local) || local.length === 0) return base
+    const out = base.slice()
+    const seen = new Set<string>()
+    for (let i = 0; i < out.length; i++) seen.add(out[i].id)
+    for (let i = 0; i < local.length; i++) {
+      const ev = local[i]
+      if (ev === undefined || ev === null || typeof ev.id !== 'string' || ev.id.trim().length === 0) continue
+      if (!Number.isFinite(ev.at) || ev.at <= from || ev.at >= until) continue
+      if (seen.has(ev.id)) continue
+      seen.add(ev.id)
+      out.push(ev)
+    }
+    return out
+  }
 
   public invalidate(): void {
     this.cacheGeneration += 1
@@ -169,7 +194,7 @@ export class AstronomySubscriptionFeedLoader {
     const satCached = this.satelliteCache.get(satCacheKey)
     if (satCached !== undefined && satCached.expiresAt > Date.now()) {
       const validEvents = satCached.events.filter((ev: AstronomyCalendarEvent) => ev.at > from && ev.at < until)
-      return { events: validEvents, generatedAt: Date.now(), observerKey: observer.key }
+      return { events: this.appendLocalTransitEvents(validEvents, from, until), generatedAt: Date.now(), observerKey: observer.key }
     }
     const generation = this.cacheGeneration
     for (const id of satelliteIds) {
@@ -204,7 +229,7 @@ export class AstronomySubscriptionFeedLoader {
           id: 'pass:' + id + ':' + observer.key + ':' + Math.floor(at / 1000), kind: 'satellite-pass',
           title: data.name || data.englishName || id, body: '', at: at, jd: targetJD,
           target: data.englishName || id, panel: 'satellites', tab: 0,
-          satMaxAlt: satMaxAlt, satStartAt: satStartAt, satEndAt: satEndAt
+          satCatalogId: id, satMaxAlt: satMaxAlt, satStartAt: satStartAt, satEndAt: satEndAt
         })
       }
     }
@@ -245,6 +270,7 @@ export class AstronomySubscriptionFeedLoader {
               target: best.englishName || best.id,
               panel: 'satellites',
               tab: 0,
+              satCatalogId: best.id,
               satArchetype: 'starlink_train',
               satVisible: true,
               satMaxAlt: best.maxAlt,
@@ -271,6 +297,6 @@ export class AstronomySubscriptionFeedLoader {
         }
       }
     }
-    return { events: events, generatedAt: Date.now(), observerKey: observer.key }
+    return { events: this.appendLocalTransitEvents(events, from, until), generatedAt: Date.now(), observerKey: observer.key }
   }
 }

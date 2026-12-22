@@ -76,6 +76,7 @@ export interface OccultationEvent {
   ingressJd?: number
   egressJd?: number
   maxJd?: number
+  bestJd?: number
   contacts?: Array<OccultationContact>
   targetAngularDiameterArcsec?: number
   occulterAngularDiameterArcsec?: number
@@ -116,6 +117,9 @@ export interface OccultationEvent {
   skyOffsetPositionAngleDeg?: number
   minimumSeparationDeg?: number
   observerAltitudeM?: number
+  observerLatitude?: number
+  observerLongitude?: number
+  oemCatalogEpoch?: number
   dataEpoch?: string
   subLunarLatDeg?: number
   subLunarLonDeg?: number
@@ -161,6 +165,7 @@ export interface OccultationJumpPlan {
   moveObserver: boolean
   latitude: number
   longitude: number
+  altitudeM: number
   placeLabel: string
   fovDeg: number
   selectType: string
@@ -505,6 +510,7 @@ export function occultationEventWithGeometry(event: OccultationEvent,
     ingressJd: event.ingressJd,
     egressJd: event.egressJd,
     maxJd: event.maxJd,
+    bestJd: event.bestJd,
     contacts: event.contacts,
     targetAngularDiameterArcsec: event.targetAngularDiameterArcsec,
     occulterAngularDiameterArcsec: event.occulterAngularDiameterArcsec,
@@ -545,6 +551,9 @@ export function occultationEventWithGeometry(event: OccultationEvent,
     skyOffsetPositionAngleDeg: event.skyOffsetPositionAngleDeg,
     minimumSeparationDeg: event.minimumSeparationDeg,
     observerAltitudeM: event.observerAltitudeM,
+    observerLatitude: event.observerLatitude,
+    observerLongitude: event.observerLongitude,
+    oemCatalogEpoch: event.oemCatalogEpoch,
     dataEpoch: event.dataEpoch,
     subLunarLatDeg: event.subLunarLatDeg,
     subLunarLonDeg: event.subLunarLonDeg,
@@ -698,7 +707,7 @@ export function occultationJumpPlan(e: EclipseItem, localOnly: boolean, label: s
   if (!Number.isFinite(jd) || jd <= 0) {
     return {
       valid: false, jd: jd, startJd: jd, endJd: jd, label: title, target: target, isSolar: isSolar,
-      moveObserver: false, latitude: 0, longitude: 0, placeLabel: '',
+      moveObserver: false, latitude: 0, longitude: 0, altitudeM: 0, placeLabel: '',
       fovDeg: isSolar ? 4.5 : 2.6,
       selectType: 'Planet', selectId: target, selectName: target
     }
@@ -730,6 +739,7 @@ export function occultationJumpPlan(e: EclipseItem, localOnly: boolean, label: s
     moveObserver: moveObserver,
     latitude: latitude,
     longitude: longitude,
+    altitudeM: 0,
     placeLabel: placeLabel,
     fovDeg: isSolar ? 4.5 : 2.6,
     selectType: 'Planet',
@@ -832,7 +842,16 @@ export function occultationEventFromSatelliteTransit(item: SatelliteTransitItem,
   const kind: OccultationEventKind = isLunar ? 'satellite-lunar-transit'
     : (isSolar ? 'satellite-solar-transit' : 'satellite-planet-transit')
   const targetDisplay = isLunar ? 'Moon' : (isSolar ? 'Sun' : satelliteTargetEnglish(targetRaw))
-  const jd = Number(item.jd ?? item.maxJd ?? NaN)
+  // Jump/preview must use the exact local maximum (maxJd/local.maxJd), never the
+  // second-rounded display/id timestamp in item.jd.
+  const exactJd = item.maxJd ?? item.local?.maxJd ?? item.jd ?? NaN
+  const jd = Number.isFinite(exactJd) ? exactJd : Number(item.jd ?? NaN)
+  const bestJd = typeof item.bestJd === 'number' && Number.isFinite(item.bestJd) && item.bestJd > 0
+    ? item.bestJd : undefined
+  const localSite = item.localSite
+  const siteAltM = localSite !== undefined && typeof localSite.altKm === 'number' && Number.isFinite(localSite.altKm)
+    ? localSite.altKm * 1000.0
+    : (typeof item.observerAltitudeM === 'number' && Number.isFinite(item.observerAltitudeM) ? item.observerAltitudeM : undefined)
   const geometryRaw = item.geometry
   const bands = occultationBandsFromRaw({
     centralPath: geometryRaw?.centralPath,
@@ -857,14 +876,16 @@ export function occultationEventFromSatelliteTransit(item: SatelliteTransitItem,
   }
   const bestPoint = rawPointToGeoPoint(item.bestPoint) ?? rawPointToGeoPoint(geometryRaw?.bestPoint)
   const maxJd = item.maxJd ?? item.local?.maxJd ?? (Number.isFinite(jd) ? jd : undefined)
+  const roundJd = item.jd ?? maxJd
   const contacts: Array<OccultationContact> = []
   const greatestContact = occultationContact('greatest', maxJd, item.local?.localVisible)
   if (greatestContact !== undefined) contacts.push(greatestContact)
   const sortedContacts = occultationContactsOrUndefined(contacts)
+  const subtype = isLunar ? 'lunar' : (isSolar ? 'solar' : (targetRaw.length > 0 ? targetRaw : 'planet'))
   const event: OccultationEvent = {
     id: (item.id ?? '').trim(),
     kind: kind,
-    subtype: isLunar ? 'lunar' : 'solar',
+    subtype: subtype,
     title: title,
     jdUtc: Number.isFinite(jd) ? jd : occultationJdFromId(item.id ?? ''),
     observerPlanet: (item.observerPlanet ?? 'Earth').trim(),
@@ -877,6 +898,11 @@ export function occultationEventFromSatelliteTransit(item: SatelliteTransitItem,
     angularDiameterArcsec: item.angularDiameterArcsec,
     durationSec: item.local?.durationSec ?? item.durationSec,
     maxJd: maxJd,
+    bestJd: bestJd,
+    observerLatitude: localSite !== undefined && typeof localSite.latitude === 'number' ? localSite.latitude : undefined,
+    observerLongitude: localSite !== undefined && typeof localSite.longitude === 'number' ? localSite.longitude : undefined,
+    observerAltitudeM: siteAltM,
+    oemCatalogEpoch: item.oemCatalogEpoch,
     targetAngularDiameterArcsec: item.targetAngularDiameterArcsec,
     tleAgeDays: item.tleAgeDays,
     propagationSource: item.propagationSource,
@@ -898,7 +924,7 @@ export function occultationEventFromSatelliteTransit(item: SatelliteTransitItem,
     revision: item.revision ?? 'tle-geom-1',
     confidence: item.confidence ?? 'medium',
     legacyKind: 'satellite',
-    legacyJd: Number.isFinite(jd) ? jd : 0
+    legacyJd: typeof roundJd === 'number' && Number.isFinite(roundJd) ? roundJd : 0
   }
   if (sortedContacts !== undefined) event.contacts = sortedContacts
   return event
@@ -1167,7 +1193,7 @@ export function occultationJumpPlanForEvent(event: OccultationEvent, localOnly: 
   const jd = event.jdUtc
   if (!Number.isFinite(jd) || jd <= 0) {
     return { valid: false, jd: 0, startJd: 0, endJd: 0, label: '', target: '', isSolar: false, moveObserver: false,
-      latitude: 0, longitude: 0, placeLabel: '', fovDeg: 2.6,
+      latitude: 0, longitude: 0, altitudeM: 0, placeLabel: '', fovDeg: 2.6,
       selectType: '', selectId: '', selectName: '' }
   }
   const isSatellite = event.kind === 'satellite-solar-transit' || event.kind === 'satellite-lunar-transit' ||
@@ -1191,6 +1217,21 @@ export function occultationJumpPlanForEvent(event: OccultationEvent, localOnly: 
         : (isAsteroid ? '' : (event.target.length > 0 ? event.target : 'Moon'))))
   const isSolar = target === 'Sun'
   const moveObserver = !localOnly && bestValid && !isLunarOccultation && !isPlanetSatellite
+  // Satellite jumps must pair the jump epoch with the same site: corridor jumps
+  // use the exact corridor center epoch (bestJd); local/view-stay uses exact maxJd.
+  let jumpJd = jd
+  if (isSatellite) {
+    const localExact = typeof event.maxJd === 'number' && Number.isFinite(event.maxJd) && event.maxJd > 0
+      ? event.maxJd : jd
+    if (moveObserver) {
+      jumpJd = typeof event.bestJd === 'number' && Number.isFinite(event.bestJd) && event.bestJd > 0
+        ? event.bestJd : localExact
+    } else {
+      jumpJd = localExact
+    }
+  }
+  const altitudeM = typeof event.observerAltitudeM === 'number' && Number.isFinite(event.observerAltitudeM)
+    ? Math.max(0, event.observerAltitudeM) : 0
   let placeLabel = ''
   if (moveObserver) {
     if (isSatellite) placeLabel = zh ? '最近走廊点' : 'Nearest corridor point'
@@ -1244,15 +1285,16 @@ export function occultationJumpPlanForEvent(event: OccultationEvent, localOnly: 
   const endJd = occultationEventEndJd(event)
   return {
     valid: true,
-    jd: jd,
-    startJd: startJd > 0 ? startJd : jd,
-    endJd: endJd > 0 ? endJd : jd,
+    jd: jumpJd,
+    startJd: startJd > 0 ? startJd : jumpJd,
+    endJd: endJd > 0 ? endJd : jumpJd,
     label: event.title,
     target: target,
     isSolar: isSolar,
     moveObserver: moveObserver,
     latitude: bestValid && best !== undefined ? best.latitude : 0,
     longitude: bestValid && best !== undefined ? best.longitude : 0,
+    altitudeM: altitudeM,
     placeLabel: placeLabel,
     fovDeg: fovDeg,
     selectType: selectType,

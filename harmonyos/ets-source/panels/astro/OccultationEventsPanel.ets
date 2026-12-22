@@ -9,6 +9,8 @@ import {
   OccultationGenericProbe
 } from '../../pages/StellariumTypes'
 import { SatelliteTransitStore } from '../../state/SatelliteTransitStore'
+import { SatelliteTransitSavedStore } from '../../state/SatelliteTransitSavedStore'
+import { SatelliteTransitSavedEntry } from '../../common/types/SatelliteTransitSavedTypes'
 import { OccultationPredictStore } from '../../state/OccultationPredictStore'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
 import { UI_RADIUS_CARD, UI_RADIUS_CONTROL, UI_RADIUS_PILL, UI_OPTION_ANIMATION_MS } from '../../common/ui/UiTokens'
@@ -16,6 +18,7 @@ import { InfoTipButton } from '../../common/ui/InfoTipButton'
 import { ModalScrim } from '../../common/ui/ModalDialog'
 import { uiChipPaddingV, uiControlHeight, uiFontSize } from '../../common/ui/UiTypography'
 import { CalendarEclipsePetalModal } from '../calendar/CalendarEclipsePetalModal'
+import { MapDialogLayout, defaultMapDialogLayout } from '../../common/derive/mapChrome'
 import { OccultationMapPreview } from './OccultationMapPreview'
 import { OccultationTransitDiagram } from './OccultationTransitDiagram'
 import { OccultationContactStrip } from '../../common/ui/OccultationContactStrip'
@@ -112,6 +115,7 @@ export interface OccultationEventsHost {
   describePlace: (lat: number, lon: number) => string
   applySatelliteSearchOptions: (satellites: Array<string>, targets: Array<string>, customIds: string,
     radiusKm: number, days: number, minAltitudeDeg: number, localVisibleOnly: boolean) => void
+  satelliteTransitSavedAction: (action: string, entryId: string, enabled: boolean) => void
   setOccultationForecastKindFilter: (filter: string) => void
   startLocalPredict: () => void
   cancelLocalPredict: () => void
@@ -148,6 +152,7 @@ function noopOccultationEventsHost(): OccultationEventsHost {
     probeOccultationLocalAt: () => Promise.resolve(undefined),
     describePlace: () => '',
     applySatelliteSearchOptions: () => {},
+    satelliteTransitSavedAction: () => {},
     setOccultationForecastKindFilter: () => {},
     startLocalPredict: () => {},
     cancelLocalPredict: () => {},
@@ -165,6 +170,7 @@ function noopOccultationEventsHost(): OccultationEventsHost {
 @Component
 export struct OccultationEventsPanel {
   @ObjectLink satelliteStore: SatelliteTransitStore
+  @ObjectLink satelliteTransitSavedStore: SatelliteTransitSavedStore
   @ObjectLink occultationStore: OccultationPredictStore
   @Prop language: string = 'zh'
   @Prop mode: string = 'satellite'
@@ -173,6 +179,7 @@ export struct OccultationEventsPanel {
   @Prop earthMapUri: string = ''
   @Prop onlineMapAllowed: boolean = false
   @Prop localGlobeAllowed: boolean = false
+  @Prop mapDialog: MapDialogLayout = defaultMapDialogLayout()
   @Prop @Watch('onDetailOpenChanged') detailOpen: boolean = false
   @Prop @Watch('onOptionsOpenChanged') optionsOpen: boolean = false
   @StorageProp('stellariumReadableUi') readableUi: boolean = false
@@ -1195,6 +1202,44 @@ export struct OccultationEventsPanel {
     this.host.executeOccultationView(request)
   }
 
+  private savedTimeLabel(ms: number): string {
+    if (!Number.isFinite(ms) || ms <= 0) return '--'
+    const d = new Date(ms)
+    const pad = (n: number): string => n < 10 ? '0' + n.toString() : n.toString()
+    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  }
+
+  private savedTransitStatusText(): string {
+    const zh = this.language.toLowerCase().startsWith('zh')
+    if (!this.satelliteTransitSavedStore.autoSyncEnabled) {
+      return zh ? '自动同步已关闭；仍可手动保存条件。' : 'Auto sync is off; manual saved conditions still work.'
+    }
+    if (this.satelliteStore.autoSyncRunning) {
+      return zh ? '正在按当前筛选自动计算…' : 'Auto-calculating current filters...'
+    }
+    if (this.satelliteStore.autoSyncLastError.length > 0) {
+      return (zh ? '上次自动计算失败：' : 'Last auto sync failed: ') + this.satelliteStore.autoSyncLastError
+    }
+    if (this.satelliteStore.autoSyncLastSuccessAt > 0) {
+      return (zh ? '最近自动更新：' : 'Last auto update: ') + this.savedTimeLabel(this.satelliteStore.autoSyncLastSuccessAt)
+    }
+    return zh ? '开启后将按当前筛选设置自动计算，并导入天象日历/本地提醒。'
+      : 'When enabled, current filters are calculated automatically for calendar import and local alerts.'
+  }
+
+  private savedEntrySummary(entry: SatelliteTransitSavedEntry): string {
+    const zh = this.language.toLowerCase().startsWith('zh')
+    const windowText = entry.autoSync === true
+      ? (zh ? '滚动窗口' : 'rolling')
+      : (zh ? '固定窗口' : 'fixed')
+    let text = `${entry.result.eventCount} ${zh ? '场' : 'ev'} · ${windowText} · ${this.savedTimeLabel(entry.result.generatedAt)}`
+    if (entry.result.stale === true) text += zh ? ' · 星历已更新，需重算' : ' · stale, recompute'
+    if (entry.result.lastAttemptError !== undefined && entry.result.lastAttemptError.length > 0) {
+      text += (zh ? ' · 上次失败：' : ' · last error: ') + entry.result.lastAttemptError
+    }
+    return text
+  }
+
   private satelliteNeedsSolarWarning(item: SatelliteTransitItem): boolean {
     const target = (item.target ?? item.subtype ?? '').trim().toLowerCase()
     return target !== 'moon' && target !== 'lunar'
@@ -1250,7 +1295,7 @@ export struct OccultationEventsPanel {
         targetDiameterArcsec: item.targetAngularDiameterArcsec ?? 0,
         satelliteDiameterArcsec: item.angularDiameterArcsec ?? 0,
         localVisible: item.localVisible === true,
-        eventJd: item.jd ?? 0,
+        eventJd: item.maxJd ?? item.jd ?? 0,
         skyTrackPaDeg: item.skyTrackPositionAngleDeg ?? -1,
         skyOffsetPaDeg: item.skyOffsetPositionAngleDeg ?? -1,
         seed: this.diagramSeed(item.id ?? ''),
@@ -1259,7 +1304,10 @@ export struct OccultationEventsPanel {
         bleed: true,
         nightMode: this.c.isNight,
         diagramKey: (item.id ?? '') + ':' + (item.localVisible === true ? '1' : '0') + ':' +
-          (item.separationDeg ?? -1).toFixed(3)
+          (item.separationDeg ?? -1).toFixed(4) + ':' + (item.skyTrackPositionAngleDeg ?? -1).toFixed(3) + ':' +
+          (item.skyOffsetPositionAngleDeg ?? -1).toFixed(3) + ':' +
+          (item.targetAngularDiameterArcsec ?? 0).toFixed(3) + ':' +
+          (item.angularDiameterArcsec ?? 0).toFixed(3) + ':' + (item.revision ?? '')
       }).width('100%')
       Row()
         .width('100%')
@@ -1670,7 +1718,7 @@ export struct OccultationEventsPanel {
         targetDiameterArcsec: item.targetAngularDiameterArcsec ?? 0,
         satelliteDiameterArcsec: item.angularDiameterArcsec ?? 0,
         localVisible: item.localVisible === true,
-        eventJd: item.jd ?? 0,
+        eventJd: item.maxJd ?? item.jd ?? 0,
         skyTrackPaDeg: item.skyTrackPositionAngleDeg ?? -1,
         skyOffsetPaDeg: item.skyOffsetPositionAngleDeg ?? -1,
         seed: this.diagramSeed(item.id ?? ''),
@@ -1678,7 +1726,11 @@ export struct OccultationEventsPanel {
         diagramRadius: UI_RADIUS_CARD,
         showNorthBadge: true,
         nightMode: this.c.isNight,
-        diagramKey: (item.id ?? '') + ':hero'
+        diagramKey: (item.id ?? '') + ':hero:' + (item.localVisible === true ? '1' : '0') + ':' +
+          (item.separationDeg ?? -1).toFixed(4) + ':' + (item.skyTrackPositionAngleDeg ?? -1).toFixed(3) + ':' +
+          (item.skyOffsetPositionAngleDeg ?? -1).toFixed(3) + ':' +
+          (item.targetAngularDiameterArcsec ?? 0).toFixed(3) + ':' +
+          (item.angularDiameterArcsec ?? 0).toFixed(3) + ':' + (item.revision ?? '')
       }).width('100%')
 
       Column({ space: 6 }) {
@@ -1754,6 +1806,20 @@ export struct OccultationEventsPanel {
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
+
+      Button(this.t('保存条件并导入天象日历', 'Save condition & import to calendar'), { type: ButtonType.Capsule })
+        .id('occultation-satellite-save-calendar')
+        .width('100%').height(this.ch(38)).fontSize(this.fs(11.5))
+        .backgroundColor(this.c.softStrong).fontColor(this.c.text)
+        .enabled(this.satelliteStore.loaded && !this.satelliteStore.loading)
+        .opacity(this.satelliteStore.loaded && !this.satelliteStore.loading ? 1 : 0.45)
+        .clickEffect({ level: ClickEffectLevel.LIGHT })
+        .onClick(() => { this.host.satelliteTransitSavedAction('save', '', false) })
+      if (this.satelliteStore.savedMessage.length > 0) {
+        Text(this.satelliteStore.savedMessage)
+          .fontSize(this.fs(10.5)).lineHeight(this.fs(10.5) * 1.45).fontColor(this.c.sub)
+          .width('100%').padding({ left: 4, right: 4 })
+      }
 
       if (this.satelliteStore.localLoading) {
         Row({ space: 8 }) {
@@ -2248,6 +2314,101 @@ export struct OccultationEventsPanel {
                 }, (visibleOnly: boolean) => visibleOnly ? 'local' : 'all')
               }.width('100%')
             }.width('100%').alignItems(HorizontalAlign.Start)
+
+            Column({ space: 8 }) {
+              Text(this.t('已保存条件与自动同步', 'Saved conditions & auto sync'))
+                .fontSize(this.fs(12.5)).fontWeight(FontWeight.Medium).fontColor(this.c.text).width('100%')
+              Row({ space: 8 }) {
+                Column({ space: 2 }) {
+                  Text(this.t('按当前筛选自动计算并导入', 'Auto-calc current filters & import'))
+                    .fontSize(this.fs(11.5)).fontColor(this.c.text).width('100%')
+                  Text(this.savedTransitStatusText())
+                    .fontSize(this.fs(10)).lineHeight(this.fs(10) * 1.4).fontColor(this.c.sub).width('100%')
+                }
+                  .layoutWeight(1)
+                  .alignItems(HorizontalAlign.Start)
+                Toggle({ type: ToggleType.Switch, isOn: this.satelliteTransitSavedStore.autoSyncEnabled })
+                  .id('occultation-saved-auto-sync')
+                  .onChange((isOn: boolean) => {
+                    this.host.satelliteTransitSavedAction('autoSync', '', isOn)
+                  })
+              }
+                .width('100%')
+                .alignItems(VerticalAlign.Center)
+              if (this.satelliteTransitSavedStore.entries.length === 0) {
+                Text(this.t('尚未保存任何凌掩条件。完成扫描后可在详情页保存并导入天象日历。',
+                  'No saved transit conditions yet. Scan first, then save & import from detail.'))
+                  .fontSize(this.fs(10.5)).lineHeight(this.fs(10.5) * 1.45).fontColor(this.c.sub).width('100%')
+              } else {
+                ForEach(this.satelliteTransitSavedStore.entries, (entry: SatelliteTransitSavedEntry) => {
+                  Column({ space: 5 }) {
+                    Row({ space: 8 }) {
+                      Column({ space: 2 }) {
+                        Text(entry.name)
+                          .fontSize(this.fs(11.5)).fontWeight(FontWeight.Medium).fontColor(this.c.text)
+                          .width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+                        Text(this.savedEntrySummary(entry))
+                          .fontSize(this.fs(9.5)).lineHeight(this.fs(9.5) * 1.4).fontColor(this.c.sub).width('100%')
+                      }
+                        .layoutWeight(1)
+                        .alignItems(HorizontalAlign.Start)
+                      Toggle({ type: ToggleType.Switch, isOn: entry.includeInCalendar })
+                        .id('occultation-saved-include-' + entry.id)
+                        .onChange((isOn: boolean) => {
+                          this.host.satelliteTransitSavedAction('include', entry.id, isOn)
+                        })
+                    }
+                      .width('100%')
+                      .alignItems(VerticalAlign.Center)
+                    Row({ space: 6 }) {
+                      if (entry.autoSync !== true) {
+                        Button(entry.autoUpdate === true
+                          ? this.t('星历更新自动重算：开', 'Auto update: on')
+                          : this.t('星历更新自动重算：关', 'Auto update: off'), { type: ButtonType.Capsule })
+                          .id('occultation-saved-auto-update-' + entry.id)
+                          .layoutWeight(1.4).height(this.ch(30)).fontSize(this.fs(9.5))
+                          .backgroundColor(this.c.chipInactiveBg).fontColor(this.c.chipInactiveText)
+                          .clickEffect({ level: ClickEffectLevel.LIGHT })
+                          .onClick(() => {
+                            this.host.satelliteTransitSavedAction('autoUpdate', entry.id, entry.autoUpdate !== true)
+                          })
+                      }
+                      Button(this.satelliteStore.savedBusyId === entry.id ? '…' : this.t('重新计算', 'Recompute'),
+                        { type: ButtonType.Capsule })
+                        .id('occultation-saved-recompute-' + entry.id)
+                        .layoutWeight(1).height(this.ch(30)).fontSize(this.fs(9.5))
+                        .backgroundColor(this.c.softStrong).fontColor(this.c.text)
+                        .enabled(this.satelliteStore.savedBusyId.length === 0)
+                        .clickEffect({ level: ClickEffectLevel.LIGHT })
+                        .onClick(() => {
+                          this.host.satelliteTransitSavedAction('recompute', entry.id, false)
+                        })
+                      if (entry.autoSync !== true) {
+                        Button(this.t('删除', 'Delete'), { type: ButtonType.Capsule })
+                          .id('occultation-saved-remove-' + entry.id)
+                          .layoutWeight(0.8).height(this.ch(30)).fontSize(this.fs(9.5))
+                          .backgroundColor(this.c.chipInactiveBg).fontColor(this.c.warning)
+                          .clickEffect({ level: ClickEffectLevel.LIGHT })
+                          .onClick(() => {
+                            this.host.satelliteTransitSavedAction('remove', entry.id, false)
+                          })
+                      }
+                    }
+                      .width('100%')
+                      .alignItems(VerticalAlign.Center)
+                  }
+                    .width('100%')
+                    .padding(8)
+                    .backgroundColor(this.c.bg)
+                    .borderRadius(UI_RADIUS_CONTROL)
+                    .border({ width: 0.6, color: this.c.border })
+                    .alignItems(HorizontalAlign.Start)
+                }, (entry: SatelliteTransitSavedEntry) =>
+                  `${entry.id}:${entry.updatedAt}:${entry.includeInCalendar ? 1 : 0}:${entry.autoUpdate === true ? 1 : 0}:${entry.result.stale === true ? 1 : 0}:${entry.result.lastAttemptError ?? ''}`)
+              }
+            }
+              .width('100%')
+              .alignItems(HorizontalAlign.Start)
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start)
@@ -2651,6 +2812,7 @@ export struct OccultationEventsPanel {
       earthMapUri: this.earthMapUri,
       onlineMapAllowed: this.onlineMapAllowed,
       localGlobeAllowed: this.localGlobeAllowed,
+      mapDialog: this.mapDialog,
       genericOverlay: this.mapOverlay(),
       genericLayerFlags: this.mapLayerFlags(),
       genericFilters: this.mapFilters(),

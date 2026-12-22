@@ -16,6 +16,8 @@ import { uiChipPaddingV, uiControlHeight, uiFontSize } from '../../common/ui/UiT
 import { tintMatrixFor } from '../../common/ui/IconTint'
 import { AstroStore } from '../../state/AstroStore'
 import { SatelliteTransitStore } from '../../state/SatelliteTransitStore'
+import { SatelliteTransitSavedStore } from '../../state/SatelliteTransitSavedStore'
+import { MapDialogLayout, defaultMapDialogLayout } from '../../common/derive/mapChrome'
 import { OccultationPredictStore } from '../../state/OccultationPredictStore'
 import { WutStore } from '../../state/WutStore'
 import { ObjectDetailStore } from '../../state/ObjectDetailStore'
@@ -166,6 +168,7 @@ export interface AstroPanelHost {
   probeOccultationLocalAt: (lat: number, lon: number) => Promise<OccultationGenericProbe | undefined>
   applySatelliteSearchOptions: (satellites: Array<string>, targets: Array<string>, customIds: string,
     radiusKm: number, days: number, minAltitudeDeg: number, localVisibleOnly: boolean) => void
+  satelliteTransitSavedAction: (action: string, entryId: string, enabled: boolean) => void
   setOccultationForecastKindFilter: (filter: string) => void
   startLocalPredict: () => void
   cancelLocalPredict: () => void
@@ -310,6 +313,7 @@ function noopAstroPanelHost(): AstroPanelHost {
     jumpToForecastEvent: () => {},
     probeOccultationLocalAt: () => Promise.resolve(undefined),
     applySatelliteSearchOptions: () => {},
+    satelliteTransitSavedAction: () => {},
     setOccultationForecastKindFilter: () => {},
     startLocalPredict: () => {},
     cancelLocalPredict: () => {},
@@ -339,8 +343,10 @@ export struct AstroPanel {
   @Prop earthMapUri: string = ''
   @Prop onlineMapAllowed: boolean = false
   @Prop localGlobeAllowed: boolean = false
+  @Prop mapDialog: MapDialogLayout = defaultMapDialogLayout()
   @ObjectLink store: AstroStore
   @ObjectLink satelliteTransitStore: SatelliteTransitStore
+  @ObjectLink satelliteTransitSavedStore: SatelliteTransitSavedStore
   @ObjectLink occultationPredictStore: OccultationPredictStore
   @ObjectLink wutStore: WutStore
   @ObjectLink objectDetailStore: ObjectDetailStore
@@ -780,6 +786,7 @@ export struct AstroPanel {
                 earthMapUri: this.earthMapUri,
                 onlineMapAllowed: this.onlineMapAllowed,
                 localGlobeAllowed: this.localGlobeAllowed,
+                mapDialog: this.mapDialog,
                 host: {
                   selectEclipseMode: (mode: number) => { this.host.selectEclipseMode(mode) },
                   setOccultationLocalVisibleOnly: (enabled: boolean) => { this.host.setOccultationLocalVisibleOnly(enabled) },
@@ -814,6 +821,7 @@ export struct AstroPanel {
             } else if (this.store.astroTab === 10) {
               AstroSatelliteTransits({
                 satelliteStore: this.satelliteTransitStore,
+                satelliteTransitSavedStore: this.satelliteTransitSavedStore,
                 occultationStore: this.occultationPredictStore,
                 language: this.language,
                 observerLat: this.observerLat(),
@@ -821,6 +829,7 @@ export struct AstroPanel {
                 earthMapUri: this.earthMapUri,
                 onlineMapAllowed: this.onlineMapAllowed,
                 localGlobeAllowed: this.localGlobeAllowed,
+                mapDialog: this.mapDialog,
                 host: {
                   setOccultationLocalVisibleOnly: (enabled: boolean) => { this.host.setOccultationLocalVisibleOnly(enabled) },
                   loadSatelliteTransits: () => { this.host.loadSatelliteTransits() },
@@ -840,6 +849,9 @@ export struct AstroPanel {
                     this.host.applySatelliteSearchOptions(satellites, targets, customIds, radiusKm, days,
                       minAltitudeDeg, localVisibleOnly)
                   },
+                  satelliteTransitSavedAction: (action: string, entryId: string, enabled: boolean): void => {
+                    this.host.satelliteTransitSavedAction(action, entryId, enabled)
+                  },
                   openExternalMap: (name: string, lat: number, lon: number) => { this.host.openExternalMap(name, lat, lon) },
                   executeOccultationView: (request: OccultationViewRequest) => { this.host.executeOccultationView(request) },
                   openOccultationDetail: (eventId: string) => { this.host.openOccultationDetail(eventId) },
@@ -852,6 +864,7 @@ export struct AstroPanel {
             } else if (this.store.astroTab === 11) {
               AstroOccultationCalc({
                 satelliteStore: this.satelliteTransitStore,
+                satelliteTransitSavedStore: this.satelliteTransitSavedStore,
                 occultationStore: this.occultationPredictStore,
                 language: this.language,
                 observerLat: this.observerLat(),
@@ -859,6 +872,7 @@ export struct AstroPanel {
                 earthMapUri: this.earthMapUri,
                 onlineMapAllowed: this.onlineMapAllowed,
                 localGlobeAllowed: this.localGlobeAllowed,
+                mapDialog: this.mapDialog,
                 host: {
                   setOccultationLocalVisibleOnly: (enabled: boolean) => { this.host.setOccultationLocalVisibleOnly(enabled) },
                   loadOccultationForecasts: () => { this.host.loadOccultationForecasts() },

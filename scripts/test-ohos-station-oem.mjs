@@ -243,14 +243,15 @@ test('C++ and ArkTS wiring for StationOemEphemeris is complete and consistent', 
   assert.match(occCore, /oemValidUntilUtc/)
   assert.match(occCore, /result\["satellites"\] = satelliteStatus/)
   assert.match(occCore, /oem-hermite/)
-  assert.match(occCore, /appendSatelliteOemFields\(event, sat, propagationSource\)/)
+  assert.match(occCore, /appendSatelliteOemFields\(event, sat, propagationSource, maxJd\)/)
   assert.match(occCore, /satelliteSourceJson\(sat, propagationSource\)/)
   assert.doesNotMatch(occCore, /plugins\//)
   assert.doesNotMatch(occHeader, /plugins\//)
 
   // Orbit display/pass prediction preserve OEM-first priority and clear cached
   // orbit points when the effective OEM catalog changes.
-  assert.match(satCpp, /pSatWrapper->setEpoch\(epochTm\.getGmtTm\(\)\)/)
+  assert.match(satCpp, /pSatWrapper->setEpoch\(epochTm\.getGmtTm\(\), centerOem\)/)
+  assert.match(satCpp, /pSatWrapper->oemCovers\(epochTm\.getGmtTm\(\)\)/)
   assert.match(satCpp, /orbitPoints\.clear\(\)[\s\S]{0,240}lastEpochCompForOrbit = 0\./)
   assert.match(satCpp, /StationOemEphemeris::evaluateTeme\(\*oemTrack, jd, satPos, oemVel\)/)
   assert.match(satCpp, /"orbit-precision"/)
@@ -259,7 +260,8 @@ test('C++ and ArkTS wiring for StationOemEphemeris is complete and consistent', 
   // ArkTS UI exposes OEM-first policy and actual source instead of claiming OEM is not connected.
   const occPanel = fs.readFileSync(path.join(REPO, 'harmonyos/ets-source/panels/astro/OccultationEventsPanel.ets'), 'utf8')
   const occFormat = fs.readFileSync(path.join(REPO, 'harmonyos/ets-source/common/derive/occultationFormat.ets'), 'utf8')
-  const occTypes = fs.readFileSync(path.join(REPO, 'harmonyos/ets-source/common/types/StellariumTypes.ets'), 'utf8')
+  const occTypes = fs.readFileSync(path.join(REPO, 'harmonyos/ets-source/common/types/StellariumTypes.ets'), 'utf8') +
+    fs.readFileSync(path.join(REPO, 'harmonyos/ets-source/common/types/SatelliteTransitTypes.ts'), 'utf8')
   assert.doesNotMatch(occPanel, /OEM\) · 未接入/)
   assert.doesNotMatch(occPanel, /OEM 尚未接入/)
   assert.match(occPanel, /OEM 优先（用户导入 > 官方在线）/)

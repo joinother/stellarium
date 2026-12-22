@@ -59,9 +59,16 @@ public:
 	// Operation setEpoch
 	//! @brief This operation update Epoch timestamp for gSatTEME object
 	//! from Stellarium Julian Date.
-	void setEpoch(double ai_julianDaysEpoch);
+	//! @param allowOem when false, force SGP4/TLE for this epoch (used by
+	//! single-source preview arcs that must not mix OEM and TLE samples).
+	void setEpoch(double ai_julianDaysEpoch, bool allowOem = true);
 	void setOemTrack(const StationOemTrackP& track);
 	bool hasOemTrack() const { return !oemTrack.isNull() && oemTrack->isValid(); }
+	bool oemCovers(double utcJd) const { return oemTrack && oemTrack->isValid() && oemTrack->coversJd(utcJd); }
+	//! True when one OEM segment continuously covers [startJd, endJd].
+	bool oemCoversRange(double startJd, double endJd) const;
+	//! Invalidate the shared observer/Sun ECI caches (call on location change).
+	static void resetObserverCache();
 	bool isUsingOemAtCurrentEpoch() const { return oemActiveAtEpoch; }
 	StationOemTrackP getOemTrack() const { return oemTrack; }
 	QString getPropagationStatus() const
@@ -178,6 +185,8 @@ private:
 	static Vec3d observerECIPos;
 	static Vec3d observerECIVel;
 	static gTime lastCalcObserverECIPosition;
+	static QString observerCacheSiteKey;
+	static QString sunCacheSiteKey;
 };
 
 #endif

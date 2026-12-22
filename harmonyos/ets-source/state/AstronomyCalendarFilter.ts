@@ -1,8 +1,9 @@
 // Pure Astronomy Calendar filter logic, planet-aware categories, and TLE satellite-pass adapter.
 // Kept free of ArkUI imports so both ArkTS panels/stores and Node host test suites can run it directly.
+import type { SatelliteTransitCalendarMeta } from './AstronomyCalendarEvent'
 
 export type CalendarFilterCategory =
-  'moon' | 'planet' | 'meteor' | 'solar' | 'satellite' | 'companion' | 'eclipse' | 'season' | 'dynamic' | 'rocket'
+  'moon' | 'planet' | 'meteor' | 'solar' | 'satellite' | 'transit' | 'companion' | 'eclipse' | 'season' | 'dynamic' | 'rocket'
 
 export type CalendarSatelliteSubFilter = 'all' | 'stations' | 'visible' | 'high_alt'
 
@@ -33,6 +34,7 @@ export interface CalendarFilterableEvent {
   isRemote?: boolean
   remoteHighlight?: boolean
   remoteBadge?: string
+  satelliteTransit?: SatelliteTransitCalendarMeta
 }
 
 export interface CalendarFilterState {
@@ -87,7 +89,7 @@ export function calendarFilterToSubscriptionMapping(
     planet: active.includes('planet') || active.includes('eclipse') || active.includes('dynamic'),
     moon: active.includes('moon') || active.includes('companion'),
     solarTerm: active.includes('solar') || active.includes('season'),
-    satellite: active.includes('satellite'),
+    satellite: active.includes('satellite') || active.includes('transit'),
     highlightOnly: filter.highlightOnly
   }
 }
@@ -128,7 +130,8 @@ export const EARTH_CALENDAR_CATEGORIES: CalendarFilterCategoryMeta[] = [
   { id: 'planet', labelZh: '行星', labelEn: 'Planets', dotHex: '#FFB74D' },
   { id: 'meteor', labelZh: '流星雨', labelEn: 'Meteors', dotHex: '#64B5F6' },
   { id: 'solar', labelZh: '节气', labelEn: 'Solar Terms', dotHex: '#81C784' },
-  { id: 'satellite', labelZh: '卫星过境', labelEn: 'Satellites', dotHex: '#4DD0E1' }
+  { id: 'satellite', labelZh: '卫星过境', labelEn: 'Satellites', dotHex: '#4DD0E1' },
+  { id: 'transit', labelZh: '卫星凌掩', labelEn: 'Satellite Transits', dotHex: '#F48FB1' }
 ]
 
 export const OFF_EARTH_CALENDAR_CATEGORIES: CalendarFilterCategoryMeta[] = [
@@ -155,6 +158,8 @@ export function calendarCategoryOfKind(kind: string): CalendarFilterCategory {
   if (kind === 'moon-phase') return 'moon'
   if (kind === 'meteor-peak') return 'meteor'
   if (kind === 'solar-term') return 'solar'
+  if (kind === 'satellite-solar-transit' || kind === 'satellite-lunar-transit' ||
+    kind === 'satellite-planet-transit') return 'transit'
   if (kind === 'satellite-pass' || kind === 'spacecraft-reentry') return 'satellite'
   if (kind === 'companion-phase') return 'companion'
   if (kind === 'planetary-season') return 'season'
@@ -177,6 +182,12 @@ export function isHighlightCalendarEvent(event: CalendarFilterableEvent): boolea
     const arch = event.satArchetype ?? ''
     if (arch === 'iss' || arch === 'tiangong' || arch === 'starlink_train') return true
     return event.satVisible === true && (event.satMaxAlt ?? 0) >= 30
+  }
+  if (event.kind === 'satellite-solar-transit' || event.kind === 'satellite-lunar-transit' ||
+    event.kind === 'satellite-planet-transit') {
+    const meta = event.satelliteTransit
+    if (meta !== undefined) return meta.localVisible === true
+    return true
   }
   return false
 }
@@ -212,7 +223,12 @@ export function eventMatchesCalendarFilter(
   }
   const query = (filter.searchQuery ?? '').trim().toLowerCase()
   if (query.length > 0) {
-    const hay = (event.title + ' ' + event.target + ' ' + event.body + ' ' + (event.satCatalogId ?? '')).toLowerCase()
+    const meta = event.satelliteTransit
+    const metaHay = meta !== undefined
+      ? (' ' + meta.satelliteName + ' ' + meta.targetLabel + ' ' + meta.targetKey + ' ' +
+        meta.conditionNames.join(' ') + ' ' + meta.conditionName)
+      : ''
+    const hay = (event.title + ' ' + event.target + ' ' + event.body + ' ' + (event.satCatalogId ?? '') + metaHay).toLowerCase()
     if (!hay.includes(query)) return false
   }
   return true

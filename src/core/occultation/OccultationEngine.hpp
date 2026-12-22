@@ -44,6 +44,7 @@ struct SatelliteOemInfo
 	int points = 0;
 	int segments = 0;
 	bool userImported = false;
+	quint64 catalogEpoch = 0;
 };
 
 // Neutral satellite input supplied by the host platform adapter.

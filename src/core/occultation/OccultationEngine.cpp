@@ -687,16 +687,29 @@ QString satelliteRevision(const SatContext& sat, const QString& propagationSourc
 		const QString stamp = std::isfinite(sat.oem.validUntilJd) && sat.oem.validUntilJd > 0.0
 			? QString::number(sat.oem.validUntilJd, 'f', 6)
 			: (sat.oem.validUntilUtc.isEmpty() ? QStringLiteral("window") : sat.oem.validUntilUtc);
-		return QStringLiteral("oem-") + stamp + QStringLiteral("|geom-1");
+		// Include an identity fingerprint for the OEM track so replacing an OEM file
+		// with the same validity window still invalidates cached events/previews.
+		const QString fingerprint = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8")
+			.arg(sat.oem.source)
+			.arg(sat.oem.originator)
+			.arg(sat.oem.points)
+			.arg(sat.oem.segments)
+			.arg(sat.oem.validFromJd, 0, 'f', 6)
+			.arg(sat.oem.validUntilJd, 0, 'f', 6)
+			.arg(sat.oem.userImported ? 1 : 0)
+			.arg(static_cast<qulonglong>(sat.oem.catalogEpoch));
+		return QStringLiteral("oem-") + stamp + QLatin1Char('|') + fingerprint + QStringLiteral("|geom-1");
 	}
 	return QStringLiteral("tle-") + QString::number(sat.tleEpochJD, 'f', 6) + QStringLiteral("|geom-1");
 }
 
-void appendSatelliteOemFields(QJsonObject& out, const SatContext& sat, const QString& propagationSource)
+void appendSatelliteOemFields(QJsonObject& out, const SatContext& sat, const QString& propagationSource, double eventJd)
 {
 	out["propagationSource"] = propagationSource;
 	out["oemAvailable"] = sat.oem.available;
-	out["oemActive"] = sat.oem.available && propagationSource != QLatin1String("tle");
+	out["oemActive"] = sat.oem.available && (std::isfinite(eventJd)
+		? satUsesOemAt(sat, eventJd)
+		: (propagationSource != QLatin1String("tle")));
 	if (!sat.oem.available) return;
 	out["oemSource"] = sat.oem.source;
 	if (!sat.oem.originator.isEmpty()) out["oemOriginator"] = sat.oem.originator;
@@ -709,6 +722,7 @@ void appendSatelliteOemFields(QJsonObject& out, const SatContext& sat, const QSt
 	out["oemPoints"] = sat.oem.points;
 	out["oemSegments"] = sat.oem.segments;
 	out["oemUserImported"] = sat.oem.userImported;
+	out["oemCatalogEpoch"] = static_cast<qint64>(sat.oem.catalogEpoch);
 	if (!sat.oem.importedAt.isEmpty()) out["oemImportedAt"] = sat.oem.importedAt;
 }
 
@@ -751,7 +765,7 @@ QJsonObject satelliteSourceJson(const SatContext& sat, const QString& propagatio
 	return source;
 }
 
-QJsonObject satelliteMetaJson(const SatContext& sat, const QString& propagationSource)
+QJsonObject satelliteMetaJson(const SatContext& sat, const QString& propagationSource, double eventJd)
 {
 	QJsonObject meta;
 	meta["satelliteId"] = sat.id;
@@ -763,7 +777,7 @@ QJsonObject satelliteMetaJson(const SatContext& sat, const QString& propagationS
 	meta["tleLine2"] = QString::fromLatin1(sat.line2);
 	meta["diameterM"] = sat.diameterM;
 	meta["sizeKnown"] = sat.sizeKnown;
-	appendSatelliteOemFields(meta, sat, propagationSource);
+	appendSatelliteOemFields(meta, sat, propagationSource, eventJd);
 	meta["dataSource"] = satelliteSourceJson(sat, propagationSource);
 	return meta;
 }
@@ -1078,7 +1092,7 @@ QJsonObject buildSatelliteLocalResult(StelCore* core, const PlanetP& earth, SatC
 		localSourceTimes.append(egressJd);
 	}
 	const QString localSource = propagationSourceForTimes(sat, localSourceTimes);
-	appendSatelliteOemFields(out, sat, localSource);
+	appendSatelliteOemFields(out, sat, localSource, tMin);
 	out["tleAgeDays"] = tMin - sat.tleEpochJD;
 	out["confidence"] = confidenceForSource(sat, localSource, tMin);
 	out["revision"] = satelliteRevision(sat, localSource);
@@ -1823,6 +1837,14 @@ void appendSatelliteEventsForTarget(StelCore* core, const PlanetP& earth, SatCon
 		event["title"] = satDisplay + QStringLiteral(" ") + targetDisplayName(targetKind) + QStringLiteral(" transit");
 		event["jd"] = eventJd;
 		event["maxJd"] = maxJd;
+		event["bestJd"] = bestAroundJd;
+		if (observerSite)
+		{
+			event["localSite"] = QJsonObject{
+				{"latitude", observerSite->lat},
+				{"longitude", observerSite->lon},
+				{"altKm", observerSite->altKm}};
+		}
 		event["ingressJd"] = local.value("ingressJd").toDouble();
 		event["egressJd"] = local.value("egressJd").toDouble();
 		event["observerPlanet"] = QStringLiteral("Earth");
@@ -1853,7 +1875,7 @@ void appendSatelliteEventsForTarget(StelCore* core, const PlanetP& earth, SatCon
 		event["satelliteLit"] = local.value("satelliteLit").toBool();
 		event["shadowState"] = local.value("shadowState").toString();
 		event["tleAgeDays"] = tleAge;
-		appendSatelliteOemFields(event, sat, propagationSource);
+		appendSatelliteOemFields(event, sat, propagationSource, maxJd);
 		event["confidence"] = confidenceForSource(sat, propagationSource, maxJd);
 		event["supportsLocalRecompute"] = true;
 		event["geometryAvailable"] = true;
@@ -1861,7 +1883,7 @@ void appendSatelliteEventsForTarget(StelCore* core, const PlanetP& earth, SatCon
 		event["local"] = local;
 		event["source"] = satelliteSourceJson(sat, propagationSource);
 		event["revision"] = satelliteRevision(sat, propagationSource);
-		const QJsonObject meta = satelliteMetaJson(sat, propagationSource);
+		const QJsonObject meta = satelliteMetaJson(sat, propagationSource, maxJd);
 		for (auto it = meta.constBegin(); it != meta.constEnd(); ++it)
 			if (!event.contains(it.key())) event[it.key()] = it.value();
 		events.append(event);
@@ -3857,7 +3879,7 @@ QJsonObject getBand(StelCore* core, const QString& arg, const SatelliteResolver&
 					: (propagationSource == QLatin1String("hybrid")
 						? QStringLiteral("oem-hermite+tle-fallback") : QStringLiteral("oem-hermite"));
 				result["propagationSource"] = propagationSource;
-				appendSatelliteOemFields(result, ctx, propagationSource);
+				appendSatelliteOemFields(result, ctx, propagationSource, jd);
 				result["confidence"] = confidenceForSource(ctx, propagationSource, jd);
 				result["revision"] = satelliteRevision(ctx, propagationSource);
 				result["dataSource"] = satelliteSourceJson(ctx, propagationSource);

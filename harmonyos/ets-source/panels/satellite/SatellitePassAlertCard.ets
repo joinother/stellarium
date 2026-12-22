@@ -483,9 +483,133 @@ export struct SatellitePassAlertCard {
     return this.language.toLowerCase().startsWith('zh')
   }
 
+  private isTransit(): boolean {
+    const ev = this.event
+    if (ev === undefined) return false
+    return ev.kind === 'satellite-solar-transit' || ev.kind === 'satellite-lunar-transit' ||
+      ev.kind === 'satellite-planet-transit'
+  }
+
+  private transitEndMs(): number {
+    const ev = this.event
+    if (ev === undefined) return 0
+    const meta = ev.satelliteTransit
+    if (meta !== undefined && meta.egressAt !== undefined && Number.isFinite(meta.egressAt)) return meta.egressAt
+    if (ev.satEndAt !== undefined && Number.isFinite(ev.satEndAt)) return ev.satEndAt
+    const durationMs = Math.max(1, ev.satDurationSec !== undefined && Number.isFinite(ev.satDurationSec)
+      ? ev.satDurationSec * 1000 : 1000)
+    return ev.at + durationMs
+  }
+
+  private transitStartMs(): number {
+    const ev = this.event
+    if (ev === undefined) return 0
+    const meta = ev.satelliteTransit
+    if (meta !== undefined && meta.ingressAt !== undefined && Number.isFinite(meta.ingressAt)) return meta.ingressAt
+    if (ev.satStartAt !== undefined && Number.isFinite(ev.satStartAt)) return ev.satStartAt
+    return ev.at
+  }
+
+  private transitTargetLabel(): string {
+    const ev = this.event
+    if (ev === undefined) return ''
+    const meta = ev.satelliteTransit
+    if (meta !== undefined && meta.targetLabel.length > 0) return meta.targetLabel
+    const key = ev.kind === 'satellite-lunar-transit' ? 'moon'
+      : (ev.kind === 'satellite-solar-transit' ? 'sun' : (ev.target ?? '').toLowerCase())
+    const zh = this.isZh()
+    if (key === 'sun') return zh ? '太阳' : 'Sun'
+    if (key === 'moon') return zh ? '月亮' : 'Moon'
+    if (key === 'mercury') return zh ? '水星' : 'Mercury'
+    if (key === 'venus') return zh ? '金星' : 'Venus'
+    if (key === 'mars') return zh ? '火星' : 'Mars'
+    if (key === 'jupiter') return zh ? '木星' : 'Jupiter'
+    if (key === 'saturn') return zh ? '土星' : 'Saturn'
+    return key.length > 0 ? key : (zh ? '太阳' : 'Sun')
+  }
+
+  private transitCategoryBadge(): string {
+    const ev = this.event
+    if (ev === undefined) return ''
+    const zh = this.isZh()
+    const target = this.transitTargetLabel()
+    if (ev.kind === 'satellite-solar-transit') return zh ? `凌日 · ${target}` : `Solar transit · ${target}`
+    if (ev.kind === 'satellite-lunar-transit') return zh ? `凌月 · ${target}` : `Lunar transit · ${target}`
+    return zh ? `凌${target}` : `${target} transit`
+  }
+
+  private transitConditionLine(): string {
+    const ev = this.event
+    if (ev === undefined) return ''
+    const meta = ev.satelliteTransit
+    if (meta === undefined) return ''
+    const zh = this.isZh()
+    const names = meta.conditionNames.length > 0 ? meta.conditionNames.join(' / ') : meta.conditionName
+    const site = meta.savedSite
+    let siteText = ''
+    if (site !== undefined) {
+      const label = (site.label ?? '').trim()
+      siteText = label.length > 0 ? label : `${site.latitude.toFixed(2)}°, ${site.longitude.toFixed(2)}°`
+    }
+    const parts: Array<string> = []
+    if (names.length > 0) parts.push(`${zh ? '条件' : 'Condition'}「${names}」`)
+    if (siteText.length > 0) parts.push(`${zh ? '保存地点' : 'Saved site'} ${siteText}`)
+    return parts.join(' · ')
+  }
+
+  private transitSourceLabel(): string {
+    const ev = this.event
+    if (ev === undefined) return '--'
+    const meta = ev.satelliteTransit
+    const raw = (meta !== undefined && meta.propagationSource !== undefined ? meta.propagationSource : '').toLowerCase()
+    if (raw === 'oem') return 'OEM'
+    if (raw === 'hybrid') return this.isZh() ? 'OEM+TLE' : 'hybrid'
+    return 'TLE'
+  }
+
+  private transitConfidenceLabel(): string {
+    const ev = this.event
+    if (ev === undefined) return ''
+    const meta = ev.satelliteTransit
+    const raw = (meta !== undefined && meta.confidence !== undefined ? meta.confidence : 'medium').toLowerCase()
+    const zh = this.isZh()
+    if (raw === 'high') return zh ? '高置信' : 'high'
+    if (raw === 'low') return zh ? '低置信' : 'low'
+    return zh ? '中置信' : 'medium'
+  }
+
+  private transitAltitudeText(): string {
+    const ev = this.event
+    if (ev === undefined) return '--'
+    const meta = ev.satelliteTransit
+    const alt = meta !== undefined && meta.targetAltitudeDeg !== undefined && Number.isFinite(meta.targetAltitudeDeg)
+      ? meta.targetAltitudeDeg : ev.satMaxAlt
+    return alt !== undefined && Number.isFinite(alt) ? `${Math.round(alt)}°` : '--'
+  }
+
+  private transitDurationText(): string {
+    const ev = this.event
+    if (ev === undefined) return ''
+    const meta = ev.satelliteTransit
+    const sec = meta !== undefined && meta.durationSec !== undefined && Number.isFinite(meta.durationSec)
+      ? meta.durationSec : ev.satDurationSec
+    if (sec === undefined || !Number.isFinite(sec) || sec <= 0) return ''
+    return this.isZh() ? `${sec.toFixed(1)} 秒` : `${sec.toFixed(1)} s`
+  }
+
+  private formatExactClock(ms: number | undefined): string {
+    if (ms === undefined || !Number.isFinite(ms)) return '--:--:--'
+    const d = new Date(ms)
+    const hh = String(d.getHours()).padStart(2, '0')
+    const mm = String(d.getMinutes()).padStart(2, '0')
+    const ss = String(d.getSeconds()).padStart(2, '0')
+    return `${hh}:${mm}:${ss}`
+  }
+
   private cleanSatelliteTitle(): string {
     const ev = this.event
     if (ev === undefined) return this.isZh() ? '空间站经过' : 'Station Pass'
+    if (this.isTransit()) return ev.title
     const raw = ev.title
       .replace(/\s*过境\s*·.*$/, '')
       .replace(/\s*Pass\s*·.*$/, '')
@@ -502,6 +626,21 @@ export struct SatellitePassAlertCard {
     const ev = this.event
     const zh = this.isZh()
     if (ev === undefined) return zh ? '即将过境' : 'Soon'
+    if (this.isTransit()) {
+      const startMs = this.transitStartMs()
+      const endMs = this.transitEndMs()
+      if (this.nowMs >= startMs - 500 && this.nowMs <= endMs) {
+        return zh ? '正在凌掩' : 'Transiting'
+      }
+      const remainSec = Math.max(0, Math.ceil((ev.at - this.nowMs) / 1000))
+      const hrs = Math.floor(remainSec / 3600)
+      const mins = Math.floor((remainSec % 3600) / 60)
+      const secs = remainSec % 60
+      const secStr = String(secs).padStart(2, '0')
+      if (hrs > 0) return zh ? `${hrs}小时${mins}分` : `${hrs}h ${mins}m`
+      if (mins > 0) return zh ? `${mins}分钟${secStr}秒` : `${mins}m ${secStr}s`
+      return zh ? `${secs}秒` : `${secs}s`
+    }
     const startMs = ev.satStartAt ?? ev.at
     const endMs = ev.satEndAt ?? (startMs + Math.max(240, ev.satDurationSec ?? 360) * 1000)
     const targetMs = this.nowMs < startMs ? startMs : endMs
@@ -522,6 +661,9 @@ export struct SatellitePassAlertCard {
   private isPassingNow(): boolean {
     const ev = this.event
     if (ev === undefined) return false
+    if (this.isTransit()) {
+      return this.nowMs >= this.transitStartMs() - 500 && this.nowMs <= this.transitEndMs()
+    }
     const startMs = ev.satStartAt ?? ev.at
     const endMs = ev.satEndAt ?? (startMs + 360000)
     return this.nowMs >= startMs && this.nowMs < endMs
@@ -531,6 +673,10 @@ export struct SatellitePassAlertCard {
     const ev = this.event
     const zh = this.isZh()
     if (ev === undefined) return ''
+    if (this.isTransit()) {
+      const text = this.transitDurationText()
+      return text.length > 0 ? ((zh ? '持续 ' : 'Dur ') + text) : ''
+    }
     let sec = ev.satDurationSec
     if ((sec === undefined || sec <= 0) && ev.satStartAt !== undefined && ev.satEndAt !== undefined) {
       sec = Math.max(60, Math.round((ev.satEndAt - ev.satStartAt) / 1000))
@@ -930,10 +1076,12 @@ export struct SatellitePassAlertCard {
   }
 
   private passStartMs(): number | undefined {
+    if (this.isTransit()) return this.transitStartMs()
     return this.event?.satStartAt ?? this.event?.at
   }
 
   private passEndMs(): number | undefined {
+    if (this.isTransit()) return this.transitEndMs()
     const startMs = this.passStartMs()
     if (this.event?.satEndAt !== undefined) return this.event.satEndAt
     if (startMs === undefined) return undefined
@@ -948,6 +1096,7 @@ export struct SatellitePassAlertCard {
   }
 
   private maxAltText(): string {
+    if (this.isTransit()) return this.transitAltitudeText()
     const alt = this.event?.satMaxAlt
     return alt !== undefined && Number.isFinite(alt) ? `${Math.round(alt)}°` : '--'
   }
@@ -959,6 +1108,10 @@ export struct SatellitePassAlertCard {
   }
 
   private passCategoryBadge(): string {
+    if (this.isTransit()) {
+      const conditionLine = this.transitConditionLine()
+      return conditionLine.length > 0 ? this.transitCategoryBadge() + ' · ' + conditionLine : this.transitCategoryBadge()
+    }
     const raw = (this.event?.target ?? '') + ' ' + (this.event?.title ?? '')
     const arch = classifySatelliteArchetype(raw, this.event?.satCatalogId ?? '')
     const zh = this.isZh()
@@ -1023,7 +1176,12 @@ export struct SatellitePassAlertCard {
             .fontFeature('"tnum" 1')
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-          if (this.isPassingNow()) {
+          if (this.isTransit()) {
+            Text(`${this.transitTargetLabel()} · ${this.formatExactClock(this.event?.at)}`)
+              .fontSize(10.5)
+              .fontColor(this.c.isNight ? '#FF8A72' : '#78B9FF')
+              .fontFeature('"tnum" 1')
+          } else if (this.isPassingNow()) {
             Text(this.isZh() ? '正在过境 · 剩余可见时间' : 'Passing overhead · remaining')
               .fontSize(10.5)
               .fontColor(this.c.isNight ? '#FF8A72' : '#78B9FF')
@@ -1093,15 +1251,16 @@ export struct SatellitePassAlertCard {
 
         Row({ space: 8 }) {
           Column({ space: 2 }) {
-            Text(this.isZh() ? '升起' : 'Rise')
+            Text(this.isTransit() ? (this.isZh() ? '目标 · 时刻' : 'Target · time') : (this.isZh() ? '升起' : 'Rise'))
               .fontSize(10)
               .fontColor(this.c.isNight ? '#B8766A' : '#8596B0')
-            Text(formatClock(this.passStartMs()))
+            Text(this.isTransit() ? this.transitTargetLabel() : formatClock(this.passStartMs()))
               .fontSize(14)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.c.isNight ? '#FFB8A8' : '#F0F4FA')
               .fontFeature('"tnum" 1')
-            Text(compassLabel(this.event?.satStartAz, this.isZh()))
+            Text(this.isTransit() ? this.formatExactClock(this.event?.at)
+              : compassLabel(this.event?.satStartAz, this.isZh()))
               .fontSize(10)
               .fontColor(this.c.isNight ? '#C8897C' : '#9AA9C0')
               .maxLines(1)
@@ -1113,7 +1272,7 @@ export struct SatellitePassAlertCard {
             .borderRadius(12)
 
           Column({ space: 2 }) {
-            Text(this.isZh() ? '最高仰角' : 'Peak Alt')
+            Text(this.isTransit() ? (this.isZh() ? '目标高度' : 'Target Alt') : (this.isZh() ? '最高仰角' : 'Peak Alt'))
               .fontSize(10)
               .fontColor(this.c.isNight ? '#B8766A' : '#8596B0')
             Text(this.maxAltText())
@@ -1121,7 +1280,9 @@ export struct SatellitePassAlertCard {
               .fontWeight(FontWeight.Bold)
               .fontColor(this.c.isNight ? '#FF927A' : '#7BC4FF')
               .fontFeature('"tnum" 1')
-            Text((this.isZh() ? '过顶 ' : 'Max ') + formatClock(this.passPeakMs()))
+            Text(this.isTransit() ? ((this.isZh() ? '持续 ' : 'Dur ') + (this.transitDurationText().length > 0
+              ? this.transitDurationText() : '--'))
+              : ((this.isZh() ? '过顶 ' : 'Max ') + formatClock(this.passPeakMs())))
               .fontSize(10)
               .fontColor(this.c.isNight ? '#C8897C' : '#9AA9C0')
               .maxLines(1)
@@ -1133,15 +1294,16 @@ export struct SatellitePassAlertCard {
             .borderRadius(12)
 
           Column({ space: 2 }) {
-            Text(this.isZh() ? '落下' : 'Set')
+            Text(this.isTransit() ? (this.isZh() ? '轨道来源' : 'Source') : (this.isZh() ? '落下' : 'Set'))
               .fontSize(10)
               .fontColor(this.c.isNight ? '#B8766A' : '#8596B0')
-            Text(formatClock(this.passEndMs()))
+            Text(this.isTransit() ? this.transitSourceLabel() : formatClock(this.passEndMs()))
               .fontSize(14)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.c.isNight ? '#FFB8A8' : '#F0F4FA')
               .fontFeature('"tnum" 1')
-            Text(compassLabel(this.event?.satEndAz, this.isZh()))
+            Text(this.isTransit() ? this.transitConfidenceLabel()
+              : compassLabel(this.event?.satEndAz, this.isZh()))
               .fontSize(10)
               .fontColor(this.c.isNight ? '#C8897C' : '#9AA9C0')
               .maxLines(1)
@@ -1153,6 +1315,15 @@ export struct SatellitePassAlertCard {
             .borderRadius(12)
         }
           .width('100%')
+        if (this.isTransit() && this.transitTargetLabel() === (this.isZh() ? '太阳' : 'Sun')) {
+          Text(this.isZh() ? '观测太阳请使用合格滤光设备，禁止肉眼直视。'
+            : 'Use certified solar filters; never view the Sun with naked eyes.')
+            .fontSize(9.5)
+            .lineHeight(13)
+            .fontColor(this.c.isNight ? '#FFB2A0' : '#FCD34D')
+            .width('100%')
+            .textAlign(TextAlign.Center)
+        }
 
         Row({ space: 10 }) {
           Button(this.isZh() ? '稍后再看' : 'Dismiss', { type: ButtonType.Capsule })
@@ -1165,7 +1336,8 @@ export struct SatellitePassAlertCard {
             .clickEffect({ level: ClickEffectLevel.LIGHT })
             .onClick(() => { this.onDismiss() })
 
-          Button(this.isZh() ? '星图追踪' : 'Track in Sky', { type: ButtonType.Capsule })
+          Button(this.isTransit() ? (this.isZh() ? '查看星图' : 'View in Sky')
+            : (this.isZh() ? '星图追踪' : 'Track in Sky'), { type: ButtonType.Capsule })
             .layoutWeight(1.3)
             .height(38)
             .fontSize(13)

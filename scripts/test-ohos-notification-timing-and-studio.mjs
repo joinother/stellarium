@@ -268,3 +268,60 @@ test('Quiet-hours edge cases, dynamic pre-quiet shift, major event filter, and t
   assert.equal(timingMod.topicOfEventKind('aurora-alert'), 'transient')
   assert.equal(timingMod.topicOfEventKind('comet-event'), 'transient')
 })
+
+test('Satellite transit kinds map to satellite topic, major event, and short-lead localized plan', () => {
+  assert.equal(timingMod.topicOfEventKind('satellite-solar-transit'), 'satellite')
+  assert.equal(timingMod.topicOfEventKind('satellite-lunar-transit'), 'satellite')
+  assert.equal(timingMod.topicOfEventKind('satellite-planet-transit'), 'satellite')
+  const at = regionMod.epochFromWallClockInOffset(2026, 12, 22, 12, 30, 480) + 30000
+  const transitEvent = {
+    id: 'occl:satellite-solar-transit:sun:25544:20261222T043030Z',
+    kind: 'satellite-solar-transit', title: 'ISS (ZARYA) 凌日', at, target: 'Sun',
+    satelliteTransit: {
+      physicalId: 'occl:satellite-solar-transit:sun:25544:20261222T043030Z',
+      conditionId: 'cond-1', conditionName: '北京 ISS 凌日', conditionNames: ['北京 ISS 凌日'],
+      satelliteId: '25544', satelliteName: 'ISS (ZARYA)', targetKey: 'sun', targetLabel: '太阳',
+      durationSec: 1.2, localVisible: true, targetAltitudeDeg: 25.8,
+      propagationSource: 'oem', oemActive: true, confidence: 'high',
+      generatedAt: at, geometryAvailable: true,
+      savedSite: { latitude: 39.9, longitude: 116.4, altitudeM: 44, label: '北京' },
+      savedAtCurrentSite: true
+    }
+  }
+  assert.equal(timingMod.isMajorAstronomyEvent(transitEvent), true)
+  const plan = timingMod.resolveReminderTimingPlan(transitEvent, {
+    nowMs: at - 30 * 60000, timingMode: 'smart', passLeadMinutes: 10,
+    regionId: 'beijing', dndEnabled: false
+  })
+  assert.equal(plan.windowType, 'pass_countdown')
+  assert.equal(plan.leadMinutes, 10)
+  assert.equal(plan.fireAt, Math.floor((at - 10 * 60000) / 60000) * 60000)
+  assert.match(plan.timingTagZh, /凌掩前 10 分钟/)
+  assert.match(plan.summaryZh, /凌掩前 10 分钟/)
+  assert.match(plan.timingTagEn, /10m before transit/)
+  assert.match(plan.contentZh, /ISS \(ZARYA\) 凌日/)
+  assert.match(plan.contentZh, /12:30:30/)
+  assert.match(plan.contentZh, /保存地点「北京」/)
+  assert.match(plan.contentZh, /轨道来源 OEM/)
+  assert.match(plan.contentZh, /置信度高/)
+  assert.match(plan.contentZh, /滤光设备/)
+  assert.match(plan.contentEn, /certified solar filters/i)
+  assert.match(plan.contentEn, /saved site "北京"/)
+  assert.equal(plan.skippedByQuietHours, false)
+
+  // Quiet hours skip transit alerts strictly like satellite passes.
+  const quietAt = regionMod.epochFromWallClockInOffset(2026, 12, 22, 23, 30, 480)
+  const quietPlan = timingMod.resolveReminderTimingPlan({ ...transitEvent, at: quietAt }, {
+    nowMs: quietAt - 2 * 3600000, passLeadMinutes: 10, regionId: 'beijing',
+    dndEnabled: true, dndSatelliteOnly: false, dndStartMinutes: 22 * 60, dndEndMinutes: 7 * 60
+  })
+  assert.equal(quietPlan.skippedByQuietHours, true)
+
+  // Lunar transit omits solar warning.
+  const lunar = timingMod.resolveReminderTimingPlan({
+    ...transitEvent, kind: 'satellite-lunar-transit', title: 'CSS 凌月',
+    satelliteTransit: { ...transitEvent.satelliteTransit, targetKey: 'moon', targetLabel: '月亮' }
+  }, { nowMs: at - 30 * 60000, passLeadMinutes: 5, regionId: 'beijing', dndEnabled: false })
+  assert.doesNotMatch(lunar.contentZh, /滤光设备/)
+  assert.match(lunar.contentZh, /月亮/)
+})

@@ -13,7 +13,7 @@ const plain = source => stripTypeScriptTypes(source
 const policy = plain(read('qability/AstronomyNotificationPolicy.ts'));
 const regionScope = plain(read('state/ObserverRegionScope.ts'));
 const timingPolicy = plain(read('qability/AstronomyNotificationTiming.ts'));
-const subscriptionPolicy = plain(read('state/OnlineContentContract.ts')) + plain(read('qability/AstronomySubscriptionPolicy.ts'));
+const subscriptionPolicy = plain(read('state/OnlineContentContract.ts')) + plain(read('common/derive/satelliteTransitCalendar.ts')) + plain(read('common/derive/satelliteTransitAlert.ts')) + plain(read('qability/AstronomySubscriptionPolicy.ts'));
 const controller = plain(read('capability/NotificationController.ets'));
 const notificationText = new Function('I18n', plain(read('capability/NotificationText.ets')) + ';return notificationText')({ getLanguage: () => 'zh_CN' });
 const Store = new Function('notificationText', plain(read('state/NotificationStore.ets')) + ';return NotificationStore')(notificationText);

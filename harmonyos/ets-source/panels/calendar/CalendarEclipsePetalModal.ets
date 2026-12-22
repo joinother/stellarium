@@ -9,7 +9,7 @@ import { AstronomyCalendarEvent, CalendarEclipseMapData, EclipseLocalProbeResult
 import { calendarText } from '../../state/AstronomyCalendarText'
 import { UI_RADIUS_CARD, UI_RADIUS_CONTROL, UI_RADIUS_PANEL, UI_RADIUS_PILL } from '../../common/ui/UiTokens'
 import { MapHeaderRow, MapToolIconButton } from '../../common/ui/MapChrome'
-import { FULLSCREEN_MAP_MAX_ZOOM, FULLSCREEN_MAP_MIN_ZOOM, mapChromePadding, mapChromeSafeInset } from '../../common/derive/mapChrome'
+import { FULLSCREEN_MAP_MAX_ZOOM, FULLSCREEN_MAP_MIN_ZOOM, MapDialogLayout, defaultMapDialogLayout, mapChromePadding, mapChromeSafeInset } from '../../common/derive/mapChrome'
 import { MapLegendItem, eclipseMapTopPanelModel, genericMapTopPanelModel, MapTopPanelModel } from '../../common/derive/mapPresentation'
 import { tintMatrixFor } from '../../common/ui/IconTint'
 import {
@@ -214,6 +214,8 @@ export struct CalendarEclipsePetalModal {
   @Prop earthMapUri: string = ''
   @Prop onlineMapAllowed: boolean = false
   @Prop localGlobeAllowed: boolean = false
+  // 大屏设备：与位置选点一致，以面板尺寸的小窗显示事件地图；手机为全屏。
+  @Prop mapDialog: MapDialogLayout = defaultMapDialogLayout()
   onQueryEclipseAtLocation?: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number) => Promise<EclipseLocalProbeResult | undefined>
   onDescribePlace?: (lat: number, lon: number) => string
   onSimulateEclipseAtLocation?: (event: OccultationEvent, lat: number, lon: number, label: string, targetJd: number) => void
@@ -365,12 +367,17 @@ export struct CalendarEclipsePetalModal {
     // 打开全屏地图的那次触摸可能穿透到刚创建的 MapComponent，短时间忽略
     // 首帧内的点击，避免把打开动作误当成地图选点（在天空区域会得到 0,0）。
     this.mapClickArmedAt = Date.now() + 500
-    try {
-      const disp = display.getDefaultDisplaySync()
-      const vpW = this.getUIContext().px2vp(disp.width)
-      this.isWideLayout = vpW >= 720
-    } catch (_e) {
+    if (this.isDialogMode()) {
+      // 与位置选点一致：小窗模式使用紧凑布局，不按整机屏幕宽度判断宽屏。
       this.isWideLayout = false
+    } else {
+      try {
+        const disp = display.getDefaultDisplaySync()
+        const vpW = this.getUIContext().px2vp(disp.width)
+        this.isWideLayout = vpW >= 720
+      } catch (_e) {
+        this.isWideLayout = false
+      }
     }
     if (this.onDescribePlace !== undefined &&
       Number.isFinite(this.observerLat) && Number.isFinite(this.observerLon)) {
@@ -394,14 +401,19 @@ export struct CalendarEclipsePetalModal {
     this.controller = undefined
   }
 
+  private isDialogMode(): boolean {
+    const layout = this.mapDialog
+    return layout.dialogMode === true && layout.panelWidth > 0 && layout.panelHeight > 0
+  }
+
   private safeTop(): number {
     const inset = this.getUIContext().px2vp(Math.max(0, this.screenSafeTopPixels))
-    return mapChromeSafeInset(inset, false)
+    return mapChromeSafeInset(inset, this.isDialogMode())
   }
 
   private safeBottom(): number {
     const inset = this.getUIContext().px2vp(Math.max(0, this.screenSafeBottomPixels))
-    return mapChromeSafeInset(inset, false)
+    return mapChromeSafeInset(inset, this.isDialogMode())
   }
 
   private topPanelModel(): MapTopPanelModel {
@@ -428,7 +440,7 @@ export struct CalendarEclipsePetalModal {
     if (!controller) return
     const topInset = this.getUIContext().px2vp(Math.max(0, this.screenSafeTopPixels))
     const bottomInset = this.getUIContext().px2vp(Math.max(0, this.screenSafeBottomPixels))
-    const padding = mapChromePadding(topInset, bottomInset, false, this.isWideLayout,
+    const padding = mapChromePadding(topInset, bottomInset, this.isDialogMode(), this.isWideLayout,
       this.genericOverlay !== undefined, this.topPanelModel().kind,
       this.topPanelHeight > 0 ? this.topPanelHeight : undefined)
     const left = Math.round(this.getUIContext().vp2px(padding.left))
@@ -2388,7 +2400,8 @@ export struct CalendarEclipsePetalModal {
       .borderRadius(UI_RADIUS_PANEL)
   }
 
-  build() {
+  @Builder
+  mapContent() {
     Stack({ alignContent: Alignment.TopStart }) {
       if (this.petalStarted && !this.petalFailed) {
         Stack() {
@@ -2508,5 +2521,41 @@ export struct CalendarEclipsePetalModal {
       .width('100%')
       .height('100%')
       .backgroundColor(this.pageBg())
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      if (this.isDialogMode()) {
+        Stack({ alignContent: Alignment.TopStart }) {
+          this.mapContent()
+        }
+        .width(this.mapDialog.panelWidth)
+        .height(this.mapDialog.panelHeight)
+        .position({ x: this.mapDialog.panelLeft, y: this.mapDialog.panelTop })
+        .borderRadius(24)
+        .clip(true)
+        .shadow({ radius: 28, color: 'rgba(0, 0, 0, 0.42)', offsetX: 0, offsetY: 10 })
+        .id('event-map-dialog-window')
+        .onAreaChange((_oldArea: Area, newArea: Area) => {
+          if (this.isWideLayout) this.isWideLayout = false
+          this.applyMapPadding()
+        })
+      } else {
+        this.mapContent()
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.isDialogMode() ? Color.Transparent : this.pageBg())
+    .onAreaChange((_oldArea: Area, newArea: Area) => {
+      if (this.isDialogMode()) return
+      const width = Number(newArea.width)
+      if (!Number.isFinite(width) || width <= 0) return
+      const wide = width >= 720
+      if (wide !== this.isWideLayout) {
+        this.isWideLayout = wide
+        this.applyMapPadding()
+      }
+    })
   }
 }
