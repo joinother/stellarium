@@ -1,0 +1,175 @@
+{
+  "schema": "ohos-occultation-forecast-v1",
+  "provider": "Local sample dataset",
+  "product": "Lunar and asteroid occultation forecast fixture",
+  "license": "CC0-1.0",
+  "attribution": "Stellarium OHOS test fixture",
+  "revision": "2026-12-sample-1",
+  "events": [
+    {
+      "id": "occl:lunar-occultation:sao-12345:moon:20261220T200000Z",
+      "kind": "lunar-occultation",
+      "target": "SAO 12345",
+      "occulter": "Moon",
+      "jd": 2461395.3333333335,
+      "targetRaDeg": 100.0,
+      "targetDecDeg": 20.0,
+      "targetMag": 6.5,
+      "durationSec": 42.0,
+      "dropMag": 6.5,
+      "uncertaintyKm": 10.0,
+      "centralPath": [
+        [
+          29.0,
+          99.0
+        ],
+        [
+          30.0,
+          100.0
+        ],
+        [
+          31.0,
+          101.0
+        ]
+      ],
+      "northLimit": [
+        [
+          29.5,
+          99.0
+        ],
+        [
+          30.5,
+          100.0
+        ],
+        [
+          31.5,
+          101.0
+        ]
+      ],
+      "southLimit": [
+        [
+          28.5,
+          99.0
+        ],
+        [
+          29.5,
+          100.0
+        ],
+        [
+          30.5,
+          101.0
+        ]
+      ],
+      "grazeNorth": [
+        [
+          29.4,
+          99.2
+        ],
+        [
+          30.4,
+          100.2
+        ]
+      ],
+      "grazeSouth": [
+        [
+          28.6,
+          99.2
+        ],
+        [
+          29.6,
+          100.2
+        ]
+      ],
+      "bestPoint": {
+        "latitude": 30.0,
+        "longitude": 100.0
+      },
+      "note": "Mean-limb lunar occultation sample"
+    },
+    {
+      "id": "occl:asteroid-occultation:hip-54321:433-eros:20261221T030000Z",
+      "kind": "asteroid-occultation",
+      "target": "HIP 54321",
+      "occulter": "(433) Eros",
+      "jd": 2461395.625,
+      "targetRaDeg": 120.0,
+      "targetDecDeg": -15.0,
+      "targetMag": 8.2,
+      "occulterDiameterKm": 17.0,
+      "occulterDistanceAu": 0.6,
+      "occulterRaDeg": 120.0,
+      "occulterDecDeg": -15.0,
+      "occulterRaRateDegPerHour": 0.02,
+      "occulterDecRateDegPerHour": 0.01,
+      "durationSec": 5.5,
+      "dropMag": 7.1,
+      "rank": 88,
+      "uncertaintyKm": 25.0,
+      "widthKm": 22.0,
+      "centralPath": [
+        [
+          -14.0,
+          119.0
+        ],
+        [
+          -15.0,
+          120.0
+        ],
+        [
+          -16.0,
+          121.0
+        ]
+      ],
+      "northLimit": [
+        [
+          -13.5,
+          119.0
+        ],
+        [
+          -14.5,
+          120.0
+        ],
+        [
+          -15.5,
+          121.0
+        ]
+      ],
+      "southLimit": [
+        [
+          -14.5,
+          119.0
+        ],
+        [
+          -15.5,
+          120.0
+        ],
+        [
+          -16.5,
+          121.0
+        ]
+      ],
+      "uncertaintyPolygon": [
+        [
+          -12.5,
+          118.5
+        ],
+        [
+          -13.0,
+          121.5
+        ],
+        [
+          -17.0,
+          121.5
+        ],
+        [
+          -17.5,
+          118.5
+        ]
+      ],
+      "bestPoint": {
+        "latitude": -15.0,
+        "longitude": 120.0
+      }
+    }
+  ]
+}

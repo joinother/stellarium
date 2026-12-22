@@ -44,8 +44,14 @@ Foundation, Inc., 51 Franklin Street, Suite 500, Boston, MA  02110-1335, USA.
 #define NUTATION_EPOCH_THRESHOLD (1./24.)
 
 /* cache results for retrieval if recomputation is not required */
+/* Thread-local: OHOS astronomy worker and render thread must not share mutable caches. */
+#if defined(_MSC_VER) && !defined(__clang__)
+#define ASTRO_TLS __declspec(thread)
+#else
+#define ASTRO_TLS _Thread_local
+#endif
 
-static double c_psi_A=0.0, c_omega_A=0.0, c_chi_A=0.0, /*c_p_A=0.0, */ c_epsilon_A=0.0,
+static ASTRO_TLS double c_psi_A=0.0, c_omega_A=0.0, c_chi_A=0.0, /*c_p_A=0.0, */ c_epsilon_A=0.0,
 		c_Y_A=0.0, c_X_A=0.0, c_Q_A=0.0, c_P_A=0.0,
 		c_lastJDE=-1e100;
 
@@ -375,9 +381,9 @@ static const struct nut2000B nut2000Btable[78] = {
 { -1,  0,  4,  0,  2,     9.06,       1146,       0,     -490,     0,     -3,    -1}};
 
 /* cache results for retrieval if recomputation is not required */
-static double c_deltaEps=0.0;
-static double c_deltaPsi=0.0;
-static double c_jdeLastNut=-1e-100;
+static ASTRO_TLS double c_deltaEps=0.0;
+static ASTRO_TLS double c_deltaPsi=0.0;
+static ASTRO_TLS double c_jdeLastNut=-1e-100;
 
 
 //! Compute and return nutation angles of the abridged IAU-2000B nutation.

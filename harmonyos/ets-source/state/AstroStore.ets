@@ -5,9 +5,11 @@
 import { TonightEvents, EphemerisRow, AstroCalcContext, RtsCalendarDay, AltAzPoint, AnnualElevationPoint, ObservabilityDay, LunarElongationPoint, PlanetTimeSeriesPoint, PlanetPairDistancePoint, PlanetCalcItem, PhenomenonItem, EclipseItem, PlanetaryTransitItem, MoonPhaseItem, SeasonEvent, PlanetPosition, HeliocentricPosition, CelestialPosition, WutTarget } from '../pages/StellariumTypes'
 import { AstroCsvExport } from '../pages/MainWindowModels'
 import { graphModeLabel, graphStartOptionLabel, hourOffsetLabel, planetPairBodyName, planetMetricLabel } from '../common/derive/astro'
+import { occultationEclipseMatchesFilter } from '../common/derive/occultationEvents'
 import { zhNameOf, planetZh, celestialTitle } from '../common/derive/labels'
 import { csvCell } from '../common/derive/skycult'
 import { AstroColors } from './StellariumTheme'
+import { CalendarEclipseMapData } from './AstronomyCalendarEvent'
 
 // 本域 hooks 接口：store 不 import NAPI/UI，跨 store 与宿主逻辑经具名回调注入。
 export interface AstroHostHooks {
@@ -23,8 +25,9 @@ export interface AstroHostHooks {
 
 @Observed
 export class AstroStore {
-  astroTab: number = 5   // 天文计算面板子标签索引
-  astroGroup: number = 0 // 天文计算一级导航分组
+  astroTab: number = 5   // 天文计算工具索引（与旧 astroTab 语义一致，供 CLI/深链兼容）
+  astroGroup: number = 0 // 天文计算 Hub 分区（0 观测 / 1 位置与数据 / 2 事件与历法）
+  astroPage: string = 'hub' // Hub 内部路由：hub 或工具页 id；启动恢复只用于高亮，不自动打开
   astroContentOpacity: number = 1
   astroContentOffsetX: number = 0
   rtsData: Map<string, string> = new Map()
@@ -45,6 +48,7 @@ export class AstroStore {
   rtsCalendarTotalDays: number = 0
   almanacData: Map<string, string> = new Map()
   almanacLoading: boolean = false
+  almanacProgress: string = ''
   almanacError: string = ''
   almanacSeasons: Array<SeasonEvent> = []
   almanacSolarTerms: Array<SeasonEvent> = []
@@ -78,6 +82,7 @@ export class AstroStore {
   ephemerisPrimary: string = 'Moon'
   ephemerisSecondary: string = 'Sun'
   ephemerisLoading: boolean = false
+  ephemerisProgress: string = ''
   planetCalcData: Array<PlanetCalcItem> = []
   planetCalcLoading: boolean = false
   planetCalcError: string = ''
@@ -85,6 +90,7 @@ export class AstroStore {
   planetPairDistanceData: Array<PlanetPairDistancePoint> = []
   planetPairDistanceError: string = ''
   planetPairDistanceLoading: boolean = false
+  planetPairProgress: string = ''
   planetPairFirst: string = 'Sun'
   planetPairSecond: string = 'Moon'
   planetPairFirstName: string = '太阳'
@@ -120,6 +126,7 @@ export class AstroStore {
   observabilityName: string = ''
   observabilityError: string = ''
   observabilityProgress: string = ''
+  graphProgress: string = ''
   observabilityDays: number = 30
   observabilityMinAltitude: number = 20
   lunarElongationData: Array<LunarElongationPoint> = []
@@ -146,22 +153,35 @@ export class AstroStore {
   eclipseStartMonth: number = new Date().getMonth() + 1
   eclipseStartDay: number = new Date().getDate()
   eclipseLoading: boolean = false
+  eclipseProgress: number = 0
+  eclipseTotal: number = 0
   eclipseError: string = ''
   eclipseKindFilter: number = 0
   eclipseTypeFilter: number = 0
+  occultationLocalVisibleOnly: boolean = false
   eclipseMode: number = 0
+  eclipseMapJd: number = 0
+  eclipseMapData: CalendarEclipseMapData | undefined = undefined
+  eclipseMapLoading: boolean = false
+  eclipseMapError: string = ''
+  detailEventId: string = ''
+  transitMapOpen: boolean = false
   planetaryTransitData: Array<PlanetaryTransitItem> = []
   planetaryTransitYears: number = 20
   planetaryTransitLoaded: boolean = false
   planetaryTransitLoading: boolean = false
+  planetaryTransitProgress: number = 0
+  planetaryTransitTotal: number = 0
   planetaryTransitError: string = ''
   moonPhaseData: Array<MoonPhaseItem> = []
   moonPhaseDays: number = 30
   moonPhaseLoading: boolean = false
+  moonPhaseProgress: string = ''
   moonPhaseError: string = ''
   phenomenaData: Array<PhenomenonItem> = []
   phenomenaHint: string = ''
   phenomenaLoading: boolean = false
+  phenomenaProgress: string = ''
   phenomenaPrimary: string = 'all'
   phenomenaTarget: string = 'all'
   phenomenaDays: number = 90
@@ -259,11 +279,22 @@ export class AstroStore {
       return
     }
     if (this.astroTab === 7) {
-      this.astroCalcSnapshot = (this.eclipseMode === 0 ? '日月食' : '行星凌日') + ' · ' + (this.eclipseMode === 0 ? this.eclipseMonths.toString() + ' 个月' : this.planetaryTransitYears.toString() + ' 年')
+      const modeLabel = this.eclipseMode === 2 ? '行星凌日' : (this.eclipseMode === 0 ? '日食' : '月食')
+      const rangeLabel = this.eclipseMode === 2
+        ? this.planetaryTransitYears.toString() + ' 年' : this.eclipseMonths.toString() + ' 个月'
+      this.astroCalcSnapshot = modeLabel + ' · ' + rangeLabel
       return
     }
     if (this.astroTab === 9) {
       this.astroCalcSnapshot = '月相 · 未来 ' + this.moonPhaseDays.toString() + ' 天'
+      return
+    }
+    if (this.astroTab === 10) {
+      this.astroCalcSnapshot = '空间站凌掩 · 本地 TLE 走廊扫描'
+      return
+    }
+    if (this.astroTab === 11) {
+      this.astroCalcSnapshot = '掩星计算 · 本机预报'
       return
     }
     if (this.astroTab === 8) {
@@ -299,14 +330,17 @@ export class AstroStore {
   filteredEclipses(): Array<EclipseItem> {
     const filtered: Array<EclipseItem> = []
     for (const eclipse of this.eclipseData) {
-      if (this.eclipseKindFilter === 1 && eclipse.kind !== 'solar') continue
-      if (this.eclipseKindFilter === 2 && eclipse.kind !== 'lunar') continue
-      const type = eclipse.type ?? ''
-      if (this.eclipseTypeFilter === 1 && type !== '全食') continue
-      if (this.eclipseTypeFilter === 2 && type !== '环食') continue
-      if (this.eclipseTypeFilter === 3 && type !== '偏食') continue
-      if (this.eclipseTypeFilter === 4 && type !== '半影食') continue
+      if (!occultationEclipseMatchesFilter(eclipse, this.eclipseTypeFilter, this.occultationLocalVisibleOnly)) continue
       filtered.push(eclipse)
+    }
+    return filtered
+  }
+
+  filteredPlanetaryTransits(): Array<PlanetaryTransitItem> {
+    if (!this.occultationLocalVisibleOnly) return this.planetaryTransitData
+    const filtered: Array<PlanetaryTransitItem> = []
+    for (const transit of this.planetaryTransitData) {
+      if (transit.localVisible === true) filtered.push(transit)
     }
     return filtered
   }
@@ -456,11 +490,11 @@ export class AstroStore {
           rows: this.planetPairDistanceData.map((item: PlanetPairDistancePoint) => [item.date, item.jd, item.t, item.linearDistance, item.angularDistance]) }
       }
     } else if (this.astroTab === 7) {
-      if (this.eclipseMode === 0 && this.filteredEclipses().length > 0) {
-        return { title: '日月食预报', headers: ['日期时间', '类别', '类型', '食分', '沙罗周期', '本地可见', '本地食甚', '太阳高度(度)', '月亮高度(度)', '备注'],
+      if (this.eclipseMode !== 2 && this.filteredEclipses().length > 0) {
+        return { title: this.eclipseMode === 0 ? '日食预报' : '月食预报', headers: ['日期时间', '类别', '类型', '食分', '沙罗周期', '本地可见', '本地食甚', '太阳高度(度)', '月亮高度(度)', '备注'],
           rows: this.filteredEclipses().map((item: EclipseItem) => [item.date, item.kind, item.type, item.magnitude, item.saros, item.localVisible, item.localMax, item.localSunAltitude, item.localMoonAltitude, item.note]) }
       }
-      if (this.eclipseMode === 1 && this.planetaryTransitData.length > 0) {
+      if (this.eclipseMode === 2 && this.planetaryTransitData.length > 0) {
         return { title: '行星凌日预报', headers: ['日期时间', '行星', '初亏', '内切始', '食甚', '内切终', '复圆', '食分', '最小距日心(度)', '持续(分钟)', '本地可见'],
           rows: this.planetaryTransitData.map((item: PlanetaryTransitItem) => [item.date, item.planet, item.firstContact, item.secondContact, item.middle, item.thirdContact, item.lastContact, item.magnitude, item.minimumSeparation, item.durationMin, item.localVisible]) }
       }
@@ -578,10 +612,20 @@ export class AstroStore {
     this.eclipseData = []
     this.eclipseError = ''
     this.eclipseNote = ''
+    this.eclipseProgress = 0
+    this.eclipseTotal = 0
+    this.eclipseMapJd = 0
+    this.eclipseMapData = undefined
+    this.eclipseMapLoading = false
+    this.eclipseMapError = ''
+    this.detailEventId = ''
+    this.transitMapOpen = false
     this.planetaryTransitData = []
     this.planetaryTransitError = ''
     this.planetaryTransitNote = ''
     this.planetaryTransitLoaded = false
+    this.planetaryTransitProgress = 0
+    this.planetaryTransitTotal = 0
     this.phenomenaData = []
     this.phenomenaHint = ''
     if (this.phenomenaPrimary.toLowerCase() === nextPlanetEn.toLowerCase()) {

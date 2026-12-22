@@ -133,6 +133,8 @@ export struct LayerSkyTab {
   private lastToneCommitMs: number = 0
   onToggleLayer: (actionId: string, cmd: string, value: boolean) => void = () => {}
   onSetSkyDisplay: (setting: string, value: boolean | number) => void = () => {}
+  onMatchRealisticSky: (bortle: number) => void = () => {}
+  onRestoreRealisticMatch: () => void = () => {}
   onStarMagLimit: (value: number) => void = () => {}
   onMilkyWayBright: (value: number) => void = () => {}
   onAtmosphere: (pressure: number, temperature: number, extinction: number) => void = () => {}
@@ -388,10 +390,8 @@ export struct LayerSkyTab {
           onApplyEstimatedBortle: (bortle: number) => {
             this.onSetSkyDisplay('bortleScale', bortle)
           },
-          onMatchRealisticSky: (bortle: number, enableRealistic: boolean) => {
-            this.onSetSkyDisplay('bortleScale', bortle)
-            this.onSetSkyDisplay('realisticStarVisibility', enableRealistic)
-          },
+          onMatchRealisticSky: (bortle: number) => { this.onMatchRealisticSky(bortle) },
+          onRestoreRealisticMatch: () => { this.onRestoreRealisticMatch() },
           onOpenNightWindow: () => { this.onOpenNightWindow() },
           onRefreshOnlineScore: () => { this.onRefreshOnlineScore() }
         })

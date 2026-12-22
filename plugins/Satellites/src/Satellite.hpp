@@ -365,6 +365,9 @@ public:
 	const QString& getTleLine2() const {return tleElements.second;}
 	//! Returns the maximum TLE epoch age in days before marking stale.
 	static int getTleEpochAge() {return tleEpochAge;}
+	//! Public sizing/flag accessors for OHOS occultation transit geometry.
+	double getRcs() const {return RCS;}
+	bool isIssPlatform() const {return isISS;}
 	//! Returns locally propagated passes above the requested elevation.
 	//! The result contains local and UTC timestamps, azimuth/elevation at the
 	//! three pass milestones, visibility state and the TLE provenance. It never
@@ -660,6 +663,8 @@ private:
 	double    epochTime;  //measured in Julian Days
 	double    orbitStepSeconds = 5.0; // actual sample step (seconds) for current orbitPoints
 	double    lastOrbitStepSeconds = 0.0;
+	bool      lastOrbitArcOem = false;
+	bool      lastOrbitArcClipped = false;
 	float     orbitExpandProgress = 0.f; // 0..1 outward expansion/fade for selected orbit arc
 	QList<Vec4d> orbitPoints; //orbit points represented by ElAzPos vectors and altitudes
 	QList<gSatWrapper::Visibility> visibilityPoints; //orbit visibility points

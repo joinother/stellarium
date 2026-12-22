@@ -1,8 +1,9 @@
 // 时间平滑过渡控制器。
 //
 // 把天文计算结果（升中天落、星历、天象、节气、指定时间…）从「瞬移」改为「平滑推进」：
-// 短距离（<3 天）逐帧 ease 计算 JD 并节流 setTimeToJD；长距离让引擎按原生速率连续推进，
-// 结束时提交精确 JD。结束后恢复原时间速率。本类不 import NAPI/UI：桥调用走 CommandPort，
+// 距离 <3 天逐帧 ease 计算 JD 并节流 setTimeToJD；3~10 天按实际天数让引擎按原生速率推进；
+// 超过 10 天先直接收缩到目标前 10 天，再按原生速率推进最后 10 天，结束时提交精确 JD。
+// 结束后恢复原时间速率。本类不 import NAPI/UI：桥调用走 CommandPort，
 // UI 提示 / 时间轴与滚轮同步 / 时间速率回写经 TimeTransitionHostHooks 回注。
 import { CommandPort } from '../bridge/CommandPort'
 import { StellariumBridgeResponse } from '../common/types/StellariumTypes'
@@ -27,6 +28,7 @@ export class TimeTransitionController {
   private lastPushMs: number = 0
   private usesNativeRate: boolean = false
   private targetJd: number = 0
+  private holdPaused: boolean = false
   // 时间导航（指定时间 / 时间标记）进行中：抑制选中详情等刷新，避免与过渡打架。
   private navigationRequestActive: boolean = false
 
@@ -59,6 +61,7 @@ export class TimeTransitionController {
     }
     this.usesNativeRate = false
     this.targetJd = 0
+    this.holdPaused = false
     const restore = this.restoreRate
     this.restoreRate = 0
     if (restoreRate && Number.isFinite(restore) && Math.abs(restore) > 1e-12) {
@@ -68,12 +71,14 @@ export class TimeTransitionController {
   }
 
   // 平滑前往 targetJd；完成后回调 onFinished。
-  animate(targetJd: number, label: string, onFinished?: () => void): void {
+  animate(targetJd: number, label: string, onFinished?: () => void,
+    holdPaused: boolean = false): void {
     if (!Number.isFinite(targetJd) || targetJd <= 0) {
       this.hooks.flashHint('没有可用的目标时刻。')
       return
     }
     this.stop(false)
+    this.holdPaused = holdPaused
     const serial = this.serial
     this.hooks.getSimulationTime((startJd: number, currentRate: number) => {
       if (serial !== this.serial) return
@@ -82,20 +87,37 @@ export class TimeTransitionController {
         return
       }
       this.restoreRate = Number.isFinite(currentRate) ? currentRate : 0
-      const distanceSeconds = Math.abs(targetJd - startJd) * 86400.0
+      let animationStartJd = startJd
+      let preRollJump = false
+      // 距离 >10 天：先收缩到目标前 10 天再高速推进；3~10 天按实际天数推进；<3 天逐帧缓动。
+      const maxFastForwardDays = 10.0
+      if (Math.abs(targetJd - animationStartJd) > maxFastForwardDays && targetJd > maxFastForwardDays) {
+        animationStartJd = targetJd - maxFastForwardDays
+        preRollJump = true
+      }
+      const distanceSeconds = Math.abs(targetJd - animationStartJd) * 86400.0
       if (distanceSeconds < 1.0) {
         this.port.fire('setTimeToJD', targetJd.toFixed(8))
+        if (holdPaused) {
+          this.hooks.setTimeRate(0)
+          this.hooks.syncTimeRateState(0)
+        }
         this.hooks.refreshTimeNow()
         if (onFinished !== undefined) onFinished()
         return
       }
       this.hooks.setTimeRate(0)
       this.hooks.syncTimeRateState(0)
+      if (preRollJump) {
+        // 跨 >10 天跳转先把时间收缩到目标前 10 天，再由原生速率推进最后 10 天。
+        // 必须用 setJD：原生 setTimeToJD 会顺带把时间速率清零，同帧排在它前面的 setTimeRate 会被抹掉。
+        this.port.fire('setJD', animationStartJd.toFixed(8))
+      }
       const distanceDays = distanceSeconds / 86400.0
       const durationMs = this.durationMs(distanceDays)
       const useNativeRate = distanceDays >= 3.0
       if (useNativeRate) {
-        const travelRate = (targetJd - startJd) / (durationMs / 1000.0)
+        const travelRate = (targetJd - animationStartJd) / (durationMs / 1000.0)
         this.usesNativeRate = true
         this.targetJd = targetJd
         this.hooks.setTimeRate(travelRate)
@@ -114,7 +136,7 @@ export class TimeTransitionController {
           return
         }
         const eased = progress * progress * (3 - 2 * progress)
-        const jd = startJd + (targetJd - startJd) * eased
+        const jd = animationStartJd + (targetJd - animationStartJd) * eased
         const now = Date.now()
         if (progress >= 1 || now - this.lastPushMs >= pushIntervalMs) {
           this.lastPushMs = now
@@ -133,10 +155,14 @@ export class TimeTransitionController {
   }
 
   private finish(targetJd: number, label: string, onFinished?: () => void): void {
+    const holdPaused = this.holdPaused
     const rateToRestore = this.restoreRate
     this.stop(false)
     this.port.fire('setTimeToJD', targetJd.toFixed(8))
-    if (Number.isFinite(rateToRestore) && Math.abs(rateToRestore) > 1e-12) {
+    if (holdPaused) {
+      this.hooks.setTimeRate(0)
+      this.hooks.syncTimeRateState(0)
+    } else if (Number.isFinite(rateToRestore) && Math.abs(rateToRestore) > 1e-12) {
       this.hooks.setTimeRate(rateToRestore)
       this.hooks.syncTimeRateState(rateToRestore)
     }

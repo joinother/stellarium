@@ -23,6 +23,7 @@ export interface HeliocentricPositionOptions {
   includeSelectedMinor: boolean
   includeBrightComets: boolean
   cometMagnitudeLimit: number
+  jd?: number
 }
 
 export interface PluginFeatureRoute {
@@ -203,6 +204,7 @@ export interface CelestialPositionOptions {
   horizontal: boolean
   magnitudeLimit: number
   maximumRows: number
+  jd?: number
 }
 
 export interface CelestialPositionCategory {
@@ -214,6 +216,7 @@ export interface PhenomenaOptions {
   bodyA: string
   bodyB: string
   days: number
+  jd?: number
   startOffsetMonths: number
   maxSeparation: number
   includeOppositions: boolean
@@ -243,6 +246,7 @@ export interface RtsCalendarOptions {
 export interface EclipseOptions {
   months: number
   jd?: number
+  kind?: 'solar' | 'lunar' | 'all'
 }
 
 export interface LayerPresetState {
@@ -468,6 +472,7 @@ export const INFO_WINDOW_STORE: string = 'stellarium_info_window'
 export const NIGHT_MODE_STORE: string = 'night_mode_store'
 export const LAYER_PRESET_STORE: string = 'stellarium_layer_presets'
 export const SATELLITE_SOURCE_TITLE_STORE: string = 'stellarium_satellite_source_titles'
+export const SATELLITE_TRANSIT_SETTINGS_STORE: string = 'stellarium_satellite_transit_settings'
 // 备案已完成，联网功能放开（2026-11）：在线星表下载、卫星目录刷新、望远镜在线控件恢复。
 // 需要退回纯离线包时，把它改回 true 并重新构建。
 export const OFFLINE_APPGALLERY_BUILD: boolean = false

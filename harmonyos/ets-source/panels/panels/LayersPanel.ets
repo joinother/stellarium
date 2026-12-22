@@ -64,6 +64,8 @@ export struct LayersPanel {
   onAddCustomHips: (url: string, title: string) => void = () => {}
   onRemoveCustomHips: (url: string) => void = () => {}
   onSetSkyDisplay: (setting: string, value: boolean | number) => void = () => {}
+  onMatchRealisticSky: (bortle: number) => void = () => {}
+  onRestoreRealisticMatch: () => void = () => {}
   // 进入图层面板时从引擎回读已持久化的大气参数。
   onLoadAtmosphere: () => void = () => {}
   onStarMagLimit: (value: number) => void = () => {}
@@ -144,6 +146,8 @@ export struct LayersPanel {
               atmoExtinction: this.atmosphereStore.atmoExtinction,
               onToggleLayer: (actionId: string, cmd: string, value: boolean) => { this.onToggleLayer(actionId, cmd, value) },
               onSetSkyDisplay: (setting: string, value: boolean | number) => { this.onSetSkyDisplay(setting, value) },
+              onMatchRealisticSky: (bortle: number) => { this.onMatchRealisticSky(bortle) },
+              onRestoreRealisticMatch: () => { this.onRestoreRealisticMatch() },
               onStarMagLimit: (value: number) => { this.onStarMagLimit(value) },
               onMilkyWayBright: (value: number) => { this.onMilkyWayBright(value) },
               onAtmosphere: (pressure: number, temperature: number, extinction: number) => { this.onAtmosphere(pressure, temperature, extinction) },
@@ -282,6 +286,8 @@ export struct LayersPanel {
               atmoExtinction: this.atmosphereStore.atmoExtinction,
               onToggleLayer: (actionId: string, cmd: string, value: boolean) => { this.onToggleLayer(actionId, cmd, value) },
               onSetSkyDisplay: (setting: string, value: boolean | number) => { this.onSetSkyDisplay(setting, value) },
+              onMatchRealisticSky: (bortle: number) => { this.onMatchRealisticSky(bortle) },
+              onRestoreRealisticMatch: () => { this.onRestoreRealisticMatch() },
               onStarMagLimit: (value: number) => { this.onStarMagLimit(value) },
               onMilkyWayBright: (value: number) => { this.onMilkyWayBright(value) },
               onAtmosphere: (pressure: number, temperature: number, extinction: number) => { this.onAtmosphere(pressure, temperature, extinction) },

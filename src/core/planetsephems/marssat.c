@@ -409,25 +409,30 @@ void GenerateMarsSatToVSOP87(double t,double mat_mars_sat_to_vsop87[9]) {
 }
 
 // Duplicate memory for thread safety
-static double t_0[MARS_SAT_COUNT] = {-1e100, -1e100};
-static double t_1[MARS_SAT_COUNT] = {-1e100, -1e100};
-static double t_2[MARS_SAT_COUNT] = {-1e100, -1e100};
-static double marssat_elem_0[MARS_SAT_COUNT][2*6];
-static double marssat_elem_1[MARS_SAT_COUNT][2*6];
-static double marssat_elem_2[MARS_SAT_COUNT][2*6];
+#if defined(_MSC_VER) && !defined(__clang__)
+#define ASTRO_TLS __declspec(thread)
+#else
+#define ASTRO_TLS _Thread_local
+#endif
+static ASTRO_TLS double t_0[MARS_SAT_COUNT] = {-1e100, -1e100};
+static ASTRO_TLS double t_1[MARS_SAT_COUNT] = {-1e100, -1e100};
+static ASTRO_TLS double t_2[MARS_SAT_COUNT] = {-1e100, -1e100};
+static ASTRO_TLS double marssat_elem_0[MARS_SAT_COUNT][2*6];
+static ASTRO_TLS double marssat_elem_1[MARS_SAT_COUNT][2*6];
+static ASTRO_TLS double marssat_elem_2[MARS_SAT_COUNT][2*6];
 
 /* 1 day: */
 #define DELTA_T 1.0
 
-static double marssat_jd0[MARS_SAT_COUNT] = {-1e100, -1e100};
-static double marssat_elem[MARS_SAT_COUNT][2*6];
+static ASTRO_TLS double marssat_jd0[MARS_SAT_COUNT] = {-1e100, -1e100};
+static ASTRO_TLS double marssat_elem[MARS_SAT_COUNT][2*6];
 
 static void CalcAllMarsSatElem(double t,double elem[12], void *user) {
   CalcMarsSatElem(t,0,elem+(0*6));
   CalcMarsSatElem(t,1,elem+(1*6));
 }
 
-static double mars_sat_to_vsop87[MARS_SAT_COUNT][9];
+static ASTRO_TLS double mars_sat_to_vsop87[MARS_SAT_COUNT][9];
 
 void GetMarsSatCoor(double jd,int body,double *xyz, double *xyzdot) {
 	double xyz6[6];

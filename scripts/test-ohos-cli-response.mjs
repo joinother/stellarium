@@ -45,6 +45,18 @@ test('preserves spaces at chunk boundaries', () => {
     line(1, 2, ' second"}')].join('\n')]), { ok: true, description: 'first  second' });
 });
 
+test('long-running astro commands get a longer CLI timeout unless --timeout is explicit', () => {
+  const slice = source.slice(source.indexOf('const LONG_RUNNING_COMMANDS'), source.indexOf('function shell('));
+  const api = runInNewContext(slice + '; ({ parseArgs, LONG_RUNNING_COMMANDS })', {
+    DEFAULT_BUNDLE: 'b', DEFAULT_ABILITY: 'a', DEFAULT_MODULE: 'm', DEFAULT_HDC: 'h'
+  });
+  assert.equal(api.parseArgs(['--command', 'getState']).timeout, 30000);
+  assert.equal(api.parseArgs(['--command', 'getPhenomena']).timeout, 120000);
+  assert.equal(api.parseArgs(['--command', 'getEclipses']).timeout, 120000);
+  assert.equal(api.parseArgs(['--command', 'getPhenomena', '--timeout', '5000']).timeout, 5000);
+  assert.match(source, /--timeout <毫秒>.*长任务命令默认 120000/);
+});
+
 test('assembles chunks across successive log snapshots without requiring earlier chunks again', () => {
   assert.deepEqual(receive([line(0, 2, '{"ok":true,'), line(1, 2, '"description":"完整"}')]),
     { ok: true, description: '完整' });

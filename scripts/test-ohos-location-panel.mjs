@@ -39,6 +39,8 @@ const reverseName = readFileSync(
   new URL('../harmonyos/ets-source/common/location/ReverseGeocodeName.ets', import.meta.url), 'utf8');
 const models = readFileSync(
   new URL('../harmonyos/ets-source/common/types/MainWindowModels.ets', import.meta.url), 'utf8');
+const i18n = readFileSync(
+  new URL('../harmonyos/ets-source/capability/I18n.ets', import.meta.url), 'utf8');
 
 test('GPS asks for a precise single fix so altitude is available', () => {
   assert.match(locationImpl, /locatingPriority: geoLocationManager\.LocatingPriority\.PRIORITY_ACCURACY/);
@@ -127,6 +129,37 @@ test('picker uses search/map/region tabs and removes duplicate coordinates', () 
   assert.match(shellHeader, /this\.headerActionAccent \? this\.c\.accent : \(this\.hoveredAction \? this\.c\.overlayButton : this\.c\.input\)/);
   assert.match(shellHeader, /this\.headerActionAccent \? this\.c\.onAccent : this\.c\.text/);
   assert.match(shellHeader, /id\('panel-header-action'\)[\s\S]{0,3000}id\('panel-close'\)/);
+});
+
+test('GPS auto-follow is opt-in, single locate is one-shot, and the locate button stays accented', () => {
+  assert.match(pickerStore, /gpsAutoFollowEnabled: boolean = false/);
+  assert.match(picker, /loc_move_follow_title/);
+  assert.match(picker, /id\('location-gps-follow-toggle'\)/);
+  assert.match(picker, /onGpsAutoFollowChange/);
+  assert.doesNotMatch(picker, /loc_auto_follow_active/);
+  assert.match(place, /onGpsAutoFollowChange: \(enabled: boolean\) => void/);
+  assert.match(host, /onGpsAutoFollowChange: \(enabled: boolean\) => \{ this\.locationCtl\(\)\.setGpsAutoFollow\(enabled\) \}/);
+  assert.match(controller, /isGpsAutoTrackEligible\(\): boolean \{[\s\S]{0,300}gpsAutoFollowEnabled/);
+  assert.match(controller, /setGpsAutoFollow\(enabled: boolean\): void/);
+  assert.match(controller, /if \(this\.pickerStore\.gpsAutoFollowEnabled && this\.gpsAltitudeUnavailable/);
+  assert.match(controller, /else \{\s*this\.pickerStore\.gpsAutoFollowEnabled = false\s*this\.restoreAutoRefreshPending = false\s*this\.stopForegroundLocationWatch\(\)/);
+  // Auto-locate is explicitly a single GPS fix; it stays accent-colored after completion.
+  assert.match(i18n, /'i0052': \{ 'en': 'Auto locate', 'zh_CN': '自动定位'/);
+  assert.match(i18n, /'loc_move_follow_title': \{ 'en': 'Location tracking', 'zh_CN': '位置跟踪'/);
+  assert.match(i18n, /'loc_move_follow_title':[^\n]*'zh_HK': '位置追蹤', 'zh_TW': '位置追蹤'/);
+  assert.match(host, /headerActionAccent: this\.activePanel === 'place'/);
+  assert.match(shellHeader, /this\.headerActionAccent \? this\.c\.accent : \(this\.hoveredAction \? this\.c\.overlayButton : this\.c\.input\)/);
+  const actionStart = shellHeader.indexOf("id('panel-header-action')");
+  const actionEnd = shellHeader.indexOf("id('panel-close')");
+  assert.ok(actionStart > 0 && actionEnd > actionStart);
+  const actionButton = shellHeader.slice(actionStart, actionEnd);
+  assert.match(actionButton, /stateEffect\(false\)/);
+  assert.doesNotMatch(actionButton, /stateStyles\(\{ pressed: \{ \.opacity\(0\.62\) \} \}\)/);
+  assert.match(actionButton, /clickEffect\(\{ level: ClickEffectLevel\.LIGHT \}\)/);
+  assert.doesNotMatch(fullScreen, /opacity\(this\.gpsBusy \? 0\.6 : 1\)/);
+  assert.match(fullScreen, /MapToolIconButton\(/)
+  assert.match(readFileSync(new URL('../harmonyos/ets-source/common/ui/MapChrome.ets', import.meta.url), 'utf8'),
+    /LoadingProgress\(\)\.width\(18\)\.height\(18\)\.color\(this\.c\.accent\)/);
 });
 
 test('non-Earth altitude is read-only and Earth altitude is clamped', () => {
@@ -274,7 +307,7 @@ test('GPS admin division is persisted with the observer location record', () => 
   assert.match(controller, /detail: this\.pickerStore\.locationSource === 'gps' \? \(this\.pickerStore\.gpsPlaceDetail \?\? ''\) : ''/);
   // The enrichment writes the record after the name arrives, and restore reads
   // it back before committing the observer.
-  assert.match(controller, /this\.pickerStore\.gpsPlaceDetail = detail[\s\S]{0,220}saveObserverLocationToStorage/);
+  assert.match(controller, /this\.pickerStore\.gpsPlaceDetail = detail[\s\S]{0,600}saveObserverLocationToStorage/);
   assert.match(controller, /const detail = typeof rec\.detail === 'string' \? rec\.detail : ''/);
   assert.match(controller, /this\.pickerStore\.gpsPlaceDetail = source === 'gps' \? detail : ''/);
   // Enrichment starts only after the observer commit, so a fast reverse

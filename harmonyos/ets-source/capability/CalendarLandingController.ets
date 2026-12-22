@@ -6,7 +6,8 @@ import {
   CalendarCardRoute,
   calendarRouteCardinalAltAz,
   calendarRouteSatelliteId,
-  decideCalendarLandingTiming
+  decideCalendarLandingTiming,
+  isCalendarSatelliteTransitKind
 } from '../common/derive/calendarLanding'
 import { satelliteLiveRisingHint } from '../common/derive/satellitePass'
 
@@ -49,6 +50,8 @@ export interface CalendarLandingHostHooks {
   showLandingBanner(title: string, source: string, target: string, shifted: boolean,
     eventId: string, eventAtIso: string): void
   handleSatelliteLiveView(eventId: string, satId: string, eventAtMs: number, source: string): void
+  handleSatelliteTransitLanding?(eventId: string, kind: string, targetJd: number,
+    eventAtMs: number, source: string): void
 }
 
 export class CalendarLandingController {
@@ -88,6 +91,18 @@ export class CalendarLandingController {
     const eventAtMs = card.eventAtMs
     const targetJd = card.targetJd
     const hasValidTargetJd = Number.isFinite(targetJd) && targetJd > 0
+    if (isCalendarSatelliteTransitKind(kind)) {
+      // Occultation/transit reminders must enter the unified saved-site transit preview,
+      // never the Sun/Moon object selection or the satellite-pass live-view branch.
+      if (hooks.handleSatelliteTransitLanding !== undefined) {
+        hooks.handleSatelliteTransitLanding(eventId, kind, targetJd, eventAtMs, landingSource)
+      } else {
+        hooks.flashHint(I18n.getLanguage().startsWith('zh')
+          ? '请从天象日历打开该凌掩事件查看星图。'
+          : 'Open this transit from the astronomy calendar to view it in the sky.')
+      }
+      return
+    }
     const satId = calendarRouteSatelliteId(eventId, target)
     const isSatelliteLanding = card.panel === 'satellites' || kind === 'satellite-pass'
     const cardinalAltAz = calendarRouteCardinalAltAz(target)

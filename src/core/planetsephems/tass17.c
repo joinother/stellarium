@@ -3143,17 +3143,22 @@ const double TASS17toJ2000[9] = {
 */
 
 #define TASS17_DIM (8*6)
-static double t_0[TASS17_NMOONS] = {-1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100};
-static double t_1[TASS17_NMOONS] = {-1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100};
-static double t_2[TASS17_NMOONS] = {-1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100};
-static double tass17_elem_0[TASS17_NMOONS][TASS17_DIM];
-static double tass17_elem_1[TASS17_NMOONS][TASS17_DIM];
-static double tass17_elem_2[TASS17_NMOONS][TASS17_DIM];
+#if defined(_MSC_VER) && !defined(__clang__)
+#define ASTRO_TLS __declspec(thread)
+#else
+#define ASTRO_TLS _Thread_local
+#endif
+static ASTRO_TLS double t_0[TASS17_NMOONS] = {-1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100};
+static ASTRO_TLS double t_1[TASS17_NMOONS] = {-1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100};
+static ASTRO_TLS double t_2[TASS17_NMOONS] = {-1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100};
+static ASTRO_TLS double tass17_elem_0[TASS17_NMOONS][TASS17_DIM];
+static ASTRO_TLS double tass17_elem_1[TASS17_NMOONS][TASS17_DIM];
+static ASTRO_TLS double tass17_elem_2[TASS17_NMOONS][TASS17_DIM];
 /* 1 day: */
 #define DELTA_T 1.0
 
-static double tass17_jd0[TASS17_NMOONS] = {-1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100};
-static double tass17_elem[TASS17_NMOONS][TASS17_DIM];
+static ASTRO_TLS double tass17_jd0[TASS17_NMOONS] = {-1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100};
+static ASTRO_TLS double tass17_elem[TASS17_NMOONS][TASS17_DIM];
 
 void CalcAllTass17Elem(const double t,double elem[TASS17_DIM], void *user)
 {

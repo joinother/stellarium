@@ -10,6 +10,9 @@ import {
   calendarDayEvents
 } from '../../state/AstronomyCalendarEvent'
 import { calendarText, calendarMonthTitle, calendarEclipseScienceNote, calendarSolarEclipseSafetyNote } from '../../state/AstronomyCalendarText'
+import { OccultationEvent } from '../../common/derive/occultationEvents'
+import { isSatelliteTransitKind } from '../../common/derive/satelliteTransitCalendar'
+import { MapDialogLayout, defaultMapDialogLayout } from '../../common/derive/mapChrome'
 import {
   CalendarConjunctionCard,
   CalendarEclipseMapCard,
@@ -77,7 +80,8 @@ export interface AstronomyCalendarPanelHost {
   reentrySimHost?: ReentrySimHost
   queryEclipseAtLocation?(kind: 'solar' | 'lunar', jd: number, lat: number, lon: number): Promise<EclipseLocalProbeResult | undefined>
   describePlace?(lat: number, lon: number): string
-  simulateEclipseAtLocation?(lat: number, lon: number, label: string, jd: number, target: string, isSolar: boolean): void
+  simulateEclipseAtLocation?(event: OccultationEvent, lat: number, lon: number, label: string, targetJd: number): void
+  openExternalMap?(name: string, latitude: number, longitude: number): void
   queryMeteorShowerForecast?(showerCode: string, peakJD: number, lat: number, lon: number, bortle: number): Promise<MeteorShowerForecastResult | undefined>
   jumpToMeteorTime?(jd: number, showerCode: string, targetName: string): void
 }
@@ -120,6 +124,8 @@ export struct AstronomyCalendarPanel {
   @Prop bortleScale: number = 4
   @Prop earthMapUri: string = ''
   @Prop onlineMapAllowed: boolean = false
+  @Prop localGlobeAllowed: boolean = false
+  @Prop mapDialog: MapDialogLayout = defaultMapDialogLayout()
   @Prop activeLiveViewEventId: string = ''
   @Prop liveViewStatusText: string = ''
   @Prop remoteFeedStatus: string = ''
@@ -233,6 +239,7 @@ export struct AstronomyCalendarPanel {
   }
 
   private eventPriority(event: AstronomyCalendarEvent): number {
+    if (isSatelliteTransitKind(event.kind)) return 0
     if (event.isRemote === true) return 0
     if (event.kind === 'solar-eclipse' || event.kind === 'lunar-eclipse') return 0
     if (event.kind === 'meteor-peak' || event.kind === 'companion-eclipse') return 0
@@ -257,6 +264,7 @@ export struct AstronomyCalendarPanel {
     if (event.isRemote === true || event.kind === 'aurora-alert' || event.kind === 'comet-event' ||
       event.kind === 'spaceflight' || event.kind === 'transient' || event.kind === 'editorial') return '#CE93D8'
     if (event.kind === 'solar-eclipse' || event.kind === 'lunar-eclipse' || event.kind === 'companion-eclipse') return '#FF7043'
+    if (isSatelliteTransitKind(event.kind)) return '#F48FB1'
     if (event.kind === 'satellite-pass') return '#4DD0E1'
     if (event.kind === 'meteor-peak') return '#64B5F6'
     if (event.kind === 'planetary-event') return '#FFB74D'
@@ -288,9 +296,17 @@ export struct AstronomyCalendarPanel {
       ? findObserverRegionPreset(this.calendarStore.regionId) : undefined
     if (preset !== undefined) {
       const timeStr = formatRegionDateTime(event.at, preset.utcOffsetMinutes, this.isZh())
+      if (isSatelliteTransitKind(event.kind)) {
+        const sec = String(new Date(event.at + preset.utcOffsetMinutes * 60000).getUTCSeconds()).padStart(2, '0')
+        return `${timeStr}:${sec} (${this.isZh() ? preset.tzLabelZh : preset.tzLabelEn})`
+      }
       return `${timeStr} (${this.isZh() ? preset.tzLabelZh : preset.tzLabelEn})`
     }
-    return calendarEventTime(event)
+    const base = calendarEventTime(event)
+    if (isSatelliteTransitKind(event.kind)) {
+      return base + ':' + String(new Date(event.at).getSeconds()).padStart(2, '0')
+    }
+    return base
   }
 
   private timingPreviewForEvent(event: AstronomyCalendarEvent): string {
@@ -756,12 +772,142 @@ export struct AstronomyCalendarPanel {
     const d = date.getDate()
     const prefixZh = y !== this.calendarStore.year ? `${y}年` : ''
     const prefixEn = y !== this.calendarStore.year ? `${y}-` : ''
-    if (event.kind === 'satellite-pass' || event.kind === 'rocket-launch') {
+    if (event.kind === 'satellite-pass' || event.kind === 'rocket-launch' || isSatelliteTransitKind(event.kind)) {
       const hh = String(date.getHours()).padStart(2, '0')
       const mm = String(date.getMinutes()).padStart(2, '0')
+      if (isSatelliteTransitKind(event.kind)) {
+        const ss = String(date.getSeconds()).padStart(2, '0')
+        return this.t(`${prefixZh}${m}月${d}日 ${hh}:${mm}:${ss}`, `${prefixEn}${m}/${d} ${hh}:${mm}:${ss}`)
+      }
       return this.t(`${prefixZh}${m}月${d}日 ${hh}:${mm}`, `${prefixEn}${m}/${d} ${hh}:${mm}`)
     }
     return this.t(`${prefixZh}${m}月${d}日`, `${prefixEn}${m}/${d}`)
+  }
+
+  private transitBadgeText(event: AstronomyCalendarEvent): string {
+    const meta = event.satelliteTransit
+    const target = meta !== undefined && meta.targetLabel.length > 0 ? meta.targetLabel
+      : (event.target === 'Sun' ? this.t('太阳', 'Sun') : (event.target === 'Moon' ? this.t('月亮', 'Moon') : event.target))
+    if (event.kind === 'satellite-solar-transit') return this.t('凌日 · ', 'Solar transit · ') + target
+    if (event.kind === 'satellite-lunar-transit') return this.t('凌月 · ', 'Lunar transit · ') + target
+    return this.t('凌', 'Transit · ') + target
+  }
+
+  private transitSiteText(event: AstronomyCalendarEvent): string {
+    const meta = event.satelliteTransit
+    if (meta === undefined) return ''
+    const names = meta.conditionNames.length > 0 ? meta.conditionNames.join(' / ') : meta.conditionName
+    const site = meta.savedSite
+    let siteLabel = ''
+    if (site !== undefined) {
+      const label = (site.label ?? '').trim()
+      siteLabel = label.length > 0 ? label : `${site.latitude.toFixed(2)}°, ${site.longitude.toFixed(2)}°`
+    }
+    const visibility = meta.localVisible
+      ? (meta.savedAtCurrentSite
+        ? this.t('当前观测地可见', 'Visible at current site')
+        : this.t('保存地点可见', 'Visible at saved site'))
+      : this.t('保存地点未见凌', 'No transit at saved site')
+    const parts: Array<string> = []
+    if (names.length > 0) parts.push(this.t('条件「', 'Condition "') + names + this.t('」', '"'))
+    if (siteLabel.length > 0) parts.push(this.t('保存地点 ', 'Saved site ') + siteLabel)
+    parts.push(visibility)
+    return parts.join(' · ')
+  }
+
+  private transitSourceText(event: AstronomyCalendarEvent): string {
+    const meta = event.satelliteTransit
+    if (meta === undefined) return ''
+    const raw = (meta.propagationSource ?? '').toLowerCase()
+    const source = raw === 'oem' ? 'OEM' : (raw === 'hybrid' ? this.t('OEM+TLE 混合', 'OEM+TLE hybrid') : 'TLE/SGP4')
+    const confRaw = (meta.confidence ?? 'medium').toLowerCase()
+    const conf = confRaw === 'high' ? this.t('高', 'high') : (confRaw === 'low' ? this.t('低', 'low') : this.t('中', 'medium'))
+    let text = this.t('来源 ', 'Source ') + source + this.t(' · 置信度 ', ' · confidence ') + conf
+    if (meta.stale === true) text += this.t(' · 星历已更新，需重算', ' · stale, recompute')
+    return text
+  }
+
+  @Builder
+  satelliteTransitCard(event: AstronomyCalendarEvent, detail: boolean) {
+    Stack({ alignContent: Alignment.Center }) {
+      Column()
+        .width('100%')
+        .height(detail ? 176 : 108)
+        .linearGradient({
+          angle: 135,
+          colors: this.c.isNight
+            ? [['#2A0A1A', 0.0], ['#14040A', 1.0]]
+            : [['#3A1830', 0.0], ['#1B0F28', 0.6], ['#0E0A1B', 1.0]]
+        })
+      Row({ space: 12 }) {
+        Column({ space: 5 }) {
+          Row({ space: 6 }) {
+            Text(this.transitBadgeText(event))
+              .fontSize(this.panelFontSize - 4)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.c.isNight ? this.c.text : '#FFC1D8')
+              .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+              .backgroundColor(this.c.isNight ? this.c.softStrong : 'rgba(244,143,177,0.18)')
+              .borderRadius(UI_RADIUS_PILL)
+            Text(event.satelliteTransit !== undefined && event.satelliteTransit.localVisible === true
+              ? this.t('本地可见', 'Local visible') : this.t('保存地点未见凌', 'Not visible at site'))
+              .fontSize(this.panelFontSize - 4)
+              .fontColor(this.c.isNight ? this.c.sub : (event.satelliteTransit?.localVisible === true ? '#FFD978' : '#A8C4D8'))
+              .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+              .backgroundColor(this.c.isNight ? this.c.bg : 'rgba(255,255,255,0.08)')
+              .borderRadius(UI_RADIUS_PILL)
+          }
+          Text(this.date(event))
+            .fontSize(this.panelFontSize - 3)
+            .fontColor(this.c.isNight ? this.c.sub : '#E0C8D8')
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(event.title)
+            .fontSize(this.panelFontSize + (detail ? 4 : 1))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.c.isNight ? this.c.text : '#F3F7FC')
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+
+        Image(this.satelliteIconResource(event.satArchetype))
+          .width(detail ? 68 : 52)
+          .height(detail ? 68 : 52)
+          .objectFit(ImageFit.Contain)
+          .accessibilityLevel('no')
+      }
+        .width('100%')
+        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+        .alignItems(VerticalAlign.Center)
+    }
+      .width('100%')
+      .borderRadius(UI_RADIUS_CARD)
+      .border({ width: 1, color: this.c.isNight ? this.c.border : 'rgba(244,143,177,0.26)' })
+      .clip(true)
+  }
+
+  @Builder
+  satelliteTransitDetailBlock(event: AstronomyCalendarEvent) {
+    Column({ space: 5 }) {
+      Text(this.transitSiteText(event))
+        .fontSize(this.panelFontSize - 1).lineHeight(this.panelFontSize * 1.6).fontColor(this.c.text).width('100%')
+      Text(this.transitSourceText(event))
+        .fontSize(this.panelFontSize - 2).lineHeight(this.panelFontSize * 1.5).fontColor(this.c.sub).width('100%')
+      if (event.kind === 'satellite-solar-transit') {
+        Text(this.t('观测太阳请使用合格滤光设备，禁止肉眼或未加防护的望远镜直视太阳。',
+          'Use certified solar filters; never view the Sun with naked eyes or unfiltered optics.'))
+          .fontSize(this.panelFontSize - 2).lineHeight(this.panelFontSize * 1.5)
+          .fontColor(this.c.isNight ? this.c.text : '#FFD180').width('100%')
+      }
+    }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+      .padding(12)
+      .backgroundColor(this.c.soft)
+      .border({ width: 0.8, color: this.c.isNight ? this.c.border : 'rgba(244,143,177,0.26)' })
+      .borderRadius(UI_RADIUS_CARD)
   }
 
   @Builder
@@ -919,7 +1065,9 @@ export struct AstronomyCalendarPanel {
 
   @Builder
   eventCard(event: AstronomyCalendarEvent, detail: boolean) {
-    if (event.kind === 'satellite-pass') {
+    if (isSatelliteTransitKind(event.kind)) {
+      this.satelliteTransitCard(event, detail)
+    } else if (event.kind === 'satellite-pass') {
       this.satellitePassCard(event, detail)
     } else if (event.isRemote === true) {
       this.remoteDynamicCard(event, detail)
@@ -1290,6 +1438,9 @@ export struct AstronomyCalendarPanel {
                 onJumpToMeteorTime: this.host.jumpToMeteorTime
               })
             }
+            if (isSatelliteTransitKind(event.kind)) {
+              this.satelliteTransitDetailBlock(event)
+            }
             Text(event.body).fontSize(this.panelFontSize + 1).lineHeight(this.panelFontSize * 1.8)
               .fontColor(this.c.text).width('100%')
             if ((event.kind === 'solar-eclipse' || event.kind === 'lunar-eclipse') && event.eclipseMap !== undefined) {
@@ -1301,9 +1452,12 @@ export struct AstronomyCalendarPanel {
                 observerLon: this.observerLongitude,
                 earthMapUri: this.earthMapUri,
                 onlineMapAllowed: this.onlineMapAllowed,
+                localGlobeAllowed: this.localGlobeAllowed,
+                mapDialog: this.mapDialog,
                 onQueryEclipseAtLocation: this.host.queryEclipseAtLocation,
                 onDescribePlace: this.host.describePlace,
-                onSimulateEclipseAtLocation: this.host.simulateEclipseAtLocation
+                onSimulateEclipseAtLocation: this.host.simulateEclipseAtLocation,
+                onOpenExternalMap: this.host.openExternalMap
               })
               Text(calendarEclipseScienceNote(this.language, event.kind === 'solar-eclipse' ? 'solar-eclipse' : 'lunar-eclipse', event.subtype))
                 .fontSize(this.panelFontSize - 1)

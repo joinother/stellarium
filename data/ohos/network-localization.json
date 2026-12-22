@@ -217,6 +217,17 @@
       "nextAction": "不做内容镜像；应用内保留结构化简介和来源链接"
     },
     {
+      "id": "query.online.iota",
+      "sourceId": "query.online.iota",
+      "name": "IOTA 掩星观测指引外部网页",
+      "state": "user-online-pending",
+      "localFallback": "built-in-iota-guidance",
+      "mirrorEligible": "not-recommended",
+      "trigger": "用户主动点击掩星详情中的 IOTA 官网或月掩星手册链接",
+      "outboundFields": [],
+      "nextAction": "仅打开系统浏览器，不自动联网或发送观测位置；应用内保留离线观测指引"
+    },
+    {
       "id": "query.plate-solver.astrometry",
       "sourceId": "query.plate-solver.astrometry",
       "name": "照片上传解算",
@@ -239,15 +250,59 @@
       "nextAction": "永久关闭；使用系统定位（用户授权）或手动选择地点"
     },
     {
-      "id": "catalog.mpc",
-      "sourceId": "catalog.mpc",
-      "name": "MPC 小行星和彗星资料",
+      "id": "catalog.mpc.comets",
+      "sourceId": "catalog.mpc.comets",
+      "name": "MPC 彗星轨道目录",
       "state": "build-mirror",
-      "localFallback": "user-local-file-import",
+      "localFallback": "data/ohos/mirror-cache/catalogs/mpc/comets.txt",
       "mirrorEligible": "domestic-static-mirror",
       "trigger": "构建期目录更新或用户导入本地轨道文件",
-      "outboundFields": ["object-query"],
-      "nextAction": "动态星历仍需用户主动查询；静态轨道文件先做许可核对和构建期镜像"
+      "outboundFields": [],
+      "nextAction": "核对 MPC 再分发许可后纳入构建期镜像；运行时不后台下载"
+    },
+    {
+      "id": "catalog.mpc.bright-asteroids",
+      "sourceId": "catalog.mpc.bright-asteroids",
+      "name": "MPC 亮小行星轨道目录",
+      "state": "build-mirror",
+      "localFallback": "data/ohos/mirror-cache/catalogs/mpc/bright-asteroids.txt",
+      "mirrorEligible": "domestic-static-mirror",
+      "trigger": "构建期目录更新或用户导入本地轨道文件",
+      "outboundFields": [],
+      "nextAction": "核对 MPC 再分发许可后纳入构建期镜像；运行时不后台下载"
+    },
+    {
+      "id": "catalog.mpc.critlist-asteroids",
+      "sourceId": "catalog.mpc.critlist-asteroids",
+      "name": "MPC 临界表小行星轨道目录",
+      "state": "build-mirror",
+      "localFallback": "data/ohos/mirror-cache/catalogs/mpc/critlist-asteroids.txt",
+      "mirrorEligible": "domestic-static-mirror",
+      "trigger": "构建期目录更新或用户导入本地轨道文件",
+      "outboundFields": [],
+      "nextAction": "核对 MPC 再分发许可后纳入构建期镜像；运行时不后台下载"
+    },
+    {
+      "id": "catalog.mpc.distant",
+      "sourceId": "catalog.mpc.distant",
+      "name": "MPC 远距小行星轨道目录",
+      "state": "build-mirror",
+      "localFallback": "data/ohos/mirror-cache/catalogs/mpc/distant.txt",
+      "mirrorEligible": "domestic-static-mirror",
+      "trigger": "构建期目录更新或用户导入本地轨道文件",
+      "outboundFields": [],
+      "nextAction": "核对 MPC 再分发许可后纳入构建期镜像；运行时不后台下载"
+    },
+    {
+      "id": "catalog.spaceflight.crew",
+      "sourceId": "catalog.spaceflight.crew",
+      "name": "在轨航天员名录",
+      "state": "build-mirror",
+      "localFallback": "data/ohos/mirror-cache/spaceflight/people-in-space.json",
+      "mirrorEligible": "domestic-static-mirror",
+      "trigger": "构建期目录更新或用户导入本地文件",
+      "outboundFields": [],
+      "nextAction": "核对上游数据许可与更新频率后纳入构建期镜像；运行时不后台下载"
     },
     {
       "id": "realtime.planes",

@@ -13,6 +13,7 @@ import {
   wallClockInOffset
 } from '../state/ObserverRegionScope'
 import { isQuietMinute } from './AstronomyNotificationPolicy'
+import type { SatelliteTransitCalendarMeta } from '../state/AstronomyCalendarEvent'
 
 export type NotificationTimingMode = 'smart' | 'day_before' | 'just_in_time'
 
@@ -114,6 +115,7 @@ export interface TimingEventInput {
   showerCode?: string
   satMaxAlt?: number
   remoteHighlight?: boolean
+  satelliteTransit?: SatelliteTransitCalendarMeta
 }
 
 export interface TimingOptions {
@@ -148,8 +150,13 @@ export function normalizeTimingMode(raw: string | undefined): NotificationTiming
   return 'smart'
 }
 
+export function isSatelliteTransitEventKind(kind: string): boolean {
+  return kind === 'satellite-solar-transit' || kind === 'satellite-lunar-transit' ||
+    kind === 'satellite-planet-transit'
+}
+
 export function topicOfEventKind(kind: string): NotificationTopicId {
-  if (kind === 'satellite-pass') return 'satellite'
+  if (kind === 'satellite-pass' || isSatelliteTransitEventKind(kind)) return 'satellite'
   if (kind === 'meteor-peak') return 'meteor'
   if (kind === 'moon-phase' || kind === 'companion-phase') return 'moon'
   if (kind === 'solar-term' || kind === 'planetary-season') return 'solar_term'
@@ -195,7 +202,7 @@ export function isMajorAstronomyEvent(event: TimingEventInput): boolean {
     return sub === 'opposition' || sub === 'greatest-elongation' || sub === 'conjunction' ||
       event.title.includes('冲日') || event.title.includes('大距') || event.title.includes('合')
   }
-  if (event.kind === 'satellite-pass') {
+  if (event.kind === 'satellite-pass' || isSatelliteTransitEventKind(event.kind)) {
     return true
   }
   return false
@@ -404,7 +411,79 @@ export function resolveReminderTimingPlan(
   const evClock = wallClockInOffset(event.at, region.offsetMinutes)
   const evTimeStr = formatRegionClock(event.at, region.offsetMinutes)
 
-  // 1. Satellite Passes — short countdown (default 10 min, user-configurable 0..60 min), obeys quiet hours strictly.
+  // 1a. Satellite transits (occultations of Sun/Moon/planet by a satellite) — same short
+  // lead countdown and strict quiet-hours behavior as passes, with target/site/source copy
+  // and a solar safety warning for solar transits.
+  if (isSatelliteTransitEventKind(event.kind)) {
+    const rawFire = event.at - passLead * 60000
+    const fireAt = Math.floor(rawFire / 60000) * 60000
+    const wc = wallClockInOffset(fireAt, region.offsetMinutes)
+    const skipped = dndEnabled && isQuietMinute(wc.hour * 60 + wc.minute, dndStart, dndEnd)
+    const meta = event.satelliteTransit
+    const targetKey = meta !== undefined ? meta.targetKey
+      : (event.kind === 'satellite-lunar-transit' ? 'moon' : (event.kind === 'satellite-solar-transit' ? 'sun' : ''))
+    const targetZh = targetKey === 'sun' ? '太阳' : (targetKey === 'moon' ? '月亮'
+      : planetZhLabel(targetKey.length > 0 ? targetKey.charAt(0).toUpperCase() + targetKey.slice(1) : ''))
+    const targetEn = targetKey.length > 0 ? targetKey.charAt(0).toUpperCase() + targetKey.slice(1) : 'target'
+    const shifted = new Date(event.at + region.offsetMinutes * 60000)
+    const secText = String(shifted.getUTCSeconds()).padStart(2, '0')
+    const exactZh = `${formatRegionDateTime(event.at, region.offsetMinutes, true)}:${secText}`
+    const exactEn = `${formatRegionDateTime(event.at, region.offsetMinutes, false)}:${secText}`
+    const altHintZh = meta !== undefined && typeof meta.targetAltitudeDeg === 'number' &&
+      Number.isFinite(meta.targetAltitudeDeg) ? `，${targetZh}高度约 ${Math.round(meta.targetAltitudeDeg)}°` : ''
+    const altHintEn = meta !== undefined && typeof meta.targetAltitudeDeg === 'number' &&
+      Number.isFinite(meta.targetAltitudeDeg) ? `, ${targetEn} alt ~${Math.round(meta.targetAltitudeDeg)}°` : ''
+    const durationHintZh = meta !== undefined && typeof meta.durationSec === 'number' &&
+      Number.isFinite(meta.durationSec) && meta.durationSec > 0 ? `，持续约 ${meta.durationSec.toFixed(1)} 秒` : ''
+    const durationHintEn = meta !== undefined && typeof meta.durationSec === 'number' &&
+      Number.isFinite(meta.durationSec) && meta.durationSec > 0 ? `, duration ~${meta.durationSec.toFixed(1)} s` : ''
+    const conditionNames = meta !== undefined && meta.conditionNames.length > 0
+      ? meta.conditionNames.join(' / ') : (meta !== undefined ? meta.conditionName : '')
+    const siteLabel = meta !== undefined && meta.savedSite !== undefined
+      ? ((meta.savedSite.label ?? '').trim().length > 0 ? (meta.savedSite.label ?? '').trim()
+        : `${meta.savedSite.latitude.toFixed(2)}°, ${meta.savedSite.longitude.toFixed(2)}°`)
+      : ''
+    const siteZh = siteLabel.length > 0
+      ? `按保存地点「${siteLabel}」计算${conditionNames.length > 0 ? `（条件「${conditionNames}」）` : ''}。`
+      : (conditionNames.length > 0 ? `（条件「${conditionNames}」）` : '')
+    const siteEn = siteLabel.length > 0
+      ? `Computed for saved site "${siteLabel}"${conditionNames.length > 0 ? ` (condition "${conditionNames}")` : ''}. `
+      : (conditionNames.length > 0 ? `(condition "${conditionNames}") ` : '')
+    const sourceValue = meta !== undefined ? (meta.propagationSource ?? '').toLowerCase() : ''
+    const sourceZh = sourceValue === 'oem' ? 'OEM' : (sourceValue === 'hybrid' ? 'OEM+TLE 混合' : 'TLE/SGP4')
+    const sourceEn = sourceValue === 'oem' ? 'OEM' : (sourceValue === 'hybrid' ? 'OEM+TLE hybrid' : 'TLE/SGP4')
+    const confValue = meta !== undefined ? (meta.confidence ?? 'medium').toLowerCase() : 'medium'
+    const confZh = confValue === 'high' ? '高' : (confValue === 'low' ? '低' : '中')
+    const confEn = confValue === 'high' ? 'high' : (confValue === 'low' ? 'low' : 'medium')
+    const solarWarningZh = targetKey === 'sun' ? '观测太阳请使用合格滤光设备，禁止肉眼直视。' : ''
+    const solarWarningEn = targetKey === 'sun' ? ' Use certified solar filters; never view the Sun with naked eyes.' : ''
+    const headZh = passLead > 0
+      ? `${event.title} 将在 ${passLead} 分钟后发生（${exactZh}${region.regionSuffixZh}${altHintZh}${durationHintZh}）。`
+      : `${event.title} 即将发生（${exactZh}${region.regionSuffixZh}${altHintZh}${durationHintZh}）。`
+    const headEn = passLead > 0
+      ? `${event.title} occurs in ${passLead} min (${exactEn}${region.regionSuffixEn}${altHintEn}${durationHintEn}). `
+      : `${event.title} is occurring now (${exactEn}${region.regionSuffixEn}${altHintEn}${durationHintEn}). `
+    const contentZh = `${headZh}${siteZh}轨道来源 ${sourceZh}，置信度${confZh}。${solarWarningZh}`
+    const contentEn = `${headEn}${siteEn}Source ${sourceEn}, confidence ${confEn}.`
+    return {
+      fireAt: fireAt,
+      leadMinutes: passLead,
+      windowType: 'pass_countdown',
+      timingTagZh: passLead > 0 ? `凌掩前 ${passLead} 分钟` : '凌掩发生时刻',
+      timingTagEn: passLead > 0 ? `${passLead}m before transit` : 'At transit',
+      summaryZh: passLead > 0
+        ? `${formatRegionDateTime(fireAt, region.offsetMinutes, true)} 提醒（凌掩前 ${passLead} 分钟）`
+        : `${formatRegionDateTime(fireAt, region.offsetMinutes, true)} 提醒（凌掩发生时刻）`,
+      summaryEn: passLead > 0
+        ? `Alert at ${formatRegionDateTime(fireAt, region.offsetMinutes, false)} (${passLead}m before transit)`
+        : `Alert at ${formatRegionDateTime(fireAt, region.offsetMinutes, false)} (at transit)`,
+      contentZh: contentZh,
+      contentEn: contentEn + solarWarningEn,
+      skippedByQuietHours: skipped
+    }
+  }
+
+  // 1b. Satellite Passes — short countdown (default 10 min, user-configurable 0..60 min), obeys quiet hours strictly.
   if (event.kind === 'satellite-pass') {
     const rawFire = event.at - passLead * 60000
     const fireAt = Math.floor(rawFire / 60000) * 60000

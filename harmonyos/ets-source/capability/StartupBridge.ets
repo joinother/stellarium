@@ -242,7 +242,7 @@ export class StartupBridge {
         if (saved.viewCoordinateFamily !== undefined) { this.overlayStore.viewCoordinateFamily = saved.viewCoordinateFamily as string }
         if (saved.viewEquatorialEpoch !== undefined) { this.overlayStore.viewEquatorialEpoch = saved.viewEquatorialEpoch as string }
         const savedAstroTab = Number(saved.astroTab)
-        if (Number.isInteger(savedAstroTab) && savedAstroTab >= 0 && savedAstroTab <= 9) {
+        if (Number.isInteger(savedAstroTab) && savedAstroTab >= 0 && savedAstroTab <= 11) {
           this.astroStore.astroTab = savedAstroTab
           this.astroStore.astroGroup = astroGroupForTab(savedAstroTab)
         }

@@ -291,8 +291,8 @@ export struct PanelHeader {
           .borderRadius(UI_RADIUS_PILL).zIndex(10)
           .hoverEffect(HoverEffect.Highlight)
           .clickEffect({ level: ClickEffectLevel.LIGHT })
+          .stateEffect(false)
           .accessibilityText(this.headerActionLabel)
-          .stateStyles({ pressed: { .opacity(0.62) } })
           .onHover((isHover: boolean) => {
             this.hoveredAction = isHover
             this.clearActionTimer()

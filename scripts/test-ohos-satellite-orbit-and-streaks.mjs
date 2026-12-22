@@ -12,19 +12,24 @@ const satStoreEts = readFileSync(new URL('../harmonyos/ets-source/state/Satellit
 const mainNodeEts = readFileSync(new URL('../harmonyos/ets-source/pages/MainWindowNativeNode.ets', import.meta.url), 'utf8');
 
 test('HarmonyOS enables selected-satellite orbit arc by default while preserving global toggle', () => {
-  assert.match(satsCpp, /#ifdef Q_OS_OHOS[\s\S]*?conf->setValue\("orbit_line_flag", true\)/);
-  assert.match(satsCpp, /#ifdef Q_OS_OHOS[\s\S]*?conf->value\("orbit_line_flag", true\)\.toBool\(\)/);
+  const ohosGuard = '#if defined\\(__OHOS__\\)';
+  assert.match(satsCpp, new RegExp(ohosGuard + '[\\s\\S]*?conf->setValue\\("orbit_line_flag", true\\)'));
+  assert.match(satsCpp, new RegExp(ohosGuard + '[\\s\\S]*?conf->value\\("orbit_line_flag", true\\)\\.toBool\\(\\)'));
+  assert.match(satsCpp, new RegExp(ohosGuard + '[\\s\\S]*?sat->orbitPreview = !selected\\.isEmpty\\(\\) && selected\\.first\\(\\)\\.data\\(\\) == sat\\.data\\(\\)'));
+  assert.doesNotMatch(satsCpp, /Q_OS_OHOS/);
   assert.match(satStoreEts, /satOrbitLines:\s*boolean\s*=\s*true/);
   assert.match(satCpp, /shouldDisplayOrbit\(\) && Satellite::orbitLinesFlag && orbitValid/);
 });
 
-test('selected satellite orbit arc expands smoothly outward as a wide AA ribbon with shadow dashes and landmarks', () => {
+test('selected satellite orbit arc expands smoothly outward and uses one solid-past dashed-future style', () => {
   assert.match(satHpp, /float\s+orbitExpandProgress\s*=\s*0\.f;/);
   assert.match(satHpp, /double\s+orbitStepSeconds\s*=\s*5\.0;/);
   const drawOrbit = satCpp.slice(satCpp.indexOf('void Satellite::drawOrbit('), satCpp.indexOf('float Satellite::calculateOrbitSegmentIntensity('));
   // Cubic ease-out outward reveal from centerIdx
   assert.match(drawOrbit, /revealT = orbitDisplayed \? 1\.0f : \(1\.0f - invT \* invT \* invT\)/);
-  // Wide 3-band anti-aliased triangle ribbon
+  // Same 3-band anti-aliased ribbon width and style as existing orbit lines
+  assert.match(drawOrbit, /baseCoreW = qBound\(1e-7, 0\.82 \* screenScale \* thicknessMul \* radPerPx, 0\.0042\)/);
+  assert.doesNotMatch(drawOrbit, /isPreview/);
   assert.match(drawOrbit, /pushQuad\(p0 - s0 \* oW0, p0 - s0 \* cW0/);
   assert.match(drawOrbit, /pushQuad\(p0 - s0 \* cW0, p0 \+ s0 \* cW0/);
   assert.match(drawOrbit, /pushQuad\(p0 \+ s0 \* cW0, p0 \+ s0 \* oW0/);
@@ -32,18 +37,18 @@ test('selected satellite orbit arc expands smoothly outward as a wide AA ribbon 
   // Dashed Earth-shadow segments & penumbra color
   assert.match(drawOrbit, /penumbraCol/);
   assert.match(drawOrbit, /dashMul/);
-  // Orbital landmarks: direction chevron, minute ticks, shadow transition & culmination apex
-  assert.match(drawOrbit, /chevronTargetArc/);
-  assert.match(drawOrbit, /tickIntervalSec/);
-  assert.match(drawOrbit, /emitDiamond/);
   assert.match(drawOrbit, /\+\+orbitDrawCount;/);
-  // Solid past path, dashed future path split at liveArc, continuously gliding chevrons & smooth fade-out
+  // Trajectory only: solid past path and dashed future path split at liveArc; past and future share color/width/alpha.
   assert.match(drawOrbit, /double liveArc =/);
-  assert.match(drawOrbit, /emitOrbitSubSpan\(i, 0\.0, 1\.0, false,/);
-  assert.match(drawOrbit, /emitOrbitSubSpan\(i, 0\.0, 1\.0, true,/);
-  assert.match(drawOrbit, /sampleOrbitAtArc/);
+  assert.match(drawOrbit, /emitOrbitSubSpan = \[&\]\(int i, double spanStartF, double spanEndF, bool dashed\)/);
+  assert.match(drawOrbit, /emitOrbitSubSpan\(i, 0\.0, 1\.0, false\);/);
+  assert.match(drawOrbit, /emitOrbitSubSpan\(i, 0\.0, 1\.0, true\);/);
+  assert.match(drawOrbit, /emitOrbitSubSpan\(i, 0\.0, splitF, false\);/);
+  assert.match(drawOrbit, /emitOrbitSubSpan\(i, splitF, 1\.0, true\);/);
+  assert.match(drawOrbit, /radialAlpha = 0\.88f - 0\.24f \* fracFromCenter/);
   assert.match(drawOrbit, /orbitFadeAlpha/);
-  assert.match(drawOrbit, /\(orbitPreview \|\| isFadingOut\)/);
+  assert.doesNotMatch(drawOrbit, /dirAlpha|dirWidth|boost0|boost1|coreRgb0|coreRgb1/);
+  assert.doesNotMatch(drawOrbit, /chevronTargetArc|tickIntervalSec|emitDiamond|sampleOrbitAtArc|landmarkEnv|emitStroke/);
   assert.match(satsCpp, /dtSec \/ 0\.38/);
 });
 
@@ -51,8 +56,18 @@ test('adaptive orbit sampling scales cleanly for LEO, MEO, and GSO while preserv
   const compute = satCpp.slice(satCpp.indexOf('void Satellite::computeOrbitPoints()'), satCpp.indexOf('bool operator <'));
   assert.match(compute, /orbitalPeriodMin > 900\.0/);
   assert.match(compute, /orbitalPeriodMin > 150\.0/);
-  assert.equal((compute.match(/if \(!validSample\(\)\) return;/g) ?? []).length, 3);
-  assert.match(compute, /pSatWrapper->setEpoch\(epochTime\);\r?\n\}/);
+  assert.match(compute, /const bool centerOem = pSatWrapper->oemCovers\(epochTime\);/);
+  assert.match(compute, /oemCoversRange\(epochTime - halfSegments \* effectiveSegSec \* dayPerSec/);
+  assert.match(compute, /samplePoint = \[this, &validSample\]\(double jd, bool allowOem, double& altKmOut\)/);
+  assert.match(compute, /pSatWrapper->setEpoch\(jd, allowOem\);/);
+  assert.match(compute, /if \(!validSample\(allowOem\)\) return false;/);
+  assert.match(compute, /lastOrbitArcOem = centerOem;/);
+  assert.match(compute, /if \(centerOem && !pSatWrapper->oemCovers\(epochTm\.getGmtTm\(\)\)\)/);
+  const gSatWrapperCpp = readFileSync(new URL('../plugins/Satellites/src/gSatWrapper.cpp', import.meta.url), 'utf8');
+  assert.match(gSatWrapperCpp, /bool gSatWrapper::oemCoversRange\(double startJd, double endJd\) const/);
+  assert.match(gSatWrapperCpp, /void gSatWrapper::resetObserverCache\(\)/);
+  assert.match(satsCpp, /gSatWrapper::resetObserverCache\(\);/);
+  assert.match(satsCpp, /sat->recalculateOrbitLines\(\);/);
 });
 
 test('fast-time satellite streaks are razor-sharp needles without wide halos and use smoothstep(clamp(2t,0,1))', () => {

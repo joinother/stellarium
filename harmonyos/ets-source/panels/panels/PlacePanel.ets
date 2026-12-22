@@ -4,9 +4,12 @@ import { I18n } from '../../pages/I18n'
 import { OFFLINE_APPGALLERY_BUILD } from '../../pages/MainWindowModels'
 import { LocSearchItem } from '../../pages/StellariumTypes'
 import { AtmosphereStore } from '../../state/AtmosphereStore'
+import { LayerStore } from '../../state/LayerStore'
+import { LayerViewStore } from '../../state/LayerViewStore'
 import { LocationStore } from '../../state/LocationStore'
 import { LocationPickerStore } from '../../state/LocationPickerStore'
 import { SessionToolStore } from '../../state/SessionToolStore'
+import { StargazingIndexCard } from '../layers/StargazingIndexCard'
 import { UI_RADIUS_CONTROL, UI_RADIUS_PILL } from '../../common/ui/UiTokens'
 import { CityChipsRow } from '../location/CityChipsRow'
 import { LocationPickerPanel } from '../location/LocationPickerPanel'
@@ -24,6 +27,8 @@ export struct PlacePanel {
   @ObjectLink locationStore: LocationStore
   @ObjectLink sessionToolStore: SessionToolStore
   @ObjectLink atmosphereStore: AtmosphereStore
+  @ObjectLink layerStore: LayerStore
+  @ObjectLink layerViewStore: LayerViewStore
   @Prop locationText: string
   @Prop coordinateText: string
   @Prop altitudeText: string
@@ -50,6 +55,7 @@ export struct PlacePanel {
   onSelectCountry: (c: string) => void = () => {}
   onSelectRegion: (r: string) => void = () => {}
   onSelectCity: (c: string) => void = () => {}
+  onGpsAutoFollowChange: (enabled: boolean) => void = () => {}
   onSaveCurrent: () => void = () => {}
   onApplyLocation: (name: string, lat: number, lon: number, alt: number, planet: string) => void = () => {}
   onDeleteLocation: (key: string) => void = () => {}
@@ -58,6 +64,11 @@ export struct PlacePanel {
   onShareLocation: (name: string, lat: number, lon: number) => void = () => {}
   onSelectPlanet: (name: string) => void = () => {}
   onApplyEnvironment: (pressure: number, temperature: number) => void = () => {}
+  onSetSkyDisplay: (setting: string, value: boolean | number) => void = () => {}
+  onMatchRealisticSky: (bortle: number) => void = () => {}
+  onRestoreRealisticMatch: () => void = () => {}
+  onOpenNightWindow: () => void = () => {}
+  onRefreshOnlineScore: () => void = () => {}
   // 进入位置面板时从引擎回读已持久化的大气参数，避免显示 store 默认值。
   onLoadAtmosphere: () => void = () => {}
   onRefreshTonight: () => void = () => {}
@@ -165,8 +176,27 @@ export struct PlacePanel {
         onSelectCountry: (c: string) => { this.onSelectCountry(c) },
         onSelectRegion: (r: string) => { this.onSelectRegion(r) },
         onSelectCity: (c: string) => { this.onSelectCity(c) },
-        onOpenFullMap: () => { this.onOpenFullMap() }
+        onOpenFullMap: () => { this.onOpenFullMap() },
+        onGpsAutoFollowChange: (enabled: boolean) => { this.onGpsAutoFollowChange(enabled) }
       })
+
+      // Earth-only: clear-sky / stargazing index card between the location picker
+      // and the observing environment section (same component as Layers → Sky).
+      if (this.sessionToolStore.observerPlanet === 'Earth') {
+        StargazingIndexCard({
+          layerStore: this.layerStore,
+          layerViewStore: this.layerViewStore,
+          onEarth: true,
+          compact: false,
+          onApplyEstimatedBortle: (bortle: number) => {
+            this.onSetSkyDisplay('bortleScale', bortle)
+          },
+          onMatchRealisticSky: (bortle: number) => { this.onMatchRealisticSky(bortle) },
+          onRestoreRealisticMatch: () => { this.onRestoreRealisticMatch() },
+          onOpenNightWindow: () => { this.onOpenNightWindow() },
+          onRefreshOnlineScore: () => { this.onRefreshOnlineScore() }
+        })
+      }
 
       // Earth-only: station pressure / reference temperature derived from the
       // staged altitude, or a direct barometer reading.

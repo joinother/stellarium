@@ -18,6 +18,10 @@ import { tintMatrixFor } from '../../common/ui/IconTint'
 import { UI_RADIUS_CONTROL, UI_RADIUS_PANEL, UI_RADIUS_PILL } from '../../common/ui/UiTokens'
 import { HostViirsBortlePort } from '../../bridge/ohos/ViirsBortlePort'
 import { HostNightWindowWeatherPort, NwGridFetchOutcome } from '../../bridge/ohos/NightWindowWeatherPort'
+import { LocalGlobeMapSupport, supports2DMap } from './LocalGlobeMapSupport'
+import { MapGlassHeader } from '../../common/ui/MapGlassHeader'
+import { MapHeaderRow, MapToolIconButton } from '../../common/ui/MapChrome'
+import { FULLSCREEN_MAP_MAX_ZOOM, FULLSCREEN_MAP_MIN_ZOOM, mapChromePadding, mapChromeSafeInset } from '../../common/derive/mapChrome'
 
 // 外星观测点标签：白字黑描边，任何底色上都可读。
 const PLACE_LABEL_COLOR: number = 0xFFFFFFFF
@@ -47,39 +51,6 @@ interface MapApiSearchResult {
   mapLatitude: number
   mapLongitude: number
   source: string
-}
-
-function surfaceTexturePath(planet: string, mapTexture: string): string {
-  // Earth's offline globe uses the colour surface map, not the flat political
-  // world map. Non-Earth bodies use their tex_map PNG; obs_*.jpg are observer
-  // diagrams (planet plus moon orbits), not equirectangular surface maps.
-  if (planet === 'Earth') return 'stellarium/textures/earth_cmap.png'
-  if (planet === 'Moon') return 'stellarium/textures/moon_4k.jpg'
-  if (/^[a-zA-Z0-9_.-]+\.(png|jpg|jpeg)$/i.test(mapTexture)) {
-    return 'stellarium/textures/' + mapTexture
-  }
-  return ''
-}
-
-// The 3D globe consumes an equirectangular texture; a 2D ImageOverlay is
-// stretched in Web Mercator. Use a pre-warped square texture for the 2D phase
-// so features stay aligned when Map Kit switches to 2D at zoom >= 4.
-function mercatorMapPath(planet: string, mapTexture: string): string {
-  if (planet === 'Earth') return 'stellarium/textures/earth_cmap_mercator.jpg'
-  if (planet === 'Moon') return 'stellarium/textures/moon_4k_mercator.jpg'
-  if (/^[a-zA-Z0-9_.-]+\.(png|jpg|jpeg)$/i.test(mapTexture)) {
-    const base = mapTexture.replace(/\.(png|jpg|jpeg)$/i, '')
-    return 'stellarium/textures/' + base + '_mercator.jpg'
-  }
-  return ''
-}
-
-// Bodies with a reliable global surface map. Minor bodies such as Eris have a
-// texture that is not suitable for a detailed 2D picker; keep them on the 3D
-// globe only instead of letting Map Kit switch to a distorted 2D overlay.
-function supports2DMap(planet: string): boolean {
-  return ['Earth', 'Moon', 'Mars', 'Venus', 'Mercury',
-    'Jupiter', 'Saturn', 'Uranus', 'Neptune'].includes(planet)
 }
 
 // Full-screen location picker built directly on Map Kit. There is no raster
@@ -168,7 +139,7 @@ export struct LocationFullScreenMap {
   @State private resultsOpen: boolean = false
   @State private mapLat: number = 0
   @State private mapLon: number = 0
-  private globeTexturePath: string = ''
+  private localGlobeSupport: LocalGlobeMapSupport = new LocalGlobeMapSupport()
   private initialZoomValue: number = 4
   private selectedPointSource: string = 'map'
   private recenterZoomed: boolean = false
@@ -191,7 +162,6 @@ export struct LocationFullScreenMap {
   private selectedPlaceIndex: number = -1
   // onMapLoad 与 local-globe fallback 都可能触发标记同步；用序号取消旧的一轮。
   private placeMarkerSyncId: number = 0
-  private planetSurfaceOverlay?: map.ImageOverlay
   private heatmapOverlays: Array<map.ImageOverlay> = []
   private heatmapPixelMaps: Array<image.PixelMap> = []
   private heatmapSeq: number = 0
@@ -209,8 +179,8 @@ export struct LocationFullScreenMap {
     position: { target: { latitude: 0, longitude: 0 }, zoom: 2 },
     mapType: mapCommon.MapType.STANDARD,
     sphereEnabled: true,
-    minZoom: 2,
-    maxZoom: 20,
+    minZoom: FULLSCREEN_MAP_MIN_ZOOM,
+    maxZoom: FULLSCREEN_MAP_MAX_ZOOM,
     rotateGesturesEnabled: true,
     tiltGesturesEnabled: true,
     myLocationControlsEnabled: false,
@@ -291,7 +261,7 @@ export struct LocationFullScreenMap {
       : 'none'
     this.selectedPointSource = this.altitudeSource === 'gps' ? 'gps'
       : (this.altitudeSource === 'named' ? 'named' : 'map')
-    this.globeTexturePath = surfaceTexturePath(this.observerPlanet, this.mapTexture)
+    this.localGlobeSupport.configure(this.observerPlanet, this.mapTexture)
     // If the picker opens on a named site, keep its label at the top of the
     // declutter order.
     this.selectedPlaceIndex = -1
@@ -381,14 +351,13 @@ export struct LocationFullScreenMap {
       // Ignore if my-location layer was never enabled or controller is already torn down.
     }
     try {
-      this.planetSurfaceOverlay?.remove()
+      this.localGlobeSupport.remove2DOverlay()
       this.gpsHitMarker?.remove()
     } catch (_error) {
       // The controller may already be torn down with the MapComponent.
     }
     this.cancelNamedPlaceMarkers()
     this.clearStargazingHeatmap()
-    this.planetSurfaceOverlay = undefined
     this.gpsHitMarker = undefined
     this.controller = undefined
     this.marker = undefined
@@ -417,14 +386,13 @@ export struct LocationFullScreenMap {
       // Ignore if my-location layer was never enabled.
     }
     try {
-      this.planetSurfaceOverlay?.remove()
+      this.localGlobeSupport.remove2DOverlay()
       this.gpsHitMarker?.remove()
     } catch (_error) {
       // The controller may already be torn down with the MapComponent.
     }
     this.cancelNamedPlaceMarkers()
     this.clearStargazingHeatmap()
-    this.planetSurfaceOverlay = undefined
     this.gpsHitMarker = undefined
     this.controller = undefined
     this.marker = undefined
@@ -552,15 +520,14 @@ export struct LocationFullScreenMap {
     this.localGlobePending = true
     this.clearTimeout()
     hilog.info(0x0000, 'StellariumArkUI', '[full-map] local globe start')
-    try {
-      controller.setMapType(mapCommon.MapType.NONE)
-    } catch (_error) {
-      hilog.info(0x0000, 'StellariumArkUI', '[full-map] setMapType(NONE) failed')
+    const context = this.getUIContext().getHostContext()
+    if (!context) {
       this.localGlobePending = false
       this.fallback(I18n.t('map_unavailable_hint'))
       return
     }
-    const error = await this.applySphereTexture()
+    const error = await this.localGlobeSupport.enableOfflineGlobe(
+      controller, context, $r('app.media.space_starfield'))
     this.localGlobePending = false
     hilog.info(0x0000, 'StellariumArkUI', '[full-map] local globe error=%{public}s', error)
     if (error.length > 0) {
@@ -584,93 +551,25 @@ export struct LocationFullScreenMap {
   private async applySphereTexture(): Promise<string> {
     const controller = this.controller
     if (!controller) return 'map_unavailable_hint'
-    // setSphereMapEnabled arrived with Map Kit 26.0.0. Some emulator images
-    // ship an older com.huawei.hms.mapservice even when the OS API level is 26,
-    // so gate on the runtime method instead of the compile SDK.
-    if (typeof controller.setSphereMapEnabled !== 'function') {
-      hilog.info(0x0000, 'StellariumArkUI',
-        '[full-map] setSphereMapEnabled unavailable in the installed Map service')
-      return 'map_unavailable_sdk'
-    }
-    if (this.globeTexturePath.length === 0) return 'map_unavailable_texture'
-    try {
-      const context = this.getUIContext().getHostContext()
-      if (!context) return 'map_unavailable_hint'
-      const bytes = await context.resourceManager.getRawFileContent(this.globeTexturePath)
-      const source = image.createImageSource(bytes.buffer as ArrayBuffer)
-      const pixelMap = await source.createPixelMap()
-      // The starfield is decoration: decode failures must not take the globe
-      // down with them, so fall back to Map Kit's own background.
-      let starSource: image.ImageSource | undefined = undefined
-      let starPixelMap: image.PixelMap | undefined = undefined
-      try {
-        const starBytes = await context.resourceManager.getMediaContent($r('app.media.space_starfield'))
-        starSource = image.createImageSource(starBytes.buffer as ArrayBuffer)
-        starPixelMap = await starSource.createPixelMap()
-      } catch (_starError) {
-        hilog.info(0x0000, 'StellariumArkUI', '[full-map] starfield decode failed')
-        starPixelMap = undefined
-      }
-      try {
-        const params: mapCommon.SphereParams = {
-          sunLightEnabled: false,
-          cityLightEnabled: false,
-          animateDuration: 0,
-          coverageImage: pixelMap
-        }
-        // Map Kit paints this image behind the 3D sphere. Without it the
-        // offline globe (MapType.NONE) floats on the empty-map background
-        // instead of a night sky. Online Petal maps keep their own globe.
-        if (starPixelMap !== undefined) params.backgroundImage = starPixelMap
-        await controller.setSphereMapEnabled(true, params)
-        return ''
-      } finally {
-        if (starPixelMap !== undefined) starPixelMap.release()
-        if (starSource !== undefined) starSource.release()
-        pixelMap.release()
-        source.release()
-      }
-    } catch (error) {
-      hilog.info(0x0000, 'StellariumArkUI',
-        '[full-map] sphere texture failed: %{public}s', (error as Error).message ?? String(error))
-      return 'map_unavailable_texture'
-    }
+    const context = this.getUIContext().getHostContext()
+    if (!context) return 'map_unavailable_hint'
+    return await this.localGlobeSupport.applySphereTexture(
+      controller, context, $r('app.media.space_starfield'))
   }
 
   // Map Kit switches from the 3D globe to the 2D Mercator map around zoom 4.
   // coverageImage only paints the globe; without a 2D overlay the empty
-  // MapType.NONE map shows its green background. Add the same planet texture as
-  // a 2D ImageOverlay at/after the transition and remove it when back on globe.
+  // MapType.NONE map would show its green background. The shared support
+  // manages the generated Mercator overlay for both full-screen maps.
   private async syncPlanet2DOverlay(): Promise<void> {
     const controller = this.controller
     if (!controller || !this.mapReady) return
     // Online Earth uses Petal's own 2D base map; only the offline local globe
     // needs the generated Mercator overlay.
     if (this.observerPlanet === 'Earth' && !this.localGlobe) return
-    if (!supports2DMap(this.observerPlanet)) {
-      if (this.planetSurfaceOverlay) {
-        this.planetSurfaceOverlay.remove()
-        this.planetSurfaceOverlay = undefined
-      }
-      return
-    }
     try {
       const zoom = controller.getCameraPosition().zoom
-      if (zoom >= 4) {
-        if (this.planetSurfaceOverlay) return
-        this.planetSurfaceOverlay = await controller.addImageOverlay({
-          bounds: {
-            southwest: { latitude: -85.0511, longitude: -180 },
-            northeast: { latitude: 85.0511, longitude: 180 }
-          },
-          image: mercatorMapPath(this.observerPlanet, this.mapTexture),
-          transparency: 0,
-          clickable: false
-        })
-      } else if (this.planetSurfaceOverlay) {
-        this.planetSurfaceOverlay.remove()
-        this.planetSurfaceOverlay = undefined
-      }
+      await this.localGlobeSupport.sync2DOverlay(controller, zoom)
     } catch (_error) {
       // Keep the globe surface; the user can still pick on the visible globe.
     }
@@ -1805,7 +1704,7 @@ export struct LocationFullScreenMap {
   }
 
   private maxZoom(): number {
-    return supports2DMap(this.observerPlanet) ? 20 : 3
+    return supports2DMap(this.observerPlanet) ? FULLSCREEN_MAP_MAX_ZOOM : 3
   }
 
   private mapLayerAvailable(): boolean {
@@ -2107,20 +2006,13 @@ export struct LocationFullScreenMap {
   }
 
   private safeTop(): number {
-    // The floating dialog already sits inside the window safe area.
-    if (this.dialogMode) return 12
     const inset = this.getUIContext().px2vp(Math.max(0, this.screenSafeTopPixels))
-    // The app is immersive and the emulator reports a 0 top inset; keep a
-    // status-bar-height margin so the title never sits under the status bar.
-    return Math.max(inset, 24) + 8
+    return mapChromeSafeInset(inset, this.dialogMode)
   }
 
   private safeBottom(): number {
-    if (this.dialogMode) return 12
     const inset = this.getUIContext().px2vp(Math.max(0, this.screenSafeBottomPixels))
-    // Reserve the bottom gesture / Xiaoyi bar even when the system bar is
-    // hidden and the reported inset is 0.
-    return Math.max(inset, 24) + 8
+    return mapChromeSafeInset(inset, this.dialogMode)
   }
 
   private sidePanelWidth(): number {
@@ -2131,14 +2023,16 @@ export struct LocationFullScreenMap {
   private applyMapPadding(): void {
     const controller = this.controller
     if (!controller) return
-    // On wide screens the corner cards float over the globe instead of an opaque
-    // full-height curtain, so keep balanced padding to center the 3D globe cleanly.
-    const left = Math.round(this.getUIContext().vp2px(16))
+    const topInset = this.getUIContext().px2vp(Math.max(0, this.screenSafeTopPixels))
+    const bottomInset = this.getUIContext().px2vp(Math.max(0, this.screenSafeBottomPixels))
+    const wide = this.expandedLayout && !this.dialogMode
+    const padding = mapChromePadding(topInset, bottomInset, this.dialogMode, wide, false)
+    const left = Math.round(this.getUIContext().vp2px(padding.left))
     const top = Math.round(this.getUIContext().vp2px(
-      this.safeTop() + (this.expandedLayout && !this.dialogMode ? 16 : 116)))
-    const right = Math.round(this.getUIContext().vp2px(16))
+      this.safeTop() + (wide ? 16 : 116)))
+    const right = Math.round(this.getUIContext().vp2px(padding.right))
     const bottom = Math.round(this.getUIContext().vp2px(
-      this.safeBottom() + (this.expandedLayout && !this.dialogMode ? 16 : 140)))
+      this.safeBottom() + (wide ? 16 : 140)))
     const key = left + ',' + top + ',' + right + ',' + bottom
     if (key === this.lastMapPadding) return
     this.lastMapPadding = key
@@ -2302,29 +2196,12 @@ export struct LocationFullScreenMap {
   @Builder
   floatingHeaderCard() {
     Column({ space: 8 }) {
-      Row({ space: 8 }) {
-        Row() {
-          Image($r('app.media.ic_back')).width(16).height(16)
-            .supportSvg2(true).colorFilter(tintMatrixFor(this.c.text))
-        }
-          .width(32).height(32).justifyContent(FlexAlign.Center)
-          .backgroundColor(this.c.soft)
-          .borderRadius(UI_RADIUS_PILL)
-          .clickEffect({ level: ClickEffectLevel.LIGHT })
-          .onClick(() => { this.onClose() })
-          .accessibilityText(I18n.t('map_close'))
-        Text(this.planetLabel(this.observerPlanet))
-          .fontSize(15).fontWeight(FontWeight.Medium)
-          .fontColor(this.c.text).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.surfaceLabel())
-          .fontSize(10).fontColor(this.c.sub)
-          .padding({ left: 7, right: 7, top: 3, bottom: 3 })
-          .backgroundColor(this.c.soft)
-          .borderRadius(UI_RADIUS_PILL)
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Blank()
-      }
-        .width('100%').alignItems(VerticalAlign.Center)
+      MapHeaderRow({
+        title: this.planetLabel(this.observerPlanet),
+        badge: this.surfaceLabel(),
+        backAccessibility: I18n.t('map_close'),
+        onBack: () => { this.onClose() }
+      })
 
       Row({ space: 8 }) {
         Image($r('app.media.ic_search')).width(15).height(15)
@@ -2454,33 +2331,11 @@ export struct LocationFullScreenMap {
 
   @Builder
   topBar() {
-    Row({ space: 8 }) {
-      Row() {
-        Image($r('app.media.ic_back')).width(18).height(18)
-          .supportSvg2(true).colorFilter(tintMatrixFor(this.c.text))
-      }
-        .width(40).height(40).justifyContent(FlexAlign.Center)
-        .backgroundColor(this.c.panelGlassStrong)
-        .border({ width: 0.5, color: this.c.border })
-        .borderRadius(UI_RADIUS_PILL)
-        .clickEffect({ level: ClickEffectLevel.LIGHT })
-        .onClick(() => { this.onClose() })
-        .accessibilityText(I18n.t('map_close'))
-      Column({ space: 1 }) {
-        Text(this.planetLabel(this.observerPlanet)).fontSize(15).fontWeight(FontWeight.Medium)
-          .fontColor(this.c.text).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-        Text(this.surfaceLabel()).fontSize(10).fontColor(this.c.sub)
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-      }
-        .layoutWeight(1).height(40).justifyContent(FlexAlign.Center)
-        .alignItems(HorizontalAlign.Start)
-        .padding({ left: 14, right: 14 })
-        .backgroundColor(this.c.panelGlassStrong)
-        .border({ width: 0.5, color: this.c.border })
-        .borderRadius(UI_RADIUS_PILL)
-    }
-      .width('100%')
+    MapGlassHeader({
+      title: this.planetLabel(this.observerPlanet),
+      subtitle: this.surfaceLabel(),
+      onBack: () => { this.onClose() }
+    })
   }
 
   @Builder
@@ -2711,45 +2566,29 @@ export struct LocationFullScreenMap {
             .accessibilityText('观星指数热力图')
         }
         if (this.observerPlanet === 'Earth') {
-          Row() {
-            if (this.gpsBusy) {
-              LoadingProgress().width(18).height(18).color(this.c.sub)
-            } else {
-              Image($r('app.media.ic_recenter')).width(18).height(18)
-                .supportSvg2(true).colorFilter(tintMatrixFor(this.c.text))
-            }
-          }
-            .width(40).height(40).justifyContent(FlexAlign.Center)
-            .backgroundColor(this.c.panelGlassStrong)
-            .backdropBlur(22)
-            .border({ width: 0.5, color: this.c.border })
-            .borderRadius(UI_RADIUS_PILL)
-            .shadow({ radius: 14, color: this.c.shadowSoft, offsetX: 0, offsetY: 6 })
-            .clickEffect({ level: ClickEffectLevel.LIGHT })
-            .opacity(this.gpsBusy ? 0.6 : 1)
-            .onClick(() => {
+          MapToolIconButton({
+            icon: $r('app.media.ic_recenter'),
+            iconSize: 18,
+            busy: this.gpsBusy,
+            buttonId: 'location-map-gps-locate',
+            a11yLabel: I18n.t('map_gps_locate'),
+            onTap: () => {
               if (!this.gpsBusy) {
                 this.layerMenuOpen = false
                 this.useGps()
               }
-            })
-            .accessibilityText(I18n.t('map_gps_locate'))
+            }
+          })
         }
         if (this.mapLayerAvailable()) {
-          Row() {
-            Image($r('app.media.ic_layers')).width(18).height(18)
-              .supportSvg2(true)
-              .colorFilter(tintMatrixFor(this.mapLayerType === 'standard' ? this.c.text : this.c.accent))
-          }
-            .width(40).height(40).justifyContent(FlexAlign.Center)
-            .backgroundColor(this.c.panelGlassStrong)
-            .backdropBlur(22)
-            .border({ width: 0.5, color: this.c.border })
-            .borderRadius(UI_RADIUS_PILL)
-            .shadow({ radius: 14, color: this.c.shadowSoft, offsetX: 0, offsetY: 6 })
-            .clickEffect({ level: ClickEffectLevel.LIGHT })
-            .onClick(() => { this.layerMenuOpen = !this.layerMenuOpen })
-            .accessibilityText(I18n.t('map_layer_title'))
+          MapToolIconButton({
+            icon: $r('app.media.ic_layers'),
+            iconSize: 18,
+            active: this.mapLayerType !== 'standard',
+            buttonId: 'location-map-layers',
+            a11yLabel: I18n.t('map_layer_title'),
+            onTap: () => { this.layerMenuOpen = !this.layerMenuOpen }
+          })
         }
         if (this.gpsMessage.length > 0) {
           Text(this.gpsMessage).fontSize(9).fontColor(this.c.sub)
@@ -2890,7 +2729,7 @@ export struct LocationFullScreenMap {
           const cam = this.controller.getCameraPosition()
           const baseZoom = Number.isFinite(cam.zoom) ? cam.zoom : this.initialZoomValue
           const step = Math.max(-1.2, Math.min(1.2, -vertical * 0.035))
-          const nextZoom = Math.max(2, Math.min(this.maxZoom(), baseZoom + step))
+          const nextZoom = Math.max(FULLSCREEN_MAP_MIN_ZOOM, Math.min(this.maxZoom(), baseZoom + step))
           if (Math.abs(nextZoom - baseZoom) >= 0.01) {
             this.controller.moveCamera(map.newCameraPosition({ target: cam.target, zoom: nextZoom }))
           }

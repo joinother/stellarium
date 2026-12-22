@@ -9,12 +9,16 @@ import {
   calendarPlanetaryBody,
   calendarEclipseBody
 } from './AstronomyCalendarText'
+import type { SatelliteTransitSavedSite } from '../common/types/SatelliteTransitSavedTypes'
 
 export interface CalendarEclipseMapData {
   kind: 'solar' | 'lunar'
   cols?: number
   rows?: number
   grid?: string
+  gridEncoding?: string
+  fieldEncoding?: string
+  besselSamples?: number[][]
   centralPath?: number[][]
   centralNorth?: number[][]
   centralSouth?: number[][]
@@ -95,6 +99,34 @@ export interface MeteorShowerForecastResult {
   multiDaySeries: MeteorForecastPoint[]
 }
 
+export interface SatelliteTransitCalendarMeta {
+  physicalId: string
+  conditionId: string
+  conditionName: string
+  conditionNames: Array<string>
+  satelliteId: string
+  satelliteName: string
+  targetKey: string
+  targetLabel: string
+  ingressAt?: number
+  egressAt?: number
+  durationSec?: number
+  localVisible: boolean
+  targetAltitudeDeg?: number
+  sunAltitudeDeg?: number
+  separationDeg?: number
+  propagationSource?: string
+  oemActive?: boolean
+  confidence?: string
+  generatedAt: number
+  geometryAvailable: boolean
+  savedSite?: SatelliteTransitSavedSite
+  savedAtCurrentSite: boolean
+  revision?: string
+  oemCatalogEpoch?: number
+  stale?: boolean
+}
+
 export interface AstronomyCalendarEvent {
   id: string
   kind: string
@@ -170,6 +202,8 @@ export interface AstronomyCalendarEvent {
   reentryLandingTimeUtc?: string
   reentryAscendingPass?: boolean
   reentryBadge?: string
+  // Saved space-station transit conditions projected into the astronomy calendar
+  satelliteTransit?: SatelliteTransitCalendarMeta
 }
 
 export interface CalendarNativeEvent {

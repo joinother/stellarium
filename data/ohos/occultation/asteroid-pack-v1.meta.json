@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "kind": "asteroid-pack",
+  "format": "occultation-asteroid-pack-v1",
+  "file": "asteroid-pack-v1.json",
+  "count": 344,
+  "knownDiameterCount": 34,
+  "estimatedDiameterCount": 310,
+  "epochJdMin": 2457600.5,
+  "epochJdMax": 2462783.4615,
+  "coverageFromJd": 2460000.5,
+  "coverageToJd": 2463000.5,
+  "generatedAt": "2026-12-17T00:00:00Z",
+  "sha256": "d1e98ced8dc3f1039c4dd89195d13bf157851e8786c45fd429dc3b5beabadf50",
+  "source": {
+    "provider": "bundled-ssystem-minor",
+    "product": "data/ssystem_minor.ini + data/asteroid_elements.json (JPL Horizons snapshots for 1-4)",
+    "version": "asteroid-pack-v1",
+    "license": "bundled Stellarium data terms; JPL Horizons public data for 1-4 snapshots; verify before redistribution",
+    "attribution": "Stellarium ssystem_minor.ini contributors; NASA/JPL Solar System Dynamics (Horizons) for 1-4 multi-epoch elements"
+  },
+  "notes": "Offline pack for local asteroid occultation screening. No uncertainty sigma or rank is provided; diameters without bundled radius are H/albedo estimates and marked diameterKnown=false. Elements are osculating and should be propagated with N-body perturbations on device; old epochs degrade confidence."
+}

@@ -45,7 +45,7 @@
 #include "StelSkyDrawer.hpp"
 #include "StelMovementMgr.hpp"
 #include "StarMgr.hpp"
-#ifdef Q_OS_OHOS
+#if defined(__OHOS__)
 #include "StelMainView.hpp"
 #endif
 #include "MarkerVisibility.hpp"
@@ -238,7 +238,7 @@ static bool isSatelliteMirror(const QUrl& url)
 
 static bool isSatelliteMirrorAccelerationEnabled()
 {
-#if defined(Q_OS_OHOS) || defined(__OHOS__)
+#if defined(__OHOS__)
 	return StelApp::getInstance().getSettings()->value("Satellites/mirror_acceleration_enabled", true).toBool();
 #else
 	return StelApp::getInstance().getSettings()->value("Satellites/mirror_acceleration_enabled", false).toBool();
@@ -792,7 +792,7 @@ void Satellites::init()
 			restoreDefaultTleSources();
 			conf->setValue("Satellites/ohos_sat_default_sources_seeded", true);
 		}
-#if defined(Q_OS_OHOS) || defined(__OHOS__)
+#if defined(__OHOS__)
 		else if (!conf->contains("Satellites/tle_sources/size")
 		         && !conf->contains("Satellites/tle_url0")
 		         && !conf->value("Satellites/ohos_sat_default_sources_seeded", false).toBool())
@@ -1515,7 +1515,7 @@ void Satellites::restoreDefaults(void)
 	loadSettings();
 }
 
-#if defined(Q_OS_OHOS) || defined(__OHOS__)
+#if defined(__OHOS__)
 // Restore previously auto-rewritten skyinstrument.cn CSV mirror URLs back to canonical
 // upstream CelesTrak URLs (one-time migration) so user-visible source lists stay truthful.
 static QString canonicalizeLegacyMirrorSourceUrl(const QString& url)
@@ -1559,7 +1559,7 @@ void Satellites::restoreDefaultTleSources()
 	for (auto group = celestrak.begin(); group != celestrak.end(); ++group)
 	{
 		QString url = celestrackBaseURL.arg(group.key());
-#if defined(Q_OS_OHOS) || defined(__OHOS__)
+#if defined(__OHOS__)
 		// 随包核心四组 + 近期发射源（last-30-days）默认勾选，其余分组留给用户按需开启。
 		const bool ohosDefaultOn = group.key() == QStringLiteral("last-30-days") ||
 			group.key() == QStringLiteral("stations") ||
@@ -1574,7 +1574,7 @@ void Satellites::restoreDefaultTleSources()
 		else
 			urls << url;
 	}
-#if !defined(Q_OS_OHOS) && !defined(__OHOS__)
+#if !defined(__OHOS__)
 	// Other sources and supplemental data from Celestrack
 	urls << "https://www.amsat.org/amsat/ftp/keps/current/nasabare.txt"
 	      << "https://mmccants.org/tles/classfd.zip";
@@ -1592,7 +1592,7 @@ void Satellites::restoreDefaultSettings()
 	conf->remove("");
 
 	conf->setValue("show_satellite_hints", true);
-#ifdef Q_OS_OHOS
+#if defined(__OHOS__)
 	conf->setValue("show_satellite_labels", true);
 #else
 	conf->setValue("show_satellite_labels", false);
@@ -1608,13 +1608,13 @@ void Satellites::restoreDefaultSettings()
 	conf->setValue("invisible_satellite_color", "0.2,0.2,0.2");
 	conf->setValue("transit_satellite_color", "0.0,0.0,0.0");
 	conf->setValue("hint_font_size", 10);
-#if defined(Q_OS_OHOS) || defined(__OHOS__)
+#if defined(__OHOS__)
 	conf->setValue("mirror_acceleration_enabled", true);
 	conf->setValue("update_frequency_hours", 2);
 #else
 	conf->setValue("update_frequency_hours", 72);
 #endif
-#ifdef Q_OS_OHOS
+#if defined(__OHOS__)
 	conf->setValue("orbit_line_flag", true);
 	conf->setValue("orbit_line_segments", 180);
 	conf->setValue("orbit_fade_segments", 6);
@@ -1821,7 +1821,7 @@ void Satellites::loadSettings()
 		}
 	}
 
-#if defined(Q_OS_OHOS) || defined(__OHOS__)
+#if defined(__OHOS__)
 	// One-time migration: restore previously auto-rewritten skyinstrument.cn CSV mirror URLs
 	// back to official CelesTrak upstream URLs (mirror routing now happens transparently at request
 	// time via mirror_acceleration_enabled). Never overwrites or deletes user-added custom sources.
@@ -1901,7 +1901,7 @@ void Satellites::loadSettings()
 	// NOTE: Providing default values AND using restoreDefaultSettings() to create the section seems redundant. --BM 
 	
 	// updater related settings...
-#if defined(Q_OS_OHOS)
+#if defined(__OHOS__)
 	updateFrequencyHours = conf->value("update_frequency_hours", 2).toInt();
 #else
 	updateFrequencyHours = conf->value("update_frequency_hours", 72).toInt();
@@ -1910,7 +1910,7 @@ void Satellites::loadSettings()
 	setLastUpdate(QDateTime::fromString(conf->value("last_update", "2001-05-25T12:00:00").toString(), Qt::ISODate));
 	nextAutomaticUpdateAttempt = QDateTime::fromString(conf->value("next_automatic_update_attempt").toString(), Qt::ISODate);
 	setFlagHintsVisible(conf->value("show_satellite_hints", true).toBool());
-#ifdef Q_OS_OHOS
+#if defined(__OHOS__)
 	const bool satUxV2Migrated = conf->value("ohos_sat_ux_v2_migrated", false).toBool();
 	Satellite::showLabels = conf->value("show_satellite_labels", true).toBool();
 #else
@@ -1918,7 +1918,7 @@ void Satellites::loadSettings()
 #endif
 #if defined(STELLARIUM_OHOS_OFFLINE)
 	updatesEnabled = false;
-#elif defined(Q_OS_OHOS)
+#elif defined(__OHOS__)
 	updatesEnabled = conf->value("updates_enabled", true).toBool();
 	if (!conf->value("ohos_sat_update_2h_migrated", false).toBool())
 	{
@@ -1943,7 +1943,7 @@ void Satellites::loadSettings()
 	labelFontSize = conf->value("hint_font_size", 10).toInt();
 
 	// orbit drawing params
-#ifdef Q_OS_OHOS
+#if defined(__OHOS__)
 	Satellite::orbitLinesFlag = conf->value("orbit_line_flag", true).toBool();
 	Satellite::orbitLineSegments = conf->value("orbit_line_segments", 180).toInt();
 	Satellite::orbitLineFadeSegments = conf->value("orbit_fade_segments", 6).toInt();
@@ -1967,7 +1967,7 @@ void Satellites::loadSettings()
 	Satellite::orbitLineFadeSegments = conf->value("orbit_fade_segments", 5).toInt();
 	Satellite::orbitLineSegmentDuration = conf->value("orbit_segment_duration", 5).toInt();
 #endif
-#ifdef Q_OS_OHOS
+#if defined(__OHOS__)
 	Satellite::markerLayerEnabled = conf->value("marker_layer", true).toBool();
 	Satellite::stationComplexesEnabled = conf->value("station_complexes", true).toBool();
 #else
@@ -4329,12 +4329,15 @@ void Satellites::updateObserverLocation(const StelLocation &loc)
 	motionTrailIdleSec = 0.0;
 	smoothedTimeVelSecPerSec = 0.0;
 	timeStepIdleSec = 0.0;
+	gSatWrapper::resetObserverCache();
 	for (const auto& sat : std::as_const(satellites))
 	{
 		if (sat)
+		{
 			sat->clearMotionTrail();
+			sat->recalculateOrbitLines();
+		}
 	}
-	recalculateOrbitLines();
 }
 
 void Satellites::setFlagOrbitLines(bool b)
@@ -5627,7 +5630,7 @@ void Satellites::update(double deltaTime)
 	const QList<StelObjectP> selected = GETSTELMODULE(StelObjectMgr)->getSelectedObject("Satellite");
 	const Satellite* selectedSat = selected.isEmpty() ? nullptr : static_cast<const Satellite*>(selected.first().data());
 	const double dtSec = qBound(0.001, deltaTime, 0.12);
-#ifdef Q_OS_OHOS
+#if defined(__OHOS__)
 	for (const auto& sat : std::as_const(satellites))
 	{
 		const bool wasPreview = sat->orbitPreview;
@@ -5668,7 +5671,7 @@ void Satellites::update(double deltaTime)
 		Satellite::frameSunUnitValid = false;
 	}
 
-#ifndef Q_OS_OHOS
+#if !defined(__OHOS__)
 	const quint32 tick = updateFrameCounter++;
 #endif
 	const double dJD = JD - lastUpdateJD;
@@ -5717,7 +5720,7 @@ void Satellites::update(double deltaTime)
 			}
 		}
 	}
-#ifdef Q_OS_OHOS
+#if defined(__OHOS__)
 	const bool calendarScrub = std::fabs(dJD) > 0.015;
 	lastUpdateJD = JD;
 	forceFullUpdate = false;

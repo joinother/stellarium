@@ -1,6 +1,7 @@
 export interface CalendarObserverContext {
   latitude?: number
   longitude?: number
+  altitudeM?: number
   bortleScale?: number
   observerPlanet?: string
 }

@@ -20,6 +20,9 @@ export class NightModeStore {
   // getState / getNightMode 回包）一律丢弃，避免慢链路用切换前的值覆盖主题。
   private requestEpoch: number = 0
   private persistFn: ((nightMode: boolean) => void) | null = null
+  // 引擎夜间模式外部回读（RemoteControl / 脚本等入口）：单飞 + ~1s 节流，避免命令排队。
+  private engineRefreshInFlight: boolean = false
+  private engineRefreshLastAt: number = 0
 
   attachPort(port: CommandPort): void {
     this.port = port
@@ -82,6 +85,26 @@ export class NightModeStore {
     AppStorage.setOrCreate('stellariumNightMode', enabled)
     if (persist) { this.persistNightMode() }
     this.sendNightMode(enabled, true, epoch)
+  }
+
+  // 外部切换（RemoteControl 的 actionShow_Night_Mode / 脚本等）不会经过 ArkTS，
+  // 由前台时钟 tick 定期回读引擎权威值并补齐 ArkUI 主题。
+  refreshFromEngine(): void {
+    const port = this.port
+    if (port === null || this.engineRefreshInFlight) return
+    const now = Date.now()
+    if (now - this.engineRefreshLastAt < 900) return
+    this.engineRefreshLastAt = now
+    const epoch = this.requestEpoch
+    this.engineRefreshInFlight = true
+    port.requestInteractive('getNightMode', '', (r) => {
+      this.engineRefreshInFlight = false
+      if (r.ok === true && r.night !== undefined) {
+        this.syncNightModeFromEngine(r.night === true, epoch)
+      }
+    }, () => {
+      this.engineRefreshInFlight = false
+    })
   }
 
   persistNightMode(): void {

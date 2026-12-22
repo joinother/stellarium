@@ -112,6 +112,36 @@ test('success uses actual native coordinates and clears Earth-only state when le
   assert.equal(context.picker.hierCity, '');
 });
 
+test('transient eclipse preview updates picker and quick-panel title without persisting', () => {
+  const context = fixture('Earth');
+  let completed = 0;
+  context.controller.applyTransientObserverLocation('最佳观测点', 10, 20, 0, 'Earth', 'named', '', () => {
+    completed += 1;
+  });
+  assert.equal(context.requests[0].name, 'setObserverPlanet');
+  assert.equal(context.requests[0].payload, 'Earth|10|20|0|最佳观测点');
+  context.requests[0].success({ ok: true, planetName: 'Earth', locationName: '最佳观测点',
+    latitude: 10, longitude: 20, altitude: 0 });
+  assert.equal(completed, 1);
+  assert.equal(context.picker.locationPickerName, '最佳观测点');
+  assert.equal(context.picker.locationPickerLatitude, 10);
+  assert.equal(context.picker.locationPickerLongitude, 20);
+  assert.equal(context.picker.locationSource, 'named');
+  assert.match(context.texts[0].location, /最佳观测点/);
+  assert.deepEqual(context.writes, [], 'preview location must not overwrite persisted observer location');
+  assert.deepEqual(context.recent, [], 'preview location must not be recorded as a recent location');
+  assert.deepEqual(context.hints, [], 'preview location must not show a success toast');
+  assert.deepEqual(context.tonightRefreshes, ['Earth']);
+  // Restoring the original GPS point restores the GPS source/detail without a network round-trip.
+  context.controller.applyTransientObserverLocation('原位置', 12, 34, 15, 'Earth', 'gps', '南山区', () => {});
+  assert.equal(context.requests[1].payload, 'Earth|12|34|15|原位置');
+  context.requests[1].success({ ok: true, planetName: 'Earth', locationName: '原位置',
+    latitude: 12, longitude: 34, altitude: 15 });
+  assert.equal(context.picker.locationSource, 'gps');
+  assert.equal(context.picker.gpsPlaceDetail, '南山区');
+  assert.deepEqual(context.writes, []);
+});
+
 test('floating GPS altitude is normalized to native integer meters and site separators are escaped', () => {
   const context = fixture();
   context.controller.setLocation('A|B', 12, 34, 15.8, 'Earth', false, 'gps');

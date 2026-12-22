@@ -108,11 +108,11 @@ void gSatWrapper::setOemTrack(const StationOemTrackP& track)
 	oemActiveAtEpoch = false;
 }
 
-void gSatWrapper::setEpoch(double ai_julianDaysEpoch)
+void gSatWrapper::setEpoch(double ai_julianDaysEpoch, bool allowOem)
 {
 	epoch = ai_julianDaysEpoch;
 	oemActiveAtEpoch = false;
-	if (oemTrack && StationOemEphemeris::evaluateTeme(*oemTrack, ai_julianDaysEpoch, oemPosTeme, oemVelTeme))
+	if (allowOem && oemTrack && StationOemEphemeris::evaluateTeme(*oemTrack, ai_julianDaysEpoch, oemPosTeme, oemVelTeme))
 	{
 		oemSubPoint = StationOemEphemeris::computeSubPoint(oemPosTeme, ai_julianDaysEpoch);
 		oemActiveAtEpoch = true;
@@ -122,9 +122,42 @@ void gSatWrapper::setEpoch(double ai_julianDaysEpoch)
 		pSatellite->setEpoch(epoch);
 }
 
+bool gSatWrapper::oemCoversRange(double startJd, double endJd) const
+{
+	if (!oemTrack || !oemTrack->isValid() || !std::isfinite(startJd) || !std::isfinite(endJd) || endJd < startJd)
+		return false;
+	if (startJd < oemTrack->validFromJd || endJd > oemTrack->validUntilJd)
+		return false;
+	for (const StationOemSegment& seg : oemTrack->segments)
+	{
+		if (seg.states.size() >= 2 && startJd >= seg.startJd && endJd <= seg.endJd)
+			return true;
+	}
+	return false;
+}
+
+void gSatWrapper::resetObserverCache()
+{
+	lastCalcObserverECIPosition = gTime(-1.0);
+	lastSunECIepoch = gTime(-1.0);
+	observerCacheSiteKey.clear();
+	sunCacheSiteKey.clear();
+}
+
+static QString currentObserverSiteKey()
+{
+	const StelLocation loc = StelApp::getInstance().getCore()->getCurrentLocation();
+	return QStringLiteral("%1|%2|%3|%4")
+		.arg(loc.planetName)
+		.arg(loc.getLatitude(), 0, 'f', 7)
+		.arg(loc.getLongitude(), 0, 'f', 7)
+		.arg(static_cast<double>(loc.altitude), 0, 'f', 2);
+}
+
 void gSatWrapper::calcObserverECIPosition(Vec3d& ao_position, Vec3d& ao_velocity)
 {
-	if (epoch != lastCalcObserverECIPosition)
+	const QString siteKey = currentObserverSiteKey();
+	if (epoch != lastCalcObserverECIPosition || siteKey != observerCacheSiteKey)
 	{
 		StelLocation loc   = StelApp::getInstance().getCore()->getCurrentLocation();
 
@@ -146,6 +179,7 @@ void gSatWrapper::calcObserverECIPosition(Vec3d& ao_position, Vec3d& ao_velocity
 		ao_velocity[2] =  0;
 
 		lastCalcObserverECIPosition=epoch;
+		observerCacheSiteKey = siteKey;
 	}
 }
 
@@ -211,10 +245,12 @@ void gSatWrapper::updateSunECIPos()
 
 Vec3d gSatWrapper::getSunECIPos()
 {
-	if (epoch != lastSunECIepoch)
+	const QString siteKey = currentObserverSiteKey();
+	if (epoch != lastSunECIepoch || siteKey != sunCacheSiteKey)
 	{
 		updateSunECIPos();
 		lastSunECIepoch=epoch;
+		sunCacheSiteKey = siteKey;
 	}
 	return sunECIPos;
 }
@@ -289,3 +325,5 @@ gTime gSatWrapper::lastCalcObserverECIPosition;
 Vec3d gSatWrapper::sunECIPos; // enough to have this once.
 Vec3d gSatWrapper::observerECIPos;
 Vec3d gSatWrapper::observerECIVel;
+QString gSatWrapper::observerCacheSiteKey;
+QString gSatWrapper::sunCacheSiteKey;

@@ -41,6 +41,10 @@ test('extracts satellite NORAD id and cardinal directions', () => {
   assert.equal(m.calendarRouteSatelliteId('pass:25544', 'ISS'), '25544');
   assert.equal(m.calendarRouteSatelliteId('ev', '20580'), '20580');
   assert.equal(m.calendarRouteSatelliteId('ev', 'Mars'), '');
+  assert.equal(m.calendarRouteSatelliteId('occl:satellite-solar-transit:sun:25544:20261215T051243Z', 'Sun'), '25544');
+  assert.equal(m.calendarRouteSatelliteId('occl:satellite-planet-transit:jupiter:48274:20261215T051243Z', 'Jupiter'), '48274');
+  assert.equal(m.isCalendarSatelliteTransitKind('satellite-solar-transit'), true);
+  assert.equal(m.isCalendarSatelliteTransitKind('satellite-pass'), false);
   assert.equal(m.calendarRouteCardinalAltAz('North'), '180|18|0.8');
   assert.equal(m.calendarRouteCardinalAltAz('West'), '270|18|0.8');
   assert.equal(m.calendarRouteCardinalAltAz('Mars'), '');
@@ -93,5 +97,9 @@ test('host delegates sky, calendar and astro landing to the controller', () => {
   assert.match(controller, /enableAurora\(\)/);
   assert.match(controller, /handleCalendar\(card/);
   assert.match(controller, /handleAstro\(card/);
+  assert.match(controller, /isCalendarSatelliteTransitKind\(kind\)/);
+  assert.match(controller, /handleSatelliteTransitLanding/);
+  assert.match(host, /isSatelliteTransitKind\(item\.kind\) \? 'sky'/);
+  assert.match(host, /handleSatelliteTransitLanding:/);
   assert.doesNotMatch(controller, /@kit\.|@ohos\./);
 });

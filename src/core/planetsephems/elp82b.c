@@ -162709,13 +162709,19 @@ void GetElp82bSphericalCoor(const double t,double r[3], void *user) {
   r[2] = (accu[2] + t*(accu[5] + t*accu[8])) * a0_div_ath_times_au;
 }
 
-  /* ugly static variable for caching: */
-static double t_0 = -1e100;
-static double t_1 = -1e100;
-static double t_2 = -1e100;
-static double r_0[3];
-static double r_1[3];
-static double r_2[3];
+  /* ugly static variable for caching (thread-local: worker and render threads
+   * may evaluate the Moon concurrently): */
+#if defined(_MSC_VER) && !defined(__clang__)
+#define ASTRO_TLS __declspec(thread)
+#else
+#define ASTRO_TLS _Thread_local
+#endif
+static ASTRO_TLS double t_0 = -1e100;
+static ASTRO_TLS double t_1 = -1e100;
+static ASTRO_TLS double t_2 = -1e100;
+static ASTRO_TLS double r_0[3];
+static ASTRO_TLS double r_1[3];
+static ASTRO_TLS double r_2[3];
 
 #define DELTA_T (1.0/(24.0*36525.0))
 

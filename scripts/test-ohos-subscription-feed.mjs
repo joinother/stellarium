@@ -104,6 +104,7 @@ test('cached month events still pass through current-time subscription filtering
   const { state, load } = monthFixture();
   const at = new Date(2030, 0, 2).getTime();
   const source = plain('state/ObserverRegionScope.ts') + plain('qability/AstronomyNotificationPolicy.ts') +
+    plain('common/derive/satelliteTransitCalendar.ts') + plain('common/derive/satelliteTransitAlert.ts') +
     plain('qability/AstronomyNotificationTiming.ts') + plain('qability/AstronomySubscriptionPolicy.ts');
   const candidates = new Function(source + ';return subscriptionCandidates')();
   const preferences = { astronomyEventsEnabled: true, dndEnabled: false, passLeadMinutes: 0 };
@@ -207,4 +208,53 @@ test('satellite loader schedules notifications around peakJD when available and 
   assert.equal(result.events.length, 1);
   assert.equal(result.events[0].at, peakAt);
   assert.equal(result.events[0].jd, peakAt / 86400000 + 2440587.5);
+});
+
+test('satellite feed merges local-visible saved transits and policy applies them with pass priority', async () => {
+  const { feed, state, from } = satelliteFixture();
+  const passAt = from + 3600000;
+  const transit = {
+    id: 'occl:satellite-solar-transit:sun:25544:20261222T120000Z',
+    kind: 'satellite-solar-transit', title: 'ISS (ZARYA) 凌日',
+    at: passAt, jd: passAt / 86400000 + 2440587.5, body: '条件「北京」', target: 'Sun',
+    panel: 'astro', tab: 10, satCatalogId: '25544',
+    satelliteTransit: {
+      physicalId: 'occl:satellite-solar-transit:sun:25544:20261222T120000Z',
+      conditionId: 'cond-1', conditionName: '北京', conditionNames: ['北京'],
+      satelliteId: '25544', satelliteName: 'ISS (ZARYA)', targetKey: 'sun', targetLabel: '太阳',
+      localVisible: true, generatedAt: from, geometryAvailable: true,
+      savedSite: { latitude: 39.9, longitude: 116.4, altitudeM: 44, label: '北京' },
+      savedAtCurrentSite: true, propagationSource: 'oem', confidence: 'high'
+    }
+  };
+  let localEvents = [transit];
+  const localFeed = new Loader({
+    observer: async () => state.observer,
+    request: async (command, payload) => {
+      state.calls.push({ command, payload: JSON.parse(payload) });
+      return state.response;
+    },
+    localTransitEvents: () => localEvents
+  });
+  const loaded = await localFeed.load('satellite', from, from + 2 * 86400000);
+  assert.ok(loaded.events.some(e => e.id === transit.id && e.kind === 'satellite-solar-transit'));
+  assert.ok(loaded.events.some(e => e.kind === 'satellite-pass'));
+
+  const source = plain('state/ObserverRegionScope.ts') + plain('qability/AstronomyNotificationPolicy.ts') +
+    plain('common/derive/satelliteTransitCalendar.ts') + plain('common/derive/satelliteTransitAlert.ts') +
+    plain('qability/AstronomyNotificationTiming.ts') + plain('qability/AstronomySubscriptionPolicy.ts');
+  const candidates = new Function(source + ';return subscriptionCandidates')();
+  const preferences = { astronomyEventsEnabled: true, satellitePassEnabled: true, dndEnabled: false,
+    passLeadMinutes: 10, subscriptionsVersion: 1 };
+  const selected = candidates(loaded, 'satellite', preferences, from, from + 2 * 86400000);
+  assert.equal(selected.length, 1);
+  assert.equal(selected[0].kind, 'satellite-solar-transit');
+  assert.equal(selected[0].id, transit.id);
+
+  // When the transit is no longer local-visible, the pass is notified as before.
+  localEvents = [{ ...transit, satelliteTransit: { ...transit.satelliteTransit, localVisible: false } }];
+  const loadedAgain = await localFeed.load('satellite', from, from + 2 * 86400000);
+  const selectedPass = candidates(loadedAgain, 'satellite', preferences, from, from + 2 * 86400000);
+  assert.equal(selectedPass.length, 1);
+  assert.equal(selectedPass[0].kind, 'satellite-pass');
 });

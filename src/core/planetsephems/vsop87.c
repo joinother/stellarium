@@ -137315,19 +137315,24 @@ void CalcVsop87Elem(const double t,double elem[8*6], void *user) {
 */
 }
 
-/* dirty caching in static variables. This is now thread safe as long as arg 'body' is different.
-*/
-static double t_0[8] = {-1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100};
-static double t_1[8] = {-1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100};
-static double t_2[8] = {-1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100};
-static double vsop87_elem_0[8][VSOP87_DIM];
-static double vsop87_elem_1[8][VSOP87_DIM];
-static double vsop87_elem_2[8][VSOP87_DIM];
+/* dirty caching in static variables. Thread-local: the render thread and
+ * astronomy worker may evaluate the same body concurrently. */
+#if defined(_MSC_VER) && !defined(__clang__)
+#define ASTRO_TLS __declspec(thread)
+#else
+#define ASTRO_TLS _Thread_local
+#endif
+static ASTRO_TLS double t_0[8] = {-1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100};
+static ASTRO_TLS double t_1[8] = {-1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100};
+static ASTRO_TLS double t_2[8] = {-1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100};
+static ASTRO_TLS double vsop87_elem_0[8][VSOP87_DIM];
+static ASTRO_TLS double vsop87_elem_1[8][VSOP87_DIM];
+static ASTRO_TLS double vsop87_elem_2[8][VSOP87_DIM];
 /* 10 days: */
 #define DELTA_T (10.0/365250.0)
 
-static double vsop87_jd0[8] = {-1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100};
-static double vsop87_elem[8][VSOP87_DIM];
+static ASTRO_TLS double vsop87_jd0[8] = {-1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100, -1e100};
+static ASTRO_TLS double vsop87_elem[8][VSOP87_DIM];
 
 void GetVsop87Coor(double jde, int body, double *xyz) {
   GetVsop87OsculatingCoor(jde,jde,body,xyz);

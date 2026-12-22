@@ -3,6 +3,7 @@ import { I18n } from '../pages/I18n'
 import { CommandPort } from '../bridge/CommandPort'
 import { wutCategoryOptions, wutCategoryKey } from '../common/derive/catalog'
 import { celestialTitle, planetZh, zhNameOf } from '../common/derive/labels'
+import { currentSystemJD } from '../common/derive/astro'
 // 今晚观测目标（WUT）面板状态：持有 wut* 字段（目标列表、加载/进度、筛选条件与提示）。
 // 消费方（WUT 面板及后续抽出的列表/筛选组件）以 @ObjectLink 观察本 store。
 // 自持 CommandPort 与请求序号 wutRequestSequence；loadWutTargets 为长任务加载器。
@@ -85,7 +86,8 @@ export class WutStore {
       limitAngularSize: this.wutLimitAngularSize,
       minAngularSizeArcmin: this.wutMinAngularSizeArcmin,
       maxAngularSizeArcmin: this.wutMaxAngularSizeArcmin,
-      direction: this.wutDirection
+      direction: this.wutDirection,
+      jd: currentSystemJD()
     })
     port.requestLongRunning('getWutTargets', options, (r: StellariumBridgeResponse) => {
       if (requestId !== this.wutRequestSequence) return
@@ -121,5 +123,16 @@ export class WutStore {
         ? I18n.t('observing_filtering') + ' ' + completed.toFixed(0) + ' / ' + total.toFixed(0)
         : I18n.t('observing_filtering')
     }, 900, () => requestId !== this.wutRequestSequence)
+  }
+
+  cancelWutTargets(): void {
+    if (!this.wutLoading) return
+    ++this.wutRequestSequence
+    this.wutLoading = false
+    this.wutProgress = ''
+    this.wutHint = ''
+    this.notifyChanged()
+    const port = this.ensurePort()
+    if (port !== null) port.fire('getWutTargets', '{"cancel":true}')
   }
 }

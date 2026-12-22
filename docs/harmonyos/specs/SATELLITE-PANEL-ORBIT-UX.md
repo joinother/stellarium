@@ -36,3 +36,11 @@
 已检查 `/tmp/satellite-selected-orbit.jpeg`，能看到经过选中卫星的轨道；该目标处于地平线下，为单独验证绘制临时关闭地景、大气和雾，随后恢复。`/tmp/satellite-groups-stable.jpeg` 和 `/tmp/satellite-group-selected.jpeg` 确认固定选择区与选中底色/勾选布局正常。
 
 无新联网功能，不改签名、画质、纹理分辨率和正常轨道速度。异常轨道仍需更新数据；轨道在地平线下可能被地景遮挡，不将此正常现象视为开关失败。未宣称已经量化测试所有设备的动画帧率。
+
+## 2026-12-22 轨道预览的传播源与站点缓存一致性（已实施）
+
+- **现状：** 卫星图标（`Satellite::update`）与选中预览轨道线（`computeOrbitPoints`）都经 `gSatWrapper::setEpoch/getAltAz`，均为 OEM 优先（`StationOemEphemeris::evaluateTeme`）、窗口外回退 SGP4/TLE；不存在“图标 OEM、轨道线固定 TLE”的分叉。但 `computeOrbitPoints` 逐采样点按时间决定来源，OEM 窗口边界穿过预览弧时会中途切换传播源；`gSatWrapper` 的观测者 ECI 缓存只以 `epoch` 为键，`orbitPoints` 也无站点键，换站点而时刻不变/相近时可能把旧站点采样留在轨迹线上。
+- **单一传播源预览弧：** 预览时刻（含凌掩事件精确时刻）处于 OEM 覆盖内时，整段可见弧只用 OEM 采样；采样超出 OEM 有效窗口时在窗口边界截断，不在弧中途切 TLE。预览时刻不在 OEM 覆盖内时整段回退 TLE。实线（过去）/虚线（未来）分界继续以卫星实时位置投影锚定，不能因来源变化产生接缝跳变。
+- **缓存失效：** 观测者 ECI 缓存键加入站点签名（lat/lon/alt）；轨道点缓存键加入站点签名、OEM 目录代次/轨道身份；观测点变化或 OEM 目录更新（用户导入/在线刷新/移除）时清空所有卫星的轨道缓存（不只是当前 orbit-visible 卫星），并重置 Sun ECI 缓存。位置传播源规则与事件计算共享（见 `OCCULTATION-TRANSIT-BAND-SYSTEM.md` §10.2）。
+- **显示语义：** 轨道/详情来源徽标区分 `oem`、`tle`、`hybrid`；`hybrid` 仅表示事件/采样跨 OEM 边界，不显示为“全程 OEM”；OEM 快照与实时轨道不一致时以最新实时星历为准，并提示事件结果需重算。
+- **验证：** 扩展 `scripts/test-ohos-satellite-orbit-and-streaks.mjs` 与 `test-ohos-station-oem.mjs`：单一来源弧、站点缓存键与全量失效、OEM 目录变更清缓存；真机验证“停在事件时刻后切换走廊点/地图点”与 OEM 窗口边界附近事件，确认卫星图标位于轨道线且无折点。

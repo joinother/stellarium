@@ -9,12 +9,9 @@ import {
 } from '../../common/derive/quickActions'
 import { UI_RADIUS_PILL } from '../../common/ui/UiTokens'
 import { NightModeStore } from '../../state/NightModeStore'
-import { LayerStore } from '../../state/LayerStore'
-import { LayerViewStore } from '../../state/LayerViewStore'
 import { BridgeClient } from '../../bridge/BridgeClient'
 import { QuickActionCell } from '../quick/QuickActionCell'
 import { QuickActionGrid } from '../quick/QuickActionGrid'
-import { StargazingIndexCard } from '../layers/StargazingIndexCard'
 import { AR_FEATURE_ENABLED } from '../../common/config/OhosFeatureFlags'
 
 // 「快捷操作」面板（`activePanel === 'quick'`，Dock 中间入口）的**编辑态状态与全部顺序编辑逻辑**。
@@ -156,10 +153,7 @@ export class QuickPanelStore {
 export struct QuickPanel {
   @ObjectLink store: QuickPanelStore
   @ObjectLink nightModeStore: NightModeStore
-  @ObjectLink layerStore: LayerStore
-  @ObjectLink layerViewStore: LayerViewStore
   @Prop values: Record<string, boolean>
-  @Prop onEarth: boolean = true
   @Prop gyroActive: boolean = false
   @Prop arCameraActive: boolean = false
   @Prop arCameraStarting: boolean = false
@@ -171,8 +165,6 @@ export struct QuickPanel {
   onToggle: (id: string, value: boolean) => void = () => {}
   onToggleArCamera: () => void = () => {}
   onToggleExpand: () => void = () => {}
-  onMatchRealisticSky: (bortle: number, enableRealistic: boolean) => void = () => {}
-  onOpenStargazingDetail: () => void = () => {}
   onHint: (text: string) => void = () => {}
 
   onWillApplyTheme(theme: Theme): void { this.c = slotsFromTheme(theme) }
@@ -283,19 +275,6 @@ export struct QuickPanel {
               .combine(TransitionEffect.translate({ x: 0, y: -8 }).animation({ duration: 150, curve: Curve.EaseIn }))
           ))
           .onClick(() => { this.onToggleArCamera() })
-      }
-      // 地球观测态且非编辑态时，展示 42vp 单行「今夜观星指数」提示与一键肉眼星等匹配。
-      if (this.onEarth && !this.store.editable) {
-        StargazingIndexCard({
-          layerStore: this.layerStore,
-          layerViewStore: this.layerViewStore,
-          onEarth: this.onEarth,
-          compact: true,
-          onMatchRealisticSky: (bortle: number, enableRealistic: boolean) => {
-            this.onMatchRealisticSky(bortle, enableRealistic)
-          },
-          onOpenDetail: () => { this.onOpenStargazingDetail() }
-        })
       }
       // 默认只有 6×2 短限位；上滚越过阻尼（或拖动顶部抓手 / 进入编辑态）后菜单框变长至有限位高度，
       // 剩余第一/二梯队扩展开关在独立 Scroll 内顺滑滚动，同时顶部 12 格保持锚定（便于编辑态拖放替换）。

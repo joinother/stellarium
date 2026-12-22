@@ -151,10 +151,11 @@ function routeFixture(events) {
   const code = stripTypeScriptTypes('class Host {\n' + glue + '\n}');
   const Host = new Function('CalendarLandingController', 'parseCalendarCardRoute', 'AppStorage', 'I18n',
     'hasCurrentPrivacyConsent', 'isCliPanelName', 'hilog', 'peekPendingCardRoute', 'isEngineReady',
-    'WIDGETS_FEATURE_ENABLED', code + ';return Host')(
+    'WIDGETS_FEATURE_ENABLED', 'isSatelliteTransitKind', code + ';return Host')(
     landingBundle.CalendarLandingController, landingBundle.parseCalendarCardRoute, app, i18n,
     () => true, value => ['calendar', 'astro'].includes(value), { info() {}, warn() {} },
-    () => '', () => false, false);
+    () => '', () => false, false,
+    kind => kind === 'satellite-solar-transit' || kind === 'satellite-lunar-transit' || kind === 'satellite-planet-transit');
   const host = new Host();
   const feedSource = block(main, '        feedChanged: (events:', '\n      }\n      this.calendarController');
   const feedCode = stripTypeScriptTypes('const hooks = {\n' + feedSource + '\n};') + '; return hooks.feedChanged';
@@ -508,14 +509,27 @@ test('in-app satellite pass alert renders rounded 3D orthographic Earth orbit ca
   assert.ok(!notifSrc.includes('RegionScopePicker'), 'NotificationSection must not expose custom region picker');
 });
 
-test('calendar eclipse map integrates Petal Maps fullscreen explorer with Mercator overlay, polyline path, and offline fallback', () => {
+test('calendar eclipse map integrates Petal Maps fullscreen explorer with shared local globe and glass header', () => {
   const modalSrc = read('panels/calendar/CalendarEclipsePetalModal.ets');
+  const localGlobeSrc = read('panels/location/LocalGlobeMapSupport.ets');
+  const headerSrc = read('common/ui/MapGlassHeader.ets');
   assert.ok(modalSrc.includes("from '@kit.MapKit'"), 'eclipse modal must use HarmonyOS Map Kit');
-  assert.ok(modalSrc.includes('addPolygon') && modalSrc.includes('buildSolarEclipseVectorLayers'),
+  assert.ok(modalSrc.includes('addPolygon') && modalSrc.includes('buildSolarEclipseVectorLayersForMap'),
     'eclipse modal must render seamless vector eclipse-region layers');
   assert.ok(modalSrc.includes('addPolyline'), 'solar eclipse modal must render central totality path polyline');
   assert.ok(modalSrc.includes('rectifyCoordinate'), 'observer blue pin must rectify WGS84 to GCJ02 inside China');
-  assert.ok(modalSrc.includes("$rawfile('stellarium/textures/earth_cmap.png')"), 'offline fallback must use bundled physical earth_cmap.png');
+  assert.ok(localGlobeSrc.includes('earth_cmap.png'), 'shared offline globe must use bundled physical earth_cmap.png');
+  assert.ok(localGlobeSrc.includes('setSphereMapEnabled'), 'offline globe must map the Earth texture onto the 3D Petal globe');
+  assert.ok(localGlobeSrc.includes('earth_cmap_mercator'), 'offline globe must provide the 2D Mercator overlay');
+  assert.ok(modalSrc.includes('LocalGlobeMapSupport') && modalSrc.includes('localGlobeAllowed'),
+    'eclipse modal must reuse the shared local globe and honor its privacy/foreground gate');
+  assert.ok(modalSrc.includes('MapHeaderRow'), 'eclipse modal must share the map-picker glass header row');
+  assert.ok(modalSrc.includes('topGlassPanel()') && modalSrc.includes('legendContent()'),
+    'eclipse modal must render legend/event switcher inside topGlassPanel glass card');
+  assert.ok(!modalSrc.includes('safeTop() + 64'), 'map top context must not float outside the top glass panel');
+  assert.ok(headerSrc.includes('export struct MapGlassHeader'), 'MapGlassHeader component must exist');
+  assert.ok(!modalSrc.includes('$rawfile('), 'eclipse modal must not render a flat offline map');
+  assert.ok(!modalSrc.includes('全球平图') && !modalSrc.includes('drawOfflineCanvas'), 'flat map mode must be removed');
   assert.ok(!modalSrc.includes('worldmap.jpg'), 'eclipse modal must never reference uncertified political worldmap.jpg');
 
   const visualsSrc = read('panels/calendar/CalendarEventVisuals.ets');

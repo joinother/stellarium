@@ -248,7 +248,10 @@ export class LocationController {
         current.accuracy > LocationController.INDOOR_ACCURACY_SKIP_GNSS_M
       const inRefineCooldown = this.lastAltitudeRefineFailAt > 0 &&
         (Date.now() - this.lastAltitudeRefineFailAt) < LocationController.ALTITUDE_REFINE_FAIL_COOLDOWN_MS
-      if (this.gpsAltitudeUnavailable && this.locationPort.getQuickCurrentLocation !== undefined &&
+      // 单次定位只发出这一次快速定位；仅当用户显式开启「位置跟踪」时才在后台补查
+      // 高精度 GNSS 海拔，避免关闭开关时仍有隐藏的持续 GPS 调用。
+      if (this.pickerStore.gpsAutoFollowEnabled && this.gpsAltitudeUnavailable &&
+        this.locationPort.getQuickCurrentLocation !== undefined &&
         !likelyIndoor && !inRefineCooldown) {
         const refineId = ++this.altitudeRefineRequestId
         void this.refineGpsAltitudeInBackground(refineId)
@@ -291,14 +294,30 @@ export class LocationController {
     }
   }
 
-  // Plan 1 门禁：仅在「地球 + GPS 自动跟随模式 + 隐私已同意 + 前台」下允许自动位置更新。
+  // Plan 1 门禁：仅在「地球 + GPS 来源 + 用户已开启位置跟踪 + 隐私已同意 + 前台」下允许自动位置更新。
   // 用户一旦手动选了城市/地图点或切离地球，自动跟踪立刻停止，绝不覆盖手动位置。
   private isGpsAutoTrackEligible(): boolean {
     return this.sessionToolStore.observerPlanet === 'Earth' &&
       this.pickerStore.locationSource === 'gps' &&
+      this.pickerStore.gpsAutoFollowEnabled &&
       this.hooks.privacyAllowed() &&
       this.hooks.inForeground() &&
       this.hooks.hasPrivacyConsent()
+  }
+
+  // 位置跟踪开关：默认关闭；开启后仅在 GPS 来源 + 地球 + 隐私/前台允许时启动低功耗监听。
+  // 关闭时立即注销前台监听并丢弃后台海拔精修结果，后续不再有任何自动 GPS 调用。
+  setGpsAutoFollow(enabled: boolean): void {
+    this.pickerStore.gpsAutoFollowEnabled = enabled
+    if (!enabled) {
+      this.altitudeRefineRequestId += 1
+      this.restoreAutoRefreshPending = false
+      this.stopForegroundLocationWatch()
+      return
+    }
+    if (!this.isGpsAutoTrackEligible()) return
+    this.syncForegroundLocationWatch()
+    void this.refreshLocationSilentlyIfMoved('foreground')
   }
 
   // 球面 Haversine 距离（米），用于判断位移是否超过 3 km 阈值。
@@ -651,14 +670,49 @@ export class LocationController {
       complete, complete, 0, silent ? 120 : 24, 80)
   }
 
-  private commitLocation(name: string, latitude: number, longitude: number, altitude: number, targetPlanet: string, source: string): void {
+  // 日月食最佳点/沙盘试看与返回原观测点：由引擎回包同步 picker、快捷面板标题、
+  // 位置面板与今晚天象数据，但不写持久化常用观测点、不写最近地点、不弹提示。
+  // 修复“跳转地点后快捷面板名称没有随动”：此前宿主直接下发 setObserverPlanet，
+  // locationText / locationPickerStore 只在后续 getState 才可能被间接刷新。
+  applyTransientObserverLocation(name: string, latitude: number, longitude: number, altitude: number,
+    planet: string = 'Earth', source: string = 'named', gpsDetail: string = '',
+    onComplete?: () => void): void {
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !Number.isFinite(altitude) ||
+      latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+      if (onComplete !== undefined) onComplete()
+      return
+    }
+    const targetPlanet = planet.length > 0 ? planet : 'Earth'
+    const cleanName = name.replace(/\|/g, ' ').trim() || 'Eclipse Site'
+    const safeSource = source.length > 0 ? source : 'named'
+    const safeDetail = gpsDetail.replace(/\|/g, ' ').trim()
+    this.pickerStore.gpsPlaceDetail = safeSource === 'gps' ? safeDetail : ''
+    const payload = `${targetPlanet}|${latitude}|${longitude}|${Math.round(altitude)}|${cleanName}`
+    const complete = (response: StellariumBridgeResponse): void => {
+      if (response.ok === true) {
+        const appliedName = response.locationName ?? cleanName
+        const appliedLat = response.latitude ?? latitude
+        const appliedLon = response.longitude ?? longitude
+        const appliedAlt = response.altitude ?? Math.round(altitude)
+        const appliedPlanet = response.planetName ?? targetPlanet
+        this.commitLocation(appliedName, appliedLat, appliedLon, appliedAlt,
+          appliedPlanet, safeSource, false, false)
+        this.hooks.refreshState()
+      }
+      if (onComplete !== undefined) onComplete()
+    }
+    this.port.requestWhenReady('setObserverPlanet', payload, complete, complete, 0, 24, 80)
+  }
+
+  private commitLocation(name: string, latitude: number, longitude: number, altitude: number, targetPlanet: string, source: string,
+    persist: boolean = true, updateLastEarth: boolean = true): void {
     const planetChanged = targetPlanet !== this.sessionToolStore.observerPlanet
     const status = source === 'gps' && this.gpsAltitudeUnavailable
       ? I18n.t('m_gps_altitude_unavailable') : I18n.t('m_synced_to_sky')
     this.pickerStore.setPickerLocation(name, latitude, longitude, altitude, status)
     this.gpsAltitudeUnavailable = false
     this.pickerStore.locationSource = source
-    if (targetPlanet === 'Earth') {
+    if (targetPlanet === 'Earth' && updateLastEarth) {
       this.hasLastEarthLocation = true
       this.lastEarthName = name
       this.lastEarthLatitude = latitude
@@ -677,7 +731,7 @@ export class LocationController {
       this.locationStore.searchLocations('')
       if (targetPlanet !== 'Earth') this.setLocationMapProvider('offline')
     }
-    this.saveObserverLocationToStorage()
+    if (persist) this.saveObserverLocationToStorage()
     const planetDisplay = this.sessionToolStore.observerPlanetLabel(targetPlanet)
     // 位置变了，位置面板的今晚天象（月出/日落/行星可见性）必须按新坐标重算。
     this.hooks.refreshTonightData()
@@ -693,7 +747,7 @@ export class LocationController {
     // detail skips the call; legacy records without detail are filled here.
     // This also removes the old parallel resolve/setLocation race that could
     // discard a fast reverse-geocode result.
-    if (source === 'gps' && targetPlanet === 'Earth' &&
+    if (persist && source === 'gps' && targetPlanet === 'Earth' &&
       (this.pickerStore.gpsPlaceDetail ?? '').length === 0) {
       const requestId = ++this.gpsNameRequestId
       void this.resolveGpsPlaceName(latitude, longitude, requestId)
@@ -701,7 +755,7 @@ export class LocationController {
     // 地图点按/坐标输入提交后，无论地图侧精修是否落地，控制器再用同一
     // 公共逆地理入口补查一次；搜索结果/命名地点（refineName=false）不覆盖
     // 用户选中的 POI 名称。
-    if (source === 'map' && targetPlanet === 'Earth' && this.pickerStore.locationSource === 'map') {
+    if (persist && source === 'map' && targetPlanet === 'Earth' && this.pickerStore.locationSource === 'map') {
       const target = this.lastPickedRefine
       if (target !== null && target.refineName &&
         Math.abs(target.latitude - latitude) < 0.005 &&
@@ -710,15 +764,20 @@ export class LocationController {
         void this.resolveMapPlaceName(latitude, longitude, requestId)
       }
     }
-    // Plan 1 & 3：仅在「地球 + GPS 模式」下维持前台低功耗大位移监听；切手动位置或离地立刻停止。
+    // Plan 1 & 3：仅在「地球 + GPS 模式 + 位置跟踪开关开启」下维持前台低功耗大位移监听；
+    // 切手动位置、离地或关闭开关立刻停止并复位开关，绝不覆盖手动位置。
     if (targetPlanet === 'Earth' && source === 'gps') {
-      if (this.restoreAutoRefreshPending) {
+      if (this.restoreAutoRefreshPending && this.pickerStore.gpsAutoFollowEnabled) {
         this.restoreAutoRefreshPending = false
         void this.refreshLocationSilentlyIfMoved('startup')
-      } else {
+      } else if (this.pickerStore.gpsAutoFollowEnabled) {
         this.syncForegroundLocationWatch()
+      } else {
+        this.restoreAutoRefreshPending = false
+        this.stopForegroundLocationWatch()
       }
     } else {
+      this.pickerStore.gpsAutoFollowEnabled = false
       this.restoreAutoRefreshPending = false
       this.stopForegroundLocationWatch()
     }

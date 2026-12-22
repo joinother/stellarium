@@ -28,6 +28,7 @@
 #include "StelPropertyMgr.hpp"
 #include "SolarSystem.hpp"
 #include "Dithering.hpp"
+#include "core/astro/AstroDeltaT.hpp"
 #include <QString>
 #include <QStringList>
 #include <QTime>
@@ -549,6 +550,9 @@ public slots:
 	//!       Limits can be queried with getCurrentDeltaTAlgorithmValidRangeDescription()
 
 	double computeDeltaT(const double JD);
+	//! Capture the current DeltaT configuration so worker jobs can reproduce computeDeltaT()
+	//! without reading mutable StelCore members. Must be called on the main thread.
+	AstroDeltaTSnapshot snapshotAstroDeltaT() const;
 	//! Get current DeltaT in seconds.
 	double getDeltaT() const;
 

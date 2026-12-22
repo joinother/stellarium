@@ -15,7 +15,7 @@ async function loadTsModule(relPath) {
   return await import(url)
 }
 
-const { computeStargazingIndex, bortleBaseNelm } = await loadTsModule(
+const { computeStargazingIndex, bortleBaseNelm, isStargazingMatchRestorable } = await loadTsModule(
   'harmonyos/ets-source/common/derive/stargazingIndex.ets'
 )
 const { sampleViirsBortleFloat, sampleViirsBortleInt } = await loadTsModule(
@@ -108,6 +108,20 @@ test('stargazing index marks off-Earth locations as unavailable for urban light 
   })
   assert.equal(mars.available, false)
   assert.equal(mars.shouldSuggestRealisticMatch, false)
+})
+
+test('stargazing match restore helper restores pre-match Bortle and realistic flag only while untouched', () => {
+  assert.equal(isStargazingMatchRestorable(3, false, 4, 4, true), true)
+  assert.equal(isStargazingMatchRestorable(3, true, 4, 4, true), true)
+  // Same Bortle but realistic flag was off before matching: still meaningful.
+  assert.equal(isStargazingMatchRestorable(4, false, 4, 4, true), true)
+  // Nothing to restore when pre-match state already matched.
+  assert.equal(isStargazingMatchRestorable(4, true, 4, 4, true), false)
+  // No snapshot.
+  assert.equal(isStargazingMatchRestorable(-1, true, 4, 4, true), false)
+  // Manual Bortle change or turning realistic visibility off invalidates restore.
+  assert.equal(isStargazingMatchRestorable(3, false, 4, 5, true), false)
+  assert.equal(isStargazingMatchRestorable(3, false, 4, 4, false), false)
 })
 
 test('gyro power optimizations keep 30Hz non-AR sampling, low-rate aux sensors, stillness deadzone, and native idle cadence', () => {
@@ -273,6 +287,74 @@ test('online weather controller and full-screen map heatmap enforce privacy gate
   const wxPortSrc = readFileSync(resolve(root, 'harmonyos/ets-source/bridge/ohos/NightWindowWeatherPort.ets'), 'utf8')
   assert.match(wxPortSrc, /const NW_APP_ID: string = 'skyinstrument'/)
   assert.match(wxPortSrc, /headers\['X-NW-App'\] = NW_APP_ID/)
+})
+
+test('stargazing strip/card layout and location-panel embedding follow panel conventions', () => {
+  const quick = readFileSync(resolve(root, 'harmonyos/ets-source/panels/panels/QuickPanel.ets'), 'utf8')
+  const strip = readFileSync(resolve(root, 'harmonyos/ets-source/panels/quick/QuickStargazingStrip.ets'), 'utf8')
+  const card = readFileSync(resolve(root, 'harmonyos/ets-source/panels/layers/StargazingIndexCard.ets'), 'utf8')
+  const controller = readFileSync(resolve(root, 'harmonyos/ets-source/capability/LayerController.ets'), 'utf8')
+  const layerTabs = readFileSync(resolve(root, 'harmonyos/ets-source/panels/layers/LayerViewTabs.ets'), 'utf8')
+  const layersPanel = readFileSync(resolve(root, 'harmonyos/ets-source/panels/panels/LayersPanel.ets'), 'utf8')
+  const place = readFileSync(resolve(root, 'harmonyos/ets-source/panels/panels/PlacePanel.ets'), 'utf8')
+  const hostSrc = readFileSync(resolve(root, 'harmonyos/ets-source/pages/MainWindowNativeNode.ets'), 'utf8')
+  // Quick panel: clear-sky strip moved out of scrolling content into title-bar chrome.
+  assert.doesNotMatch(quick, /StargazingIndexCard/)
+  assert.match(strip, /StargazingIndexCard\(\{[\s\S]{0,220}compact: true/)
+  assert.match(strip, /@Prop routeOpacity: number = 1/)
+  assert.match(strip, /@Prop routeOffsetX: number = 0/)
+  assert.match(strip, /\.opacity\(this\.routeOpacity\)/)
+  assert.match(strip, /\.translate\(\{ x: this\.routeOffsetX, y: 0 \}\)/)
+  assert.match(hostSrc, /QuickStargazingStrip\(\{[\s\S]{0,220}routeOpacity: this\.panelRouteOpacity,[\s\S]{0,80}routeOffsetX: this\.panelRouteOffsetX/)
+  assert.match(strip, /onRestoreRealisticMatch: \(\) => \{ this\.onRestoreRealisticMatch\(\) \}/)
+  assert.match(card, /\.margin\(\{ top: 8, bottom: 8 \}\)/)
+  assert.match(hostSrc, /quickPanelStargazingStripExtra\(\): number \{[\s\S]{0,180}\(8 \+ 42 \+ 8\)/)
+  assert.match(hostSrc, /panelTopChromeHeight\(isCompact: boolean\)[\s\S]{0,600}this\.quickPanelStargazingStripExtra\(\)/)
+  const stripMounts = hostSrc.match(/if \(this\.quickPanelStargazingStripVisible\(\)\) \{\s*this\.quickPanelStargazingStrip\(\)\s*\}/g) ?? []
+  assert.equal(stripMounts.length, 2, 'floating and compact title bars must both mount the strip')
+  const quickGridIdx = hostSrc.indexOf('QuickPanel({')
+  assert.ok(quickGridIdx > 0)
+  assert.doesNotMatch(hostSrc.slice(quickGridIdx, quickGridIdx + 900), /onMatchRealisticSky|layerStore: this\.layerStore/)
+  assert.match(hostSrc, /QuickStargazingStrip\(\{[\s\S]{0,420}matchStargazingSky\(bortle\)[\s\S]{0,220}restoreStargazingMatch\(\)/)
+  // Layer/Location card: score badge moved below the title row, with standard bottom gap.
+  const titleIdx = card.indexOf("Text(this.hasOnlineScore() ? '今夜观星指数'")
+  const refreshIdx = card.indexOf("Text(this.layerViewStore.onlineScoreLoading ? '更新中…' : '刷新')")
+  const scoreIdx = card.indexOf("this.layerViewStore.onlineScoreTotal.toString() + ' 分 · ' + this.onlineGradeLabel()", refreshIdx)
+  assert.ok(titleIdx > 0 && refreshIdx > titleIdx, 'title/refresh row expected')
+  assert.ok(scoreIdx > refreshIdx, 'score badge should render below the title row')
+  assert.match(card, /\.margin\(\{ bottom: 6 \}\)/)
+  // Full card uses the same large-group backing as the atmospheric environment section.
+  assert.match(card, /\.backgroundColor\(this\.c\.soft\)\s*\.border\(\{ width: 1, color: this\.c\.softStrong \}\)\s*\.margin\(\{ bottom: 6 \}\)/)
+  const layerCardIdx = layerTabs.indexOf('StargazingIndexCard({')
+  const bortleIdx = layerTabs.indexOf("Text('光污染等级')")
+  assert.ok(layerCardIdx >= 0 && bortleIdx > layerCardIdx, 'stargazing card must precede Bortle row')
+  assert.match(layerTabs, /onMatchRealisticSky: \(bortle: number\) => \{ this\.onMatchRealisticSky\(bortle\) \}/)
+  assert.match(layerTabs, /onRestoreRealisticMatch: \(\) => \{ this\.onRestoreRealisticMatch\(\) \}/)
+  assert.match(layersPanel, /onRestoreRealisticMatch: \(\) => void/)
+  assert.match(layersPanel, /onRestoreRealisticMatch: \(\) => \{ this\.onRestoreRealisticMatch\(\) \}/)
+  // Location panel: card embeds between location picker and observing environment section.
+  const placePicker = place.indexOf('LocationPickerPanel({')
+  const placeCard = place.indexOf('StargazingIndexCard({')
+  const placeEnv = place.indexOf('PlaceEnvironmentSection({')
+  assert.ok(placePicker >= 0 && placeCard > placePicker && placeEnv > placeCard,
+    'location panel must place the stargazing card below the location picker and above environment')
+  assert.match(place, /@ObjectLink layerStore: LayerStore/)
+  assert.match(place, /@ObjectLink layerViewStore: LayerViewStore/)
+  assert.match(place, /onSetSkyDisplay: \(setting: string, value: boolean \| number\) => void/)
+  assert.match(place, /onMatchRealisticSky: \(bortle: number\) => void/)
+  assert.match(place, /onRestoreRealisticMatch: \(\) => void/)
+  assert.match(hostSrc, /onSetSkyDisplay:[\s\S]{0,700}layerCtl\(\)\.setSkyDisplaySetting\(setting, value\)/)
+  // Match/restore state machine and card restore entry points.
+  assert.match(controller, /matchStargazingSky\(bortle: number\): void/)
+  assert.match(controller, /restoreStargazingMatch\(\): void/)
+  assert.match(controller, /preserveStargazingMatchSnapshot/)
+  assert.match(controller, /isStargazingMatchRestorable\(/)
+  assert.match(controller, /onRealisticStarVisibilityEnabled\(\)/)
+  assert.match(controller, /setSkyDisplaySetting\('bortleScale', target\)/)
+  assert.match(controller, /setSkyDisplaySetting\('realisticStarVisibility', preRealistic\)/)
+  assert.match(card, /if \(this\.canRestoreMatch\(\)\) \{[\s\S]{0,420}onRestoreRealisticMatch\(\)[\s\S]{0,420}else if \(this\.summary\(\)\.shouldSuggestRealisticMatch\)/)
+  assert.doesNotMatch(card, /onMatchRealisticSky\(this\.layerViewStore\.bortleScale, false\)/)
+  assert.match(card, /恢复匹配前（B/)
 })
 
 test('cross-repo score parity with NightWindow Score.ets + Astro.ets stays at zero drift', () => {

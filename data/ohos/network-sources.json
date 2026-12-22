@@ -249,6 +249,17 @@
       "runtimeDefault": "disabled"
     },
     {
+      "id": "query.online.iota",
+      "kind": "external-webpage",
+      "format": "html",
+      "upstreamUrl": "https://occultations.org/",
+      "mirrorPath": "/v1/query/iota",
+      "localPath": "data/ohos/mirror-cache/query/iota",
+      "output": "runtime-only",
+      "outboundFields": [],
+      "runtimeDefault": "disabled"
+    },
+    {
       "id": "query.plate-solver.astrometry",
       "kind": "image-upload-and-query",
       "format": "astrometry-api",

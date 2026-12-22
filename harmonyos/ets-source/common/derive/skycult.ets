@@ -17,6 +17,7 @@ export function isCliPanelName(panel: string): boolean {
     'search', 'time', 'quick', 'place', 'layers', 'more', 'observeHub', 'dataHub', 'automationHub',
     'observing', 'oculars', 'angleMeasure', 'navStars', 'polarScope', 'telescope',
     'astro', 'calendar', 'widgets', 'satellites', 'meteorshowers', 'scenery3d', 'catalogs', 'settings', 'tools',
+    'calendars',
     'scripts', 'commands', 'audio', 'skyCultureMaker', 'mosaicCamera', 'nebulaTextures', 'help',
     'minorBodies', 'nomenclature',
     'settingsInformation', 'settingsExtra', 'settingsTime', 'settingsPrivacy', 'settingsPlugins', 'ar'

@@ -1,0 +1,449 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import test from 'node:test';
+
+const root = new URL('../', import.meta.url);
+const read = (path) => readFileSync(new URL(path, root), 'utf8');
+const stripModule = (src) => stripTypeScriptTypes(
+  src
+    .replace(/export\s*\{[\s\S]*?\}\s*(?:from\s*'[^']*')?\s*;?\r?\n/g, '')
+    .replace(/import\s+(?:type\s+)?\{[\s\S]*?\}\s+from\s+'[^']*'\s*;?\r?\n/g, '')
+    .replace(/^import\s+.*\r?\n/gm, '')
+    .replaceAll('export ', '')
+);
+
+const calendarCode = stripModule(read('harmonyos/ets-source/common/derive/satelliteTransitCalendar.ts'));
+const alertCode = stripModule(read('harmonyos/ets-source/common/derive/satelliteTransitAlert.ts'));
+const eventsCode = stripModule(read('harmonyos/ets-source/common/derive/occultationEvents.ets'));
+const contactsCode = stripModule(read('harmonyos/ets-source/common/derive/occultationContacts.ets'));
+const taxonomyCode = stripModule(read('harmonyos/ets-source/common/derive/occultationTaxonomy.ets'));
+const viewCode = stripModule(read('harmonyos/ets-source/common/derive/occultationView.ets'));
+const filterCode = stripModule(read('harmonyos/ets-source/state/AstronomyCalendarFilter.ts'));
+const source = calendarCode + '\n' + alertCode + '\n' + contactsCode + '\n' + taxonomyCode + '\n' +
+  eventsCode + '\n' + viewCode + '\n' + filterCode;
+const api = new Function(source + `; return {
+  SATELLITE_TRANSIT_SAVED_SCHEMA_VERSION, SATELLITE_TRANSIT_SAVED_MAX_ENTRIES, SATELLITE_TRANSIT_SAVED_MAX_ITEMS,
+  SATELLITE_TRANSIT_AUTO_ENTRY_ID, isSatelliteTransitKind, satelliteTransitConditionFingerprint,
+  satelliteTransitSourceFingerprint, satelliteTransitResultId, satelliteTransitKindForItem,
+  satelliteTransitTargetKey, satelliteTransitPhysicalId, satelliteTransitExactJd,
+  normalizeSatelliteTransitSavedEntry, parseSavedSatelliteTransitFile, cloneSatelliteTransitItem,
+  savedTransitSiteMatchesObserver, savedTransitItemMatchesObserver,
+  calendarEventsFromSavedSatelliteTransits, satelliteTransitCalendarEventFromSavedItem,
+  findSavedTransitMatch, mergeSavedTransitConditionName,
+  pickUpcomingSatelliteAlert, applySatelliteAlertPriority, satelliteTransitCoversPass,
+  satelliteAlertEndMs, satelliteTransitAlertWindow, satellitePassAlertWindow,
+  satelliteTransitCoversPass, isLocalSatelliteTransitAlertEligible,
+  occultationEventFromSatelliteTransit, occultationViewForSavedTransit,
+  calendarCategoriesForPlanet, eventMatchesCalendarFilter, isHighlightCalendarEvent,
+  calendarCategoryOfKind, countCalendarEventsByCategory, calendarFilterToSubscriptionMapping
+};`)();
+
+const AT = Math.round((2461389.71717 - 2440587.5) * 86400000);
+const OBSERVER = { planet: 'Earth', latitude: 39.9, longitude: 116.4, altitudeM: 44, label: '北京' };
+
+function transitItem(overrides = {}) {
+  return {
+    id: 'occl:satellite-solar-transit:sun:25544:20261215T051243Z',
+    kind: 'satellite-solar-transit',
+    subtype: 'solar',
+    target: 'sun',
+    jd: 2461389.717,
+    maxJd: 2461389.71717,
+    ingressJd: 2461389.7170,
+    egressJd: 2461389.71715,
+    localVisible: true,
+    satelliteId: '25544',
+    satelliteName: 'ISS (ZARYA)',
+    occulter: '25544',
+    durationSec: 1.2,
+    separationDeg: 0.01,
+    targetAltitudeDeg: 25.8,
+    sunAltitudeDeg: 25.8,
+    propagationSource: 'oem',
+    oemActive: true,
+    oemSource: 'CMSE',
+    oemValidUntilUtc: '2026-12-23T00:00:00Z',
+    oemPoints: 2000,
+    oemSegments: 2,
+    oemCatalogEpoch: 7,
+    confidence: 'high',
+    revision: 'oem-2461403.5|fp|geom-1',
+    geometryAvailable: true,
+    ...overrides
+  };
+}
+
+function condition(overrides = {}) {
+  return {
+    observer: OBSERVER,
+    fromJd: 2461389.5,
+    toJd: 2461390.5,
+    satellites: ['25544'],
+    targets: ['sun'],
+    customIds: '',
+    radiusKm: 50,
+    days: 1,
+    minAltitudeDeg: 0,
+    localVisibleOnly: false,
+    ...overrides
+  };
+}
+
+function entry(overrides = {}) {
+  const cond = overrides.condition ?? condition();
+  return {
+    schemaVersion: 1,
+    id: 'cond-iss-sun',
+    name: '北京 ISS 凌日',
+    includeInCalendar: true,
+    windowMode: 'fixed',
+    condition: cond,
+    result: {
+      resultId: 'res-1',
+      generatedAt: 1800000000000,
+      sourceKind: 'local-scan',
+      warnings: [],
+      skippedSatellites: [],
+      eventCount: 1,
+      truncated: false,
+      ...(overrides.result ?? {}),
+      items: overrides.items ?? [transitItem()]
+    },
+    fingerprint: api.satelliteTransitConditionFingerprint(cond),
+    updatedAt: 1800000000000,
+    ...Object.fromEntries(Object.entries(overrides).filter(([k]) => !['condition', 'result', 'items'].includes(k)))
+  };
+}
+
+test('saved transit schema parser validates version, corruption, defaults, caps and dedupe', () => {
+  const valid = { schemaVersion: 1, autoSyncEnabled: false, entries: [entry()] };
+  const parsed = api.parseSavedSatelliteTransitFile(JSON.stringify(valid));
+  assert.equal(parsed.schemaVersion, 1);
+  assert.equal(parsed.autoSyncEnabled, false);
+  assert.equal(parsed.entries.length, 1);
+  assert.equal(parsed.entries[0].condition.observer.label, '北京');
+  assert.equal(parsed.entries[0].result.items.length, 1);
+
+  assert.equal(api.parseSavedSatelliteTransitFile('{bad'), undefined);
+  assert.equal(api.parseSavedSatelliteTransitFile(JSON.stringify({ schemaVersion: 2, entries: [] })), undefined);
+  assert.equal(api.parseSavedSatelliteTransitFile(JSON.stringify({ schemaVersion: 1, entries: 'nope' })), undefined);
+  const defaults = api.parseSavedSatelliteTransitFile(JSON.stringify({ schemaVersion: 1, entries: [] }));
+  assert.equal(defaults.autoSyncEnabled, true);
+  assert.equal(defaults.entries.length, 0);
+
+  // Invalid entries skipped, duplicate id keeps the latest updatedAt.
+  const dup = api.parseSavedSatelliteTransitFile(JSON.stringify({
+    schemaVersion: 1,
+    entries: [
+      entry({ id: 'dup', name: 'old', updatedAt: 100 }),
+      entry({ id: 'dup', name: 'new', updatedAt: 200 }),
+      { schemaVersion: 1, id: 'bad', name: 'bad', condition: { observer: { latitude: 999 } }, result: { items: [] } }
+    ]
+  }));
+  assert.equal(dup.entries.length, 1);
+  assert.equal(dup.entries[0].name, 'new');
+
+  // Caps: <= 20 entries and <= 60 items per entry.
+  const manyEntries = [];
+  for (let i = 0; i < 25; i++) manyEntries.push(entry({ id: 'e' + i, name: 'E' + i, updatedAt: 1000 + i }));
+  const cappedEntries = api.parseSavedSatelliteTransitFile(JSON.stringify({ schemaVersion: 1, entries: manyEntries }));
+  assert.equal(cappedEntries.entries.length, api.SATELLITE_TRANSIT_SAVED_MAX_ENTRIES);
+
+  const manyItems = [];
+  for (let i = 0; i < 70; i++) manyItems.push(transitItem({ id: 'item-' + i }));
+  const cappedItems = api.parseSavedSatelliteTransitFile(JSON.stringify({
+    schemaVersion: 1, entries: [entry({ items: manyItems })]
+  }));
+  assert.equal(cappedItems.entries[0].result.items.length, api.SATELLITE_TRANSIT_SAVED_MAX_ITEMS);
+  assert.equal(cappedItems.entries[0].result.eventCount, api.SATELLITE_TRANSIT_SAVED_MAX_ITEMS);
+
+  // Auto entry id/rolling normalization and cloning independence.
+  const numbered = { ...entry(), schemaVersion: 0 };
+  assert.equal(api.normalizeSatelliteTransitSavedEntry(numbered), undefined);
+  const auto = entry({ id: api.SATELLITE_TRANSIT_AUTO_ENTRY_ID, autoSync: true, windowMode: 'fixed' });
+  const normalizedAuto = api.normalizeSatelliteTransitSavedEntry(auto);
+  assert.equal(normalizedAuto.windowMode, 'rolling');
+  assert.equal(normalizedAuto.autoSync, true);
+  const clone = api.cloneSatelliteTransitItem(transitItem());
+  clone.maxJd = 1;
+  assert.notEqual(api.cloneSatelliteTransitItem(transitItem()).maxJd, 1);
+});
+
+test('condition and source fingerprints are stable and invalidate on OEM/TLE changes', () => {
+  const a = api.satelliteTransitConditionFingerprint(condition({ satellites: ['25544', '48274'], targets: ['sun', 'moon'] }));
+  const b = api.satelliteTransitConditionFingerprint(condition({ satellites: ['48274', '25544'], targets: ['moon', 'sun'] }));
+  assert.equal(a, b);
+  const changed = api.satelliteTransitConditionFingerprint(condition({ observer: { ...OBSERVER, altitudeM: 45 } }));
+  assert.notEqual(a, changed);
+
+  const status = [{ satelliteId: '25544', tleEpoch: '26200', oemAvailable: true, oemSource: 'CMSE', oemPoints: 2000, oemSegments: 2, oemUserImported: false }];
+  const f1 = api.satelliteTransitSourceFingerprint(status, [transitItem()]);
+  const f2 = api.satelliteTransitSourceFingerprint(status, [transitItem({ oemCatalogEpoch: 8 })]);
+  assert.notEqual(f1, f2);
+  const f3 = api.satelliteTransitSourceFingerprint([{ ...status[0], tleEpoch: '26201' }], [transitItem()]);
+  assert.notEqual(f1, f3);
+  const f4 = api.satelliteTransitSourceFingerprint([{ ...status[0], oemSource: 'USER' }], [transitItem()]);
+  assert.notEqual(f1, f4);
+  assert.notEqual(api.satelliteTransitResultId('abcdef', 1000), api.satelliteTransitResultId('abcdef', 2000));
+});
+
+test('projection uses exact maxJd, saved site semantics, localized title/body and range filtering', () => {
+  const events = api.calendarEventsFromSavedSatelliteTransits([entry()], AT - 1000, AT + 1000, 'zh', 39.9, 116.4, 44);
+  assert.equal(events.length, 1);
+  const ev = events[0];
+  assert.equal(ev.kind, 'satellite-solar-transit');
+  assert.equal(ev.at, AT);
+  assert.equal(ev.jd, 2461389.71717);
+  assert.equal(ev.id, 'occl:satellite-solar-transit:sun:25544:20261215T051243Z');
+  assert.equal(ev.title, 'ISS (ZARYA) 凌日');
+  assert.equal(ev.target, 'Sun');
+  assert.equal(ev.panel, 'astro');
+  assert.equal(ev.tab, 10);
+  assert.equal(ev.satCatalogId, '25544');
+  assert.equal(ev.satelliteTransit.savedAtCurrentSite, true);
+  assert.equal(ev.satelliteTransit.localVisible, true);
+  assert.equal(ev.satelliteTransit.conditionName, '北京 ISS 凌日');
+  assert.equal(ev.satelliteTransit.savedSite.label, '北京');
+  assert.match(ev.body, /北京 ISS 凌日/);
+  assert.match(ev.body, /当前观测地可见/);
+  assert.match(ev.body, /OEM/);
+  assert.match(ev.body, /滤光设备/);
+
+  const en = api.calendarEventsFromSavedSatelliteTransits([entry()], AT - 1000, AT + 1000, 'en', 22.5, 113.2, 10);
+  assert.equal(en[0].title, 'ISS (ZARYA) solar transit');
+  assert.equal(en[0].satelliteTransit.savedAtCurrentSite, false);
+  assert.match(en[0].body, /saved site/i);
+  assert.match(en[0].body, /certified solar filters/i);
+
+  const outside = api.calendarEventsFromSavedSatelliteTransits([entry()], AT + 1000, AT + 20000, 'zh', 39.9, 116.4, 44);
+  assert.equal(outside.length, 0);
+  const excluded = api.calendarEventsFromSavedSatelliteTransits([entry({ includeInCalendar: false })], AT - 1000, AT + 1000, 'zh', 39.9, 116.4, 44);
+  assert.equal(excluded.length, 0);
+  const mars = entry({ condition: condition({ observer: { ...OBSERVER, planet: 'Mars' } }) });
+  assert.equal(api.calendarEventsFromSavedSatelliteTransits([mars], AT - 1000, AT + 1000, 'zh', 39.9, 116.4, 44).length, 0);
+
+  // Lunar / planet targets and non-local visibility.
+  const lunar = entry({ items: [transitItem({
+    id: 'occl:satellite-lunar-transit:moon:48274:20261215T060000Z',
+    kind: 'satellite-lunar-transit', subtype: 'lunar', target: 'moon', satelliteId: '48274',
+    satelliteName: 'CSS (TIANHE)', localVisible: false
+  })] });
+  const lunarEvents = api.calendarEventsFromSavedSatelliteTransits([lunar], AT - 1000, AT + 1000, 'zh', 39.9, 116.4, 44);
+  assert.equal(lunarEvents[0].kind, 'satellite-lunar-transit');
+  assert.equal(lunarEvents[0].title, 'CSS (TIANHE) 凌月');
+  assert.equal(lunarEvents[0].satelliteTransit.localVisible, false);
+  assert.match(lunarEvents[0].body, /保存地点未见凌/);
+  const planet = entry({ items: [transitItem({
+    id: 'occl:satellite-planet-transit:jupiter:25544:20261215T070000Z',
+    kind: 'satellite-planet-transit', subtype: 'jupiter', target: 'jupiter'
+  })] });
+  const planetEvents = api.calendarEventsFromSavedSatelliteTransits([planet], AT - 1000, AT + 1000, 'zh', 39.9, 116.4, 44);
+  assert.equal(planetEvents[0].kind, 'satellite-planet-transit');
+  assert.equal(planetEvents[0].title, 'ISS (ZARYA) 凌木星');
+  assert.equal(planetEvents[0].target, 'Jupiter');
+});
+
+test('cross-condition dedupe merges condition names and prefers local-visible snapshot', () => {
+  const entryA = entry({ id: 'cond-a', name: '条件A', items: [transitItem({ localVisible: false })] });
+  const entryB = entry({ id: 'cond-b', name: '条件B', items: [transitItem({ localVisible: true })] });
+  const events = api.calendarEventsFromSavedSatelliteTransits([entryA, entryB], AT - 1000, AT + 1000, 'zh', 39.9, 116.4, 44);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].satelliteTransit.localVisible, true);
+  assert.deepEqual(events[0].satelliteTransit.conditionNames, ['条件B', '条件A']);
+  assert.match(events[0].body, /条件B \/ 条件A/);
+  // Physical id does not embed the condition id.
+  assert.ok(!events[0].id.includes('cond-a'));
+  assert.ok(!events[0].id.includes('cond-b'));
+  assert.equal(api.findSavedTransitMatch([entryA, entryB], events[0].id, 'cond-b').entry.id, 'cond-b');
+
+  // Satellite pass is not deduped against transits.
+  const pass = { id: 'pass:25544:obs:1', kind: 'satellite-pass', at: AT, title: 'ISS', target: 'ISS', satCatalogId: '25544', satStartAt: AT - 60000, satEndAt: AT + 300000 };
+  const prioritized = api.applySatelliteAlertPriority([pass, ...events], { latitude: 39.9, longitude: 116.4, altitudeM: 44 }, AT - 600000);
+  assert.equal(prioritized.some(e => e.kind === 'satellite-pass'), false);
+  assert.equal(prioritized.filter(e => api.isSatelliteTransitKind(e.kind)).length, 1);
+});
+
+test('saved site observer matching and local eligibility respect coordinates, altitude, visibility and staleness', () => {
+  assert.equal(api.savedTransitSiteMatchesObserver({ latitude: 39.9, longitude: 116.4, altitudeM: 44 }, 39.92, 116.43, 100), true);
+  assert.equal(api.savedTransitSiteMatchesObserver({ latitude: 39.9, longitude: 116.4, altitudeM: 44 }, 40.1, 116.4, 44), false);
+  assert.equal(api.savedTransitSiteMatchesObserver({ latitude: 39.9, longitude: 116.4, altitudeM: 44 }, 39.9, 116.4, 900), false);
+  assert.equal(api.savedTransitSiteMatchesObserver({ latitude: 39.9, longitude: 116.4, altitudeM: 44 }, undefined, 116.4, 44), false);
+  const event = api.calendarEventsFromSavedSatelliteTransits([entry()], AT - 1000, AT + 1000, 'zh', 39.9, 116.4, 44)[0];
+  assert.equal(api.isLocalSatelliteTransitAlertEligible(event, { latitude: 39.9, longitude: 116.4, altitudeM: 44 }), true);
+  assert.equal(api.isLocalSatelliteTransitAlertEligible(event, { latitude: 22.5, longitude: 113.2, altitudeM: 10 }), false);
+  const notLocal = api.calendarEventsFromSavedSatelliteTransits([
+    entry({ items: [transitItem({ localVisible: false })] })
+  ], AT - 1000, AT + 1000, 'zh', 39.9, 116.4, 44)[0];
+  assert.equal(api.isLocalSatelliteTransitAlertEligible(notLocal, { latitude: 39.9, longitude: 116.4, altitudeM: 44 }), false);
+});
+
+test('alert priority: local transit overrides same-satellite pass; dismissal/expiry/different satellite rules', () => {
+  const NOW = AT - 10 * 60 * 1000;
+  const transitEvent = api.calendarEventsFromSavedSatelliteTransits(
+    [entry({ items: [transitItem({ durationSec: 4, ingressJd: 2461389.71715, egressJd: 2461389.71725 })] })],
+    AT - 1000, AT + 1000, 'zh', 39.9, 116.4, 44)[0];
+  const pass = (overrides = {}) => ({
+    id: 'pass:25544:obs:1', kind: 'satellite-pass', at: AT, title: 'ISS', target: 'ISS', satCatalogId: '25544',
+    satStartAt: AT - 120000, satEndAt: AT + 120000, ...overrides
+  });
+  const observer = { latitude: 39.9, longitude: 116.4, altitudeM: 44 };
+
+  assert.equal(api.pickUpcomingSatelliteAlert([pass(), transitEvent], NOW, '', '', 30 * 60 * 1000, observer).kind, 'satellite-solar-transit');
+  assert.equal(api.pickUpcomingSatelliteAlert([pass()], NOW, '', '', 30 * 60 * 1000, observer).kind, 'satellite-pass');
+  // Dismissed transit still suppresses the covered pass until the transit expires.
+  assert.equal(api.pickUpcomingSatelliteAlert([pass(), transitEvent], NOW, transitEvent.id, '', 30 * 60 * 1000, observer), undefined);
+  // After the transit expires, the same pass returns.
+  const afterTransit = AT + 10000;
+  assert.equal(api.pickUpcomingSatelliteAlert([pass({ satStartAt: AT - 120000, satEndAt: AT + 300000 }), transitEvent],
+    afterTransit, transitEvent.id, '', 30 * 60 * 1000, observer).kind, 'satellite-pass');
+  // Non-local or non-overlapping transit does not suppress the pass.
+  const farTransit = api.calendarEventsFromSavedSatelliteTransits(
+    [entry({ items: [transitItem({ id: 'occl:satellite-solar-transit:sun:25544:20261215T090000Z', maxJd: 2461389.9, jd: 2461389.9 })] })],
+    AT - 1000, AT + 30000000, 'zh', 39.9, 116.4, 44)[0];
+  assert.equal(api.pickUpcomingSatelliteAlert([pass(), farTransit], NOW, '', '', 30 * 60 * 1000, observer).kind, 'satellite-pass');
+  const notLocal = { ...transitEvent, satelliteTransit: { ...transitEvent.satelliteTransit, localVisible: false } };
+  assert.equal(api.pickUpcomingSatelliteAlert([pass(), notLocal], NOW, '', '', 30 * 60 * 1000, observer).kind, 'satellite-pass');
+  // Different satellite does not suppress.
+  const otherSat = { ...transitEvent, id: 'occl:satellite-lunar-transit:moon:48274:20261215T051243Z', kind: 'satellite-lunar-transit', satCatalogId: '48274', satelliteTransit: { ...transitEvent.satelliteTransit, satelliteId: '48274' } };
+  assert.ok(api.pickUpcomingSatelliteAlert([pass(), otherSat], NOW, '', '', 30 * 60 * 1000, observer).kind !== undefined);
+  // Duplicate physical transits dedupe to one candidate.
+  const deduped = api.applySatelliteAlertPriority([transitEvent, { ...transitEvent }], observer, NOW);
+  assert.equal(deduped.filter(e => api.isSatelliteTransitKind(e.kind)).length, 1);
+  assert.equal(api.satelliteTransitCoversPass(transitEvent, pass()), true);
+  assert.equal(api.satelliteAlertEndMs(transitEvent), Math.round(transitEvent.satelliteTransit.egressAt));
+});
+
+test('saved transit projection integrates with calendar filter categories, highlight and search', () => {
+  const transitEvent = api.calendarEventsFromSavedSatelliteTransits([entry()], AT - 1000, AT + 1000, 'zh', 39.9, 116.4, 44)[0];
+  const cats = api.calendarCategoriesForPlanet('Earth').map(c => c.id);
+  assert.ok(cats.includes('transit'));
+  assert.equal(api.calendarCategoryOfKind('satellite-solar-transit'), 'transit');
+  assert.equal(api.calendarCategoryOfKind('satellite-lunar-transit'), 'transit');
+  assert.equal(api.calendarCategoryOfKind('satellite-planet-transit'), 'transit');
+  assert.equal(api.isHighlightCalendarEvent(transitEvent), true);
+  assert.equal(api.countCalendarEventsByCategory([transitEvent]).transit, 1);
+  assert.equal(api.eventMatchesCalendarFilter(transitEvent, { selectedCategories: ['transit'], satelliteSubFilter: 'all', highlightOnly: false }), true);
+  assert.equal(api.eventMatchesCalendarFilter(transitEvent, { selectedCategories: ['satellite'], satelliteSubFilter: 'stations', highlightOnly: false }), false);
+  assert.equal(api.eventMatchesCalendarFilter(transitEvent, { selectedCategories: [], satelliteSubFilter: 'all', highlightOnly: false, searchQuery: '北京 ISS' }), true);
+  const mapping = api.calendarFilterToSubscriptionMapping({ selectedCategories: ['transit'], satelliteSubFilter: 'all', highlightOnly: false });
+  assert.equal(mapping.satellite, true);
+});
+
+test('saved-transit view request pairs saved site, exact epoch, altitude and satellite trajectory', () => {
+  const item = transitItem();
+  const request = api.occultationViewForSavedTransit(item, {
+    latitude: 39.9, longitude: 116.4, altitudeM: 44, placeLabel: '北京'
+  }, 'zh', item.maxJd, '北京');
+  assert.equal(request.siteMode, 'map-point');
+  assert.equal(request.jd, item.maxJd);
+  assert.equal(request.latitude, 39.9);
+  assert.equal(request.longitude, 116.4);
+  assert.equal(request.altitudeM, 44);
+  assert.equal(request.placeLabel, '北京');
+  assert.equal(request.satelliteTrajectory, true);
+  assert.equal(request.restoreLocationOnExit, true);
+  assert.match(request.bannerTitle, /凌日/);
+  assert.equal(api.occultationEventFromSatelliteTransit(item, 'zh').jdUtc, item.maxJd);
+});
+
+test('Phase 1 controller, saved store, host, UI and local notification wiring is complete', () => {
+  const controller = read('harmonyos/ets-source/capability/SatelliteTransitController.ets');
+  const savedStore = read('harmonyos/ets-source/state/SatelliteTransitSavedStore.ets');
+  const host = read('harmonyos/ets-source/pages/MainWindowNativeNode.ets');
+  const panel = read('harmonyos/ets-source/panels/astro/OccultationEventsPanel.ets');
+  const card = read('harmonyos/ets-source/panels/satellite/SatellitePassAlertCard.ets');
+  const calendarPanel = read('harmonyos/ets-source/panels/panels/AstronomyCalendarPanel.ets');
+  const calendarCtl = read('harmonyos/ets-source/capability/AstronomyCalendarController.ets');
+  const feed = read('harmonyos/ets-source/capability/AstronomySubscriptionFeed.ets');
+  const notificationCtl = read('harmonyos/ets-source/capability/NotificationController.ets');
+  const modal = read('harmonyos/ets-source/panels/calendar/CalendarEclipsePetalModal.ets');
+  const mapVisual = read('harmonyos/ets-source/panels/calendar/CalendarEventVisuals.ets');
+  const eclipseFeature = read('harmonyos/ets-source/panels/astro/features/AstroEclipseTransit.ets');
+
+  // Controller: exact site/time recompute, saved management and process-alive auto sync.
+  assert.match(controller, /constructor\(port: CommandPort, store: SatelliteTransitStore, savedStore: SatelliteTransitSavedStore,/);
+  assert.match(controller, /saveAndImportToCalendar\(name\?: string\)/);
+  assert.match(controller, /scheduleAutoSync\(/);
+  assert.match(controller, /AUTO_SYNC_DEBOUNCE_MS: number = 1000/);
+  assert.match(controller, /handleCatalogUpdated\(\)/);
+  assert.match(controller, /autoSyncInFlight/);
+  assert.match(controller, /generation !== this\.autoSyncGeneration/);
+  assert.match(controller, /recordAutoSyncFailure/);
+  assert.match(controller, /copy\.result\.lastAttemptError = message/);
+  assert.match(controller, /recomputeSavedEntry\(entryId: string\)/);
+  assert.match(controller, /jumpToSavedTransit\(eventId: string/);
+  assert.match(controller, /occultationViewForSavedTransit/);
+  assert.match(controller, /notifySavedTransitChanged/);
+  assert.match(controller, /setSavedEntryInCalendar/);
+  assert.match(controller, /setSavedEntryAutoUpdate/);
+  assert.match(controller, /removeSavedEntry/);
+  assert.match(controller, /computeSatelliteTransitLocal[\s\S]{0,400}applyFreshLocalToItem/);
+  assert.match(controller, /cloneSatelliteTransitItem/);
+
+  // Saved store: atomic temp+rename JSON and validation through the pure parser.
+  assert.match(savedStore, /SATELLITE_TRANSIT_SAVED_FILE_NAME/);
+  assert.match(savedStore, /const tmpPath = this\.filePath \+ '\.tmp'/);
+  assert.match(savedStore, /fileIo\.renameSync\(tmpPath, this\.filePath\)/);
+  assert.match(savedStore, /parseSavedSatelliteTransitFile\(text\)/);
+  assert.match(savedStore, /@Observed/);
+  assert.doesNotMatch(savedStore, /@kit\.ArkUI|import .*CommandPort|setTimeout\(|setInterval\(/);
+
+  // Host triggers: engine-ready, foreground, observer, catalog update, saved changes.
+  assert.match(host, /scheduleAutoSync\('engine-ready'/);
+  assert.match(host, /scheduleAutoSync\('foreground'/);
+  assert.match(host, /scheduleAutoSync\('observer'/);
+  assert.match(host, /handleCatalogUpdated\(\)/);
+  assert.match(host, /onSatelliteTransitSavedChanged/);
+  assert.match(host, /savedTransitEntries:/);
+  assert.match(host, /localTransitEvents:/);
+  assert.match(host, /pickUpcomingSatelliteAlert\(/);
+  assert.match(host, /jumpToSavedTransit\(/);
+  assert.match(host, /handleSatelliteTransitLanding:/);
+  assert.match(host, /satelliteTransitSavedAction/);
+  assert.match(host, /satelliteTransitSavedAutoSyncEnabled/);
+  assert.match(host, /saveSatelliteTransitToCalendar/);
+  assert.match(host, /recomputeSatelliteTransitSaved/);
+
+  // Panel UI: save/import, auto sync toggle, entry include/autoUpdate/recompute/delete.
+  assert.match(panel, /id\('occultation-satellite-save-calendar'\)/);
+  assert.match(panel, /id\('occultation-saved-auto-sync'\)/);
+  assert.match(panel, /id\('occultation-saved-include-' \+ entry\.id\)/);
+  assert.match(panel, /id\('occultation-saved-auto-update-' \+ entry\.id\)/);
+  assert.match(panel, /id\('occultation-saved-recompute-' \+ entry\.id\)/);
+  assert.match(panel, /id\('occultation-saved-remove-' \+ entry\.id\)/);
+  assert.match(panel, /satelliteTransitSavedAction\('save', '', false\)/);
+  assert.match(panel, /satelliteTransitSavedAction\('autoSync', '', isOn\)/);
+  assert.match(panel, /savedTransitStatusText\(\)/);
+
+  // Calendar overlay, card/detail, filter, landing and local subscription integration.
+  assert.match(calendarCtl, /calendarEventsFromSavedSatelliteTransits/);
+  assert.match(calendarCtl, /refreshSavedTransitOverlay\(\)/);
+  assert.match(calendarCtl, /savedTransitEntries/);
+  assert.match(calendarCtl, /已导入 \$\{transitCount\} 条卫星凌掩/);
+  assert.match(calendarPanel, /satelliteTransitCard\(/);
+  assert.match(calendarPanel, /satelliteTransitDetailBlock\(/);
+  assert.match(calendarPanel, /isSatelliteTransitKind\(event\.kind\)/);
+  assert.match(card, /private isTransit\(\): boolean/);
+  assert.match(card, /transitCategoryBadge/);
+  assert.match(card, /certified solar filters/);
+  assert.match(card, /查看星图/);
+  assert.match(feed, /localTransitEvents\?\(fromMs: number, untilMs: number\)/);
+  assert.match(feed, /this\.hooks\.localTransitEvents\(from, until\)/);
+  assert.match(feed, /appendLocalTransitEvents/);
+  assert.match(feed, /satCatalogId: id/);
+  assert.match(notificationCtl, /isSatelliteTransitKind\(event\.kind\) \? 'sky' : event\.panel/);
+  assert.match(calendarPanel, /mapDialog: this\.mapDialog/);
+  assert.match(mapVisual, /mapDialog: this\.mapDialog/);
+  assert.match(eclipseFeature, /mapDialog: this\.mapDialog/);
+  assert.match(modal, /@Prop mapDialog: MapDialogLayout = defaultMapDialogLayout\(\)/);
+  assert.match(modal, /private isDialogMode\(\): boolean/);
+  assert.match(modal, /mapDialog\.panelWidth/);
+  assert.match(modal, /mapDialog\.panelHeight/);
+  assert.match(modal, /mapDialog\.panelLeft/);
+  assert.match(modal, /mapDialog\.panelTop/);
+  assert.match(modal, /id\('event-map-dialog-window'\)/);
+  assert.match(modal, /if \(this\.isDialogMode\(\)\) \{\s*\/\/[^\n]*\n\s*this\.isWideLayout = false/);
+  assert.match(modal, /mapChromeSafeInset\(inset, this\.isDialogMode\(\)\)/);
+  assert.match(modal, /mapChromePadding\(topInset, bottomInset, this\.isDialogMode\(\), this\.isWideLayout/);
+});

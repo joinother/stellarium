@@ -48,6 +48,17 @@ SET(stellarium_lib_SRCS
      core/StelSkyImageTile.cpp
      core/SolarEclipseComputer.hpp
      core/SolarEclipseComputer.cpp
+     core/occultation/OccultationEngine.hpp
+     core/occultation/OccultationEngine.cpp
+     core/occultation/StarCatalogIndex.hpp
+     core/occultation/StarCatalogIndex.cpp
+     core/astro/AstroDeltaT.hpp
+     core/astro/AstroCalcContext.hpp
+     core/astro/AstroCalcContext.cpp
+     core/astro/AstroEclipseGeometry.hpp
+     core/astro/AstroEclipseGeometry.cpp
+     core/astro/AstroTransitGeometry.hpp
+     core/astro/AstroTransitGeometry.cpp
      core/SphericMirrorCalculator.cpp
      core/SphericMirrorCalculator.hpp
      core/StelApp.cpp
@@ -270,6 +281,12 @@ SET(stellarium_lib_SRCS
      core/modules/SpecificTimeMgr.hpp
      StelMainView.hpp
      StelMainView.cpp
+     StelOhosOccultationEngine.hpp
+     StelOhosOccultationEngine.cpp
+     StelOhosAstroWorker.hpp
+     StelOhosAstroWorker.cpp
+     StelOhosAstroJobs.hpp
+     StelOhosAstroJobs.cpp
      core/TouchPicker.hpp
      core/TouchPicker.cpp
      core/MousePicker.hpp

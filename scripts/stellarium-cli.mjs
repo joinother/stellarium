@@ -25,7 +25,7 @@ function usage(exitCode = 0) {
   --ability <名称>        默认 ${DEFAULT_ABILITY}
   --module <模块名>       默认 ${DEFAULT_MODULE}
   --hdc <路径>            默认 DevEco 自带 hdc
-  --timeout <毫秒>        默认 30000
+  --timeout <毫秒>        默认 30000（长任务命令默认 120000）
   --list                   输出设备上的机器可读命令目录
   --describe <命令>       输出一个命令的参数和权限描述
   --payload-json <JSON>   将 JSON 压缩后作为命令 payload 传入
@@ -46,9 +46,16 @@ function usage(exitCode = 0) {
   process.exit(exitCode);
 }
 
+const LONG_RUNNING_COMMANDS = new Set([
+  'getEclipses', 'getEphemeris', 'getAltAzCurve', 'getLunarElongationCurve',
+  'getPlanetTimeSeries', 'getAnnualElevation', 'getPlanetPairDistanceCurve',
+  'getPhenomena', 'getMoonPhases', 'getAstronomyCalendarEvents'
+]);
+const LONG_RUNNING_TIMEOUT_MS = 120000;
+
 function parseArgs(argv) {
   const options = { bundle: DEFAULT_BUNDLE, ability: DEFAULT_ABILITY, module: DEFAULT_MODULE, hdc: DEFAULT_HDC,
-    timeout: 30000, json: false, list: false, describe: undefined,
+    timeout: 30000, timeoutExplicit: false, json: false, list: false, describe: undefined,
     batch: undefined, interactive: false, payloadJson: undefined };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -63,6 +70,10 @@ function parseArgs(argv) {
       throw new Error(`未知或缺少参数：${arg}`);
     }
     options[key] = argv[++i];
+    if (key === 'timeout') options.timeoutExplicit = true;
+  }
+  if (!options.timeoutExplicit && options.command && LONG_RUNNING_COMMANDS.has(options.command)) {
+    options.timeout = LONG_RUNNING_TIMEOUT_MS;
   }
   const modes = Number(options.list) + Number(options.describe !== undefined) +
     Number(options.batch !== undefined) + Number(options.interactive);

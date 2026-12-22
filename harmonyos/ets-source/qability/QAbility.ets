@@ -31,6 +31,9 @@ import { NIGHT_MODE_STORE } from '../common/types/MainWindowModels';
 import { findAmapShortLink, parseSharedLocationText, SharedLocationPoint } from '../common/location/LocationShareLink';
 import { resolveSharedLocationText } from '../common/location/LocationShareResolver';
 import { isObservingShareLink } from '../common/derive/observingExport';
+import { OccultationEventService } from '../capability/OccultationEventService';
+import { OccultationEvent, OccultationEventQuery, OccultationEventSource, occultationJdFromId, occultationUtcToken } from '../common/derive/occultationEvents';
+import { EclipseItem, PlanetaryTransitItem, SatelliteTransitItem, SatelliteTransitListResponse, OccultationForecastItem, OccultationForecastListResponse, OccultationForecastLocalResult, SatelliteTransitLocalResult } from '../common/types/StellariumTypes';
 
 interface AstronomyReminderResponse {
   ok: boolean;
@@ -96,6 +99,7 @@ export default class QAbility extends UIAbility {
   private inputStallProbeTimer: number = -1;
   private pendingPrivacyWindowRestore: boolean = false;
   private desktopWindowRepairAttempts: number = 0;
+  private occultationEvents: OccultationEventService = new OccultationEventService();
 
   private stopInputStallProbe(): void {
     if (this.inputStallProbeTimer >= 0) {
@@ -296,7 +300,7 @@ export default class QAbility extends UIAbility {
     route['routeId'] = Date.now().toString();
     const rawTab = parameters['tab'];
     const tab = typeof rawTab === 'number' || typeof rawTab === 'string' ? Number(rawTab) : NaN;
-    if (Number.isInteger(tab) && tab >= 0 && tab <= 9) route['tab'] = tab;
+    if (Number.isInteger(tab) && tab >= 0 && tab <= 11) route['tab'] = tab;
     const rawPosMode = parameters['positionMode'];
     const posMode = typeof rawPosMode === 'number' || typeof rawPosMode === 'string' ? Number(rawPosMode) : NaN;
     if (Number.isInteger(posMode) && posMode >= 0 && posMode <= 2) route['positionMode'] = posMode;
@@ -377,6 +381,18 @@ export default class QAbility extends UIAbility {
     this.drainCliRequests();
   }
 
+  private cliPendingMaxAttempts(commandName: string): number {
+    if (commandName === 'captureObservingHero') return 400;
+    if (commandName === 'getEclipses' || commandName === 'getPlanetaryTransits' ||
+      commandName === 'getEphemeris' ||
+      commandName === 'getAltAzCurve' || commandName === 'getLunarElongationCurve' ||
+      commandName === 'getPlanetTimeSeries' || commandName === 'getAnnualElevation' ||
+      commandName === 'getPlanetPairDistanceCurve' || commandName === 'getPhenomena' ||
+      commandName === 'getMoonPhases' || commandName === 'getAstronomyCalendarEvents' ||
+      commandName === 'predictLocalOccultations') return 1200;
+    return 120;
+  }
+
   private isCliFireAndForget(commandName: string): boolean {
     return commandName === 'dragView' || commandName === 'zoomBy' || commandName === 'zoomStep' ||
       commandName === 'endPinch' || commandName === 'beginSkyGesture' || commandName === 'panBy' || commandName === 'moveToAltAz' ||
@@ -387,7 +403,7 @@ export default class QAbility extends UIAbility {
   private isUiCliCommand(commandName: string): boolean {
     if (commandName === 'startGuide' || commandName === 'guideAction') return true;
     if (commandName === 'setSearchBrowserPage' || commandName === 'selectSearchCategory' || commandName === 'setSearchBrowserFilter') return true;
-    if (commandName === 'setAstroTab' || commandName === 'setAstroGroup' || commandName === 'setAstroFilter' || commandName === 'setAstroScroll') return true;
+    if (commandName === 'setAstroTab' || commandName === 'setAstroGroup' || commandName === 'setAstroFilter' || commandName === 'setAstroScroll' || commandName === 'setAstroEclipseMode' || commandName === 'gotoOccultationEvent' || commandName === 'setOccultationFilter' || commandName === 'selectOccultationEvent' || commandName === 'openOccultationDetail' || commandName === 'closeOccultationDetail' || commandName === 'openOccultationMap' || commandName === 'closeOccultationMap' || commandName === 'openOccultationOptions' || commandName === 'closeOccultationOptions' || commandName === 'setOccultationMapFilter' || commandName === 'setOccultationMapLayer' || commandName === 'setOccultationSearch' || commandName === 'setOccultationPredictKind' || commandName === 'setOccultationPredictOptions' || commandName === 'saveSatelliteTransitToCalendar' || commandName === 'setSatelliteTransitAutoSync' || commandName === 'setSatelliteTransitSavedEntry' || commandName === 'recomputeSatelliteTransitSaved' || commandName === 'removeSatelliteTransitSaved') return true;
     if (commandName === 'setSatellitePanelGroup' || commandName === 'setSatellitePanelScroll' || commandName === 'setSatellitePanelSection') return true;
     if (commandName === 'setObjectDetailTab') return true;
     if (commandName === 'setObjectModelView') return true;
@@ -791,9 +807,94 @@ export default class QAbility extends UIAbility {
         this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'invalid tonight filter key or value' }));
         return;
       }
-      if ((request.commandName === 'setAstroTab' && !/^[0-9]$/.test(value)) ||
+      if ((request.commandName === 'setAstroTab' && !/^(?:[0-9]|1[01])$/.test(value)) ||
         (request.commandName === 'setAstroGroup' && !/^[0-2]$/.test(value))) {
-        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected tab 0..9 or group 0..2' }));
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected tab 0..11 or group 0..2' }));
+        return;
+      }
+      if (request.commandName === 'setAstroEclipseMode' && !/^[0-4]$/.test(value)) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected eclipse mode 0..2 (3/4 deprecated aliases)' }));
+        return;
+      }
+      if (request.commandName === 'selectOccultationEvent' && !/^(first|next|prev|occl:.+)$/.test(value)) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected first, next, prev or occultation event id' }));
+        return;
+      }
+      if (request.commandName === 'openOccultationDetail' && !/^(|selected|first|next|prev|occl:.+)$/.test(value)) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected empty, selected, first, next, prev or occultation event id' }));
+        return;
+      }
+      if (request.commandName === 'setOccultationMapFilter' && !/^(all|solar|lunar|planet|asteroid|selected)$/.test(value)) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected all, solar, lunar, planet, asteroid or selected' }));
+        return;
+      }
+      if (request.commandName === 'setOccultationSearch') {
+        const fields = value.split(';')
+        for (let fi = 0; fi < fields.length; fi++) {
+          const kv = fields[fi].split('=')
+          if (kv.length !== 2 || !['satellites', 'targets', 'radius', 'days', 'minAlt', 'localVisible', 'custom'].includes(kv[0])) {
+            this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected field=value pairs for satellites/targets/radius/days/minAlt/localVisible/custom' }))
+            return
+          }
+        }
+      }
+      if (request.commandName === 'setOccultationMapLayer' && !/^(centerline|centerlines|bounds|uncertainty|daynight|day-night)$/.test(value)) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected centerline, bounds, uncertainty or dayNight' }));
+        return;
+      }
+      if (request.commandName === 'setOccultationPredictKind' &&
+        !/^(moon|planet|asteroid|lunar|lunar-planet|planet-satellite|lunar-occultation|lunar-planet-occultation|planet-star-occultation|planet-satellite-occultation|asteroid-occultation)$/.test(value)) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected moon, planet or asteroid (legacy lunar/lunar-planet/planet-satellite accepted)' }));
+        return;
+      }
+      if (request.commandName === 'setOccultationPredictOptions') {
+        const fields = value.split(';')
+        for (let fi = 0; fi < fields.length; fi++) {
+          const kv = fields[fi].split('=')
+          if (kv.length !== 2 || !['days', 'mag', 'magLimit', 'minAlt', 'maxSunAlt', 'maxDistanceKm', 'minDurationSec', 'minDiameterKm', 'minDropMag', 'localVisible', 'query', 'objectQuery', 'occulter', 'targetType'].includes(kv[0])) {
+            this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected field=value pairs for days/magLimit/minAlt/maxSunAlt/maxDistanceKm/minDurationSec/minDiameterKm/minDropMag/localVisible/occulter/targetType' }));
+            return
+          }
+          if (kv[0] === 'occulter' && !/^(moon|planet|asteroid|lunar|lunar-planet|planet-satellite)$/.test(kv[1].trim().toLowerCase())) {
+            this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'occulter expected moon, planet or asteroid' }));
+            return
+          }
+          if (kv[0] === 'targetType' && !/^(star|planet|satellite)$/.test(kv[1].trim().toLowerCase())) {
+            this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'targetType expected star, planet or satellite' }));
+            return
+          }
+        }
+      }
+      if (request.commandName === 'gotoOccultationEvent' &&
+        !/^(first|occl:[^|]+|[0-9]+(\.[0-9]+)?)(\|local)?$/.test(value)) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected first, occ event id or positive JD, optionally |local' }));
+        return;
+      }
+      if (request.commandName === 'setOccultationFilter' &&
+        !/^(all|localVisible|local-visible|kind\|(all|lunar-occultation|lunar-planet-occultation|planet-star-occultation|planet-satellite-occultation|asteroid-occultation|lunar|lunar-planet|planet-star|planet-satellite|asteroid))$/.test(value)) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected all, localVisible or kind|all|lunar-occultation|lunar-planet-occultation|planet-star-occultation|planet-satellite-occultation|asteroid-occultation' }));
+        return;
+      }
+      if (request.commandName === 'setSatelliteTransitAutoSync' &&
+        !/^(on|off|true|false|1|0)$/.test(value.toLowerCase())) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected on or off' }));
+        return;
+      }
+      if (request.commandName === 'setSatelliteTransitSavedEntry') {
+        const parts = value.split('|');
+        if (parts.length !== 3 || parts[0].trim().length === 0 ||
+          !['include', 'autoUpdate', 'autoupdate'].includes(parts[1].trim()) ||
+          !/^(on|off|true|false|1|0)$/.test(parts[2].trim().toLowerCase())) {
+          this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected entryId|include|on|off or entryId|autoUpdate|on|off' }));
+          return;
+        }
+      }
+      if (request.commandName === 'recomputeSatelliteTransitSaved' && value.length === 0) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected auto, first or entryId' }));
+        return;
+      }
+      if (request.commandName === 'removeSatelliteTransitSaved' && value.length === 0) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected entryId' }));
         return;
       }
       if (request.commandName === 'setOcularsTab' && !/^[0-5]$/.test(value)) {
@@ -855,6 +956,11 @@ export default class QAbility extends UIAbility {
       this.finishCliRequest(request, response);
       return;
     }
+    if (request.commandName === 'getOccultationMapState' || request.commandName === 'getOccultationEvents' ||
+      request.commandName === 'getOccultationEvent' || request.commandName === 'computeOccultationLocal') {
+      this.handleOccultationQueryCli(request);
+      return;
+    }
     let rawResponse = '';
     try {
       rawResponse = command(request.commandName, request.payload);
@@ -875,8 +981,9 @@ export default class QAbility extends UIAbility {
         return;
       }
       // The sky-hero capture renders warm-up frames so star chunks / DSO tiles
-      // can load; allow the same longer budget as the observing exports.
-      const maxAttempts = request.commandName === 'captureObservingHero' ? 400 : 120;
+      // can load; the sliced astro/calendar jobs can run for up to ~90 s before
+      // native reports done, so keep polling instead of timing out at ~10 s.
+      const maxAttempts = this.cliPendingMaxAttempts(request.commandName);
       if (request.attempts < maxAttempts) {
         setTimeout(() => this.drainCliRequests(), 80);
         return;
@@ -885,6 +992,622 @@ export default class QAbility extends UIAbility {
       return;
     }
     this.finishCliRequest(request, rawResponse);
+  }
+
+  private parseOccultationQueryPayload(payload: string): OccultationEventQuery | undefined {
+    const query: OccultationEventQuery = {};
+    const text = payload.trim();
+    if (text.length === 0) return query;
+    try {
+      const parsed = JSON.parse(text) as Record<string, Object>;
+      if (parsed['fromJd'] !== undefined) {
+        const value = Number(parsed['fromJd']);
+        if (!Number.isFinite(value) || value <= 0) return undefined;
+        query.fromJd = value;
+      }
+      if (parsed['toJd'] !== undefined) {
+        const value = Number(parsed['toJd']);
+        if (!Number.isFinite(value) || value <= 0) return undefined;
+        query.toJd = value;
+      }
+      if (query.fromJd !== undefined && query.toJd !== undefined && query.toJd < query.fromJd) return undefined;
+      if (parsed['kinds'] !== undefined) {
+        const rawKinds = parsed['kinds'];
+        if (!Array.isArray(rawKinds)) return undefined;
+        const kinds: Array<string> = [];
+        for (let i = 0; i < rawKinds.length; i++) kinds.push(String(rawKinds[i]));
+        query.kinds = kinds;
+      }
+      if (parsed['observerPlanet'] !== undefined) query.observerPlanet = String(parsed['observerPlanet']);
+      if (parsed['localVisibleOnly'] !== undefined) query.localVisibleOnly = parsed['localVisibleOnly'] === true;
+      if (parsed['limit'] !== undefined) {
+        const limit = Number(parsed['limit']);
+        if (!Number.isFinite(limit) || limit <= 0) return undefined;
+        query.limit = Math.floor(limit);
+      }
+      const latRaw = parsed['lat'] !== undefined ? parsed['lat'] : parsed['latitude'];
+      const lonRaw = parsed['lon'] !== undefined ? parsed['lon'] : parsed['longitude'];
+      if (latRaw !== undefined || lonRaw !== undefined) {
+        const lat = Number(latRaw);
+        const lon = Number(lonRaw);
+        if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) return undefined;
+        query.latitude = lat;
+        query.longitude = lon;
+      }
+      if (parsed['altKm'] !== undefined) {
+        const alt = Number(parsed['altKm']);
+        if (!Number.isFinite(alt) || alt < -0.5 || alt > 20) return undefined;
+        query.altKm = alt;
+      }
+      if (parsed['travelRadiusKm'] !== undefined) {
+        const radius = Number(parsed['travelRadiusKm']);
+        if (!Number.isFinite(radius) || radius < 0) return undefined;
+        query.travelRadiusKm = radius;
+      }
+      if (parsed['satellites'] !== undefined) {
+        const rawSatellites = parsed['satellites'];
+        if (!Array.isArray(rawSatellites)) return undefined;
+        const satellites: Array<string> = [];
+        for (let i = 0; i < rawSatellites.length; i++) satellites.push(String(rawSatellites[i]));
+        query.satellites = satellites;
+      }
+      if (parsed['targets'] !== undefined) {
+        const rawTargets = parsed['targets'];
+        if (!Array.isArray(rawTargets)) return undefined;
+        const targets: Array<string> = [];
+        for (let i = 0; i < rawTargets.length; i++) targets.push(String(rawTargets[i]));
+        query.targets = targets;
+      }
+      return query;
+    } catch (_err) {
+      return undefined;
+    }
+  }
+
+  private normalizeOccultationKind(raw: string): string {
+    const clean = raw.trim().toLowerCase();
+    if (clean === 'solar') return 'solar-eclipse';
+    if (clean === 'lunar') return 'lunar-eclipse';
+    if (clean === 'planetary-transit' || clean === 'transit') return 'planetary-transit';
+    if (clean === 'planet-star' || clean === 'planet-star-occultation') return 'planet-star-occultation';
+    return clean;
+  }
+
+  private parseNativeCommand(commandName: string, payload: string): Record<string, Object> | undefined {
+    try {
+      const raw = command(commandName, payload);
+      return JSON.parse(raw) as Record<string, Object>;
+    } catch (_err) {
+      return undefined;
+    }
+  }
+
+  private waitNativePending(request: StellariumCliRequest, response: Record<string, Object>): boolean {
+    if (response['pending'] !== true) return false;
+    if (request.attempts < 1200) {
+      setTimeout(() => this.drainCliRequests(), 80);
+    } else {
+      this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'command timeout', pending: true }));
+    }
+    return true;
+  }
+
+  private findSingleOccultationEvent(events: Array<OccultationEvent>, singleJd: number,
+    singleEventId: string): OccultationEvent | undefined {
+    if (singleEventId.length > 0) {
+      for (let i = 0; i < events.length; i++) {
+        if (events[i].id === singleEventId) return events[i];
+      }
+      // Satellite event ids encode the nearest-corridor-point time; a re-query
+      // without a site may pick a slightly different point along the same pass.
+      if (singleEventId.indexOf(':satellite-') >= 0) {
+        const satParts = singleEventId.split(':');
+        const satId = satParts.length === 5 ? satParts[3] : '';
+        let bestSat: OccultationEvent | undefined = undefined;
+        let bestDelta = 1e9;
+        for (let i = 0; i < events.length; i++) {
+          if (events[i].satelliteId !== satId) continue;
+          const delta = Math.abs(events[i].jdUtc - singleJd);
+          if (delta < bestDelta && delta < 0.05) {
+            bestDelta = delta;
+            bestSat = events[i];
+          }
+        }
+        if (bestSat !== undefined) return bestSat;
+      }
+    }
+    let best: OccultationEvent | undefined = undefined;
+    let bestDelta = 1e9;
+    for (let i = 0; i < events.length; i++) {
+      const delta = Math.abs(events[i].jdUtc - singleJd);
+      if (delta < bestDelta) {
+        bestDelta = delta;
+        best = events[i];
+      }
+    }
+    return best !== undefined && bestDelta <= 0.05 ? best : undefined;
+  }
+
+  private finishOccultationEventList(request: StellariumCliRequest, events: Array<OccultationEvent>,
+    query: OccultationEventQuery, singleJd: number, singleEventId: string, responseKind: string,
+    months: number, unsupportedKinds: Array<string>): void {
+    const filtered = this.occultationEvents.query(events, query);
+    if (singleJd > 0) {
+      const best = this.findSingleOccultationEvent(filtered, singleJd, singleEventId);
+      if (best === undefined) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'event not found', eventId: singleEventId }));
+        return;
+      }
+      this.finishCliRequest(request, JSON.stringify({
+        ok: true, requestId: request.requestId, generatedAt: new Date().toISOString(),
+        event: best, eventId: best.id
+      }));
+      return;
+    }
+    const out: Record<string, Object> = {};
+    out['ok'] = true;
+    out['requestId'] = request.requestId;
+    out['generatedAt'] = new Date().toISOString();
+    out['kind'] = responseKind;
+    out['months'] = months;
+    out['events'] = filtered;
+    out['count'] = filtered.length;
+    if (unsupportedKinds.length > 0) out['unsupportedKinds'] = unsupportedKinds;
+    this.finishCliRequest(request, JSON.stringify(out));
+  }
+
+  private handleOccultationQueryCli(request: StellariumCliRequest): void {
+    if (request.commandName === 'getOccultationMapState') {
+      this.finishCliRequest(request, AppStorage.get<string>('stellariumOccultationMapState') ??
+        JSON.stringify({ ok: false, error: 'occultation map state has not loaded' }));
+      return;
+    }
+    if (request.commandName === 'computeOccultationLocal') {
+      let kind = '';
+      let jd = NaN;
+      let lat = NaN;
+      let lon = NaN;
+      let eventId = '';
+      let satelliteId = '';
+      let target = '';
+      let planet = '';
+      let altKm = NaN;
+      try {
+        const parsed = JSON.parse(request.payload) as Record<string, Object>;
+        kind = String(parsed['kind'] ?? '').trim().toLowerCase();
+        jd = Number(parsed['jd'] ?? NaN);
+        lat = Number(parsed['lat'] ?? parsed['latitude'] ?? NaN);
+        lon = Number(parsed['lon'] ?? parsed['longitude'] ?? NaN);
+        eventId = String(parsed['eventId'] ?? '');
+        satelliteId = String(parsed['satelliteId'] ?? parsed['occulter'] ?? '');
+        target = String(parsed['target'] ?? parsed['targetKind'] ?? '').trim().toLowerCase();
+        planet = String(parsed['planet'] ?? '').trim();
+        altKm = Number(parsed['altKm'] ?? NaN);
+        if (!Number.isFinite(altKm) && Number.isFinite(Number(parsed['altitudeM']))) {
+          altKm = Number(parsed['altitudeM']) / 1000;
+        }
+      } catch (_err) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected JSON with kind, jd, lat and lon' }));
+        return;
+      }
+      if (kind.length === 0 && eventId.length > 0) {
+        if (eventId.indexOf(':lunar-eclipse:') >= 0) kind = 'lunar-eclipse';
+        else if (eventId.indexOf(':solar-eclipse:') >= 0) kind = 'solar-eclipse';
+        else if (eventId.indexOf(':planetary-transit:') >= 0) kind = 'planetary-transit';
+        else if (eventId.indexOf(':satellite-solar-transit:') >= 0) kind = 'satellite-solar-transit';
+        else if (eventId.indexOf(':satellite-lunar-transit:') >= 0) kind = 'satellite-lunar-transit';
+        else if (eventId.indexOf(':satellite-planet-transit:') >= 0) kind = 'satellite-planet-transit';
+        else if (eventId.indexOf(':lunar-planet-occultation:') >= 0) kind = 'lunar-planet-occultation';
+        else if (eventId.indexOf(':lunar-occultation:') >= 0) kind = 'lunar-occultation';
+        else if (eventId.indexOf(':planet-satellite-occultation:') >= 0) kind = 'planet-satellite-occultation';
+        else if (eventId.indexOf(':planet-star-occultation:') >= 0) kind = 'planet-star-occultation';
+        else if (eventId.indexOf(':asteroid-occultation:') >= 0) kind = 'asteroid-occultation';
+      }
+      const siteValid = Number.isFinite(lat) && lat >= -90 && lat <= 90 && Number.isFinite(lon) && lon >= -180 && lon <= 180;
+      const isSatellite = kind === 'satellite-solar-transit' || kind === 'satellite-lunar-transit' ||
+        kind === 'satellite-planet-transit' || kind === 'satellite' || eventId.indexOf(':satellite-') >= 0;
+      const isPlanetaryTransit = kind === 'planetary-transit' || kind === 'transit' ||
+        eventId.indexOf(':planetary-transit:') >= 0;
+      if (isPlanetaryTransit && siteValid) {
+        if (!Number.isFinite(jd) || jd <= 0) {
+          this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'positive jd is required for planetary transit local recompute' }));
+          return;
+        }
+        const nativeBody: Record<string, Object> = { 'jd': jd, 'lat': lat, 'lon': lon };
+        if (eventId.length > 0) nativeBody['eventId'] = eventId;
+        if (planet.length > 0) nativeBody['planet'] = planet;
+        const response = this.parseNativeCommand('computePlanetaryTransitLocal', JSON.stringify(nativeBody));
+        if (response === undefined) {
+          this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'planetary transit local recompute failed' }));
+          return;
+        }
+        if (this.waitNativePending(request, response)) return;
+        if (response['ok'] === true) {
+          if (typeof response['eventId'] !== 'string' || response['eventId'].length === 0) {
+            const planetKey = String(response['planet'] ?? planet ?? 'planet').trim().toLowerCase();
+            response['eventId'] = eventId.length > 0 ? eventId
+              : 'occl:planetary-transit:sun:' + planetKey + ':' + occultationUtcToken(jd);
+          }
+          response['eventKind'] = 'planetary-transit';
+          response['localRecompute'] = true;
+        }
+        this.finishCliRequest(request, JSON.stringify(response));
+        return;
+      }
+      const isForecast = kind === 'lunar-occultation' || kind === 'lunar-planet-occultation' ||
+        kind === 'asteroid-occultation' || kind === 'planet-satellite-occultation' ||
+        kind === 'planet-star-occultation' ||
+        eventId.indexOf(':lunar-occultation:') >= 0 || eventId.indexOf(':lunar-planet-occultation:') >= 0 ||
+        eventId.indexOf(':asteroid-occultation:') >= 0 || eventId.indexOf(':planet-satellite-occultation:') >= 0 ||
+        eventId.indexOf(':planet-star-occultation:') >= 0;
+      if ((isSatellite || isForecast) && siteValid) {
+        if (isSatellite) {
+          const nativeBody: Record<string, Object> = {};
+          if (eventId.length > 0) nativeBody['eventId'] = eventId;
+          if (satelliteId.length > 0) nativeBody['satelliteId'] = satelliteId;
+          if (target.length > 0) nativeBody['target'] = target;
+          if (Number.isFinite(jd) && jd > 0) nativeBody['jd'] = jd;
+          nativeBody['latitude'] = lat;
+          nativeBody['longitude'] = lon;
+          if (Number.isFinite(altKm)) nativeBody['altKm'] = altKm;
+          const response = this.parseNativeCommand('computeSatelliteTransitLocal', JSON.stringify(nativeBody));
+          if (response === undefined) {
+            this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'satellite local recompute failed' }));
+            return;
+          }
+          if (this.waitNativePending(request, response)) return;
+          if (response['ok'] === true) {
+            if (typeof response['eventId'] !== 'string' || response['eventId'].length === 0) {
+              const k = target === 'moon' ? 'satellite-lunar-transit' : 'satellite-solar-transit';
+              response['eventId'] = eventId.length > 0 ? eventId : ('occl:' + k + ':' + (target === 'moon' ? 'moon' : 'sun') + ':' +
+                satelliteId + ':' + occultationUtcToken(Number(response['maxJd'] ?? jd)));
+            }
+            response['localRecompute'] = true;
+            if (response['eventKind'] === undefined) {
+              response['eventKind'] = target === 'moon' ? 'satellite-lunar-transit' : 'satellite-solar-transit';
+            }
+          }
+          this.finishCliRequest(request, JSON.stringify(response));
+          return;
+        }
+        const forecastBody: Record<string, Object> = { 'eventId': eventId, 'latitude': lat, 'longitude': lon };
+        if (Number.isFinite(altKm)) { forecastBody['altKm'] = altKm; forecastBody['altitudeM'] = altKm * 1000; }
+        const response = this.parseNativeCommand('computeOccultationForecastLocal',
+          JSON.stringify(forecastBody));
+        if (response === undefined) {
+          this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'occultation forecast local recompute failed' }));
+          return;
+        }
+        if (this.waitNativePending(request, response)) return;
+        this.finishCliRequest(request, JSON.stringify(response));
+        return;
+      }
+      const nativeKind = kind === 'lunar' || kind === 'lunar-eclipse' ? 'lunar'
+        : (kind === 'solar' || kind === 'solar-eclipse' ? 'solar' : '');
+      if (nativeKind.length === 0 || !Number.isFinite(jd) || jd <= 0 || !siteValid) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected kind solar|lunar|satellite-*|lunar-occultation|lunar-planet-occultation|asteroid-occultation|planet-satellite-occultation, positive jd, lat -90..90, lon -180..180' }));
+        return;
+      }
+      let raw = '';
+      try {
+        raw = command('getEclipseAtLocation', JSON.stringify({ kind: nativeKind, jd: jd, lat: lat, lon: lon }));
+      } catch (err) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: String(err) }));
+        return;
+      }
+      let response: Record<string, Object> = {};
+      try {
+        response = JSON.parse(raw) as Record<string, Object>;
+      } catch (_err) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'invalid native response' }));
+        return;
+      }
+      if (response['pending'] === true) {
+        if (request.attempts < 120) {
+          setTimeout(() => this.drainCliRequests(), 80);
+          return;
+        }
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'command timeout', pending: true }));
+        return;
+      }
+      if (response['ok'] === true) {
+        const kindName = nativeKind === 'lunar' ? 'lunar-eclipse' : 'solar-eclipse';
+        const targetKey = nativeKind === 'lunar' ? 'moon' : 'sun';
+        const occulter = nativeKind === 'lunar' ? 'earth-shadow' : 'moon';
+        response['eventId'] = eventId.length > 0 ? eventId : 'occl:' + kindName + ':' + targetKey + ':' + occulter + ':' + occultationUtcToken(jd);
+        response['eventKind'] = kindName;
+        response['localRecompute'] = true;
+      }
+      this.finishCliRequest(request, JSON.stringify(response));
+      return;
+    }
+
+    let query: OccultationEventQuery = {};
+    let singleJd = 0;
+    let singleEventId = '';
+    if (request.commandName === 'getOccultationEvent') {
+      let payloadJd = NaN;
+      let eventId = '';
+      try {
+        const parsed = JSON.parse(request.payload) as Record<string, Object>;
+        payloadJd = Number(parsed['jd'] ?? NaN);
+        eventId = String(parsed['eventId'] ?? '');
+      } catch (_err) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected JSON with jd or eventId' }));
+        return;
+      }
+      if (eventId.length > 0) payloadJd = occultationJdFromId(eventId);
+      if (!Number.isFinite(payloadJd) || payloadJd <= 0) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'eventId or positive jd is required' }));
+        return;
+      }
+      singleJd = payloadJd;
+      singleEventId = eventId;
+      query.fromJd = payloadJd - 0.25;
+      query.toJd = payloadJd + 0.25;
+      if (eventId.indexOf(':lunar-eclipse:') >= 0) query.kinds = ['lunar-eclipse'];
+      else if (eventId.indexOf(':solar-eclipse:') >= 0) query.kinds = ['solar-eclipse'];
+      else if (eventId.indexOf(':planetary-transit:') >= 0) query.kinds = ['planetary-transit'];
+      else if (eventId.indexOf(':satellite-solar-transit:') >= 0) query.kinds = ['satellite-solar-transit'];
+      else if (eventId.indexOf(':satellite-lunar-transit:') >= 0) query.kinds = ['satellite-lunar-transit'];
+      else if (eventId.indexOf(':satellite-planet-transit:') >= 0) query.kinds = ['satellite-planet-transit'];
+      else if (eventId.indexOf(':lunar-planet-occultation:') >= 0) query.kinds = ['lunar-planet-occultation'];
+      else if (eventId.indexOf(':lunar-occultation:') >= 0) query.kinds = ['lunar-occultation'];
+      else if (eventId.indexOf(':planet-satellite-occultation:') >= 0) query.kinds = ['planet-satellite-occultation'];
+      else if (eventId.indexOf(':planet-star-occultation:') >= 0) query.kinds = ['planet-star-occultation'];
+      else if (eventId.indexOf(':asteroid-occultation:') >= 0) query.kinds = ['asteroid-occultation'];
+    } else {
+      const parsed = this.parseOccultationQueryPayload(request.payload);
+      if (parsed === undefined) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'invalid occultation query JSON' }));
+        return;
+      }
+      query = parsed;
+    }
+
+    const rawKinds = query.kinds !== undefined ? query.kinds : [];
+    const hasKinds = rawKinds.length > 0;
+    let wantSolar = !hasKinds;
+    let wantLunar = !hasKinds;
+    let wantSatSolar = false;
+    let wantSatLunar = false;
+    let wantSatPlanet = false;
+    let wantLunarOcc = false;
+    let wantLunarPlanetOcc = false;
+    let wantAsteroidOcc = false;
+    let wantPlanetSatOcc = false;
+    let wantPlanetStarOcc = false;
+    let wantTransit = false;
+    const unsupportedKinds: Array<string> = [];
+    if (hasKinds) {
+      for (let i = 0; i < rawKinds.length; i++) {
+        const normalized = this.normalizeOccultationKind(rawKinds[i]);
+        if (normalized === 'solar-eclipse') wantSolar = true;
+        else if (normalized === 'lunar-eclipse') wantLunar = true;
+        else if (normalized === 'planetary-transit') wantTransit = true;
+        else if (normalized === 'satellite-solar-transit') wantSatSolar = true;
+        else if (normalized === 'satellite-lunar-transit') wantSatLunar = true;
+        else if (normalized === 'satellite-planet-transit') wantSatPlanet = true;
+        else if (normalized === 'lunar-occultation') wantLunarOcc = true;
+        else if (normalized === 'lunar-planet-occultation') wantLunarPlanetOcc = true;
+        else if (normalized === 'asteroid-occultation') wantAsteroidOcc = true;
+        else if (normalized === 'planet-satellite-occultation') wantPlanetSatOcc = true;
+        else if (normalized === 'planet-star-occultation') wantPlanetStarOcc = true;
+        else if (!unsupportedKinds.includes(rawKinds[i])) unsupportedKinds.push(rawKinds[i]);
+      }
+    }
+    const wantSatellite = wantSatSolar || wantSatLunar || wantSatPlanet;
+    const wantForecast = wantLunarOcc || wantLunarPlanetOcc || wantAsteroidOcc || wantPlanetSatOcc || wantPlanetStarOcc;
+
+    const extraEvents: Array<OccultationEvent> = [];
+    if (wantSatellite) {
+      const nativeSat: Record<string, Object> = {};
+      const isSingleSatellite = singleEventId.indexOf(':satellite-') >= 0;
+      if (isSingleSatellite) {
+        const satParts = singleEventId.split(':');
+        if (satParts.length === 5) {
+          nativeSat['satelliteId'] = satParts[3];
+          nativeSat['target'] = satParts[2];
+          nativeSat['fromJd'] = singleJd - 0.04;
+          nativeSat['toJd'] = singleJd + 0.04;
+          nativeSat['limit'] = 5;
+        }
+      } else {
+        const targets: Array<string> = [];
+        if (query.targets !== undefined && query.targets.length > 0) {
+          for (let ti = 0; ti < query.targets.length; ti++) targets.push(query.targets[ti]);
+        } else {
+          if (wantSatSolar) targets.push('sun');
+          if (wantSatLunar) targets.push('moon');
+          if (wantSatPlanet) {
+            for (const planet of ['mercury', 'venus', 'mars', 'jupiter', 'saturn']) targets.push(planet);
+          }
+        }
+        if (targets.length > 0) nativeSat['targets'] = targets;
+        if (query.fromJd !== undefined) nativeSat['fromJd'] = query.fromJd;
+        if (query.toJd !== undefined) nativeSat['toJd'] = query.toJd;
+        if (query.limit !== undefined) nativeSat['limit'] = query.limit;
+      }
+      if (query.latitude !== undefined) nativeSat['latitude'] = query.latitude;
+      if (query.longitude !== undefined) nativeSat['longitude'] = query.longitude;
+      if (query.altKm !== undefined) nativeSat['altKm'] = query.altKm;
+      if (query.travelRadiusKm !== undefined) nativeSat['travelRadiusKm'] = query.travelRadiusKm;
+      if (query.satellites !== undefined) nativeSat['satellites'] = query.satellites;
+      if (query.targets !== undefined) nativeSat['targets'] = query.targets;
+      const satResponse = this.parseNativeCommand('getSatelliteTransits', JSON.stringify(nativeSat));
+      if (satResponse === undefined) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'satellite transit query failed' }));
+        return;
+      }
+      if (this.waitNativePending(request, satResponse)) return;
+      if (satResponse['ok'] === true) {
+        const rawSatEvents = satResponse['events'];
+        const satItems = Array.isArray(rawSatEvents) ? rawSatEvents as Array<SatelliteTransitItem> : [];
+        const adapted = this.occultationEvents.eventsFromSatelliteTransits(satItems, 'zh');
+        for (let i = 0; i < adapted.length; i++) {
+          const kindName = adapted[i].kind;
+          if (kindName === 'satellite-solar-transit' && !wantSatSolar) continue;
+          if (kindName === 'satellite-lunar-transit' && !wantSatLunar) continue;
+          if (kindName === 'satellite-planet-transit' && !wantSatPlanet) continue;
+          extraEvents.push(adapted[i]);
+        }
+      } else if (!wantSolar && !wantLunar && !wantForecast) {
+        this.finishCliRequest(request, JSON.stringify({
+          ok: false, error: String(satResponse['error'] ?? 'satellite transit query failed')
+        }));
+        return;
+      }
+    }
+    if (wantForecast) {
+      const nativeQuery: Record<string, Object> = {};
+      if (singleEventId.indexOf(':lunar-planet-occultation:') >= 0) nativeQuery['kind'] = 'lunar-planet-occultation';
+      else if (singleEventId.indexOf(':lunar-occultation:') >= 0) nativeQuery['kind'] = 'lunar-occultation';
+      else if (singleEventId.indexOf(':planet-satellite-occultation:') >= 0) nativeQuery['kind'] = 'planet-satellite-occultation';
+      else if (singleEventId.indexOf(':planet-star-occultation:') >= 0) nativeQuery['kind'] = 'planet-star-occultation';
+      else if (singleEventId.indexOf(':asteroid-occultation:') >= 0) nativeQuery['kind'] = 'asteroid-occultation';
+      else if (wantLunarOcc && !wantLunarPlanetOcc && !wantAsteroidOcc && !wantPlanetSatOcc && !wantPlanetStarOcc) nativeQuery['kind'] = 'lunar-occultation';
+      else if (wantLunarPlanetOcc && !wantLunarOcc && !wantAsteroidOcc && !wantPlanetSatOcc && !wantPlanetStarOcc) nativeQuery['kind'] = 'lunar-planet-occultation';
+      else if (wantAsteroidOcc && !wantLunarOcc && !wantLunarPlanetOcc && !wantPlanetSatOcc && !wantPlanetStarOcc) nativeQuery['kind'] = 'asteroid-occultation';
+      else if (wantPlanetSatOcc && !wantLunarOcc && !wantLunarPlanetOcc && !wantAsteroidOcc && !wantPlanetStarOcc) nativeQuery['kind'] = 'planet-satellite-occultation';
+      else if (wantPlanetStarOcc && !wantLunarOcc && !wantLunarPlanetOcc && !wantAsteroidOcc && !wantPlanetSatOcc) nativeQuery['kind'] = 'planet-star-occultation';
+      if (query.fromJd !== undefined) nativeQuery['fromJd'] = query.fromJd;
+      if (query.toJd !== undefined) nativeQuery['toJd'] = query.toJd;
+      if (query.limit !== undefined) nativeQuery['limit'] = Math.max(query.limit, 100);
+      const forecastResponse = this.parseNativeCommand('getOccultationForecasts', JSON.stringify(nativeQuery));
+      if (forecastResponse === undefined) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'occultation forecast query failed' }));
+        return;
+      }
+      if (this.waitNativePending(request, forecastResponse)) return;
+      if (forecastResponse['ok'] === true) {
+        const rawForecastEvents = forecastResponse['events'];
+        const items = Array.isArray(rawForecastEvents) ? rawForecastEvents as Array<OccultationForecastItem> : [];
+        const source: OccultationEventSource = {
+          provider: String(forecastResponse['provider'] ?? 'local-import'),
+          product: String(forecastResponse['product'] ?? 'Occultation forecast'),
+          version: String(forecastResponse['revision'] ?? 'ohos'),
+          license: String(forecastResponse['license'] ?? ''),
+          attribution: String(forecastResponse['attribution'] ?? '')
+        };
+        const adapted = this.occultationEvents.eventsFromForecasts(items, 'zh', source);
+        for (let i = 0; i < adapted.length; i++) {
+          if (adapted[i].kind === 'lunar-occultation' && !wantLunarOcc) continue;
+          if (adapted[i].kind === 'lunar-planet-occultation' && !wantLunarPlanetOcc) continue;
+          if (adapted[i].kind === 'asteroid-occultation' && !wantAsteroidOcc) continue;
+          if (adapted[i].kind === 'planet-satellite-occultation' && !wantPlanetSatOcc) continue;
+          if (adapted[i].kind === 'planet-star-occultation' && !wantPlanetStarOcc) continue;
+          extraEvents.push(adapted[i]);
+        }
+      } else if (!wantSolar && !wantLunar && !wantSatellite && !wantTransit) {
+        this.finishCliRequest(request, JSON.stringify({
+          ok: false, error: String(forecastResponse['error'] ?? 'occultation forecast query failed')
+        }));
+        return;
+      }
+    }
+    if (wantTransit) {
+      const transitBody: Record<string, Object> = {};
+      let startJd = 0;
+      let years = 20;
+      if (singleEventId.indexOf(':planetary-transit:') >= 0) {
+        startJd = Math.max(2400000.5, singleJd - 1);
+        years = 1;
+      } else if (query.fromJd !== undefined && query.toJd !== undefined && query.toJd > query.fromJd) {
+        startJd = query.fromJd;
+        years = Math.max(1, Math.min(100, Math.ceil((query.toJd - query.fromJd) / 365.25)));
+      }
+      if (startJd > 0) transitBody['jd'] = startJd;
+      transitBody['years'] = years;
+      const transitResponse = this.parseNativeCommand('getPlanetaryTransits', JSON.stringify(transitBody));
+      if (transitResponse === undefined) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'planetary transit query failed' }));
+        return;
+      }
+      if (this.waitNativePending(request, transitResponse)) return;
+      if (transitResponse['ok'] === true) {
+        const rawTransits = transitResponse['planetaryTransits'];
+        const items = Array.isArray(rawTransits) ? rawTransits as Array<PlanetaryTransitItem> : [];
+        const adapted = this.occultationEvents.eventsFromTransits(items, 'zh');
+        for (let i = 0; i < adapted.length; i++) {
+          const event = adapted[i]
+          if (singleEventId.length > 0 && event.id !== singleEventId) continue
+          if (query.fromJd !== undefined && query.fromJd > 0 && event.jdUtc < query.fromJd) continue
+          if (query.toJd !== undefined && query.toJd > 0 && event.jdUtc > query.toJd) continue
+          if (query.localVisibleOnly === true && event.localVisible !== true) continue
+          extraEvents.push(event)
+        }
+      } else if (!wantSolar && !wantLunar && !wantSatellite && !wantForecast) {
+        this.finishCliRequest(request, JSON.stringify({
+          ok: false, error: String(transitResponse['error'] ?? 'planetary transit query failed')
+        }));
+        return;
+      }
+    }
+
+    if (!wantSolar && !wantLunar) {
+      if (!wantSatellite && !wantForecast && !wantTransit) {
+        this.finishCliRequest(request, JSON.stringify({
+          ok: true, requestId: request.requestId, generatedAt: new Date().toISOString(),
+          events: [], count: 0, warnings: unsupportedKinds.length > 0 ? ['unsupported-kinds'] : [],
+          unsupportedKinds: unsupportedKinds
+        }));
+        return;
+      }
+      const sourceCount = (wantSatellite ? 1 : 0) + (wantForecast ? 1 : 0) + (wantTransit ? 1 : 0)
+      const responseKind = sourceCount > 1 ? 'mixed' : (wantSatellite ? 'satellite' : (wantForecast ? 'forecast' : 'planetary-transit'));
+      this.finishOccultationEventList(request, extraEvents, query, singleJd, singleEventId, responseKind, 0, unsupportedKinds);
+      return;
+    }
+
+    const eclipseQuery: OccultationEventQuery = {};
+    eclipseQuery.kinds = [];
+    if (wantSolar) eclipseQuery.kinds.push('solar-eclipse');
+    if (wantLunar) eclipseQuery.kinds.push('lunar-eclipse');
+    if (query.fromJd !== undefined) eclipseQuery.fromJd = query.fromJd;
+    if (query.toJd !== undefined) eclipseQuery.toJd = query.toJd;
+    if (query.observerPlanet !== undefined) eclipseQuery.observerPlanet = query.observerPlanet;
+    if (query.localVisibleOnly !== undefined) eclipseQuery.localVisibleOnly = query.localVisibleOnly;
+    if (query.limit !== undefined) eclipseQuery.limit = query.limit;
+    const plan = this.occultationEvents.nativeEclipseQuery(eclipseQuery);
+    const native: Record<string, Object> = {};
+    native['months'] = plan.months;
+    native['kind'] = plan.requestKind;
+    if (plan.jd > 0) native['jd'] = plan.jd;
+    let raw = '';
+    try {
+      raw = command('getEclipses', JSON.stringify(native));
+    } catch (err) {
+      this.finishCliRequest(request, JSON.stringify({ ok: false, error: String(err) }));
+      return;
+    }
+    let response: Record<string, Object> = {};
+    try {
+      response = JSON.parse(raw) as Record<string, Object>;
+    } catch (_err) {
+      this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'invalid native response' }));
+      return;
+    }
+    if (response['pending'] === true) {
+      if (request.attempts < 1200) {
+        setTimeout(() => this.drainCliRequests(), 80);
+        return;
+      }
+      this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'command timeout', pending: true }));
+      return;
+    }
+    if (response['ok'] !== true) {
+      this.finishCliRequest(request, JSON.stringify({ ok: false, error: String(response['error'] ?? 'eclipse query failed') }));
+      return;
+    }
+    const rawEvents = response['eclipses'];
+    const items = Array.isArray(rawEvents) ? rawEvents as Array<EclipseItem> : [];
+    const eclipseEvents = this.occultationEvents.eventsFromEclipses(items, 'zh');
+    const merged: Array<OccultationEvent> = [];
+    for (let i = 0; i < eclipseEvents.length; i++) merged.push(eclipseEvents[i]);
+    for (let i = 0; i < extraEvents.length; i++) merged.push(extraEvents[i]);
+    const responseKind = plan.unsupportedKinds.length > 0 || (plan.requestKind !== 'all' && extraEvents.length > 0)
+      ? 'mixed' : plan.requestKind;
+    this.finishOccultationEventList(request, merged, query, singleJd, singleEventId, responseKind, plan.months, unsupportedKinds);
   }
 
   private finishCliRequest(request: StellariumCliRequest, response: string): void {

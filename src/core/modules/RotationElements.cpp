@@ -31,7 +31,7 @@ double RotationElements::grsJD = 2456901.5;
 double RotationElements::grsLongitude = 216.;
 double RotationElements::grsDrift = 15.;
 
-RotationElements::PlanetCorrections RotationElements::planetCorrections;
+thread_local RotationElements::PlanetCorrections RotationElements::planetCorrections;
 
 
 void RotationElements::updatePlanetCorrections(const double JDE, const PlanetCorrection planet)

@@ -7,6 +7,9 @@ const read = rel => readFileSync(root + rel, 'utf8');
 
 const cpp = read('src/StelMainView.cpp');
 const astroPanel = read('harmonyos/ets-source/panels/astro/AstroPanel.ets');
+const eclipseFeature = read('harmonyos/ets-source/panels/astro/features/AstroEclipseTransit.ets');
+const phenomenaFeature = read('harmonyos/ets-source/panels/astro/features/AstroPhenomena.ets');
+const almanacFeature = read('harmonyos/ets-source/panels/astro/features/AstroAlmanac.ets');
 const astroStore = read('harmonyos/ets-source/state/AstroStore.ets');
 const astroCtl = read('harmonyos/ets-source/capability/AstroCalcController.ets');
 
@@ -31,6 +34,13 @@ assert.doesNotMatch(transitBlock, /planetary transits are only available for an 
 assert.match(transitBlock, /if \(observerPlanet != earth\)/);
 assert.match(transitBlock, /cMeta\.semiMajorAxisAU >= obsMeta\.semiMajorAxisAU - 0\.05/);
 assert.match(transitBlock, /ohosCalendarTopocentricAlt\(core, observerPlanet, loc, sun, midJD\)/);
+assert.match(transitBlock, /OhosPlanetaryTransitJob|processPlanetaryConjunction/);
+assert.match(transitBlock, /result\["pending"\] = true/);
+assert.match(transitBlock, /offJob\.candidateIndex < innerCandidates\.size\(\)/);
+assert.match(transitBlock, /offSliceTimer\.elapsed\(\) >= OHOS_PLANETARY_TRANSIT_SLICE_MS/);
+assert.match(transitBlock, /result\["progress"\] = offJob\.doneConjunctions/);
+assert.match(astroCtl, /requestLongRunning\('getPlanetaryTransits'/);
+assert.match(astroCtl, /planetaryTransitProgress/);
 
 // 4. C++ multi-world getEclipses: supports parent-planet solar eclipses from moons & satellite solar/shadow eclipses from planets
 const eclipseBlock = cpp.slice(cpp.indexOf('if (commandName == "getEclipses")'), cpp.lastIndexOf('result["error"] = "unknown command";'));
@@ -46,9 +56,13 @@ assert.match(eclipseBlock, /rUmbra = std::max\(0\.0, rObs - L \* \(rSunPhys - rO
 assert.match(astroPanel, /\.id\('astro-planet-switcher'\)/);
 assert.match(astroPanel, /\.id\('astro-planet-' \+ pEn\)/);
 assert.match(astroPanel, /switchObserverPlanet\(pEn\)/);
-assert.match(astroPanel, /this\.phenomenaBodyChoices\(\)/);
-assert.match(astroPanel, /this\.eclipseRowTitle\(e\)/);
-assert.match(astroPanel, /\.id\('astro-open-calendars-btn'\)/);
+assert.match(phenomenaFeature, /this\.phenomenaBodyChoices\(\)/);
+assert.match(eclipseFeature, /this\.eclipseRowTitle\(e\)/);
+assert.match(almanacFeature, /\.id\('astro-open-calendars-btn'\)/);
+for (const feature of ['AstroPlanetPositions', 'AstroEphemeris', 'AstroRts', 'AstroPhenomena', 'AstroGraph',
+  'AstroTonight', 'AstroPlanetCalc', 'AstroEclipseTransit', 'AstroAlmanac', 'AstroMoonPhases']) {
+  assert.match(astroPanel, new RegExp(feature + '\\(\\{'), feature + ' must be dispatched from AstroPanel');
+}
 assert.match(astroStore, /invalidateForPlanetChange\(/);
 assert.match(astroCtl, /switchObserverPlanet\(planetEn: string\): void/);
 assert.match(astroCtl, /const planetKey = this\.astroStore\.observerPlanet \|\| 'Earth'/);
@@ -60,3 +74,64 @@ assert.doesNotMatch(floatingBlock, /this\.panelContent\(\)\s*\}\s*\.width\('100%
   'floatingPanel() must not clamp inner panelContent() Column to height("100%"), which disables vertical scrolling on tablet!');
 
 console.log('AstroCalc multi-world engine & UI checks OK.');
+
+// 7. 天文计算起始时间必须使用系统时间（currentSystemJD），不得读取星图仿真时间 getState。
+const astroDerive = read('harmonyos/ets-source/common/derive/astro.ets');
+assert.match(astroDerive, /export function currentSystemJD\(nowMs: number = Date\.now\(\)\): number/);
+assert.match(astroCtl, /onReady\(currentSystemJD\(\) \+ this\.astroStore\.rtsCalendarStartOffsetDays\)/);
+assert.match(astroCtl, /onReady\(currentSystemJD\(\) \+ this\.astroStore\.ephemerisStartOffsetDays\)/);
+assert.match(astroCtl, /onReady\(currentSystemJD\(\) \+ this\.astroStore\.graphStartOffsetDays\)/);
+assert.match(astroCtl, /onReady\(currentSystemJD\(\) \+ this\.astroStore\.eclipseStartOffsetDays\)/);
+assert.doesNotMatch(astroCtl, /requestInteractive\('getState'/);
+assert.match(astroCtl, /days: this\.astroStore\.phenomenaDays,\s*\r?\n\s*jd: currentSystemJD\(\),/);
+assert.match(astroCtl, /jd: currentSystemJD\(\),\s*\r?\n\s*days: this\.astroStore\.planetPairDays/);
+assert.match(astroCtl, /requestLongRunning\('getAnnualElevation', JSON\.stringify\(\{\s*\r?\n\s*hour: this\.astroStore\.annualElevationHour,\s*\r?\n\s*jd: currentSystemJD\(\)/);
+assert.match(astroCtl, /requestLongRunning\('getMoonPhases', JSON\.stringify\(\{ days: days, jd: currentSystemJD\(\) \}\)/);
+assert.match(astroCtl, /requestLongRunning\('getPlanetaryTransits', JSON\.stringify\(\{\s*\r?\n\s*years: years,\s*\r?\n\s*jd: currentSystemJD\(\)/);
+assert.match(astroCtl, /port\.requestLongRunning\('getPlanetaryTransits'[\s\S]*?1800, isCancelled\)/);
+assert.match(astroCtl, /if \(this\.planetaryTransitJobYears === years\) return/);
+assert.match(cpp.slice(cpp.indexOf('if (commandName == "getAnnualElevation")'), cpp.indexOf('if (commandName == "getObservabilityCalendar")')),
+  /const double requestedJD = options\.value\("jd"\)\.toDouble\(originalJD\);/);
+assert.match(cpp, /StelUtils::getDateFromJulianDay\(referenceJD \+ referenceOffset, &year, &month, &day\);/);
+// 其余即时天文计算命令也接受系统时间 jd；未传时保留旧行为，计算结束恢复星图时间/视角。
+assert.match(cpp, /struct OhosCalculationJDScope/);
+assert.match(cpp, /OhosCalculationJDScope queryJD\(core, options\.value\("jd"\)\.toDouble\(0\.0\)\);/);
+assert.match(cpp, /core->setJD\(originalJD\);\s*\r?\n\s*core->update\(0\);\s*\r?\n\s*StelMovementMgr\* movementMgr = core->getMovementMgr\(\);/);
+assert.match(cpp.slice(cpp.indexOf('if (commandName == "getRTS")'), cpp.indexOf('if (commandName == "getRTSCalendar")')),
+  /const double requestedJD = doc\.isObject\(\) \? doc\.object\(\)\.value\("jd"\)\.toDouble\(0\.0\) : 0\.0;/);
+assert.match(cpp.slice(cpp.indexOf('if (commandName == "getTonightEvents")'), cpp.indexOf('if (commandName == "getWutTargets")')),
+  /OhosCalculationJDScope queryJD\(core, jsonArgs \? options\.value\("jd"\)\.toDouble\(0\.0\) : 0\.0\);/);
+assert.match(cpp.slice(cpp.indexOf('if (commandName == "getWutTargets")'), cpp.indexOf('if (false)')),
+  /const double requestedJD = options\.value\("jd"\)\.toDouble\(0\.0\);/);
+assert.match(astroCtl, /requestInteractive\('getObjectPositions', JSON\.stringify\(\{ jd: currentSystemJD\(\) \}\)/);
+assert.match(astroCtl, /requestInteractive\('getRTS', JSON\.stringify\(\{ jd: currentSystemJD\(\) \}\)/);
+assert.match(astroCtl, /requestInteractive\('getPlanetCalc', JSON\.stringify\(\{ jd: currentSystemJD\(\) \}\)/);
+assert.match(astroCtl, /requestInteractive\('getTonightEvents', JSON\.stringify\(\{ jd: currentSystemJD\(\) \}\)/);
+assert.match(astroCtl, /requestInteractive\('getAlmanac', JSON\.stringify\(\{ jd: currentSystemJD\(\) \}\)/);
+assert.match(astroCtl, /requestInteractive\('getAstroCalcContext', JSON\.stringify\(\{ jd: currentSystemJD\(\) \}\)/);
+assert.match(astroCtl, /cometMagnitudeLimit: this\.astroStore\.hecCometMagnitudeLimit,\s*\r?\n\s*jd: currentSystemJD\(\)/);
+assert.match(astroCtl, /maximumRows: 80,\s*\r?\n\s*jd: currentSystemJD\(\)/);
+assert.doesNotMatch(astroCtl, /requestInteractive\('(?:getObjectPositions|getRTS|getPlanetCalc|getTonightEvents|getAlmanac|getAstroCalcContext)', ''/);
+const wutStore = read('harmonyos/ets-source/state/WutStore.ets');
+assert.match(wutStore, /import \{ currentSystemJD \} from '\.\.\/common\/derive\/astro'/);
+assert.match(wutStore, /direction: this\.wutDirection,\s*\r?\n\s*jd: currentSystemJD\(\)/);
+
+// 8. 空间站凌掩界面设置持久化（Preferences + 控制器快照恢复）。
+const satTransitCtl = read('harmonyos/ets-source/capability/SatelliteTransitController.ets');
+assert.match(satTransitCtl, /persistSatelliteTransitSettings\(json: string\): void/);
+assert.match(satTransitCtl, /settingsJson\(\): string/);
+assert.match(satTransitCtl, /restoreSettingsJson\(json: string\): void/);
+assert.match(satTransitCtl, /saveSettings\(\): void \{[\s\S]{0,120}persistSatelliteTransitSettings/);
+assert.match(satTransitCtl, /this\.saveSettings\(\)\s*\r?\n\s*this\.load\(\)/);
+assert.match(mainNode, /SATELLITE_TRANSIT_SETTINGS_STORE/);
+assert.match(mainNode, /SATELLITE_TRANSIT_SETTINGS_STORE\]/);
+assert.match(mainNode, /private async readSatelliteTransitSettings\(\): Promise<string>/);
+assert.match(mainNode, /private async writeSatelliteTransitSettings\(json: string\): Promise<void>/);
+assert.match(mainNode, /private loadSatelliteTransitSettings\(attempt: number = 0\): void/);
+assert.match(mainNode, /this\.loadSatelliteTransitSettings\(\)/);
+assert.match(mainNode, /persistSatelliteTransitSettings: \(json: string\): void => \{[\s\S]{0,120}this\.persistSatelliteTransitSettings\(json\)/);
+assert.match(mainNode, /this\.satelliteTransitCtl\(\)\.saveSettings\(\)/);
+assert.match(satTransitCtl, /if \(changed && \(this\.store\.loaded \|\| this\.store\.loading\)\) this\.load\(\)/);
+const occEventsPanel = read('harmonyos/ets-source/panels/astro/OccultationEventsPanel.ets');
+assert.match(occEventsPanel,
+  /this\.draftLocalVisibleOnly = this\.isSatelliteMode\(\)\s*\r?\n\s*\? this\.satelliteStore\.localVisibleOnly : this\.occultationStore\.localVisibleOnly/);

@@ -134,7 +134,7 @@
 
 ### 3. 平台插件补丁与已安装 Qt 版本不匹配 — 【P1：剪贴板修复进不了包】
 
-- `scripts/build-ohos-platform-patch.sh` 写死 qtbase `REVISION=97575d35c0cecdc0fb4e12fc3575afaa9fd9d3f1`（Qt 6.12.0 Beta2），而本机安装的是 6.12.0 Release（`sbom` 记录 revision 为 `a2c0b1ea39aad5c9600a7bd9ca605a58a5bada30`）→ 脚本在版本校验处硬失败。
+- `scripts/build-ohos-platform-patch.sh` 写死 qtbase `REVISION=97575d35c0cecdc0fb4e12fc3575afaa9fd9d3f1`（Qt 6.12.0 Beta2），而本机安装的是 6.12.0 Release（`E:/Qt/6.12.0/harmonyos_arm64_v8a/sbom/qtbase-6.12.0.spdx.json` 记录 revision 为 `025bdad181de241e81bf853c8a2d7bf3d19261a9`）→ 脚本在版本校验处硬失败；`clipboard-notification.patch` 对本地 6.12.0 Release 源码也无法直接 `git apply`，且平台插件 CMake 需要当前未安装的 node-addon-api `napi.h`。2026-12-15 复核仍未能生成 `build/qt-platform-patch/manifest.json`（未伪造 manifest）。
 - **后果：** 剪贴板通知补丁版的 `libqohos.so` 编不出来，当前 HAP 使用原版平台插件，`policy/QT-CLIPBOARD-REVIEW-FIX.md` 记录的 AppFreeze 修复未在本次构建中生效。
 - **处理方向：** 更新脚本的 revision 与 SHA，并把 `harmonyos/qt-platform-patch/clipboard-notification.patch` rebase 到 6.12.0 Release 源码。
 
