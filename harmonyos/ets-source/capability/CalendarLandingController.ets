@@ -7,6 +7,7 @@ import {
   calendarRouteCardinalAltAz,
   calendarRouteSatelliteId,
   decideCalendarLandingTiming,
+  isCalendarOccultationKind,
   isCalendarSatelliteTransitKind
 } from '../common/derive/calendarLanding'
 import { satelliteLiveRisingHint } from '../common/derive/satellitePass'
@@ -51,6 +52,8 @@ export interface CalendarLandingHostHooks {
     eventId: string, eventAtIso: string): void
   handleSatelliteLiveView(eventId: string, satId: string, eventAtMs: number, source: string): void
   handleSatelliteTransitLanding?(eventId: string, kind: string, targetJd: number,
+    eventAtMs: number, source: string): void
+  handleOccultationLanding?(eventId: string, kind: string, targetJd: number,
     eventAtMs: number, source: string): void
 }
 
@@ -100,6 +103,16 @@ export class CalendarLandingController {
         hooks.flashHint(I18n.getLanguage().startsWith('zh')
           ? '请从天象日历打开该凌掩事件查看星图。'
           : 'Open this transit from the astronomy calendar to view it in the sky.')
+      }
+      return
+    }
+    if (isCalendarOccultationKind(kind)) {
+      if (hooks.handleOccultationLanding !== undefined) {
+        hooks.handleOccultationLanding(eventId, kind, targetJd, eventAtMs, landingSource)
+      } else {
+        hooks.flashHint(I18n.getLanguage().startsWith('zh')
+          ? '请从天象日历打开该掩星事件查看星图。'
+          : 'Open this occultation from the astronomy calendar to view it in the sky.')
       }
       return
     }
@@ -306,5 +319,6 @@ function calendarCategoryFor(kind: string): string {
   if (kind === 'spaceflight' || kind === 'rocket') return 'rocket'
   if (kind === 'comet-alert' || kind === 'aurora-alert' || kind === 'transient') return 'dynamic'
   if (kind === 'meteor-peak') return 'meteor'
+  if (isCalendarOccultationKind(kind)) return 'occultation'
   return ''
 }

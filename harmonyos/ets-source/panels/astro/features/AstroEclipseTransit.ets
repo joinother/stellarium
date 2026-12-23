@@ -4,11 +4,17 @@
 // 从 AstroPanel 抽出的 feature 组件；只依赖 AstroStore 与窄接口 AstroEclipseTransitHost。
 
 import { Theme } from '@kit.ArkUI'
-import { EclipseItem, PlanetaryTransitItem, OccultationGenericProbe } from '../../../pages/StellariumTypes'
+import { EclipseItem, ObservationPlanTargetInput, PlanetaryTransitItem, OccultationGenericProbe } from '../../../pages/StellariumTypes'
+import {
+  observationPlanTargetFromEclipse,
+  observationPlanTargetFromPlanetaryTransit
+} from '../../../common/derive/observingPlan'
+import { I18n } from '../../../pages/I18n'
 import { OccultationTransitDiagram } from '../OccultationTransitDiagram'
 import { OccultationMapPreview } from '../OccultationMapPreview'
 import { CalendarEclipsePetalModal } from '../../calendar/CalendarEclipsePetalModal'
-import { OccultationMapLayerFlags, OccultationMapOverlay, occultationMapOverlay } from '../../../common/derive/occultationMap'
+import { OccultationMapLayerFlags, OccultationMapOverlay } from '../../../common/derive/occultationMap'
+import { mapSceneController } from '../../../capability/MapSceneController'
 import { OccultationViewRequest, occultationViewFromMapSelection } from '../../../common/derive/occultationView'
 import { AstroStore } from '../../../state/AstroStore'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../../state/StellariumTheme'
@@ -59,7 +65,10 @@ export interface AstroEclipseTransitHost {
   queryEclipseAtLocation: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number) => Promise<EclipseLocalProbeResult | undefined>
   describePlace: (lat: number, lon: number) => string
   simulateEclipseAtLocation: (event: OccultationEvent, lat: number, lon: number, label: string, targetJd: number) => void
+  importEventTarget: (target: ObservationPlanTargetInput) => boolean
 }
+
+const ASTRO_TRANSIT_MAP_FILTERS: Array<string> = ['selected']
 
 function noopAstroEclipseTransitHost(): AstroEclipseTransitHost {
   return {
@@ -82,7 +91,8 @@ function noopAstroEclipseTransitHost(): AstroEclipseTransitHost {
     probePlanetaryTransitLocal: () => Promise.resolve(undefined),
     queryEclipseAtLocation: () => Promise.resolve(undefined),
     describePlace: () => '',
-    simulateEclipseAtLocation: () => {}
+    simulateEclipseAtLocation: () => {},
+    importEventTarget: () => false
   }
 }
 
@@ -98,6 +108,7 @@ export struct AstroEclipseTransit {
   @StorageProp('stellariumReadableUi') readableUi: boolean = false
   @StorageProp('stellariumUiFontScale') uiFontScale: number = 1.0
   @StorageProp('stellariumControlScale') controlScale: number = 1.0
+  @StorageProp('stellariumMapSceneRevision') private mapSceneRevision: number = 0
   @State private c: ThemeSlots = DEFAULT_SLOTS
   @State private optionsOpen: boolean = false
   @State private draftMonths: number = 36
@@ -108,6 +119,18 @@ export struct AstroEclipseTransit {
   @State private transitLayerBounds: boolean = true
   @State private transitLayerUncertainty: boolean = true
   @State private transitLayerDayNight: boolean = true
+  private calendarEventCacheItem: EclipseItem | undefined = undefined
+  private calendarEventCacheLanguage: string = ''
+  private calendarEventCache: AstronomyCalendarEvent | undefined = undefined
+  private transitEventCacheItem: PlanetaryTransitItem | undefined = undefined
+  private transitEventCacheLanguage: string = ''
+  private transitEventCache: OccultationEvent | undefined = undefined
+  private transitEventListCacheItem: PlanetaryTransitItem | undefined = undefined
+  private transitEventListCache: Array<OccultationEvent> = []
+  private transitFlagsCacheKey: string = ''
+  private transitFlagsCache: OccultationMapLayerFlags = {
+    centerlines: true, bounds: true, uncertainty: true, dayNight: true
+  }
   host: AstroEclipseTransitHost = noopAstroEclipseTransitHost()
 
   onWillApplyTheme(theme: Theme): void {
@@ -155,6 +178,24 @@ export struct AstroEclipseTransit {
 
   private t(zh: string, en: string): string {
     return calendarText(this.language, zh, en)
+  }
+
+  private eclipsePlanTarget(e: EclipseItem): ObservationPlanTargetInput | null {
+    return observationPlanTargetFromEclipse(e, this.language)
+  }
+
+  private transitPlanTarget(item: PlanetaryTransitItem): ObservationPlanTargetInput | null {
+    return observationPlanTargetFromPlanetaryTransit(item, this.language)
+  }
+
+  private importEclipsePlanTarget(e: EclipseItem): void {
+    const target = this.eclipsePlanTarget(e)
+    if (target !== null) this.host.importEventTarget(target)
+  }
+
+  private importTransitPlanTarget(item: PlanetaryTransitItem): void {
+    const target = this.transitPlanTarget(item)
+    if (target !== null) this.host.importEventTarget(target)
   }
 
   private eclipseRangeLabel(months: number): string {
@@ -397,7 +438,15 @@ export struct AstroEclipseTransit {
   }
 
   private calendarEventFor(e: EclipseItem): AstronomyCalendarEvent {
-    return astroEclipseCalendarEvent(e, this.language)
+    if (this.calendarEventCacheItem === e && this.calendarEventCacheLanguage === this.language &&
+      this.calendarEventCache !== undefined) {
+      return this.calendarEventCache
+    }
+    const event = astroEclipseCalendarEvent(e, this.language)
+    this.calendarEventCacheItem = e
+    this.calendarEventCacheLanguage = this.language
+    this.calendarEventCache = event
+    return event
   }
 
   private eclipseModeLabels(): string[] {
@@ -550,6 +599,15 @@ export struct AstroEclipseTransit {
           .onClick(() => { this.host.gotoOccultationEvent(e, false, this.eclipseRowTitle(e)) })
       }.width('100%').alignItems(VerticalAlign.Center)
 
+      Button(I18n.t('obs_plan_import_action'), { type: ButtonType.Capsule })
+        .id('astro-eclipse-import-plan')
+        .width('100%').height(this.ch(40)).fontSize(this.fs(12.5))
+        .backgroundColor(this.c.softStrong).fontColor(this.c.text)
+        .enabled(this.eclipsePlanTarget(e) !== null)
+        .opacity(this.eclipsePlanTarget(e) !== null ? 1 : 0.45)
+        .clickEffect({ level: ClickEffectLevel.LIGHT })
+        .onClick(() => { this.importEclipsePlanTarget(e) })
+
       Text(this.calendarEventFor(e).body)
         .fontSize(this.fs(13)).lineHeight(this.fs(13) * 1.8).fontColor(this.c.text).width('100%')
 
@@ -669,21 +727,47 @@ export struct AstroEclipseTransit {
   }
 
   private transitEvent(item: PlanetaryTransitItem): OccultationEvent {
-    return occultationEventFromPlanetaryTransit(item, this.language)
+    if (this.transitEventCacheItem === item && this.transitEventCacheLanguage === this.language &&
+      this.transitEventCache !== undefined) {
+      return this.transitEventCache
+    }
+    const event = occultationEventFromPlanetaryTransit(item, this.language)
+    this.transitEventCacheItem = item
+    this.transitEventCacheLanguage = this.language
+    this.transitEventCache = event
+    return event
+  }
+
+  private transitEvents(item: PlanetaryTransitItem): Array<OccultationEvent> {
+    if (this.transitEventListCacheItem === item && this.transitEventListCache.length > 0 &&
+      this.transitEventListCache[0] === this.transitEvent(item)) {
+      return this.transitEventListCache
+    }
+    this.transitEventListCache = [this.transitEvent(item)]
+    this.transitEventListCacheItem = item
+    return this.transitEventListCache
   }
 
   private transitLayerFlags(): OccultationMapLayerFlags {
-    return {
-      centerlines: this.transitLayerCenterlines,
-      bounds: this.transitLayerBounds,
-      uncertainty: this.transitLayerUncertainty,
-      dayNight: this.transitLayerDayNight
+    const key = (this.transitLayerCenterlines ? '1' : '0') + (this.transitLayerBounds ? '1' : '0') +
+      (this.transitLayerUncertainty ? '1' : '0') + (this.transitLayerDayNight ? '1' : '0')
+    if (key !== this.transitFlagsCacheKey) {
+      this.transitFlagsCacheKey = key
+      this.transitFlagsCache = {
+        centerlines: this.transitLayerCenterlines,
+        bounds: this.transitLayerBounds,
+        uncertainty: this.transitLayerUncertainty,
+        dayNight: this.transitLayerDayNight
+      }
     }
+    return this.transitFlagsCache
   }
 
-  private transitMapOverlay(item: PlanetaryTransitItem): OccultationMapOverlay {
+  private transitMapOverlay(item: PlanetaryTransitItem): OccultationMapOverlay | undefined {
+    if (this.mapSceneRevision < 0) return undefined
     const event = this.transitEvent(item)
-    return occultationMapOverlay([event], event.id, 'selected', this.transitLayerFlags(), this.language, 0)
+    return mapSceneController.overlayScene(this.transitEvents(item), event.id, 'selected',
+      this.transitLayerFlags(), this.language, 0)
   }
 
   private toggleTransitMapLayer(layer: string): void {
@@ -711,7 +795,7 @@ export struct AstroEclipseTransit {
       mapDialog: this.mapDialog,
       genericOverlay: this.transitMapOverlay(item),
       genericLayerFlags: this.transitLayerFlags(),
-      genericFilters: ['selected'],
+      genericFilters: ASTRO_TRANSIT_MAP_FILTERS,
       genericFilter: 'selected',
       onProbeGeneric: (lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {
         return this.host.probePlanetaryTransitLocal(item, lat, lon)
@@ -826,6 +910,15 @@ export struct AstroEclipseTransit {
           .clickEffect({ level: ClickEffectLevel.LIGHT })
           .onClick(() => { this.host.viewPlanetaryTransit(item, false, 'max') })
       }.width('100%').alignItems(VerticalAlign.Center)
+
+      Button(I18n.t('obs_plan_import_action'), { type: ButtonType.Capsule })
+        .id('astro-planetary-transit-import-plan')
+        .width('100%').height(this.ch(40)).fontSize(this.fs(12.5))
+        .backgroundColor(this.c.softStrong).fontColor(this.c.text)
+        .enabled(this.transitPlanTarget(item) !== null)
+        .opacity(this.transitPlanTarget(item) !== null ? 1 : 0.45)
+        .clickEffect({ level: ClickEffectLevel.LIGHT })
+        .onClick(() => { this.importTransitPlanTarget(item) })
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
 

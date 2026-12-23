@@ -33,17 +33,23 @@ import { occultationContactsForSatellite } from '../common/derive/occultationCon
 import { currentSystemJD } from '../common/derive/astro'
 import {
   SATELLITE_TRANSIT_AUTO_ENTRY_ID,
+  SATELLITE_TRANSIT_CALENDAR_AUTO_MAX_DAYS,
   SATELLITE_TRANSIT_SAVED_MAX_ITEMS,
+  buildSatelliteTransitSingleEntry,
   cloneSatelliteTransitItem,
   cloneSatelliteTransitSavedEntry,
   findSavedTransitMatch,
+  isSatelliteTransitSingleEventEntry,
   satelliteTransitConditionFingerprint,
+  satelliteTransitEventIncludedInCalendar,
   satelliteTransitExactJd,
   satelliteTransitKindForItem,
   satelliteTransitResultId,
+  satelliteTransitSavedRecomputeWindow,
   satelliteTransitSourceFingerprint,
   satelliteTransitTargetLabel
 } from '../common/derive/satelliteTransitCalendar'
+import { AstroWorkerCoordinator } from './AstroWorkerCoordinator'
 
 export interface SatelliteTransitContext {
   jd: number
@@ -63,6 +69,8 @@ export interface SatelliteTransitHostHooks {
   currentLanguage?: () => string
   notifySavedTransitChanged?: () => void
   canAutoSync?: () => boolean
+  isWorkerSlotBusy?: () => boolean
+  workerCoordinator?: AstroWorkerCoordinator
   flashMessage?: (text: string) => void
 }
 
@@ -127,6 +135,18 @@ interface SatelliteTransitScanMeta {
 
 const AUTO_SYNC_DEBOUNCE_MS: number = 1000
 const AUTO_SYNC_RETRY_MS: number = 60000
+const WORKER_BG_AUTO_SYNC: string = 'satellite-auto'
+const WORKER_FG_LOAD: string = 'satellite-load'
+const WORKER_FG_LOCAL: string = 'satellite-local'
+const WORKER_FG_SAVED_RECOMPUTE: string = 'satellite-saved-recompute'
+const WORKER_FG_JUMP: string = 'satellite-jump'
+const WORKER_FG_SAVED_VIEW: string = 'satellite-saved-view'
+const WORKER_FG_PROBE_PREFIX: string = 'satellite-probe-'
+
+interface SatelliteSavedRecomputeTask {
+  entryId: string
+  autoTriggered: boolean
+}
 
 export class SatelliteTransitController {
   private port: CommandPort
@@ -145,7 +165,9 @@ export class SatelliteTransitController {
   private autoSyncRunningGeneration: number = 0
   private autoSyncInFlight: boolean = false
   private autoSyncPending: boolean = false
-  private savedRecomputeQueue: Array<string> = []
+  private savedRecomputeQueue: Array<SatelliteSavedRecomputeTask> = []
+  private probeSequence: number = 0
+  private activeProbeOwners: Array<string> = []
   private disposed: boolean = false
 
   constructor(port: CommandPort, store: SatelliteTransitStore, savedStore: SatelliteTransitSavedStore,
@@ -155,6 +177,38 @@ export class SatelliteTransitController {
     this.savedStore = savedStore
     this.ui = ui
     this.hooks = hooks
+    if (this.hooks.workerCoordinator !== undefined) {
+      this.hooks.workerCoordinator.registerBackground(
+        WORKER_BG_AUTO_SYNC,
+        (): void => { this.interruptAutoSync() },
+        (): void => { this.resumeAutoSync() })
+    }
+  }
+
+  private beginForeground(owner: string): void {
+    if (this.hooks.workerCoordinator !== undefined) this.hooks.workerCoordinator.beginForeground(owner)
+  }
+
+  private endForeground(owner: string): void {
+    if (this.hooks.workerCoordinator !== undefined) this.hooks.workerCoordinator.endForeground(owner)
+  }
+
+  private tryBeginBackground(owner: string): boolean {
+    if (this.hooks.workerCoordinator === undefined) return true
+    return this.hooks.workerCoordinator.tryBeginBackground(owner)
+  }
+
+  private endBackground(owner: string): void {
+    if (this.hooks.workerCoordinator !== undefined) this.hooks.workerCoordinator.endBackground(owner)
+  }
+
+  private isForegroundBusy(): boolean {
+    return this.hooks.workerCoordinator !== undefined && this.hooks.workerCoordinator.isForegroundBusy()
+  }
+
+  private endProbeOwner(owner: string): void {
+    this.activeProbeOwners = this.activeProbeOwners.filter((item: string) => item !== owner)
+    this.endForeground(owner)
   }
 
   private lang(): string {
@@ -176,11 +230,13 @@ export class SatelliteTransitController {
   cancelLoad(): void {
     ++this.loadSequence
     this.store.loading = false
+    this.endForeground(WORKER_FG_LOAD)
   }
 
   cancelLocal(): void {
     ++this.localSequence
     this.store.localLoading = false
+    this.endForeground(WORKER_FG_LOCAL)
   }
 
   dispose(): void {
@@ -190,10 +246,69 @@ export class SatelliteTransitController {
     ++this.jumpSequence
     ++this.savedRecomputeSequence
     ++this.savedViewSequence
+    this.autoSyncInFlight = false
+    this.autoSyncPending = false
     if (this.autoSyncTimer !== 0) {
       clearTimeout(this.autoSyncTimer)
       this.autoSyncTimer = 0
     }
+    this.endBackground(WORKER_BG_AUTO_SYNC)
+    this.endForeground(WORKER_FG_LOAD)
+    this.endForeground(WORKER_FG_LOCAL)
+    this.endForeground(WORKER_FG_SAVED_RECOMPUTE)
+    this.endForeground(WORKER_FG_JUMP)
+    this.endForeground(WORKER_FG_SAVED_VIEW)
+    const probes = this.activeProbeOwners.slice()
+    for (let i = 0; i < probes.length; i++) this.endProbeOwner(probes[i])
+  }
+
+  isAutoSyncInFlight(): boolean {
+    return this.autoSyncInFlight
+  }
+
+  private deferAutoSync(delayMs: number): void {
+    if (this.disposed || this.autoSyncTimer !== 0) return
+    this.autoSyncTimer = setTimeout(() => {
+      this.autoSyncTimer = 0
+      this.runAutoSync()
+    }, Math.max(100, Math.round(delayMs))) as number
+  }
+
+  private workerSlotBusy(): boolean {
+    return this.hooks.isWorkerSlotBusy !== undefined && this.hooks.isWorkerSlotBusy()
+  }
+
+  onInteractivePredictBusyChanged(busy: boolean): void {
+    if (busy) {
+      this.interruptAutoSync()
+      return
+    }
+    this.resumeAutoSync()
+  }
+
+  // 前台长任务开始时只把后台自动同步标记为失效并停表，不额外发 cancel，
+  // 避免取消刚启动的前台任务；前台全部结束后由 coordinator 恢复调度。
+  private interruptAutoSync(): void {
+    this.endBackground(WORKER_BG_AUTO_SYNC)
+    this.autoSyncGeneration += 1
+    this.autoSyncInFlight = false
+    this.autoSyncPending = false
+    if (this.autoSyncTimer !== 0) {
+      clearTimeout(this.autoSyncTimer)
+      this.autoSyncTimer = 0
+    }
+    if (this.store.autoSyncRunning) {
+      this.store.autoSyncRunning = false
+      this.hooks.publishAstroPanelState()
+    }
+  }
+
+  private resumeAutoSync(): void {
+    if (this.disposed) return
+    if (!this.savedStore.autoSyncEnabled) return
+    if (this.isForegroundBusy()) return
+    if (!this.canAutoSyncNow()) return
+    this.scheduleAutoSync('foreground-done', 300)
   }
 
   private scanIds(): Array<string> {
@@ -251,6 +366,24 @@ export class SatelliteTransitController {
       minAltitudeDeg: Math.max(0, Math.min(90, this.store.minAltitudeDeg)),
       localVisibleOnly: this.store.localVisibleOnly,
       observerPlanet: 'Earth'
+    }
+  }
+
+  private capAutoRequestDays(request: SatelliteTransitScanRequest): SatelliteTransitScanRequest {
+    const days = Math.max(0.25, Math.min(SATELLITE_TRANSIT_CALENDAR_AUTO_MAX_DAYS, request.days))
+    return {
+      latitude: request.latitude,
+      longitude: request.longitude,
+      altitudeM: request.altitudeM,
+      label: request.label,
+      satellites: request.satellites.slice(),
+      targets: request.targets.slice(),
+      customIds: request.customIds,
+      radiusKm: request.radiusKm,
+      days: days,
+      minAltitudeDeg: request.minAltitudeDeg,
+      localVisibleOnly: request.localVisibleOnly,
+      observerPlanet: request.observerPlanet
     }
   }
 
@@ -459,7 +592,18 @@ export class SatelliteTransitController {
   private updateAutoEntryFromScan(request: SatelliteTransitScanRequest, payload: SatelliteTransitQueryPayload,
     raw: SatelliteTransitListResponse, items: Array<SatelliteTransitItem>): void {
     if (!this.savedStore.autoSyncEnabled) return
-    const meta = this.buildScanMeta(request, payload, raw)
+    const autoRequest = this.capAutoRequestDays(request)
+    const autoPayload = this.payloadFromRequest(autoRequest, payload.fromJd, payload.fromJd + autoRequest.days)
+    const meta = this.buildScanMeta(autoRequest, autoPayload, raw)
+    meta.fromJd = autoPayload.fromJd
+    meta.toJd = autoPayload.toJd
+    meta.days = autoRequest.days
+    const limited: Array<SatelliteTransitItem> = []
+    for (let i = 0; i < items.length; i++) {
+      const jd = satelliteTransitExactJd(items[i])
+      if (!Number.isFinite(jd) || jd < meta.fromJd || jd >= meta.toJd) continue
+      limited.push(items[i])
+    }
     const existing = this.savedStore.autoEntry()
     const condition = this.conditionFromMeta(meta)
     const entry = this.buildSavedEntry(
@@ -470,7 +614,7 @@ export class SatelliteTransitController {
       'rolling',
       true,
       condition,
-      items,
+      limited,
       meta,
       Date.now(),
       items
@@ -501,8 +645,10 @@ export class SatelliteTransitController {
     this.store.localResult = undefined
     this.store.localError = ''
     this.hooks.publishAstroPanelState()
+    this.beginForeground(WORKER_FG_LOAD)
     port.requestLongRunning('getSatelliteTransits', JSON.stringify(payload), (r: StellariumBridgeResponse) => {
       if (requestId !== this.loadSequence) return
+      this.endForeground(WORKER_FG_LOAD)
       this.store.loading = false
       const raw = r as Object as SatelliteTransitListResponse
       if (raw.ok === true && Array.isArray(raw.events)) {
@@ -531,6 +677,7 @@ export class SatelliteTransitController {
       this.hooks.publishAstroPanelState()
     }, (failure: StellariumBridgeResponse) => {
       if (requestId !== this.loadSequence) return
+      this.endForeground(WORKER_FG_LOAD)
       this.store.loading = false
       this.store.error = typeof failure.error === 'string' ? failure.error : '卫星凌日扫描超时，请缩短范围或稍后重试。'
       this.hooks.publishAstroPanelState()
@@ -542,6 +689,13 @@ export class SatelliteTransitController {
   scheduleAutoSync(_reason: string, delayMs: number = AUTO_SYNC_DEBOUNCE_MS): void {
     if (this.disposed) return
     if (!this.savedStore.autoSyncEnabled) return
+    if (this.autoSyncInFlight) {
+      // A new trigger (catalog/observer/foreground) must queue one follow-up run
+      // instead of cancelling the in-flight poll loop, which stops silently and
+      // would leave autoSyncInFlight stuck forever.
+      this.autoSyncPending = true
+      return
+    }
     this.autoSyncGeneration += 1
     this.autoSyncPending = true
     const delay = Math.max(50, Math.round(delayMs))
@@ -573,13 +727,25 @@ export class SatelliteTransitController {
       this.autoSyncPending = true
       return
     }
+    // The native astronomy worker is latest-wins: yield to an active lunar auto job,
+    // manual prediction/recompute or manual satellite scan instead of cancelling it.
+    if (this.workerSlotBusy()) {
+      this.autoSyncPending = false
+      this.deferAutoSync(1500)
+      return
+    }
+    if (!this.tryBeginBackground(WORKER_BG_AUTO_SYNC)) {
+      this.autoSyncPending = false
+      this.deferAutoSync(1500)
+      return
+    }
     this.autoSyncPending = false
     this.autoSyncInFlight = true
     const port = this.port
-    if (port === null) { this.autoSyncInFlight = false; return }
+    if (port === null) { this.autoSyncInFlight = false; this.endBackground(WORKER_BG_AUTO_SYNC); return }
     const generation = this.autoSyncGeneration
     this.autoSyncRunningGeneration = generation
-    const request = this.currentRequest()
+    const request = this.capAutoRequestDays(this.currentRequest())
     const fromJd = currentSystemJD()
     const payload = this.payloadFromRequest(request, fromJd, fromJd + request.days)
     this.store.autoSyncRunning = true
@@ -587,9 +753,10 @@ export class SatelliteTransitController {
     const finish = (): void => {
       this.autoSyncInFlight = false
       this.store.autoSyncRunning = false
+      this.endBackground(WORKER_BG_AUTO_SYNC)
       const superseded = this.disposed || generation !== this.autoSyncGeneration || this.autoSyncPending
       this.autoSyncPending = false
-      if (superseded && !this.disposed && this.savedStore.autoSyncEnabled) {
+      if (superseded && !this.disposed && this.savedStore.autoSyncEnabled && !this.isForegroundBusy()) {
         if (this.autoSyncTimer === 0) {
           this.autoSyncTimer = setTimeout(() => {
             this.autoSyncTimer = 0
@@ -600,10 +767,12 @@ export class SatelliteTransitController {
       this.hooks.publishAstroPanelState()
     }
     port.requestLongRunning('getSatelliteTransits', JSON.stringify(payload), (r: StellariumBridgeResponse) => {
-      if (this.disposed || generation !== this.autoSyncGeneration) { finish(); return }
+      if (this.disposed || generation !== this.autoSyncGeneration || this.autoSyncPending) { finish(); return }
       const raw = r as Object as SatelliteTransitListResponse
       if (raw.ok !== true || !Array.isArray(raw.events)) {
-        const message = typeof raw.error === 'string' && raw.error.length > 0 ? raw.error : '自动计算失败'
+        const rawError = typeof raw.error === 'string' ? raw.error : ''
+        const message = rawError.length > 0 && rawError !== 'pending'
+          ? rawError : (this.isZh() ? '自动计算超时' : 'Auto calculation timed out')
         this.recordAutoSyncFailure(message)
         finish()
         this.scheduleAutoSyncRetry()
@@ -637,12 +806,14 @@ export class SatelliteTransitController {
       finish()
       this.notifySavedChanged()
     }, (failure: StellariumBridgeResponse) => {
-      if (this.disposed || generation !== this.autoSyncGeneration) { finish(); return }
-      const message = typeof failure.error === 'string' && failure.error.length > 0 ? failure.error : '自动计算超时'
+      if (this.disposed || generation !== this.autoSyncGeneration || this.autoSyncPending) { finish(); return }
+      const rawError = typeof failure.error === 'string' ? failure.error : ''
+      const message = rawError.length > 0 && rawError !== 'pending'
+        ? rawError : (this.isZh() ? '自动计算超时' : 'Auto calculation timed out')
       this.recordAutoSyncFailure(message)
       finish()
       this.scheduleAutoSyncRetry()
-    }, (_progress: StellariumBridgeResponse) => {}, 300, () => this.disposed || generation !== this.autoSyncGeneration)
+    }, (_progress: StellariumBridgeResponse) => {}, 1800, () => this.disposed || generation !== this.autoSyncGeneration)
   }
 
   private recordAutoSyncFailure(message: string): void {
@@ -668,12 +839,16 @@ export class SatelliteTransitController {
     if (this.savedStore.autoSyncEnabled === enabled) return
     this.savedStore.setAutoSyncEnabled(enabled)
     this.autoSyncGeneration += 1
+    this.autoSyncInFlight = false
     if (this.autoSyncTimer !== 0) {
       clearTimeout(this.autoSyncTimer)
       this.autoSyncTimer = 0
     }
     this.autoSyncPending = false
-    if (!enabled) this.store.autoSyncRunning = false
+    if (!enabled) {
+      this.store.autoSyncRunning = false
+      this.endBackground(WORKER_BG_AUTO_SYNC)
+    }
     this.store.savedMessage = enabled
       ? (this.isZh() ? '已开启当前筛选自动计算并导入天象日历' : 'Auto calculation for current filters enabled')
       : (this.isZh() ? '已关闭自动同步（保留手动保存条目）' : 'Auto sync disabled; manual entries kept')
@@ -695,7 +870,8 @@ export class SatelliteTransitController {
     const fp = satelliteTransitConditionFingerprint(condition)
     for (let i = 0; i < this.savedStore.entries.length; i++) {
       const entry = this.savedStore.entries[i]
-      if (entry.autoSync !== true && entry.id !== SATELLITE_TRANSIT_AUTO_ENTRY_ID && entry.fingerprint === fp) {
+      if (entry.autoSync !== true && !isSatelliteTransitSingleEventEntry(entry) &&
+        entry.id !== SATELLITE_TRANSIT_AUTO_ENTRY_ID && entry.fingerprint === fp) {
         return entry
       }
     }
@@ -719,10 +895,88 @@ export class SatelliteTransitController {
     const items = this.store.filtered()
     const entry = this.buildSavedEntry(id, cleanName, true, false, 'fixed',
       existing !== undefined ? existing.autoUpdate === true : false, condition, items, meta, Date.now(), this.store.data)
-    this.savedStore.upsertEntry(entry)
+    this.savedStore.upsertEntry(entry, entry.result.items)
     this.store.savedMessage = this.isZh()
       ? (existing !== undefined ? `已更新并导入天象日历：${entry.result.eventCount} 场事件` : `已保存条件并导入天象日历：${entry.result.eventCount} 场事件`)
       : (existing !== undefined ? `Updated calendar import: ${entry.result.eventCount} event(s)` : `Saved condition to calendar: ${entry.result.eventCount} event(s)`)
+    this.hooks.publishAstroPanelState()
+    this.notifySavedChanged()
+  }
+
+  eventInCalendar(item: SatelliteTransitItem): boolean {
+    return satelliteTransitEventIncludedInCalendar(this.savedStore.entries, this.savedStore.hiddenEvents, item)
+  }
+
+  private singleEventObserver(item: SatelliteTransitItem): SatelliteTransitSavedObserver {
+    const context = this.hooks.currentContext()
+    let latitude = context.latitude
+    let longitude = context.longitude
+    let altitudeM = Math.max(0, context.altitudeM)
+    let label = ''
+    const site = item.localSite
+    const currentLabel = (context.label ?? '').trim()
+    const siteLatitude = site !== undefined && site.latitude !== undefined ? site.latitude : NaN
+    const siteLongitude = site !== undefined && site.longitude !== undefined ? site.longitude : NaN
+    const siteAltKm = site !== undefined && site.altKm !== undefined ? site.altKm : NaN
+    if (site !== undefined && Number.isFinite(siteLatitude) && Number.isFinite(siteLongitude)) {
+      latitude = siteLatitude
+      longitude = siteLongitude
+      if (typeof item.observerAltitudeM === 'number' && Number.isFinite(item.observerAltitudeM) &&
+        item.observerAltitudeM >= 0) {
+        altitudeM = item.observerAltitudeM
+      } else if (Number.isFinite(siteAltKm) && siteAltKm >= 0) {
+        altitudeM = siteAltKm * 1000
+      }
+      const sameSite = Math.abs(latitude - context.latitude) <= 0.05 &&
+        Math.abs(longitude - context.longitude) <= 0.05 &&
+        Math.abs(altitudeM - context.altitudeM) <= 500
+      if (sameSite && currentLabel.length > 0) label = currentLabel
+    } else if (currentLabel.length > 0) {
+      label = currentLabel
+    }
+    const observer: SatelliteTransitSavedObserver = {
+      planet: 'Earth',
+      latitude: latitude,
+      longitude: longitude,
+      altitudeM: altitudeM
+    }
+    if (label.length > 0) observer.label = label
+    return observer
+  }
+
+  toggleEventInCalendar(item: SatelliteTransitItem): void {
+    if (!this.hooks.isEarthObserver()) {
+      this.store.savedMessage = this.isZh() ? '卫星凌掩需要以地球为观测点。' : 'Satellite transits require an Earth observer.'
+      this.hooks.publishAstroPanelState()
+      return
+    }
+    if (this.eventInCalendar(item)) {
+      this.removeEventFromCalendar(item)
+    } else {
+      this.importEventToCalendar(item)
+    }
+  }
+
+  private importEventToCalendar(item: SatelliteTransitItem): void {
+    const event = occultationEventFromSatelliteTransit(item, this.lang())
+    const entry = buildSatelliteTransitSingleEntry(item, this.singleEventObserver(item),
+      event.title, Date.now(), this.store.radiusKm)
+    if (entry === undefined) {
+      this.store.savedMessage = this.isZh() ? '无法导入该事件：缺少有效时刻。' : 'Cannot import event: invalid epoch.'
+      this.hooks.publishAstroPanelState()
+      return
+    }
+    this.savedStore.applyEventCalendarState(item, true, entry)
+    this.store.savedMessage = this.isZh()
+      ? `已导入本条到天象日历：${event.title}`
+      : `Imported event to calendar: ${event.title}`
+    this.hooks.publishAstroPanelState()
+    this.notifySavedChanged()
+  }
+
+  private removeEventFromCalendar(item: SatelliteTransitItem): void {
+    this.savedStore.applyEventCalendarState(item, false)
+    this.store.savedMessage = this.isZh() ? '已从天象日历移除本条' : 'Removed this event from calendar'
     this.hooks.publishAstroPanelState()
     this.notifySavedChanged()
   }
@@ -739,6 +993,26 @@ export class SatelliteTransitController {
   }
 
   setSavedEntryInCalendar(entryId: string, enabled: boolean): void {
+    const entry = this.savedStore.entryById(entryId)
+    if (entry === undefined) return
+    if (isSatelliteTransitSingleEventEntry(entry) && entry.result.items.length > 0) {
+      const item = entry.result.items[0]
+      if (enabled) {
+        const copy = cloneSatelliteTransitSavedEntry(entry)
+        copy.includeInCalendar = true
+        copy.updatedAt = Date.now()
+        this.savedStore.applyEventCalendarState(item, true, copy)
+      } else {
+        this.savedStore.setEntryIncludeInCalendar(entryId, false)
+        this.savedStore.hideEvent(item)
+      }
+      this.store.savedMessage = enabled
+        ? (this.isZh() ? '已重新导入天象日历' : 'Re-imported into calendar')
+        : (this.isZh() ? '已从天象日历移除该事件' : 'Removed event from calendar')
+      this.hooks.publishAstroPanelState()
+      this.notifySavedChanged()
+      return
+    }
     if (!this.savedStore.setEntryIncludeInCalendar(entryId, enabled)) return
     this.store.savedMessage = enabled
       ? (this.isZh() ? '已重新导入天象日历' : 'Re-imported into calendar')
@@ -748,16 +1022,27 @@ export class SatelliteTransitController {
   }
 
   setSavedEntryAutoUpdate(entryId: string, enabled: boolean): void {
+    const target = this.savedStore.entryById(entryId)
+    if (target === undefined || isSatelliteTransitSingleEventEntry(target)) return
     if (!this.savedStore.setEntryAutoUpdate(entryId, enabled)) return
     this.store.savedMessage = enabled
       ? (this.isZh() ? '已开启星历更新自动重算' : 'Auto recompute on ephemeris updates enabled')
       : (this.isZh() ? '已关闭该条件的自动重算' : 'Auto recompute disabled for this condition')
     this.hooks.publishAstroPanelState()
-    if (enabled) this.enqueueSavedRecompute(entryId)
+    if (enabled) this.enqueueSavedRecompute(entryId, true)
     this.notifySavedChanged()
   }
 
   removeSavedEntry(entryId: string): void {
+    const entry = this.savedStore.entryById(entryId)
+    if (entry === undefined) return
+    if (isSatelliteTransitSingleEventEntry(entry) && entry.result.items.length > 0) {
+      this.savedStore.applyEventCalendarState(entry.result.items[0], false)
+      this.store.savedMessage = this.isZh() ? '已移除该事件并删除单条导入' : 'Removed event and deleted single import'
+      this.hooks.publishAstroPanelState()
+      this.notifySavedChanged()
+      return
+    }
     if (!this.savedStore.removeEntry(entryId)) return
     this.store.savedMessage = this.isZh() ? '已删除保存的凌掩条件' : 'Saved transit condition removed'
     this.hooks.publishAstroPanelState()
@@ -770,6 +1055,7 @@ export class SatelliteTransitController {
     for (let i = 0; i < snapshot.length; i++) {
       const entry = snapshot[i]
       if (entry.id === SATELLITE_TRANSIT_AUTO_ENTRY_ID || entry.autoSync === true) continue
+      if (isSatelliteTransitSingleEventEntry(entry)) continue
       if (entry.autoUpdate === true) {
         if (entry.result.stale !== true) {
           const copy = cloneSatelliteTransitSavedEntry(entry)
@@ -777,7 +1063,7 @@ export class SatelliteTransitController {
           this.savedStore.upsertEntry(copy)
           changed = true
         }
-        this.enqueueSavedRecompute(entry.id)
+        this.enqueueSavedRecompute(entry.id, true)
       } else if (entry.result.stale !== true) {
         const copy = cloneSatelliteTransitSavedEntry(entry)
         copy.result.stale = true
@@ -793,38 +1079,52 @@ export class SatelliteTransitController {
   }
 
   recomputeSavedEntry(entryId: string): void {
-    this.enqueueSavedRecompute(entryId)
+    this.enqueueSavedRecompute(entryId, false)
   }
 
-  private enqueueSavedRecompute(entryId: string): void {
+  private enqueueSavedRecompute(entryId: string, autoTriggered: boolean): void {
     if (this.disposed) return
-    if (this.store.savedBusyId === entryId || this.savedRecomputeQueue.includes(entryId)) return
-    if (this.savedStore.entryById(entryId) === undefined) return
-    this.savedRecomputeQueue.push(entryId)
+    if (this.store.savedBusyId === entryId) return
+    for (let i = 0; i < this.savedRecomputeQueue.length; i++) {
+      if (this.savedRecomputeQueue[i].entryId === entryId) {
+        if (!autoTriggered) this.savedRecomputeQueue[i].autoTriggered = false
+        return
+      }
+    }
+    const target = this.savedStore.entryById(entryId)
+    if (target === undefined || isSatelliteTransitSingleEventEntry(target)) return
+    const task: SatelliteSavedRecomputeTask = { entryId: entryId, autoTriggered: autoTriggered }
+    this.savedRecomputeQueue.push(task)
     this.startNextSavedRecompute()
   }
 
   private startNextSavedRecompute(): void {
     if (this.disposed || this.store.savedBusyId.length > 0) return
     if (this.savedRecomputeQueue.length === 0) return
-    const nextId = this.savedRecomputeQueue.shift()
-    if (nextId === undefined) return
-    this.beginSavedRecompute(nextId)
+    const next = this.savedRecomputeQueue.shift()
+    if (next === undefined) return
+    this.beginSavedRecompute(next.entryId, next.autoTriggered)
   }
 
-  private beginSavedRecompute(entryId: string): void {
+  private beginSavedRecompute(entryId: string, autoTriggered: boolean): void {
     const port = this.port
     const entry = this.savedStore.entryById(entryId)
     if (port === null || entry === undefined) {
       this.startNextSavedRecompute()
       return
     }
+    if (isSatelliteTransitSingleEventEntry(entry)) {
+      this.startNextSavedRecompute()
+      return
+    }
     const condition = entry.condition
     const rolling = entry.autoSync === true || entry.windowMode === 'rolling' ||
       entryId === SATELLITE_TRANSIT_AUTO_ENTRY_ID
-    const fromJd = rolling ? currentSystemJD() : condition.fromJd
-    const days = Math.max(0.25, Math.min(15, condition.days))
-    const toJd = rolling ? fromJd + days : condition.toJd
+    const window = satelliteTransitSavedRecomputeWindow(
+      rolling, autoTriggered, currentSystemJD(), condition.fromJd, condition.toJd, condition.days)
+    const fromJd = window.fromJd
+    const days = window.days
+    const toJd = window.toJd
     const request: SatelliteTransitScanRequest = {
       latitude: condition.observer.latitude,
       longitude: condition.observer.longitude,
@@ -846,10 +1146,12 @@ export class SatelliteTransitController {
     this.store.savedBusyId = entryId
     this.store.savedMessage = this.isZh() ? `正在重新计算「${entry.name}」…` : `Recomputing "${entry.name}"...`
     this.hooks.publishAstroPanelState()
+    this.beginForeground(WORKER_FG_SAVED_RECOMPUTE)
     port.requestLongRunning('getSatelliteTransits', JSON.stringify(payload), (r: StellariumBridgeResponse) => {
       if (this.disposed || requestId !== this.savedRecomputeSequence) return
       const current = this.savedStore.entryById(entryId)
       if (current === undefined) {
+        this.endForeground(WORKER_FG_SAVED_RECOMPUTE)
         this.store.savedBusyId = ''
         this.startNextSavedRecompute()
         return
@@ -858,6 +1160,7 @@ export class SatelliteTransitController {
       if (raw.ok !== true || !Array.isArray(raw.events)) {
         const message = typeof raw.error === 'string' && raw.error.length > 0 ? raw.error : '重新计算失败'
         this.recordSavedRecomputeFailure(current, message)
+        this.endForeground(WORKER_FG_SAVED_RECOMPUTE)
         this.store.savedBusyId = ''
         this.store.savedMessage = this.isZh() ? `重新计算失败：${message}` : `Recompute failed: ${message}`
         this.hooks.publishAstroPanelState()
@@ -869,7 +1172,9 @@ export class SatelliteTransitController {
       const updatedCondition = this.conditionFromMeta(meta)
       updatedCondition.observer = current.condition.observer
       updatedCondition.localVisibleOnly = current.condition.localVisibleOnly
-      updatedCondition.days = current.condition.days
+      updatedCondition.fromJd = fromJd
+      updatedCondition.toJd = toJd
+      updatedCondition.days = days
       const updated = this.buildSavedEntry(
         current.id,
         current.name,
@@ -891,6 +1196,7 @@ export class SatelliteTransitController {
         this.store.autoSyncLastSuccessAt = updated.result.lastSuccessAt !== undefined ? updated.result.lastSuccessAt : Date.now()
         this.store.autoSyncLastError = ''
       }
+      this.endForeground(WORKER_FG_SAVED_RECOMPUTE)
       this.store.savedBusyId = ''
       this.hooks.publishAstroPanelState()
       this.notifySavedChanged()
@@ -900,6 +1206,7 @@ export class SatelliteTransitController {
       const current = this.savedStore.entryById(entryId)
       const message = typeof failure.error === 'string' && failure.error.length > 0 ? failure.error : '重新计算超时'
       if (current !== undefined) this.recordSavedRecomputeFailure(current, message)
+      this.endForeground(WORKER_FG_SAVED_RECOMPUTE)
       this.store.savedBusyId = ''
       this.store.savedMessage = this.isZh() ? `重新计算失败：${message}` : `Recompute failed: ${message}`
       this.hooks.publishAstroPanelState()
@@ -1056,8 +1363,10 @@ export class SatelliteTransitController {
     this.store.localResult = undefined
     this.store.selectedId = itemId
     this.hooks.publishAstroPanelState()
+    this.beginForeground(WORKER_FG_LOCAL)
     port.requestLongRunning('computeSatelliteTransitLocal', JSON.stringify(payload), (r: StellariumBridgeResponse) => {
       if (requestId !== this.localSequence) return
+      this.endForeground(WORKER_FG_LOCAL)
       this.store.localLoading = false
       const raw = r as Object as SatelliteTransitLocalResult
       if (raw.ok === true) {
@@ -1069,6 +1378,7 @@ export class SatelliteTransitController {
       this.hooks.publishAstroPanelState()
     }, (failure: StellariumBridgeResponse) => {
       if (requestId !== this.localSequence) return
+      this.endForeground(WORKER_FG_LOCAL)
       this.store.localLoading = false
       this.store.localError = typeof failure.error === 'string' ? failure.error : '卫星本地重算超时'
       this.hooks.publishAstroPanelState()
@@ -1176,8 +1486,10 @@ export class SatelliteTransitController {
       altKm: altitudeM / 1000
     }
     const requestId = ++this.jumpSequence
+    this.beginForeground(WORKER_FG_JUMP)
     port.requestLongRunning('computeSatelliteTransitLocal', JSON.stringify(payload), (r: StellariumBridgeResponse) => {
       if (requestId !== this.jumpSequence) return
+      this.endForeground(WORKER_FG_JUMP)
       const raw = r as Object as SatelliteTransitLocalResult
       if (raw.ok === true) {
         // Recompute with the latest live OEM/TLE for the exact target site so the
@@ -1187,6 +1499,7 @@ export class SatelliteTransitController {
       this.executeJumpRequest(working, localOnly, context, lang)
     }, (_failure: StellariumBridgeResponse) => {
       if (requestId !== this.jumpSequence) return
+      this.endForeground(WORKER_FG_JUMP)
       this.executeJumpRequest(working, localOnly, context, lang)
     }, (_progress: StellariumBridgeResponse) => {}, 240, () => requestId !== this.jumpSequence)
   }
@@ -1232,8 +1545,10 @@ export class SatelliteTransitController {
       altKm: observer.altitudeM / 1000
     }
     const requestId = ++this.savedViewSequence
+    this.beginForeground(WORKER_FG_SAVED_VIEW)
     port.requestLongRunning('computeSatelliteTransitLocal', JSON.stringify(payload), (r: StellariumBridgeResponse) => {
       if (requestId !== this.savedViewSequence) return
+      this.endForeground(WORKER_FG_SAVED_VIEW)
       const raw = r as Object as SatelliteTransitLocalResult
       if (raw.ok === true) {
         this.applyFreshLocalToItem(working, raw, observer.latitude, observer.longitude, observer.altitudeM)
@@ -1247,6 +1562,7 @@ export class SatelliteTransitController {
       executeSnapshot()
     }, (_failure: StellariumBridgeResponse) => {
       if (requestId !== this.savedViewSequence) return
+      this.endForeground(WORKER_FG_SAVED_VIEW)
       this.flash(this.isZh() ? '最新星历本地重算超时，正在按保存快照查看。' : 'Live ephemeris recompute timed out; viewing the saved snapshot.')
       executeSnapshot()
     }, (_progress: StellariumBridgeResponse) => {}, 240, () => requestId !== this.savedViewSequence)
@@ -1370,7 +1686,11 @@ export class SatelliteTransitController {
         longitude: longitude,
         altKm: Math.max(0, context.altitudeM) / 1000
       }
+      const probeOwner = WORKER_FG_PROBE_PREFIX + (++this.probeSequence).toString()
+      this.activeProbeOwners.push(probeOwner)
+      this.beginForeground(probeOwner)
       port.requestLongRunning('computeSatelliteTransitLocal', JSON.stringify(payload), (r: StellariumBridgeResponse) => {
+        this.endProbeOwner(probeOwner)
         const raw = r as Object as SatelliteTransitLocalResult
         if (raw.ok !== true) { resolve(undefined); return }
         const contacts = raw.geometricTransit === true
@@ -1388,7 +1708,7 @@ export class SatelliteTransitController {
           eventSubtype: event.subtype,
           siteKey: event.kind + '|' + (item.id ?? '')
         })
-      }, () => { resolve(undefined) }, (_progress: StellariumBridgeResponse) => {}, 240)
+      }, () => { this.endProbeOwner(probeOwner); resolve(undefined) }, (_progress: StellariumBridgeResponse) => {}, 240)
     })
   }
 }

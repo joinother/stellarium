@@ -70,14 +70,19 @@ test('native solar and lunar eclipse map commands emit calendar-compatible map d
 });
 
 test('controller unified event-id detail loads and caches solar/lunar maps; close resets detail', () => {
-  const names = ['resetEclipseMapState', 'resetEclipseDetailState', 'isEarthEclipseItem', 'ensureEclipseMap',
-    'language', 'eclipseItemForEventId', 'transitItemForEventId', 'openOccultationDetailEvent', 'closeOccultationDetail'];
-  const source = 'class Controller {\n' + names.map(ctlMethod).join('\n') + '\n}';
+  const names = ['beginForeground', 'endForeground', 'resetEclipseMapState', 'resetEclipseDetailState',
+    'isEarthEclipseItem', 'ensureEclipseMap', 'language', 'eclipseItemForEventId', 'transitItemForEventId',
+    'openOccultationDetailEvent', 'closeOccultationDetail'];
+  const source = "const WORKER_FG_ECLIPSE_MAP = 'astro-eclipse-map';\n" +
+    "const WORKER_FG_ECLIPSES = 'astro-eclipses';\n" +
+    "const WORKER_FG_PLANETARY_TRANSITS = 'astro-planetary-transits';\n" +
+    'class Controller {\n' + names.map(ctlMethod).join('\n') + '\n}';
   const eventIdFor = (item) => 'occl:' + (item.kind === 'lunar' ? 'lunar-eclipse' : (item.kind === 'transit' ? 'planetary-transit' : 'solar-eclipse')) +
     ':sun:moon:JD' + String(item.jd).replace('.', '_');
-  const Controller = new Function('occultationEventFromEclipse', 'occultationEventFromPlanetaryTransit',
+  const Controller = new Function('occultationEventFromEclipse', 'occultationEventFromPlanetaryTransit', 'mapSceneController',
     stripTypeScriptTypes(source) + '; return Controller;')(
-    (item) => ({ id: eventIdFor(item) }), (item) => ({ id: eventIdFor(item) }));
+    (item) => ({ id: eventIdFor(item) }), (item) => ({ id: eventIdFor(item) }),
+    { eclipseScene: () => undefined });
   const controller = new Controller();
   const solarItem = { kind: 'solar', jd: 2460000.5, occulter: undefined };
   const lunarItem = { kind: 'lunar', jd: 2460001.5 };
@@ -197,7 +202,7 @@ test('AstroCalc eclipse UI reuses the calendar item card and detail page structu
 });
 
 test('eclipse contour builder traces adaptive continuous Bessel-field contours', () => {
-  const builderSrc = read('harmonyos/ets-source/panels/calendar/EclipseContourBuilder.ts');
+  const builderSrc = read('harmonyos/ets-source/common/derive/EclipseContourBuilder.ts');
   const modal = read('harmonyos/ets-source/panels/calendar/CalendarEclipsePetalModal.ets');
   const cardPreview = read('harmonyos/ets-source/panels/calendar/CalendarEventVisuals.ets');
   assert.match(builderSrc, /SOLAR_GRID_ENCODING_MAG_SQRT64: string = 'mag-sqrt64'/);
@@ -211,12 +216,11 @@ test('eclipse contour builder traces adaptive continuous Bessel-field contours',
   assert.match(builderSrc, /buildSolarEclipseVectorLayersFromEvaluator/);
   assert.match(builderSrc, /buildSolarEclipseVectorLayersFromField/);
   assert.match(builderSrc, /buildSolarEclipseVectorLayersForMap/);
-  assert.match(modal, /private solarLayersFor\(data: CalendarEclipseMapData\): SolarVectorLayers/);
-  assert.match(modal, /this\.solarLayersFor\(data\)/);
-  assert.match(modal, /buildLunarEclipseVectorLayers\(data\.subLunarPoints \?\? \[\]\)/);
-  assert.match(cardPreview, /private solarLayersFor\(data: CalendarEclipseMapData\): SolarVectorLayers/);
-  assert.match(cardPreview, /this\.solarLayersFor\(data\)/);
-  assert.match(cardPreview, /buildLunarEclipseVectorLayers\(subPts\)/);
+  const eclipseScene = read('harmonyos/ets-source/common/derive/eclipseMapScene.ets');
+  assert.match(modal, /mapSceneController\.eclipseScene\(this\.mapData\)/);
+  assert.match(cardPreview, /mapSceneController\.eclipseScene\(data\)/);
+  assert.match(eclipseScene, /buildSolarEclipseVectorLayersForMap\(data\)/);
+  assert.match(eclipseScene, /buildLunarEclipseVectorLayers\(data\.subLunarPoints \?\? \[\]\)/);
   assert.ok(!modal.includes('ctx.fillRect(x0, y0, Math.max(1, x1 - x0), cellH)'));
   assert.ok(!cardPreview.includes('ctx.fillRect(x0, y0, Math.max(1, x1 - x0), cellH)'));
   assert.ok(!cardPreview.includes("fillStyle = '#FFD54F'"));
@@ -231,8 +235,8 @@ test('eclipse contour builder traces adaptive continuous Bessel-field contours',
   assert.match(modal, /events\.on\('markerClick', \(marker: map\.Marker\) => \{/);
   assert.match(modal, /this\.bestPointMarkerIds\.indexOf\(clickedId\)/);
   assert.match(modal, /void this\.probeLocation\(coords\[0\], coords\[1\], false, 5\.2, this\.bestPointLabel\(\)\)/);
-  assert.match(modal, /addBestPointMarker\(controller, greatest\[0\], greatest\[1\]\)/);
-  assert.match(modal, /addBestPointMarker\(controller, marker\.point\.latitude, marker\.point\.longitude(?:, marker\.zIndex)?\)/);
+  assert.match(modal, /for \(let m = 0; m < scene\.markers\.length; m\+\+\)/);
+  assert.match(modal, /addBestPointMarker\(controller, marker\.point\.latitude, marker\.point\.longitude, marker\.zIndex\)/);
   assert.ok(!modal.includes('buildGeodesicCircle'));
   assert.ok(!modal.includes('haloRadiusKm'));
   assert.ok(!modal.includes('0x2EFFD54F'));

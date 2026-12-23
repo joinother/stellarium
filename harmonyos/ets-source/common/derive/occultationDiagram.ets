@@ -220,28 +220,22 @@ export function occultationDiagramModel(input: OccultationDiagramInput): Occulta
   let phase: MoonPhaseInfo = { illumination: 0.5, waxing: true }
   if (isLunar) phase = moonPhaseAtJd(input.eventJd)
 
-  let skyTop = '#5053A8'
-  let skyBottom = '#2B2C66'
+  // Unified deep-sky backdrop for every non-night diagram (astro cards, calendar cards,
+  // search strip) so synthetic surfaces match calendar_* artwork and CalendarCardTokens.
+  let skyTop = '#132235'
+  let skyBottom = '#0B1320'
   let diskColor = '#FFF7A6'
-  let diskShadowColor = '#2B2C66'
+  let diskShadowColor = '#0B1320'
   let glowColor = 'rgba(255,244,150,0.22)'
   if (isStar) {
-    skyTop = '#10183A'
-    skyBottom = '#080D1F'
     diskColor = '#FFF2B0'
-    diskShadowColor = '#080D1F'
     glowColor = 'rgba(255,242,176,0.28)'
   } else if (isLunar) {
-    skyTop = '#1D2744'
-    skyBottom = '#0D1224'
     diskColor = '#E7EDF8'
     diskShadowColor = '#2B3552'
     glowColor = 'rgba(200,215,245,0.08)'
   } else if (isPlanet) {
-    skyTop = '#23274B'
-    skyBottom = '#11142A'
     diskColor = planetDiskColor(target)
-    diskShadowColor = '#11142A'
     glowColor = 'rgba(255,230,190,0.16)'
   }
   if (input.nightMode === true) {

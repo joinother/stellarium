@@ -403,7 +403,7 @@ export default class QAbility extends UIAbility {
   private isUiCliCommand(commandName: string): boolean {
     if (commandName === 'startGuide' || commandName === 'guideAction') return true;
     if (commandName === 'setSearchBrowserPage' || commandName === 'selectSearchCategory' || commandName === 'setSearchBrowserFilter') return true;
-    if (commandName === 'setAstroTab' || commandName === 'setAstroGroup' || commandName === 'setAstroFilter' || commandName === 'setAstroScroll' || commandName === 'setAstroEclipseMode' || commandName === 'gotoOccultationEvent' || commandName === 'setOccultationFilter' || commandName === 'selectOccultationEvent' || commandName === 'openOccultationDetail' || commandName === 'closeOccultationDetail' || commandName === 'openOccultationMap' || commandName === 'closeOccultationMap' || commandName === 'openOccultationOptions' || commandName === 'closeOccultationOptions' || commandName === 'setOccultationMapFilter' || commandName === 'setOccultationMapLayer' || commandName === 'setOccultationSearch' || commandName === 'setOccultationPredictKind' || commandName === 'setOccultationPredictOptions' || commandName === 'saveSatelliteTransitToCalendar' || commandName === 'setSatelliteTransitAutoSync' || commandName === 'setSatelliteTransitSavedEntry' || commandName === 'recomputeSatelliteTransitSaved' || commandName === 'removeSatelliteTransitSaved') return true;
+    if (commandName === 'setAstroTab' || commandName === 'setAstroGroup' || commandName === 'setAstroFilter' || commandName === 'setAstroScroll' || commandName === 'setAstroEclipseMode' || commandName === 'gotoOccultationEvent' || commandName === 'setOccultationFilter' || commandName === 'selectOccultationEvent' || commandName === 'openOccultationDetail' || commandName === 'closeOccultationDetail' || commandName === 'openOccultationMap' || commandName === 'closeOccultationMap' || commandName === 'openOccultationOptions' || commandName === 'closeOccultationOptions' || commandName === 'setOccultationMapFilter' || commandName === 'setOccultationMapLayer' || commandName === 'setOccultationSearch' || commandName === 'setOccultationPredictKind' || commandName === 'setOccultationPredictOptions' || commandName === 'saveSatelliteTransitToCalendar' || commandName === 'setSatelliteTransitAutoSync' || commandName === 'setSatelliteTransitSavedEntry' || commandName === 'recomputeSatelliteTransitSaved' || commandName === 'removeSatelliteTransitSaved' || commandName === 'saveOccultationToCalendar' || commandName === 'setOccultationCalendarAutoLunar' || commandName === 'setOccultationCalendarEntry' || commandName === 'removeOccultationCalendarEntry') return true;
     if (commandName === 'setSatellitePanelGroup' || commandName === 'setSatellitePanelScroll' || commandName === 'setSatellitePanelSection') return true;
     if (commandName === 'setObjectDetailTab') return true;
     if (commandName === 'setObjectModelView') return true;
@@ -894,6 +894,24 @@ export default class QAbility extends UIAbility {
         return;
       }
       if (request.commandName === 'removeSatelliteTransitSaved' && value.length === 0) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected entryId' }));
+        return;
+      }
+      if (request.commandName === 'setOccultationCalendarAutoLunar' &&
+        !/^(on|off|true|false|1|0)$/.test(value.toLowerCase())) {
+        this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected on or off' }));
+        return;
+      }
+      if (request.commandName === 'setOccultationCalendarEntry') {
+        const parts = value.split('|');
+        if (parts.length !== 3 || parts[0].trim().length === 0 ||
+          parts[1].trim().toLowerCase() !== 'include' ||
+          !/^(on|off|true|false|1|0)$/.test(parts[2].trim().toLowerCase())) {
+          this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected entryId|include|on|off' }));
+          return;
+        }
+      }
+      if (request.commandName === 'removeOccultationCalendarEntry' && value.length === 0) {
         this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'expected entryId' }));
         return;
       }

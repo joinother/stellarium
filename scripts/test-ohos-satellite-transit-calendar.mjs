@@ -30,7 +30,14 @@ const api = new Function(source + `; return {
   normalizeSatelliteTransitSavedEntry, parseSavedSatelliteTransitFile, cloneSatelliteTransitItem,
   savedTransitSiteMatchesObserver, savedTransitItemMatchesObserver,
   calendarEventsFromSavedSatelliteTransits, satelliteTransitCalendarEventFromSavedItem,
-  findSavedTransitMatch, mergeSavedTransitConditionName,
+  findSavedTransitMatch, mergeSavedTransitConditionName, satelliteTransitSavedRecomputeWindow,
+  SATELLITE_TRANSIT_SAVED_MAX_SINGLE_ENTRIES, SATELLITE_TRANSIT_SAVED_MAX_HIDDEN_EVENTS,
+  SATELLITE_TRANSIT_EVENT_MATCH_WINDOW_SEC, satelliteTransitEventIdentityKey,
+  satelliteTransitSamePhysicalEvent, satelliteTransitHiddenEventForItem,
+  normalizeSatelliteTransitHiddenEvent, satelliteTransitHiddenMatchesItem,
+  satelliteTransitItemMatchesHidden, isSatelliteTransitSingleEventEntry,
+  satelliteTransitSingleEntryId, buildSatelliteTransitSingleEntry,
+  satelliteTransitEventIncludedInCalendar, sortAndCapSatelliteTransitSavedEntries,
   pickUpcomingSatelliteAlert, applySatelliteAlertPriority, satelliteTransitCoversPass,
   satelliteAlertEndMs, satelliteTransitAlertWindow, satellitePassAlertWindow,
   satelliteTransitCoversPass, isLocalSatelliteTransitAlertEligible,
@@ -347,6 +354,218 @@ test('saved-transit view request pairs saved site, exact epoch, altitude and sat
   assert.equal(api.occultationEventFromSatelliteTransit(item, 'zh').jdUtc, item.maxJd);
 });
 
+test('saved recompute window caps auto triggers to 5 days and keeps manual fixed runs up to 15 days', () => {
+  const nowJd = 2461400.25;
+  const rollingAuto = api.satelliteTransitSavedRecomputeWindow(true, true, nowJd, 2461300.5, 2461315.5, 15);
+  assert.equal(rollingAuto.rolling, true);
+  assert.equal(rollingAuto.fromJd, nowJd);
+  assert.equal(rollingAuto.days, 5);
+  assert.equal(rollingAuto.toJd, nowJd + 5);
+  const rollingSmall = api.satelliteTransitSavedRecomputeWindow(true, false, nowJd, 2461300.5, 2461302.5, 2);
+  assert.equal(rollingSmall.days, 2);
+  assert.equal(rollingSmall.toJd, nowJd + 2);
+  const fixedAuto = api.satelliteTransitSavedRecomputeWindow(false, true, nowJd, 2461300.5, 2461315.5, 15);
+  assert.equal(fixedAuto.rolling, false);
+  assert.equal(fixedAuto.fromJd, 2461300.5);
+  assert.equal(fixedAuto.days, 5);
+  assert.equal(fixedAuto.toJd, 2461300.5 + 5);
+  const fixedAutoLong = api.satelliteTransitSavedRecomputeWindow(false, true, nowJd, 2461300.5, 2461330.5, 30);
+  assert.equal(fixedAutoLong.days, 5);
+  assert.equal(fixedAutoLong.toJd, 2461305.5);
+  const fixedManual = api.satelliteTransitSavedRecomputeWindow(false, false, nowJd, 2461300.5, 2461315.5, 15);
+  assert.equal(fixedManual.fromJd, 2461300.5);
+  assert.equal(fixedManual.days, 15);
+  assert.equal(fixedManual.toJd, 2461315.5);
+  const fixedManualInvalidTo = api.satelliteTransitSavedRecomputeWindow(false, false, nowJd, 2461300.5, 0, 10);
+  assert.equal(fixedManualInvalidTo.days, 10);
+  assert.equal(fixedManualInvalidTo.toJd, 2461310.5);
+});
+
+test('Phase 2 worker coordination and auto recompute trigger wiring is complete', () => {
+  const satCtl = read('harmonyos/ets-source/capability/SatelliteTransitController.ets');
+  const predCtl = read('harmonyos/ets-source/capability/OccultationPredictController.ets');
+  const occCalCtl = read('harmonyos/ets-source/capability/OccultationCalendarController.ets');
+  const astroCtl = read('harmonyos/ets-source/capability/AstroCalcController.ets');
+  const host = read('harmonyos/ets-source/pages/MainWindowNativeNode.ets');
+  assert.match(satCtl, /import \{ AstroWorkerCoordinator \} from '\.\/AstroWorkerCoordinator'/);
+  assert.match(satCtl, /registerBackground\(\s*WORKER_BG_AUTO_SYNC/);
+  assert.match(satCtl, /tryBeginBackground\(WORKER_BG_AUTO_SYNC\)/);
+  assert.match(satCtl, /beginForeground\(WORKER_FG_LOAD\)/);
+  assert.match(satCtl, /beginForeground\(WORKER_FG_LOCAL\)/);
+  assert.match(satCtl, /beginForeground\(WORKER_FG_SAVED_RECOMPUTE\)/);
+  assert.match(satCtl, /beginForeground\(WORKER_FG_JUMP\)/);
+  assert.match(satCtl, /beginForeground\(WORKER_FG_SAVED_VIEW\)/);
+  assert.match(satCtl, /beginForeground\(probeOwner\)/);
+  assert.match(satCtl, /this\.enqueueSavedRecompute\(entry\.id, true\)/);
+  assert.match(satCtl, /this\.enqueueSavedRecompute\(entryId, true\)/);
+  assert.match(satCtl, /this\.enqueueSavedRecompute\(entryId, false\)/);
+  assert.match(satCtl, /satelliteTransitSavedRecomputeWindow\(/);
+  assert.match(satCtl, /updatedCondition\.fromJd = fromJd/);
+  assert.match(satCtl, /updatedCondition\.toJd = toJd/);
+  assert.match(predCtl, /beginForeground\(WORKER_FG_PREDICT\)/);
+  assert.match(predCtl, /endForeground\(WORKER_FG_PREDICT\)/);
+  assert.match(predCtl, /beginForeground\(WORKER_FG_FORECAST_LOCAL\)/);
+  assert.match(predCtl, /beginForeground\(probeOwner\)/);
+  assert.match(occCalCtl, /registerBackground\(\s*WORKER_BG_LUNAR_AUTO/);
+  assert.match(occCalCtl, /tryBeginBackground\(WORKER_BG_LUNAR_AUTO\)/);
+  assert.match(occCalCtl, /endBackground\(WORKER_BG_LUNAR_AUTO\)/);
+  assert.match(astroCtl, /beginForeground\(WORKER_FG_ECLIPSES\)/);
+  assert.match(astroCtl, /beginForeground\(WORKER_FG_PLANETARY_TRANSITS\)/);
+  assert.match(astroCtl, /beginForeground\(WORKER_FG_ECLIPSE_MAP\)/);
+  assert.match(host, /import \{ AstroWorkerCoordinator \} from '\.\.\/capability\/AstroWorkerCoordinator'/);
+  assert.match(host, /new AstroWorkerCoordinator\(\)/);
+  assert.equal((host.match(/workerCoordinator: this\.astroWorkerCoordinator/g) || []).length, 4);
+  assert.match(host, /this\.satelliteTransitStore\.savedBusyId\.length > 0/);
+  assert.match(host, /this\.astroStore\.eclipseLoading \|\| this\.astroStore\.planetaryTransitLoading/);
+});
+
+
+test('single-event calendar import, hidden records and independent caps behave correctly', () => {
+  const item = transitItem();
+  const single = api.buildSatelliteTransitSingleEntry(item, OBSERVER, 'ISS 凌日', 1000, 50);
+  assert.ok(single !== undefined);
+  assert.equal(single.singleEvent, true);
+  assert.equal(single.autoSync, false);
+  assert.equal(single.autoUpdate, false);
+  assert.equal(single.windowMode, 'fixed');
+  assert.equal(single.includeInCalendar, true);
+  assert.equal(single.id, api.satelliteTransitSingleEntryId(item));
+  assert.match(single.id, /^single-sat-/);
+  assert.match(single.fingerprint, /^single\|/);
+  assert.equal(single.result.sourceKind, 'single-event');
+  assert.equal(single.result.eventCount, 1);
+  assert.equal(single.result.items.length, 1);
+  assert.equal(single.result.items[0].id, item.id);
+  assert.equal(single.condition.observer.label, '北京');
+  assert.equal(single.condition.fromJd, item.maxJd);
+  assert.equal(single.condition.days, 1);
+  assert.equal(single.condition.radiusKm, 50);
+
+  const normalized = api.normalizeSatelliteTransitSavedEntry({
+    ...single, autoSync: true, autoUpdate: true, windowMode: 'rolling'
+  });
+  assert.equal(normalized.singleEvent, true);
+  assert.equal(normalized.autoSync, false);
+  assert.equal(normalized.autoUpdate, false);
+  assert.equal(normalized.windowMode, 'fixed');
+  assert.equal(api.isSatelliteTransitSingleEventEntry(normalized), true);
+
+  // Hidden records match exact ID, secondary identity, and shifted epoch within tolerance.
+  const hidden = api.satelliteTransitHiddenEventForItem(item, 2000);
+  assert.equal(hidden.physicalId, api.satelliteTransitPhysicalId(item));
+  assert.equal(hidden.hiddenAt, 2000);
+  assert.equal(api.satelliteTransitHiddenMatchesItem(hidden, item), true);
+  assert.equal(api.satelliteTransitItemMatchesHidden(item, [hidden]), true);
+  const shifted = transitItem({ id: 'shifted-id', maxJd: item.maxJd + 120 / 86400, jd: item.jd + 120 / 86400 });
+  assert.equal(api.satelliteTransitSamePhysicalEvent(item, shifted), true);
+  assert.equal(api.satelliteTransitHiddenMatchesItem(hidden, shifted), true);
+  const far = transitItem({ id: 'far-id', maxJd: item.maxJd + 1000 / 86400, jd: item.jd + 1000 / 86400 });
+  assert.equal(api.satelliteTransitSamePhysicalEvent(item, far), false);
+  assert.equal(api.satelliteTransitHiddenMatchesItem(hidden, far), false);
+  const normalizedHidden = api.normalizeSatelliteTransitHiddenEvent(hidden);
+  assert.equal(normalizedHidden.identityKey, hidden.identityKey);
+  assert.equal(api.normalizeSatelliteTransitHiddenEvent({ ...hidden, physicalId: '', identityKey: '' }), undefined);
+
+  // Imported state comes from included Earth entries, suppressed by hidden records.
+  const auto = entry({
+    id: api.SATELLITE_TRANSIT_AUTO_ENTRY_ID,
+    autoSync: true,
+    windowMode: 'rolling',
+    items: [item]
+  });
+  const disabled = entry({ id: 'disabled', includeInCalendar: false, items: [item] });
+  assert.equal(api.satelliteTransitEventIncludedInCalendar([auto], [], item), true);
+  assert.equal(api.satelliteTransitEventIncludedInCalendar([auto], [hidden], item), false);
+  assert.equal(api.satelliteTransitEventIncludedInCalendar([disabled], [], item), false);
+  assert.equal(api.satelliteTransitEventIncludedInCalendar([], [], item), false);
+  assert.equal(api.satelliteTransitEventIncludedInCalendar([single], [], item), true);
+
+  // Projection filters hidden events even when auto and manual entries both contain them,
+  // while unrelated events remain.
+  const other = transitItem({ id: 'other-item', satelliteId: '48274', maxJd: 2461389.8, jd: 2461389.8 });
+  const manual = entry({ id: 'manual', items: [item, other] });
+  const visible = api.calendarEventsFromSavedSatelliteTransits([auto, manual], 0, 9e15, 'zh', 39.9, 116.4, 44);
+  assert.equal(visible.length, 2);
+  const hiddenProjected = api.calendarEventsFromSavedSatelliteTransits(
+    [auto, manual], 0, 9e15, 'zh', 39.9, 116.4, 44, false, false, [hidden]);
+  assert.equal(hiddenProjected.length, 1);
+  assert.equal(hiddenProjected[0].id, other.id);
+
+  // Parser preserves singleEvent and hiddenEvents, and single entries use a separate cap.
+  const parsed = api.parseSavedSatelliteTransitFile(JSON.stringify({
+    schemaVersion: 1,
+    entries: [single],
+    hiddenEvents: [hidden]
+  }));
+  assert.equal(parsed.entries.length, 1);
+  assert.equal(parsed.entries[0].singleEvent, true);
+  assert.equal(parsed.hiddenEvents.length, 1);
+  assert.equal(parsed.hiddenEvents[0].identityKey, hidden.identityKey);
+  const defaults = api.parseSavedSatelliteTransitFile(JSON.stringify({ schemaVersion: 1, entries: [] }));
+  assert.deepEqual(defaults.hiddenEvents, []);
+  assert.equal(api.SATELLITE_TRANSIT_SAVED_MAX_SINGLE_ENTRIES, 40);
+  assert.equal(api.SATELLITE_TRANSIT_SAVED_MAX_HIDDEN_EVENTS, 200);
+  assert.equal(api.SATELLITE_TRANSIT_EVENT_MATCH_WINDOW_SEC, 600);
+
+  const many = [];
+  for (let i = 0; i < 25; i++) many.push(entry({ id: 'normal-' + i, name: 'N' + i, updatedAt: 1000 + i }));
+  for (let i = 0; i < 45; i++) {
+    many.push(api.buildSatelliteTransitSingleEntry(
+      transitItem({ id: 'single-item-' + i, maxJd: item.maxJd + i, jd: item.jd + i }),
+      OBSERVER, 'S' + i, 5000 + i));
+  }
+  const capped = api.sortAndCapSatelliteTransitSavedEntries(many);
+  const normalCount = capped.filter((e) => e.singleEvent !== true).length;
+  const singleCount = capped.filter((e) => e.singleEvent === true).length;
+  assert.equal(normalCount, api.SATELLITE_TRANSIT_SAVED_MAX_ENTRIES);
+  assert.equal(singleCount, api.SATELLITE_TRANSIT_SAVED_MAX_SINGLE_ENTRIES);
+  const parsedCapped = api.parseSavedSatelliteTransitFile(JSON.stringify({ schemaVersion: 1, entries: many }));
+  assert.equal(parsedCapped.entries.filter((e) => e.singleEvent === true).length, 40);
+  assert.equal(parsedCapped.entries.filter((e) => e.singleEvent !== true).length, 20);
+});
+
+test('single-event toggle wiring, store guards and shared detail actions are present', () => {
+  const controller = read('harmonyos/ets-source/capability/SatelliteTransitController.ets');
+  const savedStore = read('harmonyos/ets-source/state/SatelliteTransitSavedStore.ets');
+  const host = read('harmonyos/ets-source/pages/MainWindowNativeNode.ets');
+  const panel = read('harmonyos/ets-source/panels/astro/OccultationEventsPanel.ets');
+  const model = read('harmonyos/ets-source/common/derive/occultationDetailModel.ets');
+  const detailPage = read('harmonyos/ets-source/panels/astro/OccultationDetailPage.ets');
+  const wrappers = read('harmonyos/ets-source/panels/astro/features/AstroSatelliteTransits.ets');
+  const astroPanel = read('harmonyos/ets-source/panels/astro/AstroPanel.ets');
+  const calendarPanel = read('harmonyos/ets-source/panels/panels/AstronomyCalendarPanel.ets');
+
+  assert.match(controller, /eventInCalendar\(item: SatelliteTransitItem\)/);
+  assert.match(controller, /toggleEventInCalendar\(item: SatelliteTransitItem\)/);
+  assert.match(controller, /buildSatelliteTransitSingleEntry\(/);
+  assert.match(controller, /applyEventCalendarState\(item, true, entry\)/);
+  assert.match(controller, /applyEventCalendarState\(item, false\)/);
+  assert.match(controller, /isSatelliteTransitSingleEventEntry\(entry\)\) continue/);
+  assert.match(controller, /upsertEntry\(entry, entry\.result\.items\)/);
+  assert.match(savedStore, /hiddenEvents: Array<SatelliteTransitHiddenEvent>/);
+  assert.match(savedStore, /applyEventCalendarState\(/);
+  assert.match(savedStore, /hideEvent\(item: SatelliteTransitItem\)/);
+  assert.match(savedStore, /unhideEvent\(item: SatelliteTransitItem\)/);
+  assert.match(savedStore, /reinstateItems\?: Array<SatelliteTransitItem>/);
+  assert.match(host, /savedTransitHiddenEvents:/);
+  assert.match(host, /this\.satelliteTransitSavedStore\.hiddenEvents\)/);
+  assert.match(host, /toggleSatelliteTransitEventInCalendar/);
+  assert.match(host, /toggleOccultationForecastEventInCalendar/);
+  assert.match(panel, /toggleSatelliteTransitEventInCalendar\(item\)/);
+  assert.match(panel, /options\.calendarImport = calendarImport/);
+  assert.match(panel, /satelliteStore\.savedMessage/);
+  assert.match(model, /OccultationDetailCalendarImportOptions/);
+  assert.match(model, /导入本条到天象日历/);
+  assert.match(model, /从天象日历移除/);
+  assert.match(model, /if \(calendarImport !== undefined\)/);
+  assert.match(model, /occultation-forecast-calendar-toggle/);
+  assert.match(detailPage, /spec\.id\}:\$\{spec\.label\}/);
+  assert.match(wrappers, /observerPlanet: string = 'Earth'/);
+  assert.match(astroPanel, /toggleSatelliteTransitEventInCalendar:./);
+  assert.match(calendarPanel, /occultationDetailModelFromSatellite\(satItem, this\.language, options\)/);
+  assert.doesNotMatch(calendarPanel, /options\.calendarImport/);
+});
+
 test('Phase 1 controller, saved store, host, UI and local notification wiring is complete', () => {
   const controller = read('harmonyos/ets-source/capability/SatelliteTransitController.ets');
   const savedStore = read('harmonyos/ets-source/state/SatelliteTransitSavedStore.ets');
@@ -406,13 +625,19 @@ test('Phase 1 controller, saved store, host, UI and local notification wiring is
   assert.match(host, /recomputeSatelliteTransitSaved/);
 
   // Panel UI: save/import, auto sync toggle, entry include/autoUpdate/recompute/delete.
-  assert.match(panel, /id\('occultation-satellite-save-calendar'\)/);
+  assert.match(read('harmonyos/ets-source/common/derive/occultationDetailModel.ets'), /occultation-satellite-save-calendar/);
+  assert.match(panel, /OccultationDetailPage\(\{/);
   assert.match(panel, /id\('occultation-saved-auto-sync'\)/);
   assert.match(panel, /id\('occultation-saved-include-' \+ entry\.id\)/);
   assert.match(panel, /id\('occultation-saved-auto-update-' \+ entry\.id\)/);
   assert.match(panel, /id\('occultation-saved-recompute-' \+ entry\.id\)/);
   assert.match(panel, /id\('occultation-saved-remove-' \+ entry\.id\)/);
-  assert.match(panel, /satelliteTransitSavedAction\('save', '', false\)/);
+  assert.match(panel, /toggleSatelliteTransitEventInCalendar/);
+  assert.match(panel, /satelliteTransitEventIncludedInCalendar/);
+  // Detail mounts directly; auto-sync revision updates must not rebuild the page
+  // and close an open detail map modal (`bindContentCover`).
+  assert.match(panel, /this\.satelliteDetailView\(this\.selectedSatellite\(\) as SatelliteTransitItem\)/);
+  assert.doesNotMatch(panel, /satelliteDetailKeys/);
   assert.match(panel, /satelliteTransitSavedAction\('autoSync', '', isOn\)/);
   assert.match(panel, /savedTransitStatusText\(\)/);
 

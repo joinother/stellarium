@@ -13,6 +13,19 @@ import {
 } from '../pages/StellariumTypes'
 import { CommandPort } from '../bridge/CommandPort'
 import { OccultationPredictStore } from '../state/OccultationPredictStore'
+import {
+  OccultationCalendarCondition,
+  OccultationCalendarObserver,
+  OccultationCalendarResult,
+  OccultationCalendarSnapshot
+} from '../common/types/OccultationCalendarTypes'
+import {
+  OCCULTATION_CALENDAR_MAX_ITEMS,
+  cloneOccultationCalendarItem,
+  occultationConditionFingerprint,
+  occultationResultId
+} from '../common/derive/occultationCalendar'
+import { defaultOccultationForecastSourceInfo } from '../common/derive/occultationResultView'
 import { OccultationEvent, OccultationEventSource, occultationEventFromForecast } from '../common/derive/occultationEvents'
 import { OccultationViewRequest, occultationViewFromForecast } from '../common/derive/occultationView'
 import { forecastLocalLines } from '../common/derive/occultationFormat'
@@ -25,6 +38,7 @@ import {
   occultationQuery,
   occultationQueryFromLegacyKind
 } from '../common/derive/occultationTaxonomy'
+import { AstroWorkerCoordinator } from './AstroWorkerCoordinator'
 
 export interface OccultationPredictContext {
   jd: number
@@ -68,7 +82,15 @@ export interface OccultationPredictHostHooks {
   currentContext(): OccultationPredictContext
   executeOccultationView(request: OccultationViewRequest): void
   currentLanguage?: () => string
+  importOccultationSnapshot?: (snapshot: OccultationCalendarSnapshot) => void
+  toggleOccultationEventInCalendar?: (snapshot: OccultationCalendarSnapshot) => void
+  onPredictRunningChanged?: (running: boolean) => void
+  workerCoordinator?: AstroWorkerCoordinator
 }
+
+const WORKER_FG_PREDICT: string = 'occultation-predict'
+const WORKER_FG_FORECAST_LOCAL: string = 'occultation-forecast-local'
+const WORKER_FG_PROBE_PREFIX: string = 'occultation-probe-'
 
 export class OccultationPredictController {
   private port: CommandPort
@@ -77,6 +99,8 @@ export class OccultationPredictController {
   private loadSequence: number = 0
   private localSequence: number = 0
   private predictSequence: number = 0
+  private probeSequence: number = 0
+  private activeProbeOwners: Array<string> = []
   private localCache: Map<string, LocalCacheEntry> = new Map()
   private cachedSiteKey: string = ''
 
@@ -105,6 +129,118 @@ export class OccultationPredictController {
     this.hooks = hooks
   }
 
+  private beginForeground(owner: string): void {
+    if (this.hooks.workerCoordinator !== undefined) this.hooks.workerCoordinator.beginForeground(owner)
+  }
+
+  private endForeground(owner: string): void {
+    if (this.hooks.workerCoordinator !== undefined) this.hooks.workerCoordinator.endForeground(owner)
+  }
+
+  private endProbeOwner(owner: string): void {
+    this.activeProbeOwners = this.activeProbeOwners.filter((item: string) => item !== owner)
+    this.endForeground(owner)
+  }
+
+  private setPredictRunning(running: boolean): void {
+    const changed = this.store.predictRunning !== running
+    this.store.predictRunning = running
+    if (changed && this.hooks.onPredictRunningChanged !== undefined) {
+      this.hooks.onPredictRunningChanged(running)
+    }
+  }
+
+  saveCurrentToCalendar(name?: string): void {
+    const items = this.store.filtered()
+    if (items.length === 0) return
+    const snapshot = this.calendarSnapshotForItems(items, name)
+    if (this.hooks.importOccultationSnapshot !== undefined) {
+      this.hooks.importOccultationSnapshot(snapshot)
+    }
+  }
+
+  toggleEventInCalendar(item: OccultationForecastItem): void {
+    if (this.hooks.toggleOccultationEventInCalendar === undefined) return
+    const snapshot = this.calendarSnapshotForItems([item])
+    this.hooks.toggleOccultationEventInCalendar(snapshot)
+  }
+
+  private calendarSnapshotForItems(items: Array<OccultationForecastItem>,
+    name?: string): OccultationCalendarSnapshot {
+    const context = this.hooks.currentContext()
+    const observer: OccultationCalendarObserver = {
+      planet: 'Earth',
+      latitude: context.latitude,
+      longitude: context.longitude,
+      altitudeM: Math.max(0, context.altitudeM)
+    }
+    const local = this.store.useLocalResults
+    const sourceMode: 'local-predict' | 'imported-forecast' = local ? 'local-predict' : 'imported-forecast'
+    const predictorKind = this.nativePredictKind(this.store.predictKind)
+    const fallback = defaultOccultationForecastSourceInfo(predictorKind)
+    const days = local
+      ? Math.max(1, Math.min(180, Math.round(this.store.predictDays)))
+      : 30
+    const fromJd = currentSystemJD()
+    const toJd = fromJd + days
+    const condition: OccultationCalendarCondition = {
+      observer: observer,
+      fromJd: fromJd,
+      toJd: toJd,
+      days: days,
+      predictorKind: predictorKind,
+      occulter: local ? this.store.predictOcculter : (this.store.predictOcculter.length > 0 ? this.store.predictOcculter : 'moon'),
+      targetType: local ? this.store.predictTargetType : (this.store.predictTargetType.length > 0 ? this.store.predictTargetType : 'star'),
+      magLimit: local ? this.store.predictMagLimit : 10,
+      minAltitudeDeg: local ? this.store.predictMinAltitudeDeg : 10,
+      maxSunAltitudeDeg: local ? this.store.predictMaxSunAltitudeDeg : -6,
+      maxDistanceKm: local ? this.store.predictMaxDistanceKm : 300,
+      minDurationSec: local ? this.store.predictMinDurationSec : 0,
+      minDiameterKm: local ? this.store.predictMinDiameterKm : 0,
+      minDropMag: local ? this.store.predictMinDropMag : 0,
+      objectQuery: local ? this.store.predictObjectQuery : '',
+      kindFilter: this.store.kindFilter.length > 0 ? this.store.kindFilter : 'all',
+      localVisibleOnly: this.store.localVisibleOnly,
+      sourceMode: sourceMode
+    }
+    const provider = this.store.provider.length > 0
+      ? this.store.provider : (local ? fallback.provider : 'local-import')
+    const product = this.store.product.length > 0
+      ? this.store.product : (local ? fallback.product : 'Occultation forecast')
+    const version = this.store.revision.length > 0
+      ? this.store.revision : (local ? fallback.version : 'ohos')
+    const license = this.store.license.length > 0
+      ? this.store.license : (local ? fallback.license : 'source license not specified')
+    const attribution = this.store.attribution.length > 0
+      ? this.store.attribution : (local ? fallback.attribution : 'Imported local forecast')
+    const copied: Array<OccultationForecastItem> = []
+    for (let i = 0; i < items.length && copied.length < OCCULTATION_CALENDAR_MAX_ITEMS; i++) {
+      copied.push(cloneOccultationCalendarItem(items[i]))
+    }
+    const now = Date.now()
+    const fingerprint = occultationConditionFingerprint(condition)
+    const result: OccultationCalendarResult = {
+      resultId: occultationResultId(fingerprint, now),
+      generatedAt: now,
+      sourceKind: sourceMode,
+      provider: provider,
+      product: product,
+      version: version,
+      license: license,
+      attribution: attribution,
+      updatedAt: this.store.updatedAt,
+      eventCount: copied.length,
+      truncated: items.length > copied.length,
+      items: copied
+    }
+    const snapshot: OccultationCalendarSnapshot = {
+      condition: condition,
+      result: result
+    }
+    if (name !== undefined && name.trim().length > 0) snapshot.name = name.trim()
+    return snapshot
+  }
+
   cancelLoad(): void {
     ++this.loadSequence
     this.store.forecastLoading = false
@@ -113,6 +249,7 @@ export class OccultationPredictController {
   cancelLocal(): void {
     ++this.localSequence
     this.store.localLoading = false
+    this.endForeground(WORKER_FG_FORECAST_LOCAL)
   }
 
   setLocalVisibleOnly(enabled: boolean): void {
@@ -313,7 +450,7 @@ export class OccultationPredictController {
     }
     const requestId = ++this.predictSequence
     this.store.kindFilter = 'all'
-    this.store.predictRunning = true
+    this.setPredictRunning(true)
     this.store.predictProgress = 0
     const asteroidKind = predictorKind === 'asteroid-occultation'
     this.store.predictTotal = asteroidKind ? 0 : this.store.predictDays
@@ -321,9 +458,11 @@ export class OccultationPredictController {
     this.store.predictError = ''
     this.store.optionsOpen = false
     this.hooks.publishAstroPanelState()
+    this.beginForeground(WORKER_FG_PREDICT)
     port.requestLongRunning('predictLocalOccultations', JSON.stringify(payload), (r: StellariumBridgeResponse) => {
       if (requestId !== this.predictSequence) return
-      this.store.predictRunning = false
+      this.endForeground(WORKER_FG_PREDICT)
+      this.setPredictRunning(false)
       const raw = r as Object as LocalOccultationPredictResponse
       if (raw.cancelled === true) {
         this.store.predictError = ''
@@ -388,7 +527,8 @@ export class OccultationPredictController {
       this.hooks.publishAstroPanelState()
     }, (failure: StellariumBridgeResponse) => {
       if (requestId !== this.predictSequence) return
-      this.store.predictRunning = false
+      this.endForeground(WORKER_FG_PREDICT)
+      this.setPredictRunning(false)
       this.store.predictError = typeof failure.error === 'string' ? failure.error : '本机掩星预报超时'
       this.hooks.publishAstroPanelState()
     }, (progress: StellariumBridgeResponse) => {
@@ -397,14 +537,15 @@ export class OccultationPredictController {
       if (typeof raw.progress === 'number') this.store.predictProgress = raw.progress
       if (typeof raw.total === 'number') this.store.predictTotal = raw.total
       if (raw.unit === 'objects') this.store.predictUnit = 'objects'
-      this.store.predictRunning = true
+      this.setPredictRunning(true)
       this.hooks.publishAstroPanelState()
     }, 600, () => requestId !== this.predictSequence)
   }
 
   cancelPredict(): void {
     ++this.predictSequence
-    this.store.predictRunning = false
+    this.endForeground(WORKER_FG_PREDICT)
+    this.setPredictRunning(false)
     this.store.predictError = ''
     this.hooks.publishAstroPanelState()
     const port = this.port
@@ -582,11 +723,13 @@ export class OccultationPredictController {
     this.store.localError = ''
     this.store.localResult = undefined
     this.hooks.publishAstroPanelState()
+    this.beginForeground(WORKER_FG_FORECAST_LOCAL)
     port.requestLongRunning('computeOccultationForecastLocal', JSON.stringify({
       eventId: eventId, latitude: context.latitude, longitude: context.longitude,
       altitudeM: context.altitudeM, altKm: context.altitudeM / 1000
     }), (r: StellariumBridgeResponse) => {
       if (requestId !== this.localSequence) return
+      this.endForeground(WORKER_FG_FORECAST_LOCAL)
       this.store.localLoading = false
       const raw = r as Object as OccultationForecastLocalResult
       if (raw.ok === true) {
@@ -598,6 +741,7 @@ export class OccultationPredictController {
       this.hooks.publishAstroPanelState()
     }, (failure: StellariumBridgeResponse) => {
       if (requestId !== this.localSequence) return
+      this.endForeground(WORKER_FG_FORECAST_LOCAL)
       this.store.localLoading = false
       this.store.localError = typeof failure.error === 'string' ? failure.error : '掩星本地重算超时'
       this.hooks.publishAstroPanelState()
@@ -743,10 +887,14 @@ export class OccultationPredictController {
       const eventId = item.id ?? ''
       const kind = event.kind
       const context = this.hooks.currentContext()
+      const probeOwner = WORKER_FG_PROBE_PREFIX + (++this.probeSequence).toString()
+      this.activeProbeOwners.push(probeOwner)
+      this.beginForeground(probeOwner)
       port.requestLongRunning('computeOccultationForecastLocal', JSON.stringify({
         eventId: eventId, latitude: latitude, longitude: longitude,
         altitudeM: context.altitudeM, altKm: context.altitudeM / 1000
       }), (r: StellariumBridgeResponse) => {
+        this.endProbeOwner(probeOwner)
         const raw = r as Object as OccultationForecastLocalResult
         if (raw.ok !== true) { resolve(undefined); return }
         const contacts = raw.limitedData === true || raw.geometricTransit !== true ? []
@@ -766,7 +914,7 @@ export class OccultationPredictController {
           siteKey: kind + '|' + eventId
         }
         resolve(probe)
-      }, () => { resolve(undefined) }, (_progress: StellariumBridgeResponse) => {}, 240)
+      }, () => { this.endProbeOwner(probeOwner); resolve(undefined) }, (_progress: StellariumBridgeResponse) => {}, 240)
     })
   }
 }

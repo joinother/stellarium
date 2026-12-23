@@ -17,7 +17,7 @@ import {
   observationPlanJdText,
   observationPlanLocationName
 } from '../../common/derive/observingPlan'
-import { UI_RADIUS_CONTROL } from '../../common/ui/UiTokens'
+import { UI_RADIUS_CONTROL, UI_RADIUS_TAG } from '../../common/ui/UiTokens'
 import {
   MODAL_BUTTON_HEIGHT, MODAL_CARD_PADDING, MODAL_HEIGHT_FORM, MODAL_MAX_WIDTH,
   MODAL_WIDTH_COMPACT, MODAL_WIDTH_FORM, ModalCardModifier, ModalDialogHeader, ModalScrim,
@@ -332,18 +332,25 @@ export struct ObservingPlanTab {
     Column({ space: 6 }) {
       Row({ space: 6 }) {
         Column({ space: 2 }) {
+          Text(this.targetName(target))
+            .fontSize(panelFontSize(14, this.readableUi)).fontColor(this.c.text)
+            .fontWeight(FontWeight.Medium)
+            .lineHeight(panelFontSize(14, this.readableUi) * 1.35)
+            .maxLines(3)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
           Row({ space: 6 }) {
-            Text(this.targetName(target))
-              .fontSize(panelFontSize(14, this.readableUi)).fontColor(this.c.text)
-              .fontWeight(FontWeight.Medium).maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+            Text(this.targetMeta(target))
+              .fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.sub)
+              .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
             Text(this.observedBadge(target))
-              .fontSize(10)
+              .fontSize(10).maxLines(1)
               .fontColor(target.summary !== undefined && target.summary.observed ? this.c.accent : this.c.sub)
-          }.width('100%')
-          Text(this.targetMeta(target))
-            .fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.sub)
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .backgroundColor(target.summary !== undefined && target.summary.observed
+                ? this.c.accentSoft : this.c.softStrong)
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .borderRadius(UI_RADIUS_TAG)
+          }.width('100%').alignItems(VerticalAlign.Center)
           if (this.latestText(target).length > 0) {
             Text(this.latestText(target))
               .fontSize(10).fontColor(this.c.sub).maxLines(1)
@@ -496,7 +503,10 @@ export struct ObservingPlanTab {
         .id('obs-plan-date-input')
       TextArea({ text: this.editNotes, placeholder: I18n.t('obs_plan_notes') })
         .width('100%').height(88)
+        .constraintSize({ minHeight: 88 })
+        .layoutWeight(1)
         .fontSize(13).fontColor(this.c.text)
+        .padding({ left: 12, right: 12, top: 10, bottom: 10 })
         .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL)
         .maxLength(300)
         .onChange((value: string) => { this.editNotes = value })

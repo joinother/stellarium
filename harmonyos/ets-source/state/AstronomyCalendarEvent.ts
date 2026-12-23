@@ -10,6 +10,8 @@ import {
   calendarEclipseBody
 } from './AstronomyCalendarText'
 import type { SatelliteTransitSavedSite } from '../common/types/SatelliteTransitSavedTypes'
+import type { SatelliteTransitItem } from '../common/types/SatelliteTransitTypes'
+import type { OccultationCalendarMeta } from '../common/types/OccultationCalendarTypes'
 
 export interface CalendarEclipseMapData {
   kind: 'solar' | 'lunar'
@@ -125,6 +127,9 @@ export interface SatelliteTransitCalendarMeta {
   revision?: string
   oemCatalogEpoch?: number
   stale?: boolean
+  radiusKm?: number
+  // 原始天体计算/快照结果项，供日历列表与详情复用天体计算结果（示意图/地图/接触/详情）。
+  resultItem?: SatelliteTransitItem
 }
 
 export interface AstronomyCalendarEvent {
@@ -204,6 +209,8 @@ export interface AstronomyCalendarEvent {
   reentryBadge?: string
   // Saved space-station transit conditions projected into the astronomy calendar
   satelliteTransit?: SatelliteTransitCalendarMeta
+  // Imported occultation forecast snapshots projected into the astronomy calendar
+  occultation?: OccultationCalendarMeta
 }
 
 export interface CalendarNativeEvent {

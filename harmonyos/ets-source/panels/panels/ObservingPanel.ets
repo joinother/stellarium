@@ -16,7 +16,7 @@ import { ObservationLogStore } from '../../state/ObservationLogStore'
 import { ObservingPlanTab } from '../observing/ObservingPlanTab'
 import { ObservingRecordsTab } from '../observing/ObservingRecordsTab'
 import { ObservingRecordForm } from '../observing/ObservingRecordForm'
-import { UI_RADIUS_CONTROL } from '../../common/ui/UiTokens'
+import { UI_OPTION_ANIMATION_MS, UI_RADIUS_CONTROL } from '../../common/ui/UiTokens'
 import { MODAL_SCRIM_COLOR, modalCardSurface } from '../../common/ui/ModalDialog'
 
 // 观测面板：观测计划 / 观测记录 / 今晚推荐三页签。
@@ -435,33 +435,50 @@ export struct ObservingPanel {
 
   build() {
     Column({ space: 8 }) {
-      Row({ space: 8 }) {
+      Row({ space: 6 }) {
         Text(I18n.t('obs_tab_plan'))
           .fontSize(panelFontSize(12, this.readableUi))
+          .fontWeight(this.activeTab === 'plan' ? FontWeight.Medium : FontWeight.Normal)
           .fontColor(this.activeTab === 'plan' ? this.c.onAccent : this.c.sub)
-          .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-          .backgroundColor(this.activeTab === 'plan' ? this.c.accent : this.c.bg)
-          .borderRadius(UI_RADIUS_CONTROL)
+          .textAlign(TextAlign.Center)
+          .layoutWeight(1)
+          .constraintSize({ minHeight: 34 })
+          .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+          .backgroundColor(this.activeTab === 'plan' ? this.c.accent : Color.Transparent)
+          .animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
+          .borderRadius(UI_RADIUS_CONTROL - 2)
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
           .id('obs-tab-plan')
           .onClick(() => { this.activeTab = 'plan' })
         Text(I18n.t('obs_tab_records'))
           .fontSize(panelFontSize(12, this.readableUi))
+          .fontWeight(this.activeTab === 'records' ? FontWeight.Medium : FontWeight.Normal)
           .fontColor(this.activeTab === 'records' ? this.c.onAccent : this.c.sub)
-          .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-          .backgroundColor(this.activeTab === 'records' ? this.c.accent : this.c.bg)
-          .borderRadius(UI_RADIUS_CONTROL)
+          .textAlign(TextAlign.Center)
+          .layoutWeight(1)
+          .constraintSize({ minHeight: 34 })
+          .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+          .backgroundColor(this.activeTab === 'records' ? this.c.accent : Color.Transparent)
+          .animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
+          .borderRadius(UI_RADIUS_CONTROL - 2)
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
           .id('obs-tab-records')
           .onClick(() => { this.activeTab = 'records' })
         Text(I18n.t('obs_tab_tonight'))
           .fontSize(panelFontSize(12, this.readableUi))
+          .fontWeight(this.activeTab === 'tonight' ? FontWeight.Medium : FontWeight.Normal)
           .fontColor(this.activeTab === 'tonight' ? this.c.onAccent : this.c.sub)
-          .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-          .backgroundColor(this.activeTab === 'tonight' ? this.c.accent : this.c.bg)
-          .borderRadius(UI_RADIUS_CONTROL)
+          .textAlign(TextAlign.Center)
+          .layoutWeight(1)
+          .constraintSize({ minHeight: 34 })
+          .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+          .backgroundColor(this.activeTab === 'tonight' ? this.c.accent : Color.Transparent)
+          .animation({ duration: UI_OPTION_ANIMATION_MS, curve: Curve.EaseOut })
+          .borderRadius(UI_RADIUS_CONTROL - 2)
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
           .id('obs-tab-tonight')
           .onClick(() => { this.activeTab = 'tonight' })
-        Text('').layoutWeight(1)
-      }.width('100%').padding({ left: 4, right: 4 })
+      }.width('100%').padding(3).backgroundColor(this.c.soft).borderRadius(UI_RADIUS_CONTROL)
       if (this.activeTab === 'plan') {
         this.planTab()
       } else if (this.activeTab === 'records') {

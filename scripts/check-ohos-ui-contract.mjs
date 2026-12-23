@@ -38,7 +38,13 @@ const source = files.map(file => readFileSync(file, 'utf8')).join('\n');
 const uniqueSorted = values => [...new Set(values)].sort();
 
 // `.id('literal')` — a literal id used as-is by tests.
-const staticIds = uniqueSorted([...source.matchAll(/\.id\('([^']*)'\)/g)].map(match => match[1]));
+// Shared detail-page action/notice ids live in pure model data and are applied via `.id(spec.id)` /
+// `.id(notice.id)` at runtime; collect them as static contract anchors too.
+const staticIds = uniqueSorted([
+  ...[...source.matchAll(/\.id\('([^']*)'\)/g)].map(match => match[1]),
+  ...[...source.matchAll(/makeAction\('([^']*)'/g)].map(match => match[1]),
+  ...[...source.matchAll(/id:\s*'(occultation-[^']*)'/g)].map(match => match[1]),
+]);
 // `.id('prefix-' + expr)` — a templated id; only the literal prefix is contract.
 const dynamicIdPrefixes = uniqueSorted([...source.matchAll(/\.id\('([^']*)'\s*\+/g)].map(match => match[1]));
 const totalIdAnchors = [...source.matchAll(/\.id\(/g)].length;

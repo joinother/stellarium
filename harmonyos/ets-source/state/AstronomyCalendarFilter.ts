@@ -1,9 +1,10 @@
 // Pure Astronomy Calendar filter logic, planet-aware categories, and TLE satellite-pass adapter.
 // Kept free of ArkUI imports so both ArkTS panels/stores and Node host test suites can run it directly.
 import type { SatelliteTransitCalendarMeta } from './AstronomyCalendarEvent'
+import type { OccultationCalendarMeta } from '../common/types/OccultationCalendarTypes'
 
 export type CalendarFilterCategory =
-  'moon' | 'planet' | 'meteor' | 'solar' | 'satellite' | 'transit' | 'companion' | 'eclipse' | 'season' | 'dynamic' | 'rocket'
+  'moon' | 'planet' | 'meteor' | 'solar' | 'satellite' | 'transit' | 'occultation' | 'companion' | 'eclipse' | 'season' | 'dynamic' | 'rocket'
 
 export type CalendarSatelliteSubFilter = 'all' | 'stations' | 'visible' | 'high_alt'
 
@@ -35,6 +36,7 @@ export interface CalendarFilterableEvent {
   remoteHighlight?: boolean
   remoteBadge?: string
   satelliteTransit?: SatelliteTransitCalendarMeta
+  occultation?: OccultationCalendarMeta
 }
 
 export interface CalendarFilterState {
@@ -86,8 +88,8 @@ export function calendarFilterToSubscriptionMapping(
   }
   return {
     meteor: active.includes('meteor'),
-    planet: active.includes('planet') || active.includes('eclipse') || active.includes('dynamic'),
-    moon: active.includes('moon') || active.includes('companion'),
+    planet: active.includes('planet') || active.includes('eclipse') || active.includes('dynamic') || active.includes('occultation'),
+    moon: active.includes('moon') || active.includes('companion') || active.includes('occultation'),
     solarTerm: active.includes('solar') || active.includes('season'),
     satellite: active.includes('satellite') || active.includes('transit'),
     highlightOnly: filter.highlightOnly
@@ -131,7 +133,8 @@ export const EARTH_CALENDAR_CATEGORIES: CalendarFilterCategoryMeta[] = [
   { id: 'meteor', labelZh: '流星雨', labelEn: 'Meteors', dotHex: '#64B5F6' },
   { id: 'solar', labelZh: '节气', labelEn: 'Solar Terms', dotHex: '#81C784' },
   { id: 'satellite', labelZh: '卫星过境', labelEn: 'Satellites', dotHex: '#4DD0E1' },
-  { id: 'transit', labelZh: '卫星凌掩', labelEn: 'Satellite Transits', dotHex: '#F48FB1' }
+  { id: 'transit', labelZh: '卫星凌掩', labelEn: 'Satellite Transits', dotHex: '#F48FB1' },
+  { id: 'occultation', labelZh: '掩星', labelEn: 'Occultations', dotHex: '#B39DDB' }
 ]
 
 export const OFF_EARTH_CALENDAR_CATEGORIES: CalendarFilterCategoryMeta[] = [
@@ -160,6 +163,9 @@ export function calendarCategoryOfKind(kind: string): CalendarFilterCategory {
   if (kind === 'solar-term') return 'solar'
   if (kind === 'satellite-solar-transit' || kind === 'satellite-lunar-transit' ||
     kind === 'satellite-planet-transit') return 'transit'
+  if (kind === 'lunar-occultation' || kind === 'lunar-planet-occultation' ||
+    kind === 'planet-star-occultation' || kind === 'planet-satellite-occultation' ||
+    kind === 'asteroid-occultation' || kind === 'unknown-occultation') return 'occultation'
   if (kind === 'satellite-pass' || kind === 'spacecraft-reentry') return 'satellite'
   if (kind === 'companion-phase') return 'companion'
   if (kind === 'planetary-season') return 'season'
@@ -188,6 +194,13 @@ export function isHighlightCalendarEvent(event: CalendarFilterableEvent): boolea
     const meta = event.satelliteTransit
     if (meta !== undefined) return meta.localVisible === true
     return true
+  }
+  if (event.kind === 'lunar-occultation' || event.kind === 'lunar-planet-occultation' ||
+    event.kind === 'planet-star-occultation' || event.kind === 'planet-satellite-occultation' ||
+    event.kind === 'asteroid-occultation' || event.kind === 'unknown-occultation') {
+    const meta = event.occultation
+    if (meta !== undefined) return meta.localVisible === true
+    return false
   }
   return false
 }
@@ -228,7 +241,14 @@ export function eventMatchesCalendarFilter(
       ? (' ' + meta.satelliteName + ' ' + meta.targetLabel + ' ' + meta.targetKey + ' ' +
         meta.conditionNames.join(' ') + ' ' + meta.conditionName)
       : ''
-    const hay = (event.title + ' ' + event.target + ' ' + event.body + ' ' + (event.satCatalogId ?? '') + metaHay).toLowerCase()
+    const occ = event.occultation
+    const occHay = occ !== undefined
+      ? (' ' + (occ.item.target ?? '') + ' ' + (occ.item.occulter ?? '') + ' ' + (occ.item.title ?? '') + ' ' +
+        occ.entryNames.join(' ') + ' ' + occ.entryName + ' ' + occ.provider + ' ' + occ.version + ' ' +
+        (occ.condition.observer.label ?? ''))
+      : ''
+    const hay = (event.title + ' ' + event.target + ' ' + event.body + ' ' + (event.satCatalogId ?? '') +
+      metaHay + occHay).toLowerCase()
     if (!hay.includes(query)) return false
   }
   return true

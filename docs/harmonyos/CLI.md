@@ -13,6 +13,7 @@
 - `getObservationEntries` / `appendObservationEntry` / `updateObservationEntry` / `deleteObservationEntry`：条目快照与增删改；`appendObservationEntry` 由 C++ 采集 UTC JD、地点行、J2000 坐标、星等、FOV、地景与模拟状态；目标为人造卫星且当前选中对象与记录目标一致时自动采集 `tleLine1`/`tleLine2`（JSON 也可显式传入）。
 - `replayObservation`（JSON `{jd, locationLine, landscapeID?, fov?, target{...}, tle?{line1,line2}}`）：一次性恢复记录地点/UTC JD（暂停）/地景/FOV 并居中目标；带 TLE 的卫星注入临时回放卫星并绘制记录时刻前后轨道，不写卫星目录；回包 `{ok, jd, locationName, planet, selected, satelliteOrbit, hasTle, centered}`。回放会话绑定记录 JD 与观测地点：时间恢复/跳转或地点改变后原生自动清理临时卫星。`clearReplayObservation` 清除该临时卫星（返回 `{ok, cleared}`）；`getReplayObservationState` 返回 `{ok, active, name?}`，供顶部“复现中 · 退出”条轮询。
 - `addPlanTarget` / `removePlanTarget` / `updatePlanTarget`：计划目标；同一计划内按 `type|designation` 去重。
+- 天象详情“导入观测计划”（`occultation-event-import-plan` / `astro-eclipse-import-plan` / `astro-planetary-transit-import-plan` / `calendar-eclipse-import-plan`）复用 `addPlanTarget`/`updatePlanTarget`：目标为凌/被掩天体，预报信息注入计划备注（≤300 字），活动计划已有同主体目标时更新计划日期与备注并保留优先级；不新增原生命令或事件级字段。该按钮暂无专用语义 CLI 命令，真机验证通过 `uitest dumpLayout` 定位按钮边界后做命中测试，未新增坐标导航命令。
 - `getTargetObservationHistory`：跨列表观测历史。
 - `importObservations`（JSON payload `{content, mode:'logs'|'plan', strategy:'append'|'replace'|'copy'}`）/ `exportObservationList`（`{all, listId}`）：`.sol`/`.ol`/旧 `.json` 导入导出；导出内容通过回包交给宿主保存。
 - `migrateLegacyObservingRecords`：读取旧 Preferences 负载，迁移计划目标与历史记录；幂等。
@@ -673,10 +674,19 @@ UI 空闲时按 180ms 周期尝试更新；桥接未返回或用户拖动星图�
 
 ## 空间站凌掩保存条件导入天象日历、自动计算与凌掩优先提醒（2026-12-22，一期）
 
+- **掩星结果导入天象日历与自动月掩亮星（2026-12-22）：**
+  - `saveOccultationToCalendar [name]`：把当前「掩星计算」可见结果（本机结果或外部导入预报）与观测地/来源元数据保存到 `filesDir/occultation_calendar_v1.json` 并导入天象日历（`includeInCalendar=true`）；同条件指纹更新既有手动条目。仍为整次/整表导入：不会创建单条条目，并会从该快照包含的事件中清除持久化 `hiddenEvents`（恢复此前用详情按钮移除的事件）。
+  - **详情页单条事件切换（无专用语义 CLI 命令）：** tab 11 掩星详情按钮 `occultation-forecast-calendar-toggle`（与 tab 10 卫星详情 `occultation-satellite-save-calendar` 同构）按当前事件是否在日历中在“导入本条到天象日历”/“从天象日历移除”间切换；导入写入 `singleEvent:true` 单条条目（`single-occ-<hash>`/`single-sat-<hash>`、仅含当前事件、不参与自动重算），移除写入持久化 `hiddenEvents` 并删除匹配单条条目，不删除/修改 `auto-lunar-bright`、`auto-current` 或多事件手动条目；自动同步/自动月掩重算不清除隐藏。该按钮目前没有专用 CLI 命令（按 UI 约定记录缺口；真机测试以控件树边界命中验证，不新增坐标导航）；需在脚本中整次导入/恢复隐藏项时仍用 `saveOccultationToCalendar`。
+  - `setOccultationCalendarAutoLunar on|off`：开关自动月掩亮星（`auto-lunar-bright`）：滚动 30 天、月掩恒星、`magLimit=3.0`（1–3 等亮星）、目标高度 ≥ 10°、太阳高度 ≤ −6°、当前站点离线本机计算；关闭移除自动条目并保留手动条目（不清除 `hiddenEvents`）。
+  - `setOccultationCalendarEntry <entryId>|include|on|off`：切换保存掩星条目的日历导入开关；`removeOccultationCalendarEntry <entryId>`：删除手动保存条目（自动条目由开关管理；单条条目按事件级隐藏并移除，其他条目保留）。保存文件上限：普通条目 12、单条条目 40、隐藏事件 200、总事件 120、8 MiB。
+  - `getAstroPanelState` 回读 `occultationCalendarMessage`、`occultationCalendarAutoLunarEnabled`、`occultationCalendarAutoSyncRunning`、`occultationCalendarAutoSyncLastError`、`occultationCalendarAutoSyncLastSuccessAt`、`occultationCalendarCount`、`occultationCalendarIds`、`occultationCalendarIncludeIds`；`getCalendarState` 事件新增五种掩星预报 kind（筛选类别 `occultation`“掩星 / Occultations”）。
+
+
 - **新 CLI 命令（前台 UI 命令，`getAstroPanelState` 回读状态）：**
-  - `saveSatelliteTransitToCalendar [name]`：把当前卫星凌掩扫描的筛选条件与结果快照（含精确 `maxJd/bestJd`、站点/海拔、来源/置信度、OEM 元数据）保存到 `filesDir/satellite_transit_saved_v1.json` 并导入天象日历（`includeInCalendar=true`）；同名/同条件指纹覆盖更新。
-  - `setSatelliteTransitAutoSync on|off`：开关当前筛选设置的滚动窗口自动同步条目 `auto-current`（默认开；应用进程存活且引擎就绪/回前台/观测地或窗口变化/`SatelliteStore.notifyCatalogUpdated()` 卫星目录、TLE、OEM 更新时防抖单飞自动重算，失败保留上次有效快照并 60 s 重试）。
-  - `setSatelliteTransitSavedEntry <entryId>|include|on|off`：切换保存条目的日历导入开关；`<entryId>|autoUpdate|on|off`：命名条目是否随卫星数据更新自动重算（默认关，数据更新仅标记过期）。
+  - `saveSatelliteTransitToCalendar [name]`：把当前卫星凌掩扫描的筛选条件与结果快照（含精确 `maxJd/bestJd`、站点/海拔、来源/置信度、OEM 元数据）保存到 `filesDir/satellite_transit_saved_v1.json` 并导入天象日历（`includeInCalendar=true`）；同名/同条件指纹覆盖更新。仍为整次导入：会从该快照包含的事件中清除持久化 `hiddenEvents` 并恢复此前用详情按钮移除的事件，不创建单条条目。
+  - **详情页单条事件切换（无专用语义 CLI 命令）：** tab 10 卫星详情按钮 `occultation-satellite-save-calendar`（与 tab 11 `occultation-forecast-calendar-toggle` 同构）按当前事件已导入/未导入在“导入本条到天象日历”/“从天象日历移除”间切换；导入写入 `singleEvent:true` 单条条目（`single-sat-<hash>`、`sourceKind:'single-event'`、仅含当前事件，不参与扫描/自动重算），移除写入 `hiddenEvents` 并仅删除匹配单条条目，不修改/删除 `auto-current` 或多事件手动条目；日历投影与本地订阅过滤隐藏事件，自动同步/目录更新不清除隐藏。该按钮未提供专用 CLI 命令（记录缺口；真机验证用控件树边界命中）；脚本整次导入/恢复隐藏项继续使用 `saveSatelliteTransitToCalendar`。
+  - `setSatelliteTransitAutoSync on|off`：开关当前筛选设置的滚动窗口自动同步条目 `auto-current`（默认开；应用进程存活且引擎就绪/回前台/观测地或窗口变化/`SatelliteStore.notifyCatalogUpdated()` 卫星目录、TLE、OEM 更新时防抖单飞自动重算，失败保留上次有效快照并 60 s 重试；不清除 `hiddenEvents`）。
+  - `setSatelliteTransitSavedEntry <entryId>|include|on|off`：切换保存条目的日历导入开关（单条条目按事件级隐藏/恢复）；`<entryId>|autoUpdate|on|off`：命名条目是否随卫星数据更新自动重算（默认关，数据更新仅标记过期；单条条目拒绝开启）。保存文件上限：普通条目 20、单条条目 40、隐藏事件 200、总事件 60。
   - `recomputeSatelliteTransitSaved auto|first|<entryId>`：按保存条件/当前滚动窗口重新计算并替换快照（失败保留旧快照）。
   - `removeSatelliteTransitSaved <entryId>`：删除命名条目（`auto-current` 不可删除，通过自动同步开关关闭）。
 - **`getAstroPanelState` 新增状态字段：** `satelliteTransitSavedMessage`、`satelliteTransitSavedBusyId`、`satelliteTransitSavedAutoSyncEnabled`、`satelliteTransitSavedAutoSyncRunning`、`satelliteTransitSavedAutoSyncLastError`、`satelliteTransitSavedAutoSyncLastSuccessAt`、`satelliteTransitSavedCount`、`satelliteTransitSavedIds`、`satelliteTransitSavedIncludeIds`。
@@ -730,7 +740,7 @@ node scripts/stellarium-cli.mjs --command applyCollaborationSession --payload '<
 | `setNotificationSubscription` | `astronomy|on/off` 或 `satellite|on/off` | 等待持久化及分类重排；失败回退/取消失败均返回 ok:false |
 | `setNotificationQuietHours` | JSON `{enabled,startMinutes,endMinutes}` | 分钟为 0–1439 整数；保存静默时段并返回实际结果，仅前台且隐私已同意可用 |
 
-`openUiPanel calendar` 打开图文时间线；`openUiPanel settingsPrivacy` 打开触觉/通知设置。日历未接入日月食与卫星过境，流星雨时间为目录模型估算。卫星订阅传显式真实历元 `startJD`；当前原生预测器尚不能无副作用处理它，明确返回 `explicit_epoch_prediction_unsupported`，分类会关闭，不回退到修改模拟时间的旧预测器。提醒 CLI 与界面共同读取本地偏好，保留系统 ID、事件时刻和返回路由；不可用时明确失败，不能把“请求已接收”当作提醒生效。详见 `specs/HAPTIC-FEEDBACK-TRIAL.md`、`specs/ASTRONOMY-CALENDAR.md`。
+`openUiPanel calendar` 打开图文时间线；`openUiPanel settingsPrivacy` 打开触觉/通知设置。日历未接入日月食与卫星过境，流星雨时间为目录模型估算。卫星订阅传显式真实历元 `startJD`；当前原生预测器尚不能无副作用处理它，明确返回 `explicit_epoch_prediction_unsupported`，分类会关闭，不回退到修改模拟时间的旧预测器。提醒 CLI 与界面共同读取本地偏好，保留系统 ID、事件时刻和返回路由；不可用时明确失败，不能把“请求已接收”当作提醒生效。日历详情当前没有专用语义滚动命令（`setAstroScroll` 仅用于天文计算面板），真机验证详情下方操作按钮时使用 `uitest uiInput swipe` 手势滚动后按 `ohos-ui-dump` 边界命中；详见 `specs/HAPTIC-FEEDBACK-TRIAL.md`、`specs/ASTRONOMY-CALENDAR.md`。
 
 ## PC 响应式布局与触控诊断
 

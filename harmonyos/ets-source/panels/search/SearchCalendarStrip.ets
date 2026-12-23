@@ -5,6 +5,16 @@ import { AstronomyCalendarEvent } from '../../state/AstronomyCalendarEvent'
 import { getIcon } from '../../common/ui/ShellIcons'
 import { tintMatrixFor } from '../../common/ui/IconTint'
 import { UI_RADIUS_CARD } from '../../common/ui/UiTokens'
+import { calendarCardBottomVignette, calendarSyntheticCardBackdrop } from '../../common/ui/CalendarCardTokens'
+import { isSatelliteTransitKind } from '../../common/derive/satelliteTransitCalendar'
+import { isOccultationForecastKind } from '../../common/derive/occultationCalendar'
+import {
+  OccultationResultView,
+  emptyOccultationResultView,
+  occultationResultViewFromForecast,
+  occultationResultViewFromSatellite
+} from '../../common/derive/occultationResultView'
+import { OccultationTransitDiagram } from '../astro/OccultationTransitDiagram'
 
 // 搜索面板内嵌的「日历 ›」近期天象横滑卡片条：
 // 支持轻柔自动轮播（触摸/手动拖动时立即让位并暂停），点击标题进入完整天文日历，点击单张卡片直达对应天象详情。
@@ -81,17 +91,43 @@ export struct SearchCalendarStrip {
     const cutoff = Date.now() - 3600000
     const upcoming = all.filter((ev: AstronomyCalendarEvent) => ev.at >= cutoff)
     const pool = upcoming.length > 0 ? upcoming : all
-    // 优先展示自然天象（月相、行星冲合大距、流星雨、节气、伴星食）与至多 1 条空间站/望远镜过境，
-    // 避免高频普通卫星过境挤占搜索页的近期天象精选位。
-    const celestial = pool.filter((ev: AstronomyCalendarEvent) => ev.kind !== 'satellite-pass')
+    // 优先展示自然天象；卫星过境与凌掩/掩星结果卡各至多保留 1 条，避免导入结果挤占 8 个精选位。
+    const isResultCard = (ev: AstronomyCalendarEvent): boolean =>
+      isSatelliteTransitKind(ev.kind) || isOccultationForecastKind(ev.kind) || ev.occultation !== undefined
+    const celestial = pool.filter((ev: AstronomyCalendarEvent) => ev.kind !== 'satellite-pass' && !isResultCard(ev))
     const featuredSat = pool.find((ev: AstronomyCalendarEvent) =>
       ev.kind === 'satellite-pass' && (ev.satArchetype === 'iss' || ev.satArchetype === 'tiangong' || ev.satArchetype === 'starlink_train' || ev.satArchetype === 'telescope'))
-    const picked = featuredSat !== undefined ? celestial.concat([featuredSat]) : celestial
+    const featuredResult = pool
+      .filter((ev: AstronomyCalendarEvent) => isResultCard(ev))
+      .sort((a: AstronomyCalendarEvent, b: AstronomyCalendarEvent) => a.at - b.at)[0]
+    let picked = celestial
+    if (featuredResult !== undefined) picked = picked.concat([featuredResult])
+    if (featuredSat !== undefined) picked = picked.concat([featuredSat])
     const source = picked.length > 0 ? picked : pool
     return source
       .slice()
       .sort((a: AstronomyCalendarEvent, b: AstronomyCalendarEvent) => a.at - b.at)
       .slice(0, 8)
+  }
+
+  private isResultEvent(event: AstronomyCalendarEvent): boolean {
+    return isSatelliteTransitKind(event.kind) || isOccultationForecastKind(event.kind) ||
+      event.occultation !== undefined
+  }
+
+  private resultViewFor(event: AstronomyCalendarEvent): OccultationResultView {
+    if (event.satelliteTransit !== undefined && event.satelliteTransit.resultItem !== undefined) {
+      return occultationResultViewFromSatellite(event.satelliteTransit.resultItem, this.language)
+    }
+    if (event.occultation !== undefined) {
+      return occultationResultViewFromForecast(event.occultation.item, this.language)
+    }
+    return emptyOccultationResultView()
+  }
+
+  private hasResultView(event: AstronomyCalendarEvent): boolean {
+    return (event.satelliteTransit !== undefined && event.satelliteTransit.resultItem !== undefined) ||
+      event.occultation !== undefined
   }
 
   private monthBadge(at: number): string {
@@ -119,6 +155,13 @@ export struct SearchCalendarStrip {
     if (event.kind === 'solar-term' || event.kind === 'planetary-season' || event.kind === 'companion-eclipse') {
       return $r('app.media.calendar_solar_detail')
     }
+    if (isSatelliteTransitKind(event.kind) || isOccultationForecastKind(event.kind)) {
+      if (event.target === 'Sun') return $r('app.media.calendar_solar_detail')
+      if (event.target === 'Moon') return $r('app.media.calendar_moon_0_detail')
+      return $r('app.media.sat_icon_constellation')
+    }
+    if (event.target === 'Sun') return $r('app.media.calendar_solar_detail')
+    if (event.target === 'Moon') return $r('app.media.calendar_moon_0_detail')
     if (event.target === 'Mercury') return $r('app.media.calendar_mercury_detail')
     if (event.target === 'Venus') return $r('app.media.calendar_venus_detail')
     if (event.target === 'Mars') return $r('app.media.calendar_mars_detail')
@@ -140,16 +183,60 @@ export struct SearchCalendarStrip {
   @Builder
   eventPreviewCard(event: AstronomyCalendarEvent) {
     Stack({ alignContent: Alignment.BottomStart }) {
-      if (event.kind === 'satellite-pass') {
+      if (this.hasResultView(event)) {
+        OccultationTransitDiagram({
+          kind: this.resultViewFor(event).diagram.kind,
+          targetKind: this.resultViewFor(event).diagram.targetKind,
+          separationDeg: this.resultViewFor(event).diagram.separationDeg,
+          targetDiameterArcsec: this.resultViewFor(event).diagram.targetDiameterArcsec,
+          satelliteDiameterArcsec: this.resultViewFor(event).diagram.satelliteDiameterArcsec,
+          occulterDiameterArcsec: this.resultViewFor(event).diagram.occulterDiameterArcsec,
+          localVisible: this.resultViewFor(event).diagram.localVisible,
+          eventJd: this.resultViewFor(event).diagram.eventJd,
+          skyTrackPaDeg: this.resultViewFor(event).diagram.skyTrackPaDeg,
+          skyOffsetPaDeg: this.resultViewFor(event).diagram.skyOffsetPaDeg,
+          seed: this.resultViewFor(event).diagram.seed,
+          diagramHeight: 124,
+          diagramRadius: 0,
+          bleed: true,
+          nightMode: this.c.isNight,
+          diagramKey: this.resultViewFor(event).diagram.diagramKey + ':strip:' + (this.c.isNight ? 'n' : 'd')
+        }).width('100%').height('100%')
+      } else if (this.isResultEvent(event)) {
         Stack({ alignContent: Alignment.Center }) {
           Column()
             .width('100%')
             .height('100%')
             .linearGradient({
-              angle: 140,
-              colors: this.c.isNight
-                ? [['#250806', 0.0], ['#140404', 1.0]]
-                : [['#123146', 0.0], ['#0B1B2E', 0.65], ['#081320', 1.0]]
+              angle: 135,
+              colors: calendarSyntheticCardBackdrop(this.c.isNight)
+            })
+          if (isSatelliteTransitKind(event.kind)) {
+            Image(this.satelliteIcon(event.satArchetype))
+              .width(46)
+              .height(46)
+              .objectFit(ImageFit.Contain)
+              .margin({ bottom: 16 })
+              .accessibilityLevel('no')
+          } else {
+            Image(this.eventArt(event))
+              .width(46)
+              .height(46)
+              .objectFit(ImageFit.Contain)
+              .margin({ bottom: 16 })
+              .accessibilityLevel('no')
+          }
+        }
+          .width('100%')
+          .height('100%')
+      } else if (event.kind === 'satellite-pass') {
+        Stack({ alignContent: Alignment.Center }) {
+          Column()
+            .width('100%')
+            .height('100%')
+            .linearGradient({
+              angle: 135,
+              colors: calendarSyntheticCardBackdrop(this.c.isNight)
             })
           Image(this.satelliteIcon(event.satArchetype))
             .width(46)
@@ -197,11 +284,7 @@ export struct SearchCalendarStrip {
         .height('62%')
         .linearGradient({
           direction: GradientDirection.Bottom,
-          colors: [
-            ['rgba(8,12,22,0.0)', 0.0],
-            ['rgba(8,12,22,0.48)', 0.55],
-            ['rgba(8,12,22,0.90)', 1.0]
-          ]
+          colors: calendarCardBottomVignette()
         })
         .hitTestBehavior(HitTestMode.None)
 

@@ -5,7 +5,9 @@ import { AstronomyCalendarEvent, CalendarEclipseMapData, EclipseLocalProbeResult
 import { calendarMoonElongationDeg, calendarPlanetName, calendarText } from '../../state/AstronomyCalendarText'
 import { UI_RADIUS_CARD, UI_RADIUS_PILL } from '../../common/ui/UiTokens'
 import { CalendarEclipsePetalModal } from './CalendarEclipsePetalModal'
-import { buildLunarEclipseVectorLayers, buildSolarEclipseVectorLayersForMap, GeoPoint, SolarVectorLayers } from './EclipseContourBuilder'
+import { OccultationMapOverlay, OccultationOverlayPolygon } from '../../common/derive/occultationMap'
+import { OccultationGeoPoint } from '../../common/derive/occultationEvents'
+import { mapSceneController } from '../../capability/MapSceneController'
 import { OccultationEvent } from '../../common/derive/occultationEvents'
 import { MapDialogLayout, defaultMapDialogLayout } from '../../common/derive/mapChrome'
 
@@ -15,10 +17,10 @@ import { MapDialogLayout, defaultMapDialogLayout } from '../../common/derive/map
 @Component
 export struct CalendarEclipseMapCard {
   @Prop event: AstronomyCalendarEvent | undefined = undefined
-  @Prop mapData: CalendarEclipseMapData | undefined = undefined
+  @Prop @Watch('onMapDataChanged') mapData: CalendarEclipseMapData | undefined = undefined
   @Prop language: string = 'zh'
-  @Prop observerLat: number = 39.9
-  @Prop observerLon: number = 116.4
+  @Prop @Watch('onViewChanged') observerLat: number = 39.9
+  @Prop @Watch('onViewChanged') observerLon: number = 116.4
   @Prop earthMapUri: string = ''
   @Prop onlineMapAllowed: boolean = false
   @Prop localGlobeAllowed: boolean = false
@@ -29,29 +31,30 @@ export struct CalendarEclipseMapCard {
   onOpenExternalMap?: (name: string, latitude: number, longitude: number) => void
   @State private c: ThemeSlots = DEFAULT_SLOTS
   @State private zoomOpen: boolean = false
+  @StorageProp('stellariumMapSceneRevision') @Watch('onSceneRevisionChanged') private mapSceneRevision: number = 0
 
   private inlineSettings: RenderingContextSettings = new RenderingContextSettings(true)
   private inlineCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.inlineSettings)
-  private solarLayersCache: SolarVectorLayers | undefined = undefined
-  private solarLayersCacheSamples: number[][] | undefined = undefined
 
-  private solarLayersFor(data: CalendarEclipseMapData): SolarVectorLayers {
-    const samples = data.besselSamples
-    if (samples !== undefined && samples.length > 0) {
-      if (this.solarLayersCache === undefined || this.solarLayersCacheSamples !== samples) {
-        this.solarLayersCache = buildSolarEclipseVectorLayersForMap(data)
-        this.solarLayersCacheSamples = samples
-      }
-      return this.solarLayersCache
-    }
-    return buildSolarEclipseVectorLayersForMap(data)
+  onMapDataChanged(): void {
+    this.redrawIfReady()
+  }
+
+  onSceneRevisionChanged(): void {
+    this.redrawIfReady()
+  }
+
+  onViewChanged(): void {
+    this.redrawIfReady()
+  }
+
+  private redrawIfReady(): void {
+    if (this.inlineCtx.width > 2) this.drawOverlay(this.inlineCtx)
   }
 
   onWillApplyTheme(theme: Theme): void {
     this.c = slotsFromTheme(theme)
-    if (this.inlineCtx.width > 2) {
-      this.drawOverlay(this.inlineCtx)
-    }
+    this.redrawIfReady()
   }
 
   private t(zh: string, en: string): string {
@@ -70,11 +73,8 @@ export struct CalendarEclipseMapCard {
     ctx.fillStyle = this.c.isNight ? 'rgba(22, 8, 8, 0.34)' : 'rgba(130, 152, 182, 0.24)'
     ctx.fillRect(0, 0, w, h)
 
-    if (data.kind === 'lunar' && Array.isArray(data.subLunarPoints) && data.subLunarPoints.length > 0) {
-      this.drawLunarVisibility(ctx, w, h, data.subLunarPoints)
-    } else if (data.kind === 'solar') {
-      this.drawSolarVisibility(ctx, w, h, data)
-    }
+    const scene: OccultationMapOverlay | undefined = mapSceneController.eclipseScene(data)
+    if (scene !== undefined) this.drawScene(ctx, w, h, scene)
 
     // 经纬参考细线
     ctx.strokeStyle = this.c.isNight ? 'rgba(255,140,120,0.10)' : 'rgba(255,255,255,0.14)'
@@ -101,76 +101,79 @@ export struct CalendarEclipseMapCard {
     }
   }
 
-  private drawFillPolygons(ctx: CanvasRenderingContext2D, w: number, h: number,
-    polygons: Array<GeoPoint[]>, fill: string): void {
-    if (polygons.length === 0) return
-    ctx.fillStyle = fill
-    for (let p = 0; p < polygons.length; p++) {
-      const pts = polygons[p]
-      if (pts.length < 3) continue
-      ctx.beginPath()
-      for (let i = 0; i < pts.length; i++) {
-        const x = ((pts[i].longitude + 180) / 360) * w
-        const y = ((90 - pts[i].latitude) / 180) * h
-        if (i === 0) ctx.moveTo(x, y)
-        else ctx.lineTo(x, y)
-      }
-      ctx.closePath()
-      ctx.fill()
+  private layerFill(layer: string): string {
+    if (layer === 'partial-fill') {
+      return this.c.isNight ? 'rgba(150, 52, 38, 0.34)' : 'rgba(72, 86, 108, 0.38)'
     }
+    if (layer === 'deep-partial-fill') {
+      return this.c.isNight ? 'rgba(200, 66, 44, 0.48)' : 'rgba(54, 66, 86, 0.52)'
+    }
+    if (layer === 'lunar-visible') {
+      return this.c.isNight ? 'rgba(180, 82, 60, 0.26)' : 'rgba(224, 152, 124, 0.28)'
+    }
+    if (layer === 'lunar-full-visible') {
+      return this.c.isNight ? 'rgba(220, 62, 42, 0.62)' : 'rgba(205, 86, 54, 0.60)'
+    }
+    return ''
   }
 
-  private drawLunarVisibility(ctx: CanvasRenderingContext2D, w: number, h: number, subPts: number[][]): void {
-    const vec = buildLunarEclipseVectorLayers(subPts)
-    this.drawFillPolygons(ctx, w, h, vec.visible.fillPolygons,
-      this.c.isNight ? 'rgba(180, 82, 60, 0.26)' : 'rgba(224, 152, 124, 0.28)')
-    this.drawFillPolygons(ctx, w, h, vec.fullVisible.fillPolygons,
-      this.c.isNight ? 'rgba(220, 62, 42, 0.62)' : 'rgba(205, 86, 54, 0.60)')
+  private drawFillPolygons(ctx: CanvasRenderingContext2D, w: number, h: number,
+    polygons: Array<OccultationGeoPoint>, fill: string): void {
+    if (polygons.length < 3) return
+    ctx.fillStyle = fill
+    ctx.beginPath()
+    for (let i = 0; i < polygons.length; i++) {
+      const x = ((polygons[i].longitude + 180) / 360) * w
+      const y = ((90 - polygons[i].latitude) / 180) * h
+      if (i === 0) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    }
+    ctx.closePath()
+    ctx.fill()
   }
 
-  private drawSolarVisibility(ctx: CanvasRenderingContext2D, w: number, h: number, data: CalendarEclipseMapData): void {
-    const vec = this.solarLayersFor(data)
-    this.drawFillPolygons(ctx, w, h, vec.partial.fillPolygons,
-      this.c.isNight ? 'rgba(150, 52, 38, 0.34)' : 'rgba(72, 86, 108, 0.38)')
-    this.drawFillPolygons(ctx, w, h, vec.deepPartial.fillPolygons,
-      this.c.isNight ? 'rgba(200, 66, 44, 0.48)' : 'rgba(54, 66, 86, 0.52)')
+  private drawPathSegment(ctx: CanvasRenderingContext2D, w: number, h: number,
+    points: Array<OccultationGeoPoint>, strokeColor: string, widthPx: number): void {
+    if (points.length < 2) return
+    ctx.strokeStyle = strokeColor
+    ctx.lineWidth = widthPx
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.beginPath()
+    for (let i = 0; i < points.length; i++) {
+      const x = ((points[i].longitude + 180) / 360) * w
+      const y = ((90 - points[i].latitude) / 180) * h
+      if (i === 0) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    }
+    ctx.stroke()
+  }
 
-    // 中心食带（全食带 / 环食带）平滑曲线，跨 180° 日界线自动断开
-    const path = data.centralPath ?? []
-    if (path.length >= 2) {
-      const drawPath = (strokeColor: string, widthPx: number): void => {
-        ctx.strokeStyle = strokeColor
-        ctx.lineWidth = widthPx
-        ctx.lineCap = 'round'
-        ctx.lineJoin = 'round'
-        ctx.beginPath()
-        let started = false
-        let prevLon = 0
-        for (let i = 0; i < path.length; i++) {
-          const pt = path[i]
-          const lat = pt[0] ?? 0
-          const lon = pt[1] ?? 0
-          const x = ((lon + 180) / 360) * w
-          const y = ((90 - lat) / 180) * h
-          if (!started || Math.abs(lon - prevLon) > 90) {
-            ctx.moveTo(x, y)
-            started = true
-          } else {
-            ctx.lineTo(x, y)
-          }
-          prevLon = lon
-        }
-        ctx.stroke()
-      }
-      drawPath(this.c.isNight ? 'rgba(255, 160, 130, 0.55)' : 'rgba(255, 255, 255, 0.42)', Math.max(4.0, w * 0.012))
-      drawPath(this.c.isNight ? '#FF7043' : '#FF5722', Math.max(2.2, w * 0.007))
+  private drawScene(ctx: CanvasRenderingContext2D, w: number, h: number, scene: OccultationMapOverlay): void {
+    const polygons = scene.polygons.slice()
+    polygons.sort((left: OccultationOverlayPolygon, right: OccultationOverlayPolygon) => left.zIndex - right.zIndex)
+    for (let i = 0; i < polygons.length; i++) {
+      const polygon = polygons[i]
+      const fill = this.layerFill(polygon.layer)
+      if (fill.length > 0) this.drawFillPolygons(ctx, w, h, polygon.points, fill)
+    }
+
+    // 中心食带（全食带 / 环食带）平滑曲线：场景已按日界线切段，双描边保持原有层次。
+    const outer = this.c.isNight ? 'rgba(255, 160, 130, 0.55)' : 'rgba(255, 255, 255, 0.42)'
+    const inner = this.c.isNight ? '#FF7043' : '#FF5722'
+    for (let i = 0; i < scene.polylines.length; i++) {
+      const line = scene.polylines[i]
+      if (line.layer !== 'centerline' && line.layer !== 'central-path') continue
+      this.drawPathSegment(ctx, w, h, line.points, outer, Math.max(4.0, w * 0.012))
+      this.drawPathSegment(ctx, w, h, line.points, inner, Math.max(2.2, w * 0.007))
     }
 
     // 最佳食甚中心点半透明圆形信标
-    if (typeof data.greatestLat === 'number' && typeof data.greatestLon === 'number' &&
-      Number.isFinite(data.greatestLat) && Number.isFinite(data.greatestLon)) {
-      const gx = ((data.greatestLon + 180) / 360) * w
-      const gy = ((90 - data.greatestLat) / 180) * h
+    for (let i = 0; i < scene.markers.length; i++) {
+      const marker = scene.markers[i]
+      if (marker.layer !== 'greatest') continue
+      const gx = ((marker.point.longitude + 180) / 360) * w
+      const gy = ((90 - marker.point.latitude) / 180) * h
       ctx.beginPath()
       ctx.arc(gx, gy, Math.max(4.4, w * 0.013), 0, Math.PI * 2)
       ctx.fillStyle = 'rgba(255, 213, 79, 0.26)'

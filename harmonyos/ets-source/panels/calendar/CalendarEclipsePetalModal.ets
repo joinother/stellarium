@@ -12,14 +12,10 @@ import { MapHeaderRow, MapToolIconButton } from '../../common/ui/MapChrome'
 import { FULLSCREEN_MAP_MAX_ZOOM, FULLSCREEN_MAP_MIN_ZOOM, MapDialogLayout, defaultMapDialogLayout, mapChromePadding, mapChromeSafeInset } from '../../common/derive/mapChrome'
 import { MapLegendItem, eclipseMapTopPanelModel, genericMapTopPanelModel, MapTopPanelModel } from '../../common/derive/mapPresentation'
 import { tintMatrixFor } from '../../common/ui/IconTint'
-import {
-  buildLunarEclipseVectorLayers,
-  buildSolarEclipseVectorLayersForMap,
-  GeoPoint,
-  SolarVectorLayers
-} from './EclipseContourBuilder'
-import { OccultationEvent, OccultationGeoPoint, occultationEventFromCalendarMap, occultationGeometryFromMap, occultationMapLayers } from '../../common/derive/occultationEvents'
+import { OccultationEvent, OccultationGeoPoint, occultationEventFromCalendarMap, occultationGeometryFromMap } from '../../common/derive/occultationEvents'
 import { OccultationMapLayerFlags, OccultationMapOverlay, OccultationOverlayPolygon, OccultationOverlayPolyline, dashedGeodesicRuns } from '../../common/derive/occultationMap'
+import { buildMapGeodesicCircle } from '../../common/derive/mapGeometry'
+import { mapSceneController } from '../../capability/MapSceneController'
 import { occultationFormatClock, occultationFormatDateTime } from '../../common/derive/occultationFormat'
 import { OccultationContact, OccultationContactRole, occultationContactLabel, occultationContactsSorted } from '../../common/derive/occultationContacts'
 import { OccultationContactStrip } from '../../common/ui/OccultationContactStrip'
@@ -79,104 +75,6 @@ function formatCoordShort(lat: number, lon: number): string {
   return `${Math.abs(lat).toFixed(2)}°${ns}, ${Math.abs(lon).toFixed(2)}°${ew}`
 }
 
-function splitCentralPathSegments(path: number[][]): mapCommon.LatLng[][] {
-  const segments: mapCommon.LatLng[][] = []
-  let current: mapCommon.LatLng[] = []
-  let prevLon = 0
-  for (let i = 0; i < path.length; i++) {
-    const pt = path[i]
-    const lat = clamp(pt[0] ?? 0, -84.5, 84.5)
-    const lon = pt[1] ?? 0
-    if (current.length > 0 && Math.abs(lon - prevLon) > 90) {
-      if (current.length >= 2) segments.push(current)
-      current = []
-    }
-    current.push({ latitude: lat, longitude: lon })
-    prevLon = lon
-  }
-  if (current.length >= 2) segments.push(current)
-  return segments
-}
-
-function splitCorridorPolygons(north: number[][], south: number[][]): mapCommon.LatLng[][] {
-  const count = Math.min(north.length, south.length)
-  if (count < 2) return []
-  const polygons: mapCommon.LatLng[][] = []
-  let segNorth: mapCommon.LatLng[] = []
-  let segSouth: mapCommon.LatLng[] = []
-  let prevLon = 0
-  const flush = (): void => {
-    if (segNorth.length >= 2 && segSouth.length >= 2) {
-      const ring: mapCommon.LatLng[] = segNorth.slice()
-      for (let k = segSouth.length - 1; k >= 0; k--) {
-        ring.push(segSouth[k])
-      }
-      polygons.push(ring)
-    }
-    segNorth = []
-    segSouth = []
-  }
-  for (let i = 0; i < count; i++) {
-    const nPt = north[i]
-    const sPt = south[i]
-    const nLat = clamp(nPt[0] ?? 0, -84.5, 84.5)
-    const nLon = nPt[1] ?? 0
-    const sLat = clamp(sPt[0] ?? 0, -84.5, 84.5)
-    const sLon = sPt[1] ?? 0
-    if (Math.abs(nLon - sLon) > 90) {
-      flush()
-      continue
-    }
-    const midLon = 0.5 * (nLon + sLon)
-    if (segNorth.length > 0 && Math.abs(midLon - prevLon) > 90) {
-      flush()
-    }
-    segNorth.push({ latitude: nLat, longitude: nLon })
-    segSouth.push({ latitude: sLat, longitude: sLon })
-    prevLon = midLon
-  }
-  flush()
-  return polygons
-}
-
-function buildObserverRadiusRing(centerLatDeg: number, centerLonDeg: number,
-  radiusKm: number, segments: number = 96): GeoPoint[] {
-  if (!Number.isFinite(radiusKm) || radiusKm <= 0) return []
-  const earthRadiusKm = 6371.0
-  const angDist = Math.max(1e-7, Math.min(0.35, radiusKm / earthRadiusKm))
-  const deg2rad = Math.PI / 180
-  const lat1 = clamp(centerLatDeg, -84.0, 84.0) * deg2rad
-  const lon1 = centerLonDeg * deg2rad
-  const sinLat1 = Math.sin(lat1)
-  const cosLat1 = Math.cos(lat1)
-  const sinD = Math.sin(angDist)
-  const cosD = Math.cos(angDist)
-  const pts: GeoPoint[] = []
-  for (let i = 0; i < segments; i++) {
-    const brng = (i / segments) * Math.PI * 2
-    const lat2 = Math.asin(Math.max(-1, Math.min(1,
-      sinLat1 * cosD + cosLat1 * sinD * Math.cos(brng))))
-    const lon2 = lon1 + Math.atan2(Math.sin(brng) * sinD * cosLat1,
-      cosD - sinLat1 * Math.sin(lat2))
-    let lonDeg = lon2 / deg2rad
-    while (lonDeg > 180) lonDeg -= 360
-    while (lonDeg < -180) lonDeg += 360
-    pts.push({
-      latitude: Math.max(-84.8, Math.min(84.8, lat2 / deg2rad)),
-      longitude: clamp(lonDeg, -180, 180)
-    })
-  }
-  return pts
-}
-
-function geoPointsToLatLngs(pts: GeoPoint[]): mapCommon.LatLng[] {
-  const out: mapCommon.LatLng[] = []
-  for (let i = 0; i < pts.length; i++) {
-    out.push({ latitude: pts[i].latitude, longitude: pts[i].longitude })
-  }
-  return out
-}
-
 function argbFromOverlayColor(color: string): number {
   const clean = color.startsWith('#') ? color.slice(1) : color
   const value = parseInt(clean, 16)
@@ -216,6 +114,9 @@ export struct CalendarEclipsePetalModal {
   @Prop localGlobeAllowed: boolean = false
   // 大屏设备：与位置选点一致，以面板尺寸的小窗显示事件地图；手机为全屏。
   @Prop mapDialog: MapDialogLayout = defaultMapDialogLayout()
+  // 显式地图模式：'eclipse'（日/月食，默认）或 'generic'（掩凌/凌日通用覆盖层）。
+  // generic 模式在 overlay 未就绪时不得回退为日食标题/图例。
+  @Prop mapMode: string = 'eclipse'
   onQueryEclipseAtLocation?: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number) => Promise<EclipseLocalProbeResult | undefined>
   onDescribePlace?: (lat: number, lon: number) => string
   onSimulateEclipseAtLocation?: (event: OccultationEvent, lat: number, lon: number, label: string, targetJd: number) => void
@@ -233,6 +134,7 @@ export struct CalendarEclipsePetalModal {
   onSimulateGenericAtLocation?: (lat: number, lon: number, label: string, targetJd: number) => void
 
   @State private c: ThemeSlots = DEFAULT_SLOTS
+  @StorageProp('stellariumMapSceneRevision') @Watch('onSceneRevisionChanged') private mapSceneRevision: number = 0
   @StorageLink('stellariumScreenSafeTopPixels') private screenSafeTopPixels: number = 0
   @StorageLink('stellariumScreenSafeBottomPixels') private screenSafeBottomPixels: number = 0
   @State private isWideLayout: boolean = false
@@ -262,8 +164,6 @@ export struct CalendarEclipsePetalModal {
   private bestPointMarkers: map.Marker[] = []
   private bestPointMarkerIds: string[] = []
   private bestPointMarkerCoords: number[][] = []
-  private solarLayersCache: SolarVectorLayers | undefined = undefined
-  private solarLayersCacheSamples: number[][] | undefined = undefined
   private polylines: map.MapPolyline[] = []
   private polygons: map.MapPolygon[] = []
   private circles: map.MapCircle[] = []
@@ -277,6 +177,7 @@ export struct CalendarEclipsePetalModal {
   private lastGenericRadiusKm: number = -1
   private lastGenericProbeKey: string = ''
   private genericOverlayRenderSeq: number = 0
+  private lastOverlayRef: OccultationMapOverlay | undefined = undefined
   private mapClickArmedAt: number = 0
 
   private mapOptions: mapCommon.MapOptions = {
@@ -348,6 +249,12 @@ export struct CalendarEclipsePetalModal {
     })
   }
 
+  onSceneRevisionChanged(): void {
+    if (this.alive && this.petalReady && this.controller !== undefined) {
+      void this.renderPetalOverlays()
+    }
+  }
+
   onWillApplyTheme(theme: Theme): void {
     const prevNight = this.c.isNight
     this.c = slotsFromTheme(theme)
@@ -416,11 +323,26 @@ export struct CalendarEclipsePetalModal {
     return mapChromeSafeInset(inset, this.isDialogMode())
   }
 
+  private isGenericMode(): boolean {
+    return this.mapMode === 'generic' || this.genericOverlay !== undefined
+  }
+
   private topPanelModel(): MapTopPanelModel {
-    if (this.genericOverlay !== undefined) {
-      return genericMapTopPanelModel(this.genericOverlay.subtitle,
-        occultationFormatDateTime(this.genericOverlay.selectedJd),
-        this.genericFilters, this.genericFilter)
+    if (this.isGenericMode()) {
+      if (this.genericOverlay !== undefined) {
+        return genericMapTopPanelModel(this.genericOverlay.subtitle,
+          occultationFormatDateTime(this.genericOverlay.selectedJd),
+          this.genericFilters, this.genericFilter)
+      }
+      return {
+        kind: 'generic',
+        legend: [],
+        switcherVisible: false,
+        eventSubtitle: this.t('正在准备事件地图…', 'Preparing event map…'),
+        eventTime: '',
+        filters: this.genericFilters.slice(),
+        activeFilter: this.genericFilter
+      }
     }
     return eclipseMapTopPanelModel(this.mapData?.kind ?? 'solar', this.language)
   }
@@ -490,6 +412,7 @@ export struct CalendarEclipsePetalModal {
 
   private headerTitleText(): string {
     if (this.genericOverlay !== undefined) return this.genericOverlay.title
+    if (this.isGenericMode()) return this.t('掩凌地图', 'Occultation map')
     const rawTitle = this.event?.title?.trim() ?? (this.mapData?.kind === 'lunar' ? this.t('月食', 'Lunar Eclipse') : this.t('日食', 'Solar Eclipse'))
     const dateStr = formatEventDateShort(this.event?.at)
     return dateStr.length > 0 ? `${rawTitle} · ${dateStr}` : rawTitle
@@ -542,18 +465,6 @@ export struct CalendarEclipsePetalModal {
       try { this.circles[i].remove() } catch (_e) {}
     }
     this.circles = []
-  }
-
-  private solarLayersFor(data: CalendarEclipseMapData): SolarVectorLayers {
-    const samples = data.besselSamples
-    if (samples !== undefined && samples.length > 0) {
-      if (this.solarLayersCache === undefined || this.solarLayersCacheSamples !== samples) {
-        this.solarLayersCache = buildSolarEclipseVectorLayersForMap(data)
-        this.solarLayersCacheSamples = samples
-      }
-      return this.solarLayersCache
-    }
-    return buildSolarEclipseVectorLayersForMap(data)
   }
 
   private hasGreatestPoint(): boolean {
@@ -778,168 +689,25 @@ export struct CalendarEclipsePetalModal {
     await this.finishPetalReady(controller)
   }
 
+  private currentScene(): OccultationMapOverlay | undefined {
+    if (this.isGenericMode()) return this.genericOverlay
+    return mapSceneController.eclipseScene(this.mapData)
+  }
+
   private async renderPetalOverlays(): Promise<void> {
     const controller = this.controller
-    const data = this.mapData
-    if (!this.alive || !controller || (data === undefined && this.genericOverlay === undefined)) return
+    const scene = this.currentScene()
+    if (!this.alive || !controller || scene === undefined) return
     this.clearPetalOverlays()
-    if (this.genericOverlay !== undefined) {
-      await this.renderGenericOverlayPetal(controller)
-      return
-    }
-    if (data === undefined) return
-    const layerIds = occultationMapLayers(data)
-    const hasLayer = (id: string): boolean => layerIds.indexOf(id) >= 0
-
-    // 1. 纯矢量偏食区 / 月食可见区图层（八分球面无缝填充，100% 贴合 3D 地球仪且具备正确球面背面遮挡，
-    //    杜绝极区反转、假闭合线与 MapPolyline 背面穿透）。图层开关由统一事件图层计划驱动。
-    if (hasLayer('partial-fill') || hasLayer('deep-partial-fill')) {
-      const vec = this.solarLayersFor(data)
-      // 外层偏食区（>0%）：柔和深靛影面（无内部切缝边），在陆地与海洋上清晰勾勒偏食边界
-      if (hasLayer('partial-fill')) {
-        for (let i = 0; i < vec.partial.fillPolygons.length; i++) {
-          if (!this.alive || this.controller !== controller) return
-          try {
-            const poly = await controller.addPolygon({
-              points: geoPointsToLatLngs(vec.partial.fillPolygons[i]),
-              fillColor: this.c.isNight ? 0x487C2A1E : 0x56162F56,
-              strokeColor: 0x00000000,
-              strokeWidth: 0,
-              geodesic: false,
-              clickable: false,
-              zIndex: 4
-            })
-            this.polygons.push(poly)
-          } catch (_err) {}
-        }
-      }
-      // 中层深偏食区（≥50%）：暖琥珀影面（无内部切缝边），自然过渡到中心全食/环食带
-      if (hasLayer('deep-partial-fill')) {
-        for (let i = 0; i < vec.deepPartial.fillPolygons.length; i++) {
-          if (!this.alive || this.controller !== controller) return
-          try {
-            const poly = await controller.addPolygon({
-              points: geoPointsToLatLngs(vec.deepPartial.fillPolygons[i]),
-              fillColor: this.c.isNight ? 0x58C44A2C : 0x5EFF7B24,
-              strokeColor: 0x00000000,
-              strokeWidth: 0,
-              geodesic: false,
-              clickable: false,
-              zIndex: 6
-            })
-            this.polygons.push(poly)
-          } catch (_err) {}
-        }
-      }
-    } else if (hasLayer('lunar-visible')) {
-      const vec = buildLunarEclipseVectorLayers(data.subLunarPoints ?? [])
-      if (hasLayer('lunar-visible')) {
-        for (let i = 0; i < vec.visible.fillPolygons.length; i++) {
-          if (!this.alive || this.controller !== controller) return
-          try {
-            const poly = await controller.addPolygon({
-              points: geoPointsToLatLngs(vec.visible.fillPolygons[i]),
-              fillColor: this.c.isNight ? 0x44B84830 : 0x48D9784E,
-              strokeColor: 0x00000000,
-              strokeWidth: 0,
-              geodesic: false,
-              clickable: false,
-              zIndex: 4
-            })
-            this.polygons.push(poly)
-          } catch (_err) {}
-        }
-      }
-      if (hasLayer('lunar-full-visible')) {
-        for (let i = 0; i < vec.fullVisible.fillPolygons.length; i++) {
-          if (!this.alive || this.controller !== controller) return
-          try {
-            const poly = await controller.addPolygon({
-              points: geoPointsToLatLngs(vec.fullVisible.fillPolygons[i]),
-              fillColor: this.c.isNight ? 0x62D63E28 : 0x64CE4A2E,
-              strokeColor: 0x00000000,
-              strokeWidth: 0,
-              geodesic: false,
-              clickable: false,
-              zIndex: 6
-            })
-            this.polygons.push(poly)
-          } catch (_err) {}
-        }
-      }
-    }
-
-    if (!this.alive || this.controller !== controller) return
-
-    // 2. 真实物理宽度的全食带/环食带走廊多边形（Polygon）
-    if (hasLayer('umbra-corridor') && Array.isArray(data.centralNorth) && Array.isArray(data.centralSouth)) {
-      const rings = splitCorridorPolygons(data.centralNorth, data.centralSouth)
-      for (let i = 0; i < rings.length; i++) {
-        try {
-          const poly = await controller.addPolygon({
-            points: rings[i],
-            fillColor: this.c.isNight ? 0x8CFF5722 : 0x8CFF3D00,
-            strokeColor: 0xEEFFD180,
-            strokeWidth: 2,
-            geodesic: true,
-            clickable: false,
-            zIndex: 8
-          })
-          this.polygons.push(poly)
-        } catch (_err) {}
-      }
-    }
-
-    if (!this.alive || this.controller !== controller) return
-
-    // 3. 日食中心轴线回退（仅当旧数据缺少真实物理宽度走廊时启用，避免 MapPolyline 在球面背面透视）
-    if (hasLayer('centerline') && Array.isArray(data.centralPath)) {
-      const segments = splitCentralPathSegments(data.centralPath)
-      for (let i = 0; i < segments.length; i++) {
-        const seg = segments[i]
-        try {
-          const core = await controller.addPolyline({
-            points: seg,
-            color: this.c.isNight ? 0xF0FFAB91 : 0xFFFF5722,
-            width: 6.5,
-            geodesic: true,
-            clickable: false,
-            zIndex: 10
-          })
-          this.polylines.push(core)
-        } catch (_err) {}
-      }
-    }
-
-    if (!this.alive || this.controller !== controller) return
-
-    // 4. 最佳食甚点半透明圆形信标（MapCircle 真圆，避免多边形折面与不透明黄色遮挡底图）
-    const greatest = this.greatestPointCoords()
-    if (greatest !== undefined && (hasLayer('greatest') || hasLayer('lunar-sublunar'))) {
-      await this.addBestPointMarker(controller, greatest[0], greatest[1])
-    }
-
-    if (!this.alive || this.controller !== controller) return
-
-    // 5. 当前观测位置蓝点（含境内 GCJ-02 纠偏）
-    if (Number.isFinite(this.observerLat) && Number.isFinite(this.observerLon)) {
-      try {
-        const pt = await this.toMapCoordinate(this.observerLat, this.observerLon)
-        if (!this.alive || this.controller !== controller) return
-        this.observerMarkerRef = await controller.addMarker({
-          position: pt,
-          icon: $r('app.media.ic_map_pin_blue'),
-          zIndex: 18,
-          clickable: false
-        })
-      } catch (_err) {}
-    }
+    await this.renderGenericOverlayPetal(controller, scene)
   }
 
   private onGenericOverlayChanged(): void {
     if (!this.alive) return
     const overlay = this.genericOverlay
     if (overlay === undefined) return
+    if (overlay === this.lastOverlayRef) return
+    this.lastOverlayRef = overlay
     if (this.petalReady && this.controller !== undefined) {
       void this.renderPetalOverlays()
     }
@@ -962,25 +730,37 @@ export struct CalendarEclipsePetalModal {
     }
   }
 
-  private async renderGenericOverlayPetal(controller: map.MapComponentController): Promise<void> {
-    const overlay = this.genericOverlay
-    if (overlay === undefined || !this.alive) return
+  private eclipseFillFor(layer: string): number | undefined {
+    if (layer === 'partial-fill') return this.c.isNight ? 0x487C2A1E : 0x56162F56
+    if (layer === 'deep-partial-fill') return this.c.isNight ? 0x58C44A2C : 0x5EFF7B24
+    if (layer === 'lunar-visible') return this.c.isNight ? 0x44B84830 : 0x48D9784E
+    if (layer === 'lunar-full-visible') return this.c.isNight ? 0x62D63E28 : 0x64CE4A2E
+    if (layer === 'umbra-corridor') return this.c.isNight ? 0x8CFF5722 : 0x8CFF3D00
+    return undefined
+  }
+
+  private async renderGenericOverlayPetal(controller: map.MapComponentController,
+    scene: OccultationMapOverlay): Promise<void> {
+    if (scene === undefined || !this.alive) return
     const seq = this.genericOverlayRenderSeq
     const stale = (): boolean => !this.alive || this.controller !== controller || seq !== this.genericOverlayRenderSeq
-    const polygons = overlay.polygons.slice()
+    const polygons = scene.polygons.slice()
     polygons.sort((left: OccultationOverlayPolygon, right: OccultationOverlayPolygon) =>
       left.zIndex - right.zIndex)
     for (let p = 0; p < polygons.length; p++) {
       const polygon = polygons[p]
       if (polygon.points.length < 3) continue
       if (stale()) return
+      const eclipseScene = this.genericOverlay === undefined
+      const eclipseFill = eclipseScene ? this.eclipseFillFor(polygon.layer) : undefined
       try {
         const poly = await controller.addPolygon({
           points: overlayPointsToLatLngs(polygon.points),
-          fillColor: argbFromOverlayColor(polygon.fillColor),
-          strokeColor: argbFromOverlayColor(polygon.strokeColor),
-          strokeWidth: polygon.strokeWidth,
-          geodesic: polygon.geodesic,
+          fillColor: eclipseFill !== undefined ? eclipseFill : argbFromOverlayColor(polygon.fillColor),
+          strokeColor: polygon.layer === 'umbra-corridor' ? 0xEEFFD180 :
+            (eclipseFill !== undefined ? 0x00000000 : argbFromOverlayColor(polygon.strokeColor)),
+          strokeWidth: polygon.layer === 'umbra-corridor' ? 2 : (eclipseFill !== undefined ? 0 : polygon.strokeWidth),
+          geodesic: polygon.layer === 'umbra-corridor' ? true : polygon.geodesic,
           clickable: false,
           zIndex: polygon.zIndex
         })
@@ -991,23 +771,29 @@ export struct CalendarEclipsePetalModal {
         this.polygons.push(poly)
       } catch (_err) {}
     }
-    const allLines: Array<OccultationOverlayPolyline> = overlay.terminator.concat(overlay.polylines)
+    const allLines: Array<OccultationOverlayPolyline> = scene.terminator.concat(scene.polylines)
     allLines.sort((left: OccultationOverlayPolyline, right: OccultationOverlayPolyline) =>
       left.zIndex - right.zIndex)
     for (let i = 0; i < allLines.length; i++) {
       const line = allLines[i]
       if (line.points.length < 2) continue
+      if (this.genericOverlay === undefined && line.layer === 'central-path') continue
       if (stale()) return
       const pts = overlayPointsToLatLngs(line.points)
       const runs = line.dashed ? dashedOverlayRuns(line.points, line.geodesic) : [pts]
+      const isEclipseCenter = this.genericOverlay === undefined && line.layer === 'centerline'
+      const lineColor = isEclipseCenter
+        ? (this.c.isNight ? 0xF0FFAB91 : 0xFFFF5722)
+        : argbFromOverlayColor(line.color)
+      const lineWidth = isEclipseCenter ? 6.5 : line.width
       for (let r = 0; r < runs.length; r++) {
         if (runs[r].length < 2) continue
         if (stale()) return
         try {
           const core = await controller.addPolyline({
             points: runs[r],
-            color: argbFromOverlayColor(line.color),
-            width: line.width,
+            color: lineColor,
+            width: lineWidth,
             geodesic: line.geodesic,
             clickable: false,
             zIndex: line.zIndex
@@ -1020,18 +806,18 @@ export struct CalendarEclipsePetalModal {
         } catch (_err) {}
       }
     }
-    for (let m = 0; m < overlay.markers.length; m++) {
-      const marker = overlay.markers[m]
+    for (let m = 0; m < scene.markers.length; m++) {
+      const marker = scene.markers[m]
       if (stale()) return
       await this.addBestPointMarker(controller, marker.point.latitude, marker.point.longitude, marker.zIndex)
     }
-    if (overlay.observerRadiusKm > 0 && Number.isFinite(this.observerLat) && Number.isFinite(this.observerLon)) {
+    if (scene.observerRadiusKm > 0 && Number.isFinite(this.observerLat) && Number.isFinite(this.observerLon)) {
       try {
         const center = await this.toMapCoordinate(this.observerLat, this.observerLon)
         if (stale()) return
         const radiusCircle = await controller.addCircle({
           center: center,
-          radius: overlay.observerRadiusKm * 1000.0,
+          radius: scene.observerRadiusKm * 1000.0,
           fillColor: 0x24FF66CC,
           strokeColor: 0xF0FF8ADF,
           strokeWidth: 6,
@@ -1119,7 +905,7 @@ export struct CalendarEclipsePetalModal {
   private buildObserverRadiusBounds(center: mapCommon.LatLng,
     radiusKm: number): mapCommon.LatLngBounds | undefined {
     if (!(radiusKm > 0) || !Number.isFinite(center.latitude) || !Number.isFinite(center.longitude)) return undefined
-    const ring = buildObserverRadiusRing(center.latitude, center.longitude, radiusKm, 48)
+    const ring = buildMapGeodesicCircle(center.latitude, center.longitude, radiusKm, 48, 84.8)
     if (ring.length < 3) return undefined
     let minLat = 90
     let maxLat = -90
@@ -1727,44 +1513,48 @@ export struct CalendarEclipsePetalModal {
             Text(this.genericOverlay.subtitle)
               .fontSize(11).fontColor(this.c.sub).maxLines(1)
           }
-          Row({ space: 4 }) {
-            Row() {
-              Image($r('app.media.ic_back')).width(16).height(16)
-                .supportSvg2(true).colorFilter(tintMatrixFor(this.c.text))
+          if (this.onSelectGenericEvent !== undefined) {
+            Row({ space: 4 }) {
+              Row() {
+                Image($r('app.media.ic_back')).width(16).height(16)
+                  .supportSvg2(true).colorFilter(tintMatrixFor(this.c.text))
+              }
+                .width(32).height(32).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
+                .backgroundColor(this.c.soft)
+                .borderRadius(UI_RADIUS_PILL)
+                .clickEffect({ level: ClickEffectLevel.LIGHT })
+                .onClick(() => { if (this.onSelectGenericEvent !== undefined) this.onSelectGenericEvent(-1) })
+              Row() {
+                Image($r('app.media.ic_back')).width(16).height(16)
+                  .supportSvg2(true).colorFilter(tintMatrixFor(this.c.text))
+                  .rotate({ angle: 180 })
+              }
+                .width(32).height(32).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
+                .backgroundColor(this.c.soft)
+                .borderRadius(UI_RADIUS_PILL)
+                .clickEffect({ level: ClickEffectLevel.LIGHT })
+                .onClick(() => { if (this.onSelectGenericEvent !== undefined) this.onSelectGenericEvent(1) })
             }
-              .width(32).height(32).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
-              .backgroundColor(this.c.soft)
-              .borderRadius(UI_RADIUS_PILL)
-              .clickEffect({ level: ClickEffectLevel.LIGHT })
-              .onClick(() => { if (this.onSelectGenericEvent !== undefined) this.onSelectGenericEvent(-1) })
-            Row() {
-              Image($r('app.media.ic_back')).width(16).height(16)
-                .supportSvg2(true).colorFilter(tintMatrixFor(this.c.text))
-                .rotate({ angle: 180 })
-            }
-              .width(32).height(32).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
-              .backgroundColor(this.c.soft)
-              .borderRadius(UI_RADIUS_PILL)
-              .clickEffect({ level: ClickEffectLevel.LIGHT })
-              .onClick(() => { if (this.onSelectGenericEvent !== undefined) this.onSelectGenericEvent(1) })
           }
         }.width('100%').alignItems(VerticalAlign.Center)
 
-        Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(5), cross: LengthMetrics.vp(5) } }) {
-          ForEach(this.genericFilters, (filter: string) => {
-            Text(this.genericFilterLabel(filter))
-              .id('occultation-map-filter-' + filter)
-              .fontSize(10.5)
-              .fontColor(this.genericFilter === filter ? this.c.onAccent : this.c.sub)
-              .padding({ left: 9, right: 9, top: 5, bottom: 5 })
-              .backgroundColor(this.genericFilter === filter ? this.c.accent : this.overlayBgSoft())
-              .borderRadius(UI_RADIUS_PILL)
-              .clickEffect({ level: ClickEffectLevel.LIGHT })
-              .onClick(() => {
-                if (this.onSetGenericFilter !== undefined) this.onSetGenericFilter(filter)
-              })
-          }, (filter: string) => filter)
-        }.width('100%')
+        if (this.genericFilters.length > 0) {
+          Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(5), cross: LengthMetrics.vp(5) } }) {
+            ForEach(this.genericFilters, (filter: string) => {
+              Text(this.genericFilterLabel(filter))
+                .id('occultation-map-filter-' + filter)
+                .fontSize(10.5)
+                .fontColor(this.genericFilter === filter ? this.c.onAccent : this.c.sub)
+                .padding({ left: 9, right: 9, top: 5, bottom: 5 })
+                .backgroundColor(this.genericFilter === filter ? this.c.accent : this.overlayBgSoft())
+                .borderRadius(UI_RADIUS_PILL)
+                .clickEffect({ level: ClickEffectLevel.LIGHT })
+                .onClick(() => {
+                  if (this.onSetGenericFilter !== undefined) this.onSetGenericFilter(filter)
+                })
+            }, (filter: string) => filter)
+          }.width('100%')
+        }
       }
         .width('100%')
     }
@@ -2091,7 +1881,7 @@ export struct CalendarEclipsePetalModal {
         subtitle: this.mapSurfaceLabel(),
         onBack: () => { this.onClose() }
       })
-      if (this.genericOverlay !== undefined) {
+      if (this.isGenericMode()) {
         this.genericControlsBar()
       } else {
         this.legendContent()

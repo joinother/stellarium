@@ -5,21 +5,29 @@ import { fileIo } from '@kit.CoreFileKit'
 import { util } from '@kit.ArkTS'
 import hilog from '@ohos.hilog'
 import {
+  SatelliteTransitHiddenEvent,
   SatelliteTransitSavedEntry,
   SatelliteTransitSavedFile
 } from '../common/types/SatelliteTransitSavedTypes'
+import { SatelliteTransitItem } from '../common/types/SatelliteTransitTypes'
 import {
   SATELLITE_TRANSIT_AUTO_ENTRY_ID,
   SATELLITE_TRANSIT_SAVED_FILE_NAME,
-  SATELLITE_TRANSIT_SAVED_MAX_ENTRIES,
+  SATELLITE_TRANSIT_SAVED_MAX_HIDDEN_EVENTS,
   SATELLITE_TRANSIT_SAVED_SCHEMA_VERSION,
   cloneSatelliteTransitSavedEntry,
-  parseSavedSatelliteTransitFile
+  isSatelliteTransitSingleEventEntry,
+  parseSavedSatelliteTransitFile,
+  satelliteTransitHiddenEventForItem,
+  satelliteTransitHiddenMatchesItem,
+  satelliteTransitSamePhysicalEvent,
+  sortAndCapSatelliteTransitSavedEntries
 } from '../common/derive/satelliteTransitCalendar'
 
 @Observed
 export class SatelliteTransitSavedStore {
   entries: Array<SatelliteTransitSavedEntry> = []
+  hiddenEvents: Array<SatelliteTransitHiddenEvent> = []
   autoSyncEnabled: boolean = true
   loaded: boolean = false
   loadError: string = ''
@@ -45,6 +53,7 @@ export class SatelliteTransitSavedStore {
     try {
       if (!fileIo.accessSync(this.filePath)) {
         this.entries = []
+        this.hiddenEvents = []
         this.autoSyncEnabled = true
         this.loaded = true
         this.revision += 1
@@ -53,6 +62,8 @@ export class SatelliteTransitSavedStore {
       const stat = fileIo.statSync(this.filePath)
       if (stat.size <= 0 || stat.size > 4 * 1024 * 1024) {
         this.loadError = 'saved data size invalid'
+        this.entries = []
+        this.hiddenEvents = []
         this.loaded = true
         this.revision += 1
         return
@@ -73,12 +84,14 @@ export class SatelliteTransitSavedStore {
       if (parsed === undefined) {
         this.loadError = 'saved data invalid or unsupported schema'
         this.entries = []
+        this.hiddenEvents = []
         this.autoSyncEnabled = true
         this.loaded = true
         this.revision += 1
         return
       }
       this.entries = parsed.entries
+      this.hiddenEvents = parsed.hiddenEvents !== undefined ? parsed.hiddenEvents : []
       this.autoSyncEnabled = parsed.autoSyncEnabled !== false
       this.loadError = ''
       this.loaded = true
@@ -96,6 +109,7 @@ export class SatelliteTransitSavedStore {
       schemaVersion: SATELLITE_TRANSIT_SAVED_SCHEMA_VERSION,
       autoSyncEnabled: this.autoSyncEnabled,
       entries: this.entries,
+      hiddenEvents: this.hiddenEvents.slice(),
       updatedAt: Date.now()
     }
   }
@@ -138,8 +152,9 @@ export class SatelliteTransitSavedStore {
     }
   }
 
-  private commit(next: Array<SatelliteTransitSavedEntry>): void {
+  private commit(next: Array<SatelliteTransitSavedEntry>, nextHidden?: Array<SatelliteTransitHiddenEvent>): void {
     this.entries = next
+    if (nextHidden !== undefined) this.hiddenEvents = nextHidden
     this.updatedAt = Date.now()
     this.revision += 1
     this.flushToDisk()
@@ -158,7 +173,7 @@ export class SatelliteTransitSavedStore {
     return this.entryById(SATELLITE_TRANSIT_AUTO_ENTRY_ID)
   }
 
-  upsertEntry(entry: SatelliteTransitSavedEntry): void {
+  upsertEntry(entry: SatelliteTransitSavedEntry, reinstateItems?: Array<SatelliteTransitItem>): void {
     const copy = cloneSatelliteTransitSavedEntry(entry)
     const next: Array<SatelliteTransitSavedEntry> = []
     let replaced = false
@@ -172,24 +187,19 @@ export class SatelliteTransitSavedStore {
       }
     }
     if (!replaced) next.push(copy)
-    // Auto entry stays first; other entries are ordered by latest update first.
-    next.sort((a: SatelliteTransitSavedEntry, b: SatelliteTransitSavedEntry) => {
-      const aAuto = a.id === SATELLITE_TRANSIT_AUTO_ENTRY_ID || a.autoSync === true
-      const bAuto = b.id === SATELLITE_TRANSIT_AUTO_ENTRY_ID || b.autoSync === true
-      if (aAuto !== bAuto) return aAuto ? -1 : 1
-      return b.updatedAt - a.updatedAt
-    })
-    while (next.length > SATELLITE_TRANSIT_SAVED_MAX_ENTRIES) {
-      // Drop the oldest non-auto entry first.
-      let dropIndex = next.length - 1
-      for (let i = next.length - 1; i >= 0; i--) {
-        const auto = next[i].id === SATELLITE_TRANSIT_AUTO_ENTRY_ID || next[i].autoSync === true
-        if (!auto) { dropIndex = i; break }
-      }
-      next.splice(dropIndex, 1)
+    // Auto entry stays first; normal and single-event entries are capped separately.
+    const sorted = sortAndCapSatelliteTransitSavedEntries(next)
+    let nextHidden: Array<SatelliteTransitHiddenEvent> | undefined = undefined
+    if (reinstateItems !== undefined && reinstateItems.length > 0) {
+      nextHidden = this.hiddenEvents.filter((hidden: SatelliteTransitHiddenEvent) => {
+        for (let i = 0; i < reinstateItems.length; i++) {
+          if (satelliteTransitHiddenMatchesItem(hidden, reinstateItems[i])) return false
+        }
+        return true
+      })
     }
     this.loadError = ''
-    this.commit(next)
+    this.commit(sorted, nextHidden)
   }
 
   removeEntry(id: string): boolean {
@@ -198,6 +208,49 @@ export class SatelliteTransitSavedStore {
     if (next.length === this.entries.length) return false
     this.commit(next)
     return true
+  }
+
+  hideEvent(item: SatelliteTransitItem): void {
+    const nextHidden = this.hiddenEvents.filter((hidden: SatelliteTransitHiddenEvent) =>
+      !satelliteTransitHiddenMatchesItem(hidden, item))
+    nextHidden.push(satelliteTransitHiddenEventForItem(item))
+    this.commit(this.entries.slice(),
+      nextHidden.slice(Math.max(0, nextHidden.length - SATELLITE_TRANSIT_SAVED_MAX_HIDDEN_EVENTS)))
+  }
+
+  unhideEvent(item: SatelliteTransitItem): void {
+    const nextHidden = this.hiddenEvents.filter((hidden: SatelliteTransitHiddenEvent) =>
+      !satelliteTransitHiddenMatchesItem(hidden, item))
+    this.commit(this.entries.slice(), nextHidden)
+  }
+
+  applyEventCalendarState(item: SatelliteTransitItem, included: boolean,
+    singleEntry?: SatelliteTransitSavedEntry): void {
+    let nextHidden = this.hiddenEvents.filter((hidden: SatelliteTransitHiddenEvent) =>
+      !satelliteTransitHiddenMatchesItem(hidden, item))
+    const nextEntries: Array<SatelliteTransitSavedEntry> = []
+    for (let i = 0; i < this.entries.length; i++) {
+      const entry = this.entries[i]
+      if (isSatelliteTransitSingleEventEntry(entry)) {
+        let matches = false
+        const items = entry.result !== undefined && Array.isArray(entry.result.items) ? entry.result.items : []
+        for (let j = 0; j < items.length; j++) {
+          if (satelliteTransitSamePhysicalEvent(items[j], item)) { matches = true; break }
+        }
+        if (matches) continue
+      }
+      nextEntries.push(entry)
+    }
+    if (included) {
+      if (singleEntry !== undefined) nextEntries.push(cloneSatelliteTransitSavedEntry(singleEntry))
+    } else {
+      nextHidden.push(satelliteTransitHiddenEventForItem(item))
+      if (nextHidden.length > SATELLITE_TRANSIT_SAVED_MAX_HIDDEN_EVENTS) {
+        nextHidden = nextHidden.slice(nextHidden.length - SATELLITE_TRANSIT_SAVED_MAX_HIDDEN_EVENTS)
+      }
+    }
+    this.loadError = ''
+    this.commit(sortAndCapSatelliteTransitSavedEntries(nextEntries), nextHidden)
   }
 
   setEntryIncludeInCalendar(id: string, enabled: boolean): boolean {
@@ -233,6 +286,6 @@ export class SatelliteTransitSavedStore {
 
   clearAll(): void {
     this.autoSyncEnabled = true
-    this.commit([])
+    this.commit([], [])
   }
 }

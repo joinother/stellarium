@@ -2,6 +2,27 @@
 
 > 本文是掩星/凌日/日月食/行星凌日/空间站凌掩事件子系统的设计基准。命令字段与回包以 `docs/harmonyos/CLI.md` 为权威；天象日历叠加与保存条件结果导入细节见 `docs/harmonyos/specs/ASTRONOMY-CALENDAR.md`（2026-12-22 节）；轨道线/卫星预览渲染约定见 `docs/harmonyos/specs/SATELLITE-PANEL-ORBIT-UX.md`；历次落地记录见 `docs/harmonyos/CHANGELOG.md`。
 
+## 2026-12-23 补注：天象详情单条导入观测计划（主体 + 预报备注，无 C++ 改动）
+
+- **各天象入口：** tab 10 卫星凌掩、tab 11 掩星预报、日历掩星/凌掩结果详情共用 `occultation-event-import-plan`；tab 7 日月食/行星凌日分别 `astro-eclipse-import-plan`/`astro-planetary-transit-import-plan`；日历日月食通用详情 `calendar-eclipse-import-plan`。按钮全宽，缺少有效主体或时间时禁用。
+- **目标映射：** 目标始终为凌/被掩天体：卫星凌日/凌月/凌行星 → 太阳/月亮/该行星（不是人造卫星）；月掩星/小行星或行星掩恒星 → 被掩恒星（优先 `targetId` 作目录编号）；月掩行星/行星掩卫星 → 被掩行星/天然卫星；日月食 → 太阳/月亮；行星凌日 → 太阳。非地球观测事件允许导入，备注注明观测星球且 `plannedDate` 用 UTC。
+- **备注与导入：** 纯映射在 `common/derive/observingPlan.ets`，备注按当前语言汇总现象/遮掩体/时刻、接触与持续时间、星等/角距/高度/可见性、来源与置信度，≤300 字并安全截断；导入复用 `addPlanTarget`/`updatePlanTarget`，同一活动计划已有同 `type|designation` 目标时更新日期与备注并保留优先级，不新增 C++ 命令、sidecar 或事件级状态。详情按钮暂无专用语义 CLI（已在 `CLI.md` 记录）；无新增网络行为。
+
+## 2026-12-23 补注：详情页单条事件导入/移除与持久化隐藏记录
+
+- 共享详情页 `OccultationDetailPage` 在 tab 10 卫星凌掩（动作 id `occultation-satellite-save-calendar`）与 tab 11 掩星预报（新增 `occultation-forecast-calendar-toggle`）增加事件级切换按钮：未导入显示“导入本条到天象日历”，已导入显示“从天象日历移除”；日历详情不传 `calendarImport` 而不渲染该行。导入创建 `singleEvent:true` 单条条目（`single-sat-<hash>`/`single-occ-<hash>`、`fingerprint:'single|'+identityKey`、固定窗口、`autoSync/autoUpdate:false`、仅含当前事件），移除写入持久化 `hiddenEvents` 并仅删除匹配单条条目，不修改/删除 `auto-current`、`auto-lunar-bright` 或多事件手动条目。
+- 事件主身份为物理 ID，次身份 `satelliteTransitEventIdentityKey`/`occultationEventIdentityKey` 抽为共享纯函数；隐藏匹配支持物理 ID、次身份或同 `kind/target/satelliteId|occulterKey` 且 JD 容差（卫星 ±600 s、掩星 ±1800 s）。`hiddenEvents` 上限 200，存入 `satellite_transit_saved_v1.json` / `occultation_calendar_v1.json`（schema v1 可选字段）；日历投影与卫星本地订阅过滤隐藏事件，自动同步/自动月掩重算及目录更新不清除隐藏；显式整次导入（`saveAndImportToCalendar`/`saveOccultationToCalendar` 与 CLI 同名命令）恢复其快照包含的隐藏事件。
+- 单条条目独立上限 40，不挤占普通整次条目额度（卫星普通 20 / 掩星普通 12），单条条目不参与扫描指纹、stale、自动重算或 autoUpdate；选项弹窗标注“单条导入 · ”并隐藏自动更新/重算操作。详情切换按钮暂无专用语义 CLI 命令（已记录）；现有 CLI 整次导入/条目管理语义不变。详见 `ASTRONOMY-CALENDAR.md` 2026-12-23 节与 CHANGELOG。
+
+## 2026-12-22 补注：掩星结果共享视图、导入天象日历与自动月掩亮星（≤3 等）
+
+- 新增纯派生 `common/derive/occultationResultView.ets`、`occultationDetailModel.ets` 与共享组件 `OccultationResultCard`、唯一完整详情页 `OccultationDetailPage`（tab 10/11 与天象日历结果详情共用同一页面及通用 `CalendarEclipsePetalModal` 地图弹窗），搜索条复用同一结果视图；详细字段与日历约定见 `ASTRONOMY-CALENDAR.md`。
+- 新增 `OccultationCalendarTypes.ts` / `occultationCalendar.ets` / `OccultationCalendarStore` / `OccultationCalendarController`：手动导入当前预报（`saveOccultationToCalendar`）、条目开关/删除；自动月掩亮星默认开启（`auto-lunar-bright`，滚动 30 天、当前站点、`magLimit=3.0`，本机 `predictLocalOccultations`，与交互计算互斥、失败保留旧快照并重试）；文件 `occultation_calendar_v1.json`。
+- 原生预报器的 `magLimit` 下限保持 3.0（`OccultationEngine.cpp`），与应用自动月掩“3 等以下（极限星等 ≤ 3.0）”一致。
+- 卫星凌掩自动同步窗口收敛为最多 5 天（`auto-current`、自动触发扫描、目录更新与开启 `autoUpdate` 的自动触发固定条目重算均同步收敛 `days` 与 `toJd`；手动扫描/保存/手动重算固定条目仍可 15 天）。
+- 新增 CLI：`saveOccultationToCalendar`、`setOccultationCalendarAutoLunar`、`setOccultationCalendarEntry`、`removeOccultationCalendarEntry`；`getAstroPanelState` 回读 `occultationCalendar*` 字段；详见 `CLI.md`。
+
+
 ## 0. 文档状态、分期总览与目录
 
 ### 0.1 当前已落地基线（截至 2026-12-22）
@@ -9,7 +30,7 @@
 - **事件类型**：日食、月食、行星凌日（tab 7「食凌现象」）；空间站/人造卫星凌日、凌月、凌行星（tab 10「空间站凌掩天体」）；月掩星/月掩行星/小行星掩星/行星掩星/行星掩卫星本机预报与外部预报对照（tab 11「掩星计算」）。
 - **计算内核**：`src/core/occultation/OccultationEngine.{hpp,cpp}`、`StarCatalogIndex.{hpp,cpp}`；`src/core/astro/AstroCalcContext`、`AstroEclipseGeometry`、`AstroTransitGeometry`、`AstroDeltaT`；OHOS 适配 `src/StelOhosOccultationEngine.*`、纯 worker 作业 `src/StelOhosAstroJobs.*`、线程 `src/StelOhosAstroWorker.*`。日月食/行星凌日/卫星凌掩/5 类本机掩星预报/食带与本地食况在 `AstroCalcWorker` 单线程连续计算（单活动槽 latest-wins），主线程只提交并读取原子进度/置取消；旧分片路径仅 `STELLARIUM_OHOS_ASTRO_WORKER=0` 回退。数值以桌面 `AstroCalcDialog.cpp` 及核心算法为真值对齐。
 - **数据资产**：运行时 `StarCatalogIndex` 从随包 `stars/hip_gaia3/defaultStarsConfig.json` + 已启用 `stars_0..4*.cat` 构建 lunar/sky 视图（无预构建星表 bin）；`data/ohos/occultation/asteroid-pack-v1.json/.meta.json`（344 颗）、`data/asteroid_elements.json`；TLE 卫星目录/导入 + CSS/ISS 等 CCSDS OEM（用户导入 > 官方在线 > SGP4/TLE 回退）。
-- **事件模型与 UI**：统一 `OccultationEvent` 适配与 `occultationMap`/`occultationFormat`/`occultationDiagram`；tab 7/10/11 独立 store/controller/feature 组件；沉浸式飞掠示意图、内嵌 `OccultationMapPreview`、全屏 `CalendarEclipsePetalModal` 地图、统一详情与 `gotoOccultationEvent`/`executeOccultationView` + `TimeTransitionController` 跳转。
+- **事件模型与 UI**：统一 `OccultationEvent` 适配与 `occultationMap`/`occultationFormat`/`occultationDiagram`；tab 7/10/11 独立 store/controller/feature 组件；沉浸式飞掠示意图、内嵌 `OccultationMapPreview`、全屏 `CalendarEclipsePetalModal` 地图（详情内 `mapMode:'generic'`，未就绪时显示可关闭占位且不回退日食模式）、唯一共享详情页 `OccultationDetailPage` 与 `gotoOccultationEvent`/`executeOccultationView` + `TimeTransitionController` 跳转。
 - **通知基础**：应用内过境提醒弹窗（`pickUpcomingSatellitePass` + `SatellitePassAlertCard`）、本地通知/订阅（`NotificationController` + `AstronomySubscriptionFeedLoader` + `AstronomySubscriptionPolicy` + `AstronomyNotificationTiming` + `reminderAgentManager`）、手动单场提醒与 `CalendarLandingController` 落地；尚未接入 `WorkSchedulerExtensionAbility`、系统 Calendar Kit、Push Kit 凌掩主题、GNSS 地理围栏。
 
 ### 0.2 一期工程（当前实施范围，仅使用应用现有通知/订阅能力）
@@ -110,7 +131,7 @@ plugins/Satellites                            数据源与星图轨道/卫星图
 - **纯派生 `common/derive/`**：`occultationEvents.ets`（统一事件/跳转计划/卫星适配）、`occultationView.ets`（保留条件/时间/站点校验的 `OccultationViewRequest`）、`occultationMap.ets`（覆盖物/图层/反经线）、`occultationFormat.ets`、`occultationDiagram.ets`、`occultationContacts.ets`（空间站凌掩仅凌甚）、`satellitePass.ets`（过境/将扩展凌掩提醒选择）；不读写 store/UI/NAPI。
 - **状态 `state/`**：`AstroStore`、`SatelliteTransitStore`、`OccultationPredictStore`；新增（一期）保存结果/自动同步 store；只持数据与纯派生。
 - **控制器 `capability/`**：`AstroCalcController`、`SatelliteTransitController`、`OccultationPredictController`（+ 自动同步/保存条目控制器）；不 import ArkUI/`@ohos.*`/`getUIContext()`，不接收整 store，自持计时/请求序号/取消；依赖 `CommandPort` 与最小 host hooks。
-- **面板 `panels/astro/`**：`AstroPanel` 路由 `hub`/`eclipseTransit`/`satelliteTransits`/`occultationCalc`；feature 组件 `AstroEclipseTransit`、`AstroSatelliteTransits`、`AstroOccultationCalc`；共享 `OccultationEventsPanel`（卫星/预报列表详情）、`OccultationTransitDiagram`、`OccultationMapPreview`；`CalendarEclipsePetalModal` 复用为统一事件地图组件。
+- **面板 `panels/astro/`**：`AstroPanel` 路由 `hub`/`eclipseTransit`/`satelliteTransits`/`occultationCalc`；feature 组件 `AstroEclipseTransit`、`AstroSatelliteTransits`、`AstroOccultationCalc`；共享 `OccultationEventsPanel`（卫星/预报列表与详情装配）、`OccultationResultCard`、唯一完整详情页 `OccultationDetailPage`（纯派生模型 `occultationDetailModel.ets`，同时服务天象日历结果详情）、`OccultationTransitDiagram`、`OccultationMapPreview`；`CalendarEclipsePetalModal` 复用为统一事件地图组件（显式 `mapMode:'eclipse'|'generic'`）。
 - **宿主 `pages/MainWindowNativeNode.ets`**：只做控制器构造/桥接线/公共弹窗与覆盖层；新特性代码按归属下沉；`.id()` anchors 为跨会话契约，UI 改动后运行 `node scripts/check-ohos-ui-contract.mjs`。
 - 状态管理只用 V1 `@Observed/@ObjectLink/@Prop`；不混 V2。
 
@@ -278,6 +299,7 @@ plugins/Satellites                            数据源与星图轨道/卫星图
   4. 卫星数据更新：`SatelliteStore.notifyCatalogUpdated()`（在线目录刷新、TLE 导入、OEM 导入/移除）及 OEM 有效窗口/TLE 历元/来源指纹变化；
   5. 自动同步快照窗口过期/滚动（当前系统时间推进出原窗口）。
 - **调度**：事件合并防抖（约 800–1500 ms）+ 单飞 + 最新优先；复用 worker `getSatelliteTransits`（`requestLongRunning`，可取消）；同一时刻只允许一个自动扫描，新触发取消/替换旧任务；不阻塞 Qt 主线程/星图/面板；失败保留上次有效快照与 `lastSuccessAt`，记录 `lastAttemptError` 并指数退避，不清空日历。
+- **worker 单活动槽协调（`AstroWorkerCoordinator`）**：宿主注入单一纯状态机；卫星手动扫描/本地重算/保存条目重算/跳转/探测、掩星本机预报/本地重算/探测、日月食/行星凌日/食带地图长任务作为前台租约，开始时令后台自动同步/自动月掩失效并停表（不额外发送 cancel，避免误取消前台新任务），全部前台结束后恢复后台按需调度；卫星自动同步与日历自动月掩各自只持有一个后台租约，前台或另一后台运行时让路并延迟重试。保存条目重算区分触发来源：自动/目录更新/`autoUpdate` 等自动触发把滚动或固定条件的 `days` 与 `toJd` 收敛到 5 天，手动重算保留 15 天；宿主观测地上下文由 `resolveEarthObserverContext()` 统一地球观测点门控与回退。
 - **成功后处理**：原子替换自动条目快照（记录实际 `fromJd/toJd`、`generatedAt`、站点、来源/TLE/OEM revision、`warnings`）并落盘；刷新天象日历叠加（`refreshSavedTransitOverlay()`）；重选应用内凌掩/过境提醒候选；重排现有本地订阅提醒（`NotificationController.refreshSubscriptions()`）。
 - **手动快照**：命名条件 + 快照默认不随星历更新静默替换；显示过期/需重算状态，用户可手动“重新计算并更新”或显式开启 `autoUpdate`。
 - **不触发扫描**：仅浏览/翻页/切换日历月份、切换语言、打开详情、设置手动提醒；日历只读本地快照做纯内存投影。
@@ -341,7 +363,7 @@ plugins/Satellites                            数据源与星图轨道/卫星图
 ### 9.1 组件与入口
 
 - 统一地图组件 `CalendarEclipsePetalModal`（在线花瓣地图 3D 球 + 离线 Canvas/本地地球球回退；观测点/最佳点/月下点、阶段/接触选择、图层筛选、点选本地食况/卫星本地重算、上一/下一事件、搜索半径圈 `addCircle`、外部导航、宽屏内部分栏）。
-- 入口：tab 7 日月食 `CalendarEclipseMapCard`（`AstroEclipseTransit`）与行星凌日详情 `transitMapModal`；tab 10/11 `OccultationEventsPanel` 详情/内嵌 `OccultationMapPreview` → `mapModalBuilder`；天象日历日/月食 `CalendarEclipseMapCard` → `zoomModalBuilder`。
+- 入口：tab 7 日月食 `CalendarEclipseMapCard`（`AstroEclipseTransit`）与行星凌日详情 `transitMapModal`；tab 10/11 与天象日历结果详情统一经 `OccultationDetailPage` 的内嵌 `OccultationMapPreview` → `bindContentCover` 通用 `CalendarEclipsePetalModal({ mapMode:'generic' })`（日历单事件无切换箭头/筛选，tab 10/11 保留过滤、多事件切换、探测/模拟回调；overlay 就绪前显示可关闭加载占位）；天象日历日/月食 `CalendarEclipseMapCard` → `zoomModalBuilder`。
 - 覆盖物派生：`occultationMap.ets`（带形/中心线/南北界/不确定区/可见区/昼夜线/观测点/搜索半径圈；测地线标志与填充一致；跨反经线按经度裁剪闭合）；地图点击坐标经 `rectifyCoordinate` 回算 WGS84，不自动改全局观测点。
 
 ### 9.2 手机布局
@@ -357,7 +379,7 @@ plugins/Satellites                            数据源与星图轨道/卫星图
 
 **当前事件全屏地图实现（检查结果）：**
 
-- 日月食/行星凌日/卫星凌掩/掩星/日历食域地图全部复用 `CalendarEclipsePetalModal`，但均由各自子面板用 `bindContentCover(...)` 打开：`AstroEclipseTransit.ets`（`transitMapModal`/`overlayCover` 与 `CalendarEclipseMapCard`）、`OccultationEventsPanel.ets`（`mapModalBuilder`/`overlayCover`）、`CalendarEventVisuals.ets`（`CalendarEclipseMapCard.zoomModalBuilder`）。
+- 日月食/行星凌日/卫星凌掩/掩星/日历食域地图全部复用 `CalendarEclipsePetalModal`，但均由各自入口用 `bindContentCover(...)` 打开：`AstroEclipseTransit.ets`（`transitMapModal`/`overlayCover` 与 `CalendarEclipseMapCard`）、`OccultationDetailPage.ets`（`resultMapModalBuilder`，统一 tab 10/11 与日历结果详情，使用 `mapMode:'generic'`）、`CalendarEventVisuals.ets`（`CalendarEclipseMapCard.zoomModalBuilder`）。
 - `CalendarEclipsePetalModal` 根 `Column` 固定 `.width('100%').height('100%')`；`isWideLayout` 在 `aboutToAppear()` 取 `display.getDefaultDisplaySync()` 宽度 `>= 720vp`，不是当前窗口/面板容器宽度；无 `dialogMode`/`expandedLayout`/`panelWidth` 属性；`safeTop()/safeBottom()` 固定 `mapChromeSafeInset(inset, false)`；`applyMapPadding()` 固定 `mapChromePadding(..., false, this.isWideLayout, ...)`；底部食况/通用卡片按 `isWideLayout` 分左右/底部布局。
 - 结果：大屏（平板/展开态/2in1/悬浮窗）打开事件全屏地图时会 `bindContentCover` 覆盖整个窗口，而不是位置选点那样的面板区域浮窗；面板右侧星空不可见；`isWideLayout` 依据整块默认显示器/整窗宽度，自由窗口或分屏宽度与显示宽度不一致时布局判断可能错误；小窗化后若不改内部分支，宽屏左右分栏会挤在窄窗内。
 - 另：`AstronomyCalendarPanel` 内经 `CalendarEventVisuals` 打开的地图、tab 7 的 `CalendarEclipseMapCard` 与行星凌日地图、tab 10/11 的地图均属同一问题，需要统一处理，不能只改某一个入口。
@@ -372,7 +394,7 @@ plugins/Satellites                            数据源与星图轨道/卫星图
 ### 9.4 图层、性能与离线
 
 - 图层：带形填充、中心线、南北界、不确定区、昼夜线/照亮半球、观测点、最佳点、月下点、搜索半径圈；图例统一（品红圈=当前搜索半径）；窄带（卫星凌行星/小行星掩星）填充与界/中心线均使用测地线；跨昼夜/跨反经线裁剪闭合。
-- 性能：覆盖物仅首尾/接触关键点传回并简化；卫星默认视野拟合搜索半径圈；地图操作/点击只对当前选中事件重算；大量点不逐帧重建；LRU ≤50 MB（按需加载）。
+- 性能：覆盖物仅首尾/接触关键点传回并简化；卫星默认视野拟合搜索半径圈；地图操作/点击只对当前选中事件重算；大量点不逐帧重建；LRU ≤50 MB（按需加载）。**2026-12-22 落地：** 日/月食、掩星、卫星凌星、行星凌日统一由 `common/derive/eclipseMapScene.ets` + `occultationMap.ets` 生成 `OccultationMapOverlay` 场景，`capability/MapSceneController.ets` 持有有界 LRU（16 个场景/权重预算）与单飞缓存，`bridge/ohos/MapSceneWorkerPort.ets` 通过 TaskPool 在后台线程运行 `MapSceneConcurrent.computeMapScene`（调用前对 ArkUI Proxy 做 JSON 扁平化）；组件 build/onWillApplyTheme/Canvas.onReady 不再直接调用轮廓/可见半球构建，图层开关只从缓存场景筛选可见层，主题切换只重绘。`StellariumTheme` 的日/夜 `ThemeSlots` 改为缓存单例，降低宿主重建时的主题槽写入。
 - 离线/失败：花瓣地图不可用自动切本地地球球/离线 Canvas 平图；底图缺失/隐私未同意/前台门禁时显示可重试错误而非静默空白；外部导航复用宿主导航/地图选择面板。
 
 ---

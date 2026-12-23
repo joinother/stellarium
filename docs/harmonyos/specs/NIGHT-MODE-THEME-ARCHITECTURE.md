@@ -334,7 +334,7 @@ Get-ChildItem $root -Recurse -Filter *.ets |
 - **`stateStyles` 属性赋值**：见 §8 第 4 条，ets-loader 会崩溃且不给文件位置。
 - **宿主与子树主题不同源**：宿主直属 UI 不能用 `this.c`（自身 `onWillApplyTheme` 收到的是祖先主题），必须用 `nightModeStore.nightMode` 派生。
 - **切换动画**：旧遮罩 450ms 渐变；机制四为瞬时换色。如需平滑过渡，可在切换入口用 `animateTo` 包裹（不阻塞）。
-- **性能**：主题切换时整棵子树重绘是预期行为（原遮罩层也是全屏重绘）。
+- **性能**：主题切换时整棵子树重绘是预期行为（原遮罩层也是全屏重绘）。**2026-12-22 补充：** 宿主根的 `WithTheme` 在宿主任何 `@State` 重建（包括面板拖动逐帧偏移）时也会重新通知整棵子树；`slotsFromTheme`/`slotsForNightMode` 现对内置日/夜主题返回缓存单例，避免每次通知都新建 `ThemeSlots` 并写脏每个主题组件。热路径（面板拖动）仍不得在构建/主题通知路径中做地图轮廓等重计算；地图派生改由 `MapSceneController` 缓存 + TaskPool 异步执行，拖动录制中 `WindowNativeNode` update p95 约 8.7ms（旧 trace 为 80–370ms jank）。若未来出现宿主重建超帧预算，再评估将逐帧拖动变换迁出宿主 `@State`（AttributeUpdater）而不要把重计算放回组件。
 
 ## 11. 回滚
 

@@ -11,6 +11,14 @@ test('observing panel exposes plan tab and passes both planner stores', () => {
   assert.match(panel, /@ObjectLink observationPlanStore: ObservationPlanStore/)
   assert.match(panel, /@ObjectLink observationLogStore: ObservationLogStore/)
   assert.match(panel, /id\('obs-tab-plan'\)/)
+  for (const id of ['obs-tab-plan', 'obs-tab-records', 'obs-tab-tonight']) {
+    assert.ok(panel.includes(`.id('${id}')`), `missing tab anchor ${id}`)
+  }
+  // 顶部页签采用与食凌现象一致的分段胶囊样式。
+  assert.match(panel, /UI_OPTION_ANIMATION_MS/)
+  assert.match(panel, /\.padding\(3\)\.backgroundColor\(this\.c\.soft\)\.borderRadius\(UI_RADIUS_CONTROL\)/)
+  assert.match(panel, /animation\(\{ duration: UI_OPTION_ANIMATION_MS, curve: Curve\.EaseOut \}\)/)
+  assert.match(panel, /constraintSize\(\{ minHeight: 34 \}\)/)
   assert.match(panel, /activeTab === 'plan'/)
   assert.match(panel, /ObservingPlanTab\(\{/)
   const host = read('pages/MainWindowNativeNode.ets')
@@ -45,6 +53,23 @@ test('plan tab covers filters, target cards, record, edit and history anchors', 
   assert.match(tab, /obs-plan-rowmenu-edit-/)
   assert.match(tab, /obs-plan-rowmenu-remove-/)
   assert.match(tab, /obs-plan-record-/)
+  // 目标卡片：标题独占一行并允许多行；已观测/未观测 tag 移到第二行类型·星等右侧。
+  const card = tab.slice(tab.indexOf('private targetCard('), tab.indexOf('private emptyState('))
+  assert.ok(card.length > 0)
+  assert.match(card, /Text\(this\.targetName\(target\)\)[\s\S]*?\.maxLines\(3\)/)
+  const titleAt = card.indexOf('Text(this.targetName(target))')
+  const metaAt = card.indexOf('Text(this.targetMeta(target))')
+  const badgeAt = card.indexOf('Text(this.observedBadge(target))')
+  assert.ok(titleAt >= 0 && metaAt > titleAt && badgeAt > metaAt)
+  assert.ok(!card.slice(titleAt, metaAt).includes('observedBadge'))
+  assert.match(card, /Text\(this\.targetMeta\(target\)\)[\s\S]*?\.layoutWeight\(1\)/)
+  assert.match(card, /this\.c\.accentSoft : this\.c\.softStrong/)
+  assert.match(card, /borderRadius\(UI_RADIUS_TAG\)/)
+  // 目标编辑弹窗备注区弹性使用弹窗剩余高度，不再是固定 88vp。
+  const editDialog = tab.slice(tab.indexOf('private targetEditDialog('), tab.indexOf('private priorityChip('))
+  assert.match(editDialog, /TextArea\(\{ text: this\.editNotes[\s\S]*?\.constraintSize\(\{ minHeight: 88 \}\)[\s\S]*?\.layoutWeight\(1\)/)
+  assert.match(editDialog, /padding\(\{ left: 12, right: 12, top: 10, bottom: 10 \}\)/)
+  assert.match(editDialog, /obs-plan-notes-input/)
   const panel = read('panels/panels/ObservingPanel.ets')
   const form = read('panels/observing/ObservingRecordForm.ets')
   for (const id of ['obs-record-magnitude', 'obs-record-notes', 'obs-record-save',

@@ -773,6 +773,65 @@ export function occultationMapOverlay(events: Array<OccultationEvent>, selectedI
   return result
 }
 
+export const ALL_OCCULTATION_MAP_LAYERS: OccultationMapLayerFlags = {
+  centerlines: true,
+  bounds: true,
+  uncertainty: true,
+  dayNight: true
+}
+
+// 图层开关只做可见层筛选，不改变派生几何；基场景始终按全图层生成并可跨主题/开关复用。
+export function occultationOverlayWithLayerFlags(overlay: OccultationMapOverlay,
+  flags: OccultationMapLayerFlags): OccultationMapOverlay {
+  if (flags.centerlines && flags.bounds && flags.uncertainty && flags.dayNight) return overlay
+  const polygons: Array<OccultationOverlayPolygon> = []
+  for (let i = 0; i < overlay.polygons.length; i++) {
+    const polygon = overlay.polygons[i]
+    if (polygon.layer === 'uncertainty' && !flags.uncertainty) continue
+    if (polygon.layer === 'dayNight' && !flags.dayNight) continue
+    polygons.push(polygon)
+  }
+  const polylines: Array<OccultationOverlayPolyline> = []
+  for (let i = 0; i < overlay.polylines.length; i++) {
+    const line = overlay.polylines[i]
+    if (line.layer === 'centerline' && !flags.centerlines) continue
+    if (line.layer === 'bounds' && !flags.bounds) continue
+    if (line.layer === 'dayNight' && !flags.dayNight) continue
+    polylines.push(line)
+  }
+  const terminator: Array<OccultationOverlayPolyline> = flags.dayNight ? overlay.terminator.slice() : []
+  const activeLayers: Array<string> = []
+  if (overlay.activeLayers.indexOf('bands') >= 0) activeLayers.push('bands')
+  if (flags.centerlines) activeLayers.push('centerline')
+  if (flags.bounds) activeLayers.push('bounds')
+  if (flags.uncertainty) activeLayers.push('uncertainty')
+  if (flags.dayNight) activeLayers.push('dayNight')
+  activeLayers.push('observer')
+  const result: OccultationMapOverlay = {
+    title: overlay.title,
+    subtitle: overlay.subtitle,
+    selectedEventId: overlay.selectedEventId,
+    selectedIndex: overlay.selectedIndex,
+    selectedJd: overlay.selectedJd,
+    selectedEventKind: overlay.selectedEventKind,
+    selectedEventSubtype: overlay.selectedEventSubtype,
+    eventCount: overlay.eventCount,
+    filter: overlay.filter,
+    activeLayers: activeLayers,
+    focus: overlay.focus,
+    zoom: overlay.zoom,
+    observerRadiusKm: overlay.observerRadiusKm,
+    polygons: polygons,
+    polylines: polylines,
+    markers: overlay.markers,
+    terminator: terminator,
+    legend: overlay.legend,
+    empty: overlay.empty
+  }
+  if (overlay.selectedContacts !== undefined) result.selectedContacts = overlay.selectedContacts
+  return result
+}
+
 export function occultationKindLabel(kind: string, language: string = 'zh'): string {
   const zh = language.toLowerCase().startsWith('zh')
   if (kind === 'satellite-solar-transit') return zh ? '卫星凌日' : 'Satellite solar transit'

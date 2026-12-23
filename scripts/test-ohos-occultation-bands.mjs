@@ -59,6 +59,10 @@ const feature = read('harmonyos/ets-source/panels/astro/features/AstroEclipseTra
 const satelliteFeature = read('harmonyos/ets-source/panels/astro/features/AstroSatelliteTransits.ets');
 const occultationFeature = read('harmonyos/ets-source/panels/astro/features/AstroOccultationCalc.ets');
 const panel = read('harmonyos/ets-source/panels/astro/OccultationEventsPanel.ets');
+const resultCard = read('harmonyos/ets-source/panels/astro/OccultationResultCard.ets');
+const resultDetail = read('harmonyos/ets-source/panels/astro/OccultationDetailPage.ets');
+const resultDetailModel = read('harmonyos/ets-source/common/derive/occultationDetailModel.ets');
+const resultView = read('harmonyos/ets-source/common/derive/occultationResultView.ets');
 const preview = read('harmonyos/ets-source/panels/astro/OccultationMapPreview.ets');
 const modal = read('harmonyos/ets-source/panels/calendar/CalendarEclipsePetalModal.ets');
 const mapChromeSource = read('harmonyos/ets-source/common/derive/mapChrome.ets');
@@ -566,7 +570,7 @@ test('OEM-first satellite source flows through events, detail lines and local li
   assert.match(satelliteController, /raw\.satellites/);
   assert.match(satelliteStoreSource, /oemStatus/);
   assert.match(panel, /satelliteOemStatusSummary\(\)/);
-  assert.match(panel, /satelliteOrbitSourceText\(item\)/);
+  assert.match(resultView, /satelliteOrbitSourceText\(item, language\)/);
   assert.doesNotMatch(panel, /OEM\) · 未接入/);
   assert.doesNotMatch(panel, /OEM 尚未接入/);
 });
@@ -633,11 +637,15 @@ test('stage B/C native engine, CLI, store, controller, full-screen map and UI mo
   assert.match(satelliteFeature, /OccultationEventsPanel\(\{/);
   assert.match(occultationFeature, /OccultationEventsPanel\(\{/);
   assert.doesNotMatch(feature, /OccultationEventsPanel/);
-  assert.match(panel, /CalendarEclipsePetalModal\(\{/);
-  assert.match(panel, /genericOverlay: this\.mapOverlay\(\)/);
-  assert.match(panel, /onProbeGeneric: \(lat: number, lon: number\)/);
-  assert.match(panel, /onSelectGenericEvent: \(direction: number\)/);
-  assert.match(panel, /onToggleGenericLayer: \(layer: string\)/);
+  assert.match(resultDetail, /CalendarEclipsePetalModal\(\{/);
+  assert.match(resultDetail, /mapMode: 'generic'/);
+  assert.match(resultDetail, /genericOverlay: this\.modalOverlay\(\)/);
+  assert.match(resultDetail, /onProbeGeneric: this\.onProbeMapLocation/);
+  assert.match(resultDetail, /onSelectGenericEvent: this\.onSelectMapEvent/);
+  assert.match(resultDetail, /onToggleGenericLayer: \(layer: string\): void => \{ this\.toggleLayer\(layer\) \}/);
+  assert.match(panel, /onProbeMapLocation: \(lat: number, lon: number\)/);
+  assert.match(panel, /onSelectMapEvent: \(direction: number\)/);
+  assert.match(panel, /onToggleMapLayer: \(layer: string\)/);
   assert.match(panel, /id\('occultation-satellite-scan'\)/);
   assert.match(panel, /id\('occultation-forecast-import'\)/);
   assert.match(modal, /@Prop @Watch\('onGenericOverlayChanged'\) genericOverlay/);
@@ -697,24 +705,28 @@ test('stage B/C list cards open detail pages and search options use a centered p
   assert.match(panel, /id\('occultation-satellite-options'\)/);
   assert.match(panel, /id\('occultation-satellite-item-'/);
   assert.match(panel, /id\('occultation-forecast-item-'/);
-  assert.match(panel, /id\('occultation-satellite-local-view'\)/);
-  assert.match(panel, /id\('occultation-satellite-jump'\)/);
-  assert.match(panel, /id\('occultation-forecast-local-view'\)/);
-  assert.match(panel, /id\('occultation-forecast-jump'\)/);
-  assert.match(panel, /id\('occultation-detail-back'\)/);
+  assert.match(resultDetailModel, /occultation-satellite-local-view/);
+  assert.match(resultDetailModel, /occultation-satellite-jump/);
+  assert.match(resultDetailModel, /occultation-forecast-local-view/);
+  assert.match(resultDetailModel, /occultation-forecast-jump/);
+  assert.match(resultDetail, /id\('occultation-detail-back'\)/);
+  assert.match(resultDetail, /\.id\(spec\.id\)/);
+  assert.match(resultDetail, /private actionRowKey\(row: OccultationDetailActionRow\): string/);
+  assert.match(resultDetail, /=> this\.actionRowKey\(row\)/);
   assert.ok(!panel.includes('satelliteDetailCard'));
   assert.ok(!panel.includes('forecastDetailCard'));
   assert.ok(!panel.includes('mapEntryCard'));
   assert.match(panel, /openOccultationDetail\(item\.id \?\? ''\)/);
   assert.match(panel, /closeOccultationDetail\(\)/);
-  assert.match(panel, /OccultationMapPreview\(\{/);
-  assert.match(panel, /mapOverlay: this\.detailOverlay\(\)/);
-  assert.match(panel, /过境详情/);
-  assert.match(panel, /预报详情/);
-  assert.match(panel, /前往走廊点/);
-  assert.match(panel, /查看开始/);
-  assert.match(panel, /查看结束/);
-  assert.match(panel, /本地重算/);
+  assert.match(resultDetail, /OccultationMapPreview\(\{/);
+  assert.match(panel, /OccultationDetailPage\(\{/);
+  assert.match(panel, /mapEventsProvider:/);
+  assert.match(resultDetailModel, /过境详情/);
+  assert.match(resultDetailModel, /掩星预报详情/);
+  assert.match(resultDetailModel, /前往走廊点/);
+  assert.match(resultDetailModel, /查看开始/);
+  assert.match(resultDetailModel, /查看结束/);
+  assert.match(resultDetailModel, /本地重算/);
 
   // centered popup filter sheet modeled on the search-options design
   assert.match(panel, /satelliteOptionsSheet\(\)/);
@@ -756,8 +768,8 @@ test('stage B/C list cards open detail pages and search options use a centered p
   assert.match(panel, /被掩天体类型/);
   assert.match(panel, /occultationOcculters\(\)/);
   assert.ok(!panel.includes('occultation-forecast-filter-'));
-  assert.match(panel, /occultation-map-filter-|genericFilters: this\.mapFilters\(\)/);
-  assert.match(panel, /return \['all', 'solar', 'lunar', 'planet', 'selected'\]/);
+  assert.match(resultDetail, /genericFilters: this\.model\.mapFilters/);
+  assert.match(panel, /OCCULTATION_SATELLITE_MAP_FILTERS: Array<string> = \['all', 'solar', 'lunar', 'planet', 'selected'\]/);
 
   // inline preview component draws the unified overlay offline and opens the full-screen modal
   assert.match(preview, /export struct OccultationMapPreview/);
@@ -772,12 +784,13 @@ test('stage B/C list cards open detail pages and search options use a centered p
   assert.match(preview, /occultationPreviewCircle/);
   assert.match(preview, /rgba\(255, 105, 205, 0\.13\)/);
   assert.match(preview, /onOpen/);
-  assert.match(modal, /buildObserverRadiusRing/);
+  assert.match(modal, /buildMapGeodesicCircle/);
   assert.match(modal, /overlay\.observerRadiusKm/);
   assert.match(modal, /0xF0FF8ADF/);
   assert.match(modal, /addCircle\(/);
   assert.match(panel, /mapObserverRadiusKm/);
-  assert.match(panel, /this\.mapLayerFlags\(\), this\.language, this\.mapObserverRadiusKm\(\)\)/);
+  assert.match(panel, /mapRadiusKm: this\.mapObserverRadiusKm\(\)/);
+  assert.match(resultDetail, /this\.layerFlags\(\), this\.language, this\.model\.mapRadiusKm/);
 
   // semantic CLI + controller controls for detail/sheet navigation
   for (const command of ['openOccultationDetail', 'closeOccultationDetail', 'openOccultationMap', 'closeOccultationMap',
@@ -793,7 +806,8 @@ test('stage B/C list cards open detail pages and search options use a centered p
   assert.match(host, /commandName === 'openOccultationMap'/);
   assert.match(host, /this\.occultationPredictStore\.mapOpen = open/);
   assert.match(host, /setOccultationMapOpen: \(open: boolean\) =>/);
-  assert.match(panel, /this\.host\.setOccultationMapOpen\(true\)/);
+  assert.match(panel, /onMapOpenChange: \(open: boolean\): void => \{ this\.host\.setOccultationMapOpen\(open\) \}/);
+  assert.match(resultDetail, /onOpen: \(\) => \{ this\.setMapVisible\(true\) \}/);
   assert.match(occultationStoreSource, /mapOpen: boolean = false/);
   assert.match(ability, /nativeSat\['targets'\] = query\.targets/);
   assert.match(occultationController, /openDetail\(eventId: string\): void/);
@@ -810,7 +824,7 @@ test('stage B/C list cards open detail pages and search options use a centered p
   assert.match(host, /occultationOptionsOpen/);
   assert.match(host, /optionsOpen: this\.occultationPredictStore\.optionsOpen/);
   assert.match(modal, /filter === 'planet'/);
-  assert.match(panel, /detailTopBar\(/);
+  assert.match(resultDetail, /private detailTopBar\(\)/);
   assert.match(panel, /forecastHasBestPoint\(item\)/);
   assert.ok(ability.includes('kind\\|(all|lunar-occultation|lunar-planet-occultation|planet-star-occultation|planet-satellite-occultation|asteroid-occultation'));
   assert.match(host, /this\.occultationPredictCtl\(\)\.setKindFilter\(value\.slice\(5\)\)/);
@@ -900,22 +914,22 @@ test('transit diagram model and UI reuse the flyby illustration for list icons a
   assert.match(diagramComponent, /Canvas\(this\.ctx\)/);
   assert.match(diagramComponent, /occultationDiagramModel/);
   assert.match(diagramComponent, /diagramHeight/);
-  assert.match(panel, /import \{ OccultationTransitDiagram \} from '\.\/OccultationTransitDiagram'/);
+  assert.match(resultDetail, /import \{ OccultationTransitDiagram \} from '\.\/OccultationTransitDiagram'/);
   // diagram is bled into the item background (no nested icon box) and shown as detail hero
-  assert.ok(panel.includes('satelliteListCard') && panel.includes('OccultationTransitDiagram({'));
-  assert.match(panel, /diagramHeight: 132/);
-  assert.match(panel, /bleed: true/);
-  assert.match(panel, /diagramRadius: 0/);
-  assert.match(panel, /diagramHeight: 136/);
-  assert.match(panel, /diagramRadius: UI_RADIUS_CARD/);
+  assert.ok(panel.includes('OccultationResultCard({'));
+  assert.match(resultCard, /diagramHeight: this\.cardHeight/);
+  assert.match(resultCard, /bleed: true/);
+  assert.match(resultCard, /diagramRadius: 0/);
+  assert.match(resultDetail, /diagramHeight: 176/);
+  assert.match(resultDetail, /diagramRadius: UI_RADIUS_CARD/);
   // transit / close pass is item-internal information, not external section headers
   assert.ok(!panel.includes('当前位置可观测'));
   assert.ok(!panel.includes('范围内可观测'));
   assert.match(panel, /private satelliteStatusLabel\(item: SatelliteTransitItem\): string/);
-  assert.match(panel, /当前位置可见/);
-  assert.match(panel, /近旁经过/);
-  assert.match(panel, /this\.satelliteStatusLabel\(item\)/);
-  assert.match(panel, /eventJd: item\.jd \?\? 0/);
+  assert.match(resultView, /当前位置可见/);
+  assert.match(resultView, /近旁经过/);
+  assert.match(panel, /occultationSatelliteStatusLabel\(item, this\.language\)/);
+  assert.match(resultView, /eventJd: item\.jd \?\? 0/);
   // dateline-crossing bands are clipped into proper closed polygons (no open-strip chords)
   const crossingRing = [
     { latitude: 40, longitude: 170 }, { latitude: 40, longitude: -170 },
@@ -927,13 +941,15 @@ test('transit diagram model and UI reuse the flyby illustration for list icons a
     assert.ok(part.length >= 4);
     assert.ok(part.every((pt) => Math.abs(pt.longitude) <= 180 && pt.latitude >= 38.9 && pt.latitude <= 40.1));
   }
-  // detail rebuild keyed by selected id so switching events cannot leave stale text
-  assert.match(panel, /private satelliteDetailKeys\(\): Array<string>/);
-  assert.match(panel, /ForEach\(this\.satelliteDetailKeys\(\)/);
-  assert.match(panel, /private forecastDetailKeys\(\): Array<string>/);
+  // detail is mounted directly (not ForEach-keyed on store revision): auto sync /
+  // auto lunar updates must not destroy the detail bindContentCover and close an open detail map
+  assert.match(panel, /this\.satelliteDetailView\(this\.selectedSatellite\(\) as SatelliteTransitItem\)/);
+  assert.match(panel, /this\.forecastDetailView\(this\.selectedForecast\(\) as OccultationForecastItem\)/);
+  assert.ok(!panel.includes('satelliteDetailKeys'));
+  assert.ok(!panel.includes('forecastDetailKeys'));
   // radius circle uses native MapCircle API with magenta high-contrast style
   assert.match(modal, /controller\.addCircle\(\{/);
-  assert.match(modal, /radius: overlay\.observerRadiusKm \* 1000\.0/);
+  assert.match(modal, /radius: scene\.observerRadiusKm \* 1000\.0/);
   assert.match(modal, /0x24FF66CC/);
   assert.match(modal, /0xF0FF8ADF/);
   assert.ok(!modal.includes('OHOS_RADIUS'));
@@ -976,9 +992,9 @@ test('transit diagram model and UI reuse the flyby illustration for list icons a
   assert.match(diagramComponent, /fillText\('N'/);
   assert.match(diagramComponent, /skyTrackPaDeg/);
   assert.match(diagramComponent, /skyOffsetPaDeg/);
-  assert.match(panel, /showNorthBadge: true/);
-  assert.match(panel, /skyTrackPositionAngleDeg \?\? -1/);
-  assert.match(panel, /skyOffsetPositionAngleDeg \?\? -1/);
+  assert.match(resultDetail, /showNorthBadge: true/);
+  assert.match(resultView, /skyTrackPositionAngleDeg \?\? -1/);
+  assert.match(resultView, /skyOffsetPositionAngleDeg \?\? -1/);
   assert.match(panel, /private forecastSkyTrackPa\(item: OccultationForecastItem\): number/);
   assert.match(coreSource, /satelliteSkyDirection/);
   assert.match(coreSource, /skyOffsetPositionAngleDeg/);
@@ -1109,7 +1125,8 @@ test('occultation map modal fixes centerline alpha, night theme, radius framing,
   assert.doesNotMatch(modal, /'#F2F6FF'|'#DCE7F8'|'#EEF4FF'|'#9FB3CC'|'#EBF2FC'/);
   assert.match(modal, /fontColor\(this\.c\.onAccent\)/);
   assert.match(modal, /backgroundColor\(this\.c\.accent\)/);
-  assert.match(panel, /nightMode: this\.c\.isNight/);
+  assert.match(resultCard, /nightMode: this\.c\.isNight/);
+  assert.match(resultDetail, /nightMode: this\.c\.isNight/);
   assert.match(read('harmonyos/ets-source/common/derive/occultationDiagram.ets'), /nightMode\?: boolean/);
   assert.match(diagramComponent, /@Prop @Watch\('onDiagramKeyChanged'\) nightMode: boolean/);
   assert.match(diagramComponent, /this\.nightMode \?/);
@@ -1168,6 +1185,7 @@ test('occultation map modal fixes centerline alpha, night theme, radius framing,
   assert.match(modal, /id\('occultation-map-simulate-here'\)/);
   assert.match(modal, /模拟此地观测/);
   assert.match(modal, /onSimulateGenericAtLocation\?: \(lat: number, lon: number, label: string, targetJd: number\) => void/);
+  assert.match(resultDetail, /onSimulateGenericAtLocation: this\.onSimulateMapLocation/);
   // Unified local-first selectable contacts and selected-time simulate label.
   assert.match(modal, /private genericDisplayContacts\(\): Array<OccultationContact> \{/);
   assert.match(modal, /private selectedGenericContact\(\): OccultationContact \| undefined/);
@@ -1206,7 +1224,7 @@ test('occultation map modal fixes centerline alpha, night theme, radius framing,
   assert.match(modal, /topPanelHeight: number = 0/);
   assert.match(modal, /this\.topPanelHeight > 0 \? this\.topPanelHeight : undefined/);
   assert.match(modal, /\.onAreaChange\(\(_oldArea: Area, newArea: Area\) => \{/);
-  assert.match(modal, /geodesic: false,\s*\r?\n\s*clickable: false,\s*\r?\n\s*zIndex: 6/);
+  assert.match(modal, /geodesic: polygon\.layer === 'umbra-corridor' \? true : polygon\.geodesic/);
   assert.match(modal, /geodesic: line\.geodesic,\s*\r?\n\s*clickable: false,\s*\r?\n\s*zIndex: line\.zIndex/);
   assert.match(modal, /id\('occultation-map-view-selected'\)/);
   assert.match(modal, /id\('occultation-map-layer-type-' \+ type\)/);
@@ -1214,8 +1232,8 @@ test('occultation map modal fixes centerline alpha, night theme, radius framing,
   // Best-observation point beacon keeps only the centered circular gold marker icon
   // (no outer halo; MapCircle is not rendered in Petal 3D globe mode) and is clickable.
   assert.match(modal, /private async addBestPointMarker\(controller: map\.MapComponentController, lat: number, lon: number,\s*\r?\n?\s*zIndex: number = 16\): Promise<void>/);
-  assert.match(modal, /addBestPointMarker\(controller, greatest\[0\], greatest\[1\]\)/);
-  assert.match(modal, /addBestPointMarker\(controller, marker\.point\.latitude, marker\.point\.longitude(?:, marker\.zIndex)?\)/);
+  assert.match(modal, /for \(let m = 0; m < scene\.markers\.length; m\+\+\)/);
+  assert.match(modal, /addBestPointMarker\(controller, marker\.point\.latitude, marker\.point\.longitude, marker\.zIndex\)/);
   assert.match(modal, /icon: \$r\('app\.media\.ic_best_point_gold'\)/);
   assert.match(modal, /anchorU: 0\.5,\s*\r?\n\s*anchorV: 0\.5/);
   assert.match(modal, /icon: \$r\('app\.media\.ic_best_point_gold'\),[\s\S]*?clickable: true/);
@@ -1234,12 +1252,12 @@ test('occultation map modal fixes centerline alpha, night theme, radius framing,
   assert.match(modal, /this\.c\.panelGlassStrong/);
   assert.match(modal, /this\.c\.shadowSoft/);
   assert.doesNotMatch(panel, /genericDetailLines|mapDetailLines/);
-  assert.match(panel, /onSimulateGenericAtLocation: \(lat: number, lon: number, label: string, targetJd: number\): void =>/);
+  assert.match(panel, /onSimulateMapLocation: \(lat: number, lon: number, label: string, targetJd: number\): void =>/);
   assert.match(panel, /executeOccultationView: \(request: OccultationViewRequest\) => void/);
   assert.match(panel, /private simulateAtLocation\(lat: number, lon: number, label: string, targetJd: number = 0\): void/);
   assert.match(panel, /occultationViewFromMapSelection\(event, lat, lon, label, this\.language, targetJd\)/);
-  assert.match(panel, /private forecastUnifiedContacts\(\): Array<OccultationContact>/);
-  assert.match(panel, /contacts: this\.forecastUnifiedContacts\(\)/);
+  assert.match(resultDetailModel, /forecastLocalContactsForSelected/);
+  assert.match(resultDetailModel, /contacts: contacts/);
   assert.doesNotMatch(panel, /scopeLabel: this\.t\('本地接触时刻', 'Local contacts'\),\s*\r?\n\s*referenceJd: this\.occultationStore\.localResult\.maxJd/);
   assert.match(panel, /this\.host\.executeOccultationView\(request\)/);
   assert.match(satelliteFeature, /executeOccultationView/);
@@ -1287,12 +1305,12 @@ test('lunar altitude, global visibility, IOTA guidance and planetary transit det
   assert.match(coreSource, /starDateDirectionRaDec/)
   assert.match(coreSource, /skyTrackPositionAngleDeg/)
   assert.match(coreSource, /observerAltitudeM/)
-  assert.match(panel, /occultation-forecast-global-hint/)
-  assert.match(panel, /occultation-iota-guide/)
-  assert.match(panel, /occultation-iota-site/)
-  assert.match(panel, /occultation-iota-handbook/)
-  assert.match(panel, /全球可见/)
-  assert.match(panel, /id\('occultation-forecast-jump-end'\)/)
+  assert.match(resultDetailModel, /occultation-forecast-global-hint/)
+  assert.match(resultDetail, /id\('occultation-iota-guide'\)/)
+  assert.match(resultDetail, /id\('occultation-iota-site'\)/)
+  assert.match(resultDetail, /id\('occultation-iota-handbook'\)/)
+  assert.match(resultView, /全球可见/)
+  assert.match(resultDetailModel, /occultation-forecast-jump-end/)
   assert.match(occultationController, /occultationViewFromForecast\(item, localOnly, phase, this\.forecastSource\(\), this\.language\(\)\)/)
   assert.match(read('harmonyos/ets-source/common/derive/occultationView.ets'), /occultationJumpJd\(plan, phase\)/)
   assert.match(read('harmonyos/ets-source/panels/astro/features/AstroEclipseTransit.ets'), /astro-planetary-transit-view/)
@@ -1351,7 +1369,9 @@ test('satellite contacts keep only greatest and forecast list card gives time pr
   assert.ok(cardStart > 0 && cardEnd > cardStart);
   const listCard = panel.slice(cardStart, cardEnd);
   assert.doesNotMatch(listCard, /forecastKindLabel\(item\)/);
-  assert.match(listCard, /Text\(occultationFormatDateTime\(item\.jd\)\)[\s\S]{0,220}?.maxLines\(1\)/);
-  assert.match(panel, /private forecastUnifiedContacts\(\): Array<OccultationContact>/);
-  assert.match(panel, /private satelliteLocalContacts\(\): Array<OccultationContact>[\s\S]*?occultationContactsForSatellite\(local\.maxJd, local\.localVisible === true\)/);
+  assert.match(listCard, /OccultationResultCard\(\{/);
+  assert.match(resultView, /dateTimeText: occultationFormatDateTime\(item\.jd\)/);
+  assert.match(resultCard, /Text\(this\.view\.dateTimeText\)[\s\S]{0,260}?\.maxLines\(1\)/);
+  assert.match(resultDetailModel, /forecastLocalContactsForSelected/);
+  assert.match(resultDetailModel, /occultationContactsForSatellite\(result\.maxJd, result\.localVisible === true\)/);
 });
