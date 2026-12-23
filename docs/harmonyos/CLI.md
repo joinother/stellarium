@@ -13,6 +13,7 @@
 - `getObservationEntries` / `appendObservationEntry` / `updateObservationEntry` / `deleteObservationEntry`：条目快照与增删改；`appendObservationEntry` 由 C++ 采集 UTC JD、地点行、J2000 坐标、星等、FOV、地景与模拟状态；目标为人造卫星且当前选中对象与记录目标一致时自动采集 `tleLine1`/`tleLine2`（JSON 也可显式传入）。
 - `replayObservation`（JSON `{jd, locationLine, landscapeID?, fov?, target{...}, tle?{line1,line2}}`）：一次性恢复记录地点/UTC JD（暂停）/地景/FOV 并居中目标；带 TLE 的卫星注入临时回放卫星并绘制记录时刻前后轨道，不写卫星目录；回包 `{ok, jd, locationName, planet, selected, satelliteOrbit, hasTle, centered}`。回放会话绑定记录 JD 与观测地点：时间恢复/跳转或地点改变后原生自动清理临时卫星。`clearReplayObservation` 清除该临时卫星（返回 `{ok, cleared}`）；`getReplayObservationState` 返回 `{ok, active, name?}`，供顶部“复现中 · 退出”条轮询。
 - `addPlanTarget` / `removePlanTarget` / `updatePlanTarget`：计划目标；同一计划内按 `type|designation` 去重。
+- 天象详情“导入观测计划”（`occultation-event-import-plan` / `astro-eclipse-import-plan` / `astro-planetary-transit-import-plan` / `calendar-eclipse-import-plan`）复用 `addPlanTarget`/`updatePlanTarget`：目标为凌/被掩天体，预报信息注入计划备注（≤300 字），活动计划已有同主体目标时更新计划日期与备注并保留优先级；不新增原生命令或事件级字段。该按钮暂无专用语义 CLI 命令，真机验证通过 `uitest dumpLayout` 定位按钮边界后做命中测试，未新增坐标导航命令。
 - `getTargetObservationHistory`：跨列表观测历史。
 - `importObservations`（JSON payload `{content, mode:'logs'|'plan', strategy:'append'|'replace'|'copy'}`）/ `exportObservationList`（`{all, listId}`）：`.sol`/`.ol`/旧 `.json` 导入导出；导出内容通过回包交给宿主保存。
 - `migrateLegacyObservingRecords`：读取旧 Preferences 负载，迁移计划目标与历史记录；幂等。
@@ -739,7 +740,7 @@ node scripts/stellarium-cli.mjs --command applyCollaborationSession --payload '<
 | `setNotificationSubscription` | `astronomy|on/off` 或 `satellite|on/off` | 等待持久化及分类重排；失败回退/取消失败均返回 ok:false |
 | `setNotificationQuietHours` | JSON `{enabled,startMinutes,endMinutes}` | 分钟为 0–1439 整数；保存静默时段并返回实际结果，仅前台且隐私已同意可用 |
 
-`openUiPanel calendar` 打开图文时间线；`openUiPanel settingsPrivacy` 打开触觉/通知设置。日历未接入日月食与卫星过境，流星雨时间为目录模型估算。卫星订阅传显式真实历元 `startJD`；当前原生预测器尚不能无副作用处理它，明确返回 `explicit_epoch_prediction_unsupported`，分类会关闭，不回退到修改模拟时间的旧预测器。提醒 CLI 与界面共同读取本地偏好，保留系统 ID、事件时刻和返回路由；不可用时明确失败，不能把“请求已接收”当作提醒生效。详见 `specs/HAPTIC-FEEDBACK-TRIAL.md`、`specs/ASTRONOMY-CALENDAR.md`。
+`openUiPanel calendar` 打开图文时间线；`openUiPanel settingsPrivacy` 打开触觉/通知设置。日历未接入日月食与卫星过境，流星雨时间为目录模型估算。卫星订阅传显式真实历元 `startJD`；当前原生预测器尚不能无副作用处理它，明确返回 `explicit_epoch_prediction_unsupported`，分类会关闭，不回退到修改模拟时间的旧预测器。提醒 CLI 与界面共同读取本地偏好，保留系统 ID、事件时刻和返回路由；不可用时明确失败，不能把“请求已接收”当作提醒生效。日历详情当前没有专用语义滚动命令（`setAstroScroll` 仅用于天文计算面板），真机验证详情下方操作按钮时使用 `uitest uiInput swipe` 手势滚动后按 `ohos-ui-dump` 边界命中；详见 `specs/HAPTIC-FEEDBACK-TRIAL.md`、`specs/ASTRONOMY-CALENDAR.md`。
 
 ## PC 响应式布局与触控诊断
 

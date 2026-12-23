@@ -1,5 +1,12 @@
 # Local astronomy calendar
 
+## 2026-12-23 天象详情单条导入观测计划（备注注入，无 C++ 改动）
+
+- **入口：** 天象日历掩星/凌掩结果详情复用共享 `OccultationDetailPage` 动作 `occultation-event-import-plan`；日月食通用详情新增 `calendar-eclipse-import-plan`（仅太阳/月球食事件显示）。tab 10/11 与 tab 7 日月食、行星凌日详情同步提供同一导入按钮；无有效主体或事件时间时禁用。
+- **映射：** 纯函数并入 `common/derive/observingPlan.ets`。目标为凌/被掩天体（日食/行星凌日/卫星凌日→太阳，月食/卫星凌月→月亮，卫星凌行星→该行星，月掩行星/行星掩卫星→被掩行星/卫星，月掩星/小行星掩星/行星掩星→被掩恒星）；`plannedDate` 取事件日期（非地球观测按 UTC），备注由当前语言预报信息组成且 ≤300 字。日历事件映射复用 `event.occultation.item` 与 `event.satelliteTransit.resultItem`，无原始结果时可由 `satelliteTransit` 元数据构造最小目标。
+- **导入语义：** 不改 C++、不新增 sidecar/store；复用 `addPlanTarget`/`updatePlanTarget`，同一活动计划已有同 `type|designation` 目标时仅更新 `plannedDate`/`notes` 并保留 `priority`，通过现有 `flashHint` 反馈。已知限制：同一主体不同事件更新同一目标条目，不保存事件 occurrence、预览卡片或事件级观测状态；`.sol/.ol` 导出与普通记录流程不变。
+- **语义 CLI 缺口：** 日历详情导入按钮暂无专用语义 CLI；真机通过 `uitest dumpLayout` 定位边界做命中测试，未新增坐标导航命令。详见 `CLI.md`。
+
 ## 2026-12-23 详情页单条事件导入/移除与持久化隐藏记录（已实施）
 
 - **共享详情页操作行：** `OccultationDetailPage` 通过 `OccultationDetailBuildOptions.calendarImport?: { enabled, imported }` 控制事件级导入/移除按钮；卫星凌掩沿用动作 id `occultation-satellite-save-calendar`，掩星预报新增 `occultation-forecast-calendar-toggle`，标签动态为“导入本条到天象日历”/“从天象日历移除”。tab 10/11 仅在地球观测点传入该选项；天象日历详情不传，故日历详情不显示导入/移除行。`OccultationDetailPage` 操作按钮 ForEach key 包含 `label/enabled/style`，面板详情 key 纳入保存存储 revision/message/loading/predictRunning，`:label` 变化会立即重建按钮。

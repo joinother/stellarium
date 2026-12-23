@@ -4,10 +4,15 @@
 // 轨道数据/数据版本行与高度角滑条）。
 import { LengthMetrics, Theme } from '@kit.ArkUI'
 import {
+  ObservationPlanTargetInput,
   SatelliteTransitItem,
   OccultationForecastItem,
   OccultationGenericProbe
 } from '../../pages/StellariumTypes'
+import {
+  observationPlanTargetFromOccultationForecast,
+  observationPlanTargetFromSatelliteTransit
+} from '../../common/derive/observingPlan'
 import { SatelliteTransitStore } from '../../state/SatelliteTransitStore'
 import { SatelliteTransitSavedStore } from '../../state/SatelliteTransitSavedStore'
 import { SatelliteTransitSavedEntry } from '../../common/types/SatelliteTransitSavedTypes'
@@ -139,6 +144,7 @@ export interface OccultationEventsHost {
   setOccultationCalendarAutoLunar: (enabled: boolean) => void
   setOccultationCalendarEntryInCalendar: (entryId: string, enabled: boolean) => void
   removeOccultationCalendarEntry: (entryId: string) => void
+  importEventTarget: (target: ObservationPlanTargetInput) => boolean
 }
 
 function noopOccultationEventsHost(): OccultationEventsHost {
@@ -179,7 +185,8 @@ function noopOccultationEventsHost(): OccultationEventsHost {
     saveOccultationToCalendar: () => {},
     setOccultationCalendarAutoLunar: () => {},
     setOccultationCalendarEntryInCalendar: () => {},
-    removeOccultationCalendarEntry: () => {}
+    removeOccultationCalendarEntry: () => {},
+    importEventTarget: () => false
   }
 }
 
@@ -1285,13 +1292,28 @@ export struct OccultationEventsPanel {
 
   // ================= 共享详情页（与天象日历同一组件） =================
 
+  private satellitePlanTarget(item: SatelliteTransitItem): ObservationPlanTargetInput | null {
+    return observationPlanTargetFromSatelliteTransit(item, this.language)
+  }
+
+  private forecastPlanTarget(item: OccultationForecastItem): ObservationPlanTargetInput | null {
+    return observationPlanTargetFromOccultationForecast(item, this.language, this.forecastSourceInfo())
+  }
+
+  private importPlanTarget(target: ObservationPlanTargetInput | null): void {
+    if (target === null) return
+    this.host.importEventTarget(target)
+  }
+
   private satelliteDetailModel(item: SatelliteTransitItem): OccultationDetailModel {
+    const planTarget = this.satellitePlanTarget(item)
     const options: OccultationDetailBuildOptions = {
       placeLookup: this.placeLookup(),
       placeLabel: this.observerPlaceLabel(),
       localLoading: this.satelliteStore.localLoading,
       localError: this.satelliteStore.localError,
       satelliteLocalResult: this.satelliteStore.localResult,
+      observingPlanEnabled: planTarget !== null,
       mapRadiusKm: this.mapObserverRadiusKm(),
       mapFilters: OCCULTATION_SATELLITE_MAP_FILTERS,
       mapFilter: this.occultationStore.mapFilter,
@@ -1312,6 +1334,7 @@ export struct OccultationEventsPanel {
   }
 
   private forecastDetailModel(item: OccultationForecastItem): OccultationDetailModel {
+    const planTarget = this.forecastPlanTarget(item)
     const options: OccultationDetailBuildOptions = {
       sourceInfo: this.forecastSourceInfo(),
       placeLookup: this.placeLookup(),
@@ -1320,6 +1343,7 @@ export struct OccultationEventsPanel {
       localError: this.occultationStore.localError,
       forecastLocalResult: this.occultationStore.localResult,
       forecastHasBestPoint: this.forecastHasBestPoint(item),
+      observingPlanEnabled: planTarget !== null,
       mapRadiusKm: 0,
       mapFilters: OCCULTATION_FORECAST_MAP_FILTERS,
       mapFilter: this.occultationStore.mapFilter,
@@ -1354,6 +1378,10 @@ export struct OccultationEventsPanel {
     }
     if (actionId === 'occultation-satellite-save-calendar') {
       this.host.toggleSatelliteTransitEventInCalendar(item)
+      return
+    }
+    if (actionId === 'occultation-event-import-plan') {
+      this.importPlanTarget(this.satellitePlanTarget(item))
     }
   }
 
@@ -1376,6 +1404,10 @@ export struct OccultationEventsPanel {
     }
     if (actionId === 'occultation-forecast-calendar-toggle') {
       this.host.toggleOccultationForecastEventInCalendar(item)
+      return
+    }
+    if (actionId === 'occultation-event-import-plan') {
+      this.importPlanTarget(this.forecastPlanTarget(item))
     }
   }
 

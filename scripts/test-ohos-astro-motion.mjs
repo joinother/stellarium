@@ -77,8 +77,8 @@ function harness() {
 
 test('every astronomy click site has light press feedback; all 61 selected backgrounds animate', () => {
   assert.ok(tonight.length > 0);
-  assert.equal((astroUiSources.match(/\.onClick\(/g) ?? []).length, 118);
-  assert.equal((astroUiSources.match(/\.clickEffect\(/g) ?? []).length, 117);
+  assert.equal((astroUiSources.match(/\.onClick\(/g) ?? []).length, 120);
+  assert.equal((astroUiSources.match(/\.clickEffect\(/g) ?? []).length, 119);
   assert.equal((astroUiSources.match(/duration: UI_OPTION_ANIMATION_MS, curve: Curve\.EaseOut/g) ?? []).length, 61);
   assert.doesNotMatch(astroUiSources, /springMotion|geometryTransition/);
 });

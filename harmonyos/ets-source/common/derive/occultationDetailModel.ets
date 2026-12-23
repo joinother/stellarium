@@ -97,6 +97,8 @@ export interface OccultationDetailBuildOptions {
   forecastLocalResult?: OccultationForecastLocalResult
   placeLabel?: string
   calendarImport?: OccultationDetailCalendarImportOptions
+  // 天象单条导入观测计划：undefined 不显示；false 显示但禁用；true 可点击。
+  observingPlanEnabled?: boolean
   forecastHasBestPoint?: boolean
   calendar?: OccultationDetailCalendarOptions
   mapRadiusKm?: number
@@ -198,7 +200,8 @@ function calendarImportLabel(language: string,
 }
 
 function satelliteActionRows(language: string,
-  localLoading: boolean, calendarImport?: OccultationDetailCalendarImportOptions): Array<OccultationDetailActionRow> {
+  localLoading: boolean, calendarImport?: OccultationDetailCalendarImportOptions,
+  observingPlanEnabled?: boolean): Array<OccultationDetailActionRow> {
   const rows: Array<OccultationDetailActionRow> = []
   const viewRow: OccultationDetailActionRow = {
     key: 'satellite-view',
@@ -218,12 +221,20 @@ function satelliteActionRows(language: string,
     }
     rows.push(saveRow)
   }
+  if (observingPlanEnabled !== undefined) {
+    rows.push({
+      key: 'satellite-observing-plan',
+      actions: [makeAction('occultation-event-import-plan',
+        t(language, '导入观测计划', 'Import to observing plan'), 'soft', observingPlanEnabled, true)]
+    })
+  }
   return rows
 }
 
 function forecastActionRows(language: string, localLoading: boolean,
   hasBestPoint: boolean, sourceKindLocal: boolean,
-  calendarImport?: OccultationDetailCalendarImportOptions): Array<OccultationDetailActionRow> {
+  calendarImport?: OccultationDetailCalendarImportOptions,
+  observingPlanEnabled?: boolean): Array<OccultationDetailActionRow> {
   const rows: Array<OccultationDetailActionRow> = []
   const first: OccultationDetailActionRow = {
     key: 'forecast-jump',
@@ -250,6 +261,13 @@ function forecastActionRows(language: string, localLoading: boolean,
       key: 'forecast-calendar',
       actions: [makeAction('occultation-forecast-calendar-toggle', calendarImportLabel(language, calendarImport),
         'soft', calendarImport.enabled, true)]
+    })
+  }
+  if (observingPlanEnabled !== undefined) {
+    rows.push({
+      key: 'forecast-observing-plan',
+      actions: [makeAction('occultation-event-import-plan',
+        t(language, '导入观测计划', 'Import to observing plan'), 'soft', observingPlanEnabled, true)]
     })
   }
   return rows
@@ -408,7 +426,7 @@ export function occultationDetailModelFromSatellite(item: SatelliteTransitItem,
     contacts, event.kind, event.subtype, item.jd ?? 0, notices)
   model.localRecompute = localRecompute
   model.actionRows = satelliteActionRows(language, options.localLoading === true,
-    options.calendarImport)
+    options.calendarImport, options.observingPlanEnabled)
   return model
 }
 
@@ -436,6 +454,7 @@ export function occultationDetailModelFromForecast(item: OccultationForecastItem
     contacts, event.kind, event.subtype, item.jd ?? 0, notices)
   model.localRecompute = localRecompute
   model.actionRows = forecastActionRows(language, options.localLoading === true,
-    options.forecastHasBestPoint === true, item.sourceKind === 'local', options.calendarImport)
+    options.forecastHasBestPoint === true, item.sourceKind === 'local', options.calendarImport,
+    options.observingPlanEnabled)
   return model
 }

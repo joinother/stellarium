@@ -11,6 +11,7 @@ import {
   ObservationListsResponse,
   ObservationLogEntry,
   ObservationMigrationResponse,
+  ObservationPlan,
   ObservationPlannerStateResponse,
   ObservationPlansResponse,
   ObservationPlanTargetInput,
@@ -186,6 +187,80 @@ export class ObservingPlannerController {
       JSON.stringify({ targetKey: targetKey, target: target }), () => {
         this.load()
       })
+  }
+
+  // 天象单条导入：目标为凌/被掩天体，备注写预报信息；同一活动计划内已有同 key
+  // 目标时只更新计划日期与备注并保留优先级，不新增事件级字段或自有存储。
+  importEventTarget(target: ObservationPlanTargetInput): boolean {
+    const planStore = this.planStore
+    if (planStore === null) return false
+    const designation = (target.designation ?? '').trim()
+    const name = (target.name ?? '').trim()
+    if (designation.length === 0 && name.length === 0) {
+      this.notify(I18n.t('obs_plan_import_failed'))
+      return false
+    }
+    const plannedDate = (target.plannedDate ?? '').trim()
+    if (plannedDate.length === 0) {
+      this.notify(I18n.t('obs_plan_import_failed'))
+      return false
+    }
+    // 导入前同步一次权威快照：面板未打开过时 store 可能尚未水合，
+    // 或优先级/备注刚由其他入口更新，避免误报无计划或覆盖旧优先级。
+    this.load()
+    const activePlan = planStore.activePlan()
+    if (activePlan !== null) return this.importTargetIntoPlan(target, activePlan)
+    // 桥/引擎暂忙或快照尚未到达时，不立即判定“无计划”，等快照就绪后再执行一次。
+    let settled = false
+    let outcome = true
+    this.requestReady('getObservingPlannerState',
+      JSON.stringify({ nonce: 'import-' + (this.loadSequence + 1).toString() }), (raw) => {
+        const response = raw as ObservationPlannerStateResponse
+        this.applyState(response)
+        settled = true
+        const plan = planStore.activePlan()
+        if (plan === null) {
+          outcome = false
+          this.notify(I18n.t('obs_plan_import_no_plan'))
+          return
+        }
+        outcome = this.importTargetIntoPlan(target, plan)
+      })
+    return settled ? outcome : true
+  }
+
+  private importTargetIntoPlan(target: ObservationPlanTargetInput, activePlan: ObservationPlan): boolean {
+    const designation = (target.designation ?? '').trim()
+    const name = (target.name ?? '').trim()
+    const plannedDate = (target.plannedDate ?? '').trim()
+    const key = observationPlanTargetKey(target.type ?? '', designation.length > 0 ? designation : name)
+    let existingKey = ''
+    let existingPriority = ''
+    const targets = activePlan.targets
+    for (let i = 0; i < targets.length; i++) {
+      const item = targets[i]
+      const itemDesignation = item.designation.length > 0 ? item.designation : item.name
+      if (observationPlanTargetKey(item.type, itemDesignation) === key) {
+        existingKey = item.targetKey.length > 0 ? item.targetKey : key
+        existingPriority = item.priority
+        break
+      }
+    }
+    if (existingKey.length > 0) {
+      const update: ObservationPlanTargetInput = {
+        plannedDate: plannedDate,
+        notes: target.notes ?? ''
+      }
+      // 非空时显式回传以保留优先级；为空时省略字段，让 C++ 保留已有优先级，
+      // 避免快照尚未同步时用空值覆盖。
+      if (existingPriority.length > 0) update.priority = existingPriority
+      const updated = this.updateTarget(existingKey, update)
+      this.notify(I18n.t(updated ? 'obs_plan_import_updated' : 'obs_plan_import_failed'))
+      return updated
+    }
+    const added = this.addTarget(target)
+    this.notify(I18n.t(added ? 'obs_plan_import_added' : 'obs_plan_import_failed'))
+    return added
   }
 
   removeTarget(targetKey: string): boolean {

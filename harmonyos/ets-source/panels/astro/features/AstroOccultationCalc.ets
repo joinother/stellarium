@@ -2,7 +2,7 @@
 // 过渡期承接既有本地掩星预报导入/重算列表与详情（切片 3/4 替换为端侧本机计算）；
 // 通过窄接口 AstroOccultationCalcHost 与宿主隔离，不依赖旧食凌现象页。
 
-import { SatelliteTransitItem, OccultationForecastItem, OccultationGenericProbe } from '../../../pages/StellariumTypes'
+import { ObservationPlanTargetInput, SatelliteTransitItem, OccultationForecastItem, OccultationGenericProbe } from '../../../pages/StellariumTypes'
 import { OccultationViewRequest } from '../../../common/derive/occultationView'
 import { MapDialogLayout, defaultMapDialogLayout } from '../../../common/derive/mapChrome'
 import { SatelliteTransitStore } from '../../../state/SatelliteTransitStore'
@@ -46,6 +46,7 @@ export interface AstroOccultationCalcHost {
   setOccultationCalendarAutoLunar: (enabled: boolean) => void
   setOccultationCalendarEntryInCalendar: (entryId: string, enabled: boolean) => void
   removeOccultationCalendarEntry: (entryId: string) => void
+  importEventTarget: (target: ObservationPlanTargetInput) => boolean
 }
 
 function noopAstroOccultationCalcHost(): AstroOccultationCalcHost {
@@ -81,7 +82,8 @@ function noopAstroOccultationCalcHost(): AstroOccultationCalcHost {
     toggleOccultationForecastEventInCalendar: () => {},
     setOccultationCalendarAutoLunar: () => {},
     setOccultationCalendarEntryInCalendar: () => {},
-    removeOccultationCalendarEntry: () => {}
+    removeOccultationCalendarEntry: () => {},
+    importEventTarget: () => false
   }
 }
 
@@ -166,7 +168,8 @@ export struct AstroOccultationCalc {
         },
         setOccultationCalendarAutoLunar: (enabled: boolean) => { this.host.setOccultationCalendarAutoLunar(enabled) },
         setOccultationCalendarEntryInCalendar: (entryId: string, enabled: boolean) => { this.host.setOccultationCalendarEntryInCalendar(entryId, enabled) },
-        removeOccultationCalendarEntry: (entryId: string) => { this.host.removeOccultationCalendarEntry(entryId) }
+        removeOccultationCalendarEntry: (entryId: string) => { this.host.removeOccultationCalendarEntry(entryId) },
+        importEventTarget: (target: ObservationPlanTargetInput) => this.host.importEventTarget(target)
       }
     })
   }

@@ -524,6 +524,7 @@
   ],
   "staticIds": [
     "astro-content",
+    "astro-eclipse-import-plan",
     "astro-eclipse-options-cancel",
     "astro-eclipse-options-confirm",
     "astro-eclipse-options-open",
@@ -535,8 +536,10 @@
     "astro-hub-back",
     "astro-open-calendars-btn",
     "astro-planet-switcher",
+    "astro-planetary-transit-import-plan",
     "astro-planetary-transit-view",
     "astro-planetary-transit-view-start",
+    "calendar-eclipse-import-plan",
     "calendar-occultation-remind",
     "calendar-occultation-view-sky",
     "calendars-overlay-toggle",
@@ -640,6 +643,7 @@
     "observing-share-card",
     "occultation-calendar-auto-lunar",
     "occultation-detail-back",
+    "occultation-event-import-plan",
     "occultation-forecast-calendar-toggle",
     "occultation-forecast-delete",
     "occultation-forecast-global-hint",
@@ -824,11 +828,11 @@
     "satellites-",
     "search-category-"
   ],
-  "totalIdAnchors": 300,
+  "totalIdAnchors": 303,
   "count": {
     "panels": 40,
-    "staticIds": 215,
+    "staticIds": 219,
     "dynamicIdPrefixes": 83,
-    "totalIdAnchors": 300
+    "totalIdAnchors": 303
   }
 }

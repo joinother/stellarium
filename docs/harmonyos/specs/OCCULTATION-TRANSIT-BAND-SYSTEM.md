@@ -2,6 +2,12 @@
 
 > 本文是掩星/凌日/日月食/行星凌日/空间站凌掩事件子系统的设计基准。命令字段与回包以 `docs/harmonyos/CLI.md` 为权威；天象日历叠加与保存条件结果导入细节见 `docs/harmonyos/specs/ASTRONOMY-CALENDAR.md`（2026-12-22 节）；轨道线/卫星预览渲染约定见 `docs/harmonyos/specs/SATELLITE-PANEL-ORBIT-UX.md`；历次落地记录见 `docs/harmonyos/CHANGELOG.md`。
 
+## 2026-12-23 补注：天象详情单条导入观测计划（主体 + 预报备注，无 C++ 改动）
+
+- **各天象入口：** tab 10 卫星凌掩、tab 11 掩星预报、日历掩星/凌掩结果详情共用 `occultation-event-import-plan`；tab 7 日月食/行星凌日分别 `astro-eclipse-import-plan`/`astro-planetary-transit-import-plan`；日历日月食通用详情 `calendar-eclipse-import-plan`。按钮全宽，缺少有效主体或时间时禁用。
+- **目标映射：** 目标始终为凌/被掩天体：卫星凌日/凌月/凌行星 → 太阳/月亮/该行星（不是人造卫星）；月掩星/小行星或行星掩恒星 → 被掩恒星（优先 `targetId` 作目录编号）；月掩行星/行星掩卫星 → 被掩行星/天然卫星；日月食 → 太阳/月亮；行星凌日 → 太阳。非地球观测事件允许导入，备注注明观测星球且 `plannedDate` 用 UTC。
+- **备注与导入：** 纯映射在 `common/derive/observingPlan.ets`，备注按当前语言汇总现象/遮掩体/时刻、接触与持续时间、星等/角距/高度/可见性、来源与置信度，≤300 字并安全截断；导入复用 `addPlanTarget`/`updatePlanTarget`，同一活动计划已有同 `type|designation` 目标时更新日期与备注并保留优先级，不新增 C++ 命令、sidecar 或事件级状态。详情按钮暂无专用语义 CLI（已在 `CLI.md` 记录）；无新增网络行为。
+
 ## 2026-12-23 补注：详情页单条事件导入/移除与持久化隐藏记录
 
 - 共享详情页 `OccultationDetailPage` 在 tab 10 卫星凌掩（动作 id `occultation-satellite-save-calendar`）与 tab 11 掩星预报（新增 `occultation-forecast-calendar-toggle`）增加事件级切换按钮：未导入显示“导入本条到天象日历”，已导入显示“从天象日历移除”；日历详情不传 `calendarImport` 而不渲染该行。导入创建 `singleEvent:true` 单条条目（`single-sat-<hash>`/`single-occ-<hash>`、`fingerprint:'single|'+identityKey`、固定窗口、`autoSync/autoUpdate:false`、仅含当前事件），移除写入持久化 `hiddenEvents` 并仅删除匹配单条条目，不修改/删除 `auto-current`、`auto-lunar-bright` 或多事件手动条目。

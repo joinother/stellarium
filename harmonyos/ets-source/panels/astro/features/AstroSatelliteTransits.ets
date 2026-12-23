@@ -2,7 +2,7 @@
 // 复用既有卫星凌日/凌月/凌行星列表、详情、筛选弹窗与全屏地图；
 // 通过窄接口 AstroSatelliteTransitsHost 与宿主隔离，不依赖旧食凌现象页。
 
-import { SatelliteTransitItem, OccultationForecastItem, OccultationGenericProbe } from '../../../pages/StellariumTypes'
+import { ObservationPlanTargetInput, SatelliteTransitItem, OccultationForecastItem, OccultationGenericProbe } from '../../../pages/StellariumTypes'
 import { OccultationViewRequest } from '../../../common/derive/occultationView'
 import { MapDialogLayout, defaultMapDialogLayout } from '../../../common/derive/mapChrome'
 import { SatelliteTransitStore } from '../../../state/SatelliteTransitStore'
@@ -39,6 +39,7 @@ export interface AstroSatelliteTransitsHost {
   setOccultationCalendarAutoLunar: (enabled: boolean) => void
   setOccultationCalendarEntryInCalendar: (entryId: string, enabled: boolean) => void
   removeOccultationCalendarEntry: (entryId: string) => void
+  importEventTarget: (target: ObservationPlanTargetInput) => boolean
 }
 
 function noopAstroSatelliteTransitsHost(): AstroSatelliteTransitsHost {
@@ -68,7 +69,8 @@ function noopAstroSatelliteTransitsHost(): AstroSatelliteTransitsHost {
     toggleOccultationForecastEventInCalendar: () => {},
     setOccultationCalendarAutoLunar: () => {},
     setOccultationCalendarEntryInCalendar: () => {},
-    removeOccultationCalendarEntry: () => {}
+    removeOccultationCalendarEntry: () => {},
+    importEventTarget: () => false
   }
 }
 
@@ -154,6 +156,7 @@ export struct AstroSatelliteTransits {
         setOccultationCalendarAutoLunar: (enabled: boolean) => { this.host.setOccultationCalendarAutoLunar(enabled) },
         setOccultationCalendarEntryInCalendar: (entryId: string, enabled: boolean) => { this.host.setOccultationCalendarEntryInCalendar(entryId, enabled) },
         removeOccultationCalendarEntry: (entryId: string) => { this.host.removeOccultationCalendarEntry(entryId) },
+        importEventTarget: (target: ObservationPlanTargetInput) => this.host.importEventTarget(target),
         openExternalUrl: (url: string) => { this.host.openExternalUrl(url) }
       }
     })

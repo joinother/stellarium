@@ -14561,6 +14561,9 @@ export struct WindowNativeNode {
           jumpToMeteorTime: (jd: number, showerCode: string, targetName: string): void => {
             this.jumpToMeteorTime(jd, showerCode, targetName)
           },
+          importEventTarget: (target: ObservationPlanTargetInput): boolean => {
+            return this.observingPlannerCtl().importEventTarget(target)
+          },
           rocketSimHost: {
             loadCatalog: (onDone: (catalog: RocketCatalogData | undefined) => void) => {
               this.commandPort().requestLongRunning('getRocketLaunchCatalog', '', (resp: StellariumBridgeResponse) => {
@@ -14860,6 +14863,9 @@ export struct WindowNativeNode {
           setOccultationCalendarAutoLunar: (enabled: boolean) => { this.occultationCalendarCtl().setAutoLunarEnabled(enabled) },
           setOccultationCalendarEntryInCalendar: (entryId: string, enabled: boolean) => { this.occultationCalendarCtl().setEntryIncludeInCalendar(entryId, enabled) },
           removeOccultationCalendarEntry: (entryId: string) => { this.occultationCalendarCtl().removeEntry(entryId) },
+          importEventTarget: (target: ObservationPlanTargetInput): boolean => {
+            return this.observingPlannerCtl().importEventTarget(target)
+          },
           jumpToSatelliteTransit: (item: SatelliteTransitItem, localOnly: boolean) => { this.satelliteTransitCtl().jumpToItem(item, localOnly) },
           jumpToForecastEvent: (item: OccultationForecastItem, localOnly: boolean, phase?: string) => { this.occultationPredictCtl().jumpToItem(item, localOnly, phase ?? 'start') },
           probeOccultationLocalAt: (lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {

@@ -1,4 +1,7 @@
 import { Theme } from '@kit.ArkUI'
+import { ObservationPlanTargetInput } from '../../pages/StellariumTypes'
+import { observationPlanTargetFromCalendarEvent } from '../../common/derive/observingPlan'
+import { I18n } from '../../pages/I18n'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
 import { AstronomyCalendarStore } from '../../state/AstronomyCalendarStore'
 import {
@@ -105,6 +108,7 @@ export interface AstronomyCalendarPanelHost {
   openExternalMap?(name: string, latitude: number, longitude: number): void
   queryMeteorShowerForecast?(showerCode: string, peakJD: number, lat: number, lon: number, bortle: number): Promise<MeteorShowerForecastResult | undefined>
   jumpToMeteorTime?(jd: number, showerCode: string, targetName: string): void
+  importEventTarget?(target: ObservationPlanTargetInput): boolean
 }
 
 interface SatelliteSubOption {
@@ -894,6 +898,7 @@ export struct AstronomyCalendarPanel {
     const options: OccultationDetailBuildOptions = {
       extraLines: this.resultExtraLines(event),
       placeLookup: this.placeLookup(),
+      observingPlanEnabled: observationPlanTargetFromCalendarEvent(event, this.language) !== null,
       calendar: this.detailCalendarOptions(event)
     }
     if (occ !== undefined) {
@@ -910,6 +915,12 @@ export struct AstronomyCalendarPanel {
     return emptyOccultationDetailModel()
   }
 
+  private importCalendarPlanTarget(event: AstronomyCalendarEvent): void {
+    const target = observationPlanTargetFromCalendarEvent(event, this.language)
+    if (target === null || this.host.importEventTarget === undefined) return
+    this.host.importEventTarget(target)
+  }
+
   private detailAction(event: AstronomyCalendarEvent, actionId: string): void {
     if (actionId === 'calendar-occultation-remind') {
       void this.host.remind(event.id)
@@ -917,6 +928,10 @@ export struct AstronomyCalendarPanel {
     }
     if (actionId === 'calendar-occultation-view-sky') {
       this.host.viewSky(event.id)
+      return
+    }
+    if (actionId === 'occultation-event-import-plan') {
+      this.importCalendarPlanTarget(event)
     }
   }
 
@@ -1592,6 +1607,16 @@ export struct AstronomyCalendarPanel {
                 .clickEffect({ level: ClickEffectLevel.LIGHT })
                 .onClick(() => this.host.viewSky(event.id))
             }.width('100%')
+            if (event.kind === 'solar-eclipse' || event.kind === 'lunar-eclipse') {
+              Button(I18n.t('obs_plan_import_action'), { type: ButtonType.Capsule })
+                .id('calendar-eclipse-import-plan')
+                .width('100%').height(40).fontSize(this.panelFontSize - 1)
+                .backgroundColor(this.c.softStrong).fontColor(this.c.text)
+                .enabled(observationPlanTargetFromCalendarEvent(event, this.language) !== null)
+                .opacity(observationPlanTargetFromCalendarEvent(event, this.language) !== null ? 1 : 0.45)
+                .clickEffect({ level: ClickEffectLevel.LIGHT })
+                .onClick(() => { this.importCalendarPlanTarget(event) })
+            }
             if (event.at > Date.now()) {
               Row({ space: 6 }) {
                 Text(this.t('智能提醒时机：', 'Smart alert: ') + this.timingPreviewForEvent(event))

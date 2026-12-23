@@ -4,7 +4,12 @@
 // 从 AstroPanel 抽出的 feature 组件；只依赖 AstroStore 与窄接口 AstroEclipseTransitHost。
 
 import { Theme } from '@kit.ArkUI'
-import { EclipseItem, PlanetaryTransitItem, OccultationGenericProbe } from '../../../pages/StellariumTypes'
+import { EclipseItem, ObservationPlanTargetInput, PlanetaryTransitItem, OccultationGenericProbe } from '../../../pages/StellariumTypes'
+import {
+  observationPlanTargetFromEclipse,
+  observationPlanTargetFromPlanetaryTransit
+} from '../../../common/derive/observingPlan'
+import { I18n } from '../../../pages/I18n'
 import { OccultationTransitDiagram } from '../OccultationTransitDiagram'
 import { OccultationMapPreview } from '../OccultationMapPreview'
 import { CalendarEclipsePetalModal } from '../../calendar/CalendarEclipsePetalModal'
@@ -60,6 +65,7 @@ export interface AstroEclipseTransitHost {
   queryEclipseAtLocation: (kind: 'solar' | 'lunar', jd: number, lat: number, lon: number) => Promise<EclipseLocalProbeResult | undefined>
   describePlace: (lat: number, lon: number) => string
   simulateEclipseAtLocation: (event: OccultationEvent, lat: number, lon: number, label: string, targetJd: number) => void
+  importEventTarget: (target: ObservationPlanTargetInput) => boolean
 }
 
 const ASTRO_TRANSIT_MAP_FILTERS: Array<string> = ['selected']
@@ -85,7 +91,8 @@ function noopAstroEclipseTransitHost(): AstroEclipseTransitHost {
     probePlanetaryTransitLocal: () => Promise.resolve(undefined),
     queryEclipseAtLocation: () => Promise.resolve(undefined),
     describePlace: () => '',
-    simulateEclipseAtLocation: () => {}
+    simulateEclipseAtLocation: () => {},
+    importEventTarget: () => false
   }
 }
 
@@ -171,6 +178,24 @@ export struct AstroEclipseTransit {
 
   private t(zh: string, en: string): string {
     return calendarText(this.language, zh, en)
+  }
+
+  private eclipsePlanTarget(e: EclipseItem): ObservationPlanTargetInput | null {
+    return observationPlanTargetFromEclipse(e, this.language)
+  }
+
+  private transitPlanTarget(item: PlanetaryTransitItem): ObservationPlanTargetInput | null {
+    return observationPlanTargetFromPlanetaryTransit(item, this.language)
+  }
+
+  private importEclipsePlanTarget(e: EclipseItem): void {
+    const target = this.eclipsePlanTarget(e)
+    if (target !== null) this.host.importEventTarget(target)
+  }
+
+  private importTransitPlanTarget(item: PlanetaryTransitItem): void {
+    const target = this.transitPlanTarget(item)
+    if (target !== null) this.host.importEventTarget(target)
   }
 
   private eclipseRangeLabel(months: number): string {
@@ -574,6 +599,15 @@ export struct AstroEclipseTransit {
           .onClick(() => { this.host.gotoOccultationEvent(e, false, this.eclipseRowTitle(e)) })
       }.width('100%').alignItems(VerticalAlign.Center)
 
+      Button(I18n.t('obs_plan_import_action'), { type: ButtonType.Capsule })
+        .id('astro-eclipse-import-plan')
+        .width('100%').height(this.ch(40)).fontSize(this.fs(12.5))
+        .backgroundColor(this.c.softStrong).fontColor(this.c.text)
+        .enabled(this.eclipsePlanTarget(e) !== null)
+        .opacity(this.eclipsePlanTarget(e) !== null ? 1 : 0.45)
+        .clickEffect({ level: ClickEffectLevel.LIGHT })
+        .onClick(() => { this.importEclipsePlanTarget(e) })
+
       Text(this.calendarEventFor(e).body)
         .fontSize(this.fs(13)).lineHeight(this.fs(13) * 1.8).fontColor(this.c.text).width('100%')
 
@@ -876,6 +910,15 @@ export struct AstroEclipseTransit {
           .clickEffect({ level: ClickEffectLevel.LIGHT })
           .onClick(() => { this.host.viewPlanetaryTransit(item, false, 'max') })
       }.width('100%').alignItems(VerticalAlign.Center)
+
+      Button(I18n.t('obs_plan_import_action'), { type: ButtonType.Capsule })
+        .id('astro-planetary-transit-import-plan')
+        .width('100%').height(this.ch(40)).fontSize(this.fs(12.5))
+        .backgroundColor(this.c.softStrong).fontColor(this.c.text)
+        .enabled(this.transitPlanTarget(item) !== null)
+        .opacity(this.transitPlanTarget(item) !== null ? 1 : 0.45)
+        .clickEffect({ level: ClickEffectLevel.LIGHT })
+        .onClick(() => { this.importTransitPlanTarget(item) })
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
 
