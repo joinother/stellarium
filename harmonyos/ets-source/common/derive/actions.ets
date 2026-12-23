@@ -4,7 +4,7 @@
 // 只读取静态 I18n 表与入参；宿主与面板按名 import（§14.8 规则 6：不得 import store）。
 
 import { I18n } from '../../pages/I18n'
-import { ShellAction, StellariumBridgeResponse } from '../../pages/StellariumTypes'
+import { PanelEntryHeight, ShellAction, StellariumBridgeResponse } from '../../pages/StellariumTypes'
 import { CityPreset, SkyCultureMakerValidation, TelescopeControlResponse } from '../../pages/MainWindowModels'
 import { DEV_TOOLS_ENABLED, WIDGETS_FEATURE_ENABLED } from '../config/OhosFeatureFlags'
 

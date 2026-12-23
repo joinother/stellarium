@@ -109,6 +109,8 @@ import {
   isValidDecDegrees, isValidHourAngleHours, isValidRaHours, parseDegreesValue, parseHoursValue
 } from '../common/derive/coords'
 import { primaryDockActions, moreActions, observingHubActions, skyDataHubActions, automationHubActions, getCityPreset, validationFromResponse, officialLocationAliases, panelRouteParent, panelRouteRoot, inferredPanelRouteDirection, locationSearchMatchScore } from '../common/derive/actions'
+import { PanelEntryHeight } from '../common/types/StellariumTypes'
+import { panelActionEntryHeight, panelOpenSnapRatio } from '../common/derive/panelEntry'
 import { quickActionById, quickCandidateRowsFor, quickCandidateVisibleRowsFor } from '../common/derive/quickActions'
 import { pointInsideRect, pointOverlapsUiObstacle, touchScreenX, touchScreenY, touchWindowX, touchWindowY, azBarHeight, compactTopQuickY, baseCompactObjectPeekY, expandedDetailSummaryHeight, isPhoneDetailPeek, useTabletObjectInspector, useExpandedDetailSummary, railTop, expandedMainPanelLeft, panelLeft, panelRight, baseExpandedDetailSummaryX, baseExpandedDetailSummaryY, baseTabletInspectorX, baseTabletInspectorY, tabletInspectorHeight, baseBottomCardX, baseBottomCardY, expandedDockOccupiedLeft, expandedDockWidth, expandedDockLeft, dockWidthPixels, dockLeft, chromeRowPosXLeft, chromeRowPosXRight, guideCardHeight, guideCardX, guideCardY, scriptControlWidth, scriptControlX, scriptControlY, isPanelBackPoint, isDockPoint, isObjectDetailCardPoint, canShowExpandedDetailSummary, expandedDetailSummaryWidth } from '../common/derive/geometry'
 import { catalogIconForModule, catalogIconForObjectType, wutCategoryOptions, wutCategoryKey, wutDirectionLabel } from '../common/derive/catalog'
@@ -422,6 +424,7 @@ import {
 // beyond any plausible load is escalated to an actionable retry state instead of
 // a silent hide, so the note can never stick forever without an affordance.
 
+// 仅保存页面内容；打开高度属于下一次点击的入口，不能随页面一起恢复。
 interface DockPanelMemoryEntry {
   activePanel: string
   stack: string[]
@@ -1982,7 +1985,7 @@ export struct WindowNativeNode {
           } else if (Number.isInteger(group) && group >= 0 && group <= 2) {
             this.astroStore.astroGroup = group
             this.astroOpenToTool = false
-            this.openSubPanel('astro')
+            this.enterSubPanel('astro')
           }
         }
         this.publishAstroPanelState()
@@ -3015,7 +3018,7 @@ export struct WindowNativeNode {
       const hooks: NotificationHostHooks = {
         loadSubscriptionEvents: (category, from, until) => loader.load(category, from, until),
         canInteract: (): boolean => this.applicationInForeground && hasCurrentPrivacyConsent(),
-        openCalendar: (): void => this.openSubPanel('calendar'),
+        openCalendar: (): void => this.enterSubPanel('calendar'),
         readWidgetRemindedEntries: (): SyncedWidgetReminderEntry[] => {
           try {
             const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext
@@ -3895,7 +3898,7 @@ export struct WindowNativeNode {
           this.panelVisible = false
           this.infoWindowStore.infoWinVisible = false
         },
-        openScriptsPanel: (): void => { this.setPanel('scripts') },
+        openScriptsPanel: (): void => { this.openPanelFromEntry('scripts') },
         changeScriptRate: (direction: number): void => { this.scriptPlaybackCtl().changeScriptRate(direction) },
         loadRecordings: (): void => { this.scriptPlaybackCtl().loadRecordings() },
         startVideoStatePolling: (): void => { this.scriptPlaybackCtl().startVideoStatePolling() },
@@ -3986,7 +3989,7 @@ export struct WindowNativeNode {
         requestSkySelection: (x: number, y: number, source: string): void => this.requestSkySelection(x, y, source),
         clearSkySelectionFromDoubleTap: (x: number, y: number): void => this.clearSkySelectionFromDoubleTap(x, y),
         zoomStep: (factor: number): void => this.zoomStep(factor),
-        setPanel: (panel: string): void => this.setPanel(panel),
+        setPanel: (panel: string): void => this.openPanelFromEntry(panel),
         closePanel: (): void => this.closePanel(),
         moveToSelectedObject: (): void => this.moveToSelectedObject(),
         centerSelectedObjectFromKeyboard: (): void => this.centerSelectedObjectFromKeyboard(),
@@ -4752,7 +4755,7 @@ export struct WindowNativeNode {
         applySelectedObject: (result: StellariumBridgeResponse, fromRefresh: boolean, placement: string, userReselect: boolean): void => {
           this.applySelectedObject(result, fromRefresh, placement, userReselect)
         },
-        setPanel: (panel: string): void => { this.setPanel(panel) },
+        setPanel: (panel: string): void => { this.openPanelFromEntry(panel) },
         applyAtmosphereResponse: (result: StellariumBridgeResponse): void => {
           this.atmosphereStore.applyAtmosphereResponse(result)
         },
@@ -4901,7 +4904,7 @@ export struct WindowNativeNode {
         },
         openRemoteControlSettings: (): void => {
           this.configTab = 0
-          this.openSubPanel('settings')
+          this.enterSubPanel('settings')
           this.flashHint(I18n.getLanguage().startsWith('zh') ? '已定位主设置 · 下滑即可开启无线控制' : 'Opened Main Settings for Remote Control')
         },
         openSubPanel: (panel: string): void => { this.openSubPanel(panel) }
@@ -5608,7 +5611,7 @@ export struct WindowNativeNode {
     const parent = panelRouteParent(panel)
     this.panelNavigationStack = parent.length > 0 ? [parent] : []
     this.panelNavigationDepth = this.panelNavigationStack.length
-    this.setPanel(panel, true, true)
+    this.setPanel(panel, true, true, 0, PanelEntryHeight.Standard)
   }
 
   private cardSnapshotSyncTimer: number = -1
@@ -6259,7 +6262,7 @@ export struct WindowNativeNode {
     const evAt = this.landingBannerEventAt
     this.landingBannerVisible = false
     if (evId.startsWith('satellite-pass-') || evId.startsWith('pass:')) {
-      this.openSubPanel('satellites')
+      this.enterSubPanel('satellites')
       return
     }
     if (evId.length > 0 && evAt.length > 0) {
@@ -6271,7 +6274,7 @@ export struct WindowNativeNode {
       }
       AppStorage.setOrCreate('stellariumCardRoute', JSON.stringify(route))
     } else {
-      this.openSubPanel('calendar')
+      this.enterSubPanel('calendar')
     }
   }
 
@@ -6689,7 +6692,7 @@ export struct WindowNativeNode {
     })
   }
 
-  private setPanel(panel: string, preserveHistory: boolean = false, forceVisible: boolean = false, routeDirection: number = 0): void {
+  private setPanel(panel: string, preserveHistory: boolean = false, forceVisible: boolean = false, routeDirection: number = 0, entryHeight?: PanelEntryHeight): void {
     if ((!AR_FEATURE_ENABLED && panel === 'ar') || (!WIDGETS_FEATURE_ENABLED && panel === 'widgets')) {
       return
     }
@@ -6749,16 +6752,11 @@ export struct WindowNativeNode {
     if (panel === 'quick' && nextVisible) {
       this.resetQuickDampingImmediate()
     }
-    // 手机端“更多功能”默认以加高高度打开；从它进入的子面板沿用当前高度，
-    // 其他入口仍回到标准 0.6。
-    const preserveMorePanelHeight = this.panelVisible && panelRouteRoot(currentPanel) === 'more' &&
-      panelRouteRoot(panel) === 'more'
+    // 入口高度只在这里消费一次：Dock／快捷动作等真正启动面板时传入，
+    // 页面内继续浏览不传，保留当前高度（包括用户刚拖出的高度）。
+    // 恢复页面记忆也只恢复内容，不参与这里的判断。
     if (nextVisible) {
-      if (panel === 'more') {
-        this.compactPanelSnapRatio = 0.9
-      } else if (!preserveMorePanelHeight) {
-        this.compactPanelSnapRatio = 0.6
-      }
+      this.compactPanelSnapRatio = panelOpenSnapRatio(this.compactPanelSnapRatio, entryHeight)
       this.compactPanelDragOffsetY = 0
       this.expandedPanelDragOffsetY = 0
     }
@@ -7214,7 +7212,7 @@ export struct WindowNativeNode {
       this.calendarCtl().showMonthEvents()
       this.pendingScrollRestoreOffsetY = this.panelScrollOffsets.get('calendar:list') ?? 0
     }
-    this.openSubPanel('calendar')
+    this.enterSubPanel('calendar')
   }
 
   // 设置页所有标签共用宿主面板 Scroll；切换标签时回到顶部。
@@ -7330,15 +7328,28 @@ export struct WindowNativeNode {
     this.astroStore.astroTab = tab
     this.astroStore.astroPage = astroPageForTab(tab)
     this.astroOpenToTool = true
-    this.openSubPanel('astro')
+    if (this.panelVisible) this.openSubPanel('astro')
+    else this.enterSubPanel('astro')
   }
 
+  // 面板内继续浏览：只换内容和返回栈，不改变当前高度（包括用户刚拖出的高度）。
   private openSubPanel(panel: string): void {
     if (this.activePanel !== panel && this.panelVisible) {
       // 跨面板切换时把 panelNavigationDepth 延迟到 setPanel 换页瞬间同步，避免左箭头抢先弹出与淡出标题打架。
       this.pushPanelRoute(false)
     }
     this.setPanel(panel, true, true)
+  }
+
+  // 外部入口启动面板：高度由入口声明，只设置一次。不要把它用于面板内部的子页跳转。
+  private openPanelFromEntry(panel: string, height: PanelEntryHeight = PanelEntryHeight.Standard): void {
+    this.setPanel(panel, false, false, 0, height)
+  }
+
+  // 与 openPanelFromEntry 相同，但保留从当前面板返回的路径（快捷面板标题等入口）。
+  private enterSubPanel(panel: string, height: PanelEntryHeight = PanelEntryHeight.Standard): void {
+    if (this.activePanel !== panel && this.panelVisible) this.pushPanelRoute(false)
+    this.setPanel(panel, true, true, 0, height)
   }
 
   private canGoBackPanel(): boolean {
@@ -8233,6 +8244,7 @@ export struct WindowNativeNode {
       this.saveCurrentDockPanelMemory()
     }
     const saved = this.dockPanelMemory.get(item.panel)
+    const entryHeight = panelActionEntryHeight(item)
     if (saved !== undefined && saved.activePanel.length > 0 &&
         panelRouteRoot(saved.activePanel) === item.panel) {
       this.panelNavigationStack = saved.stack.slice()
@@ -8241,13 +8253,14 @@ export struct WindowNativeNode {
       this.configTab = saved.configTab
       const scrollKey = this.currentPanelScrollKey(saved.activePanel)
       this.pendingScrollRestoreOffsetY = this.panelScrollOffsets.get(scrollKey) ?? 0
-      this.setPanel(saved.activePanel, true, true)
+      // 恢复的页面决定显示内容；打开高度仍由刚才点击的 Dock 入口决定。
+      this.setPanel(saved.activePanel, true, true, 0, entryHeight)
       return
     }
     // 旧会话可能留下跨域记忆（例如“更多”名下存了图层）；丢弃后打开入口本页。
     if (saved !== undefined) this.dockPanelMemory.delete(item.panel)
     this.pendingScrollRestoreOffsetY = this.panelScrollOffsets.get(this.currentPanelScrollKey(item.panel)) ?? 0
-    this.setPanel(item.panel)
+    this.setPanel(item.panel, false, false, 0, entryHeight)
   }
 
   private activateDockAtLocal(x: number, y: number): void {
@@ -9312,7 +9325,7 @@ export struct WindowNativeNode {
       primaryDockActions()[1],
       primaryDockActions()[2],
       primaryDockActions()[3],
-      { label: I18n.t('c_more_functions'), icon: 'more', panel: 'more' }
+      { label: I18n.t('c_more_functions'), icon: 'more', panel: 'more', openHeight: PanelEntryHeight.Raised }
     ] as ShellAction[]
   }
 
@@ -12294,7 +12307,7 @@ export struct WindowNativeNode {
 
   // 「打开方式」收到的 .cat：打开星表面板并把文件交导入（桥按 MD5 识别目标级）。
   private handleOpenCatalogUri(uri: string): void {
-    this.setPanel('catalogs')
+    this.openPanelFromEntry('catalogs')
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext
     this.stageAndImportCatalog(uri, context)
   }
@@ -12652,7 +12665,7 @@ export struct WindowNativeNode {
                 onDockTouch: (event: TouchEvent) => { this.handleDockTouch(event) },
                 onDockTap: (item: ShellAction) => { this.activateDockAction(item) },
                 onPanelTouch: (event: TouchEvent) => { this.notePanelTouch(event) },
-                onOpenTime: () => { this.setPanel('time') },
+                onOpenTime: () => { this.openPanelFromEntry('time') },
                 onScrubTime: (deltaMinutes: number) => { this.scrubTimeByMinutes(deltaMinutes) },
                 onScrubFov: (zoomIn: boolean) => { this.scrubFovFine(zoomIn) },
                 onZoomIn: () => { this.zoomStep(0.8) },
@@ -12788,7 +12801,7 @@ export struct WindowNativeNode {
                 onDockTouch: (event: TouchEvent) => { this.handleDockTouch(event) },
                 onDockTap: (item: ShellAction) => { this.activateDockAction(item) },
                 onPanelTouch: (event: TouchEvent) => { this.notePanelTouch(event) },
-                onOpenTime: () => { this.setPanel('time') },
+                onOpenTime: () => { this.openPanelFromEntry('time') },
                 onScrubTime: (deltaMinutes: number) => { this.scrubTimeByMinutes(deltaMinutes) },
                 onScrubFov: (zoomIn: boolean) => { this.scrubFovFine(zoomIn) },
                 onZoomIn: () => { this.zoomStep(0.8) },
@@ -13184,7 +13197,7 @@ export struct WindowNativeNode {
             .borderRadius(UI_RADIUS_PILL)
             .height(26)
             .padding({ left: 8, right: 8 })
-            .onClick(() => { this.setPanel('ar') })
+            .onClick(() => { this.openPanelFromEntry('ar') })
           Button('×')
             .fontSize(13)
             .fontColor(this.hostSlots().text)
@@ -13662,7 +13675,7 @@ export struct WindowNativeNode {
       routeOffsetX: this.panelRouteOffsetX,
       onMatchRealisticSky: (bortle: number) => { this.layerCtl().matchStargazingSky(bortle) },
       onRestoreRealisticMatch: () => { this.layerCtl().restoreStargazingMatch() },
-      onOpenDetail: () => { this.viewTab = 0; this.openSubPanel('layers') }
+      onOpenDetail: () => { this.viewTab = 0; this.enterSubPanel('layers') }
     })
   }
 
@@ -13730,7 +13743,7 @@ export struct WindowNativeNode {
             onBack: () => { this.handlePanelBackTap() },
             onClose: () => { this.closePanel(true); this.resetPanelIdle() },
             onHeaderAction: () => { this.handlePanelHeaderAction() },
-            onTitleTap: () => { this.openSubPanel('place') }
+            onTitleTap: () => { this.enterSubPanel('place') }
           })
           if (this.quickPanelStargazingStripVisible()) {
             this.quickPanelStargazingStrip()
@@ -13836,7 +13849,7 @@ export struct WindowNativeNode {
             onBack: () => { this.handlePanelBackTap() },
             onClose: () => { this.closePanel(true); this.resetPanelIdle() },
             onHeaderAction: () => { this.handlePanelHeaderAction() },
-            onTitleTap: () => { this.openSubPanel('place') }
+            onTitleTap: () => { this.enterSubPanel('place') }
           })
           if (this.quickPanelStargazingStripVisible()) {
             this.quickPanelStargazingStrip()

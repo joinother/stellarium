@@ -55,9 +55,10 @@ test('compact time sheet stops exactly at the speed-chip row on phones', () => {
 });
 
 test('the More sheet opens raised and fits its measured content', () => {
-  assert.match(page, /const preserveMorePanelHeight = this\.panelVisible && panelRouteRoot\(currentPanel\) === 'more' &&[\s\S]{0,40}panelRouteRoot\(panel\) === 'more'/);
-  assert.match(page, /if \(panel === 'more'\) \{\s*this\.compactPanelSnapRatio = 0\.9/);
-  assert.match(page, /else if \(!preserveMorePanelHeight\) \{\s*this\.compactPanelSnapRatio = 0\.6/);
+  // 打开高度属于入口，不再由目标面板名或页面记忆决定。
+  assert.doesNotMatch(page, /if \(panel === 'more'\) \{\s*this\.compactPanelSnapRatio/);
+  assert.doesNotMatch(page, /preserveMorePanelHeight/);
+  assert.match(page, /icon: 'more', panel: 'more', openHeight: PanelEntryHeight\.Raised/);
   const host = {
     activePanel: 'more', compactPanelSnapRatio: 0.9, compactPanelDragOffsetY: 0,
     morePanelContentHeight: 420, compactPanelUsableHeight: () => 600,

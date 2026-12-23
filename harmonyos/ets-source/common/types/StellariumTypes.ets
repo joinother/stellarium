@@ -326,11 +326,19 @@ export interface Scenery3dItem {
   current?: boolean
 }
 
+// 启动面板的入口希望面板以多高出现。它属于发起动作，不属于目标页面；
+// 页面内的继续浏览不带高度，沿用当前高度。
+export enum PanelEntryHeight {
+  Standard = 'standard',
+  Raised = 'raised'
+}
+
 export interface ShellAction {
   label: ResourceStr
   icon: string
   panel: string
   section?: ResourceStr
+  openHeight?: PanelEntryHeight
 }
 
 export interface ObjectDetailField {

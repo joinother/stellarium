@@ -1,5 +1,15 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-23] 面板打开高度按入口决定，不再受 Dock 页面记忆绕开
+
+- **修改文件（核心）：** `harmonyos/ets-source/common/types/StellariumTypes.ets`、`harmonyos/ets-source/common/derive/panelEntry.ets`（新）、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-panel-entry-height.mjs`（新）、`scripts/test-ohos-compact-panel-geometry.mjs`。
+- **修改内容：**
+  1. **入口声明高度：** 新增 `PanelEntryHeight` 与纯换算 `panelEntrySnapRatio()`；Dock「更多功能」动作声明 `openHeight: Raised`，其余入口默认 `Standard`。面板名不再参与打开高度判断，删除 `setPanel()` 的 `panel === 'more'` 与 `preserveMorePanelHeight` 分支。
+  2. **内容与高度分离：** 打开高度仅在入口启动面板时通过 `setPanel(..., entryHeight)` 消费一次；Dock 恢复页面记忆时由刚点击的 Dock 动作提供高度，恢复出的 `settings` 等普通子页仍按更多入口加高。记忆数据结构不保存高度。
+  3. **继续浏览保持当前高度：** `openSubPanel()` 不带高度，面板内子页、页签和返回沿用当前吸附比例，因此用户拖低后切页或返回不会被入口规则重新抬高；关闭后再次从入口进入才恢复入口默认高度。快捷面板标题跳转位置、搜索结果/落地提醒/通知/深链等明确入口改用 `openPanelFromEntry()` / `enterSubPanel()` 设置标准高度，位置面板从快捷进入为 0.6、从更多内部进入沿用更多入口高度。
+  4. **内容定高面板不写入意图：** 快捷与时间面板继续由内容决定实际高度，不修改当前吸附比例；离开后不会把内容高度当成面板高度。
+- **验证（2026-12-23）：** `node --test scripts/test-ohos-panel-entry-height.mjs scripts/test-ohos-compact-panel-geometry.mjs scripts/test-ohos-dock-hit-regression.mjs` 14/14 通过；`check-ohos-ui-contract.mjs` 通过（40 面板、219 静态 id、83 动态前缀、303 id 锚点）；在线构建 `-SkipEngine -SkipDeploy -SkipResources -NetworkMode online` 成功（826.4 MB），安装并启动到真机 `192.168.1.5:36717`（`com.joinother.skyinstrument`）。真机以 `getUiPanelState` 与截图复核：更多 → 设置 → 关闭 → 更多恢复设置且保持加高（`panelTop 124.3 / panelHeight 578.8`，标准为 `317.3 / 385.9`）；快捷标题 → 位置为标准高度（`317.3 / 385.9`）；同一位置从更多记忆恢复为加高（`124.3 / 578.8`）；加高更多面板拖低后返回内部上一页，高度保持拖后的标准值（`317.3 / 385.9`），关闭后再次点更多才恢复加高（`124.3 / 578.8`）。缺口：Dock 入口没有专用语义 CLI，使用控件树定位 Dock 做入口命中测试，面板结果仍由 `getUiPanelState` 回读。
+
 ## [2026-12-23] 观测计划卡片标题/状态 tag、顶部页签与编辑备注区优化
 
 - **修改文件（核心）：** `harmonyos/ets-source/panels/observing/ObservingPlanTab.ets`、`harmonyos/ets-source/panels/panels/ObservingPanel.ets`、`scripts/test-ohos-observing-plan-ui.mjs`。
