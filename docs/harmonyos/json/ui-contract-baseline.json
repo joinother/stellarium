@@ -143,6 +143,7 @@
     "common/derive/occultationTaxonomy.ets",
     "common/derive/occultationView.ets",
     "common/derive/ocularEquipment.ets",
+    "common/derive/panelEntry.ets",
     "common/derive/pngText.ets",
     "common/derive/qrLayout.ets",
     "common/derive/quickActions.ets",
