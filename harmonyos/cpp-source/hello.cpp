@@ -82,6 +82,13 @@ struct ArCameraState
 EglState g_egl;
 ArCameraState g_ar;
 std::atomic<float> g_renderedFovDeg {0.0f};
+// Dock 背景明暗采样：StelMainView 渲染线程写入最近一次有效亮度（0–100，-1 无样本），
+// ArkUI 侧通过 NAPI 原子读取并自行平滑/迟滞。
+std::atomic<double> g_dockBackdropLuma {-1.0};
+std::atomic<double> g_dockRectLeft {0.08};
+std::atomic<double> g_dockRectTop {0.80};
+std::atomic<double> g_dockRectWidth {0.84};
+std::atomic<double> g_dockRectHeight {0.10};
 std::atomic<bool> g_arFrameAvailable {false};
 std::mutex g_arWakeMutex;
 std::condition_variable g_arWakeCv;
@@ -1080,6 +1087,24 @@ extern "C" __attribute__((visibility("default"))) void StellariumEntry_setRender
     }
 }
 
+extern "C" __attribute__((visibility("default"))) void StellariumEntry_setDockBackdropLuma(double luma)
+{
+    if (std::isfinite(luma)) {
+        const double clamped = std::max(0.0, std::min(100.0, luma));
+        g_dockBackdropLuma.store(clamped, std::memory_order_release);
+    }
+}
+
+extern "C" __attribute__((visibility("default"))) bool StellariumEntry_getDockBackdropSampleRect(double* out)
+{
+    if (out == nullptr) return false;
+    out[0] = g_dockRectLeft.load(std::memory_order_acquire);
+    out[1] = g_dockRectTop.load(std::memory_order_acquire);
+    out[2] = g_dockRectWidth.load(std::memory_order_acquire);
+    out[3] = g_dockRectHeight.load(std::memory_order_acquire);
+    return out[2] > 0.0 && out[3] > 0.0;
+}
+
 extern "C" __attribute__((visibility("default"))) bool StellariumEntry_submitTexture(
     unsigned int texture, int width, int height, void* qtDisplay, void* qtContext)
 {
@@ -1243,6 +1268,48 @@ static napi_value IsPresentationReady(napi_env env, napi_callback_info info)
     napi_value result;
     napi_get_boolean(env, (state & 0xffff) >= 2, &result);
     return result;
+}
+
+static napi_value GetDockBackdropLuma(napi_env env, napi_callback_info info)
+{
+    napi_value result;
+    napi_create_double(env, g_dockBackdropLuma.load(std::memory_order_acquire), &result);
+    return result;
+}
+
+static napi_value SetDockBackdropSampleRect(napi_env env, napi_callback_info info)
+{
+    size_t argc = 4;
+    napi_value args[4] = { nullptr, nullptr, nullptr, nullptr };
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+
+    double left = 0.0;
+    double top = 0.0;
+    double width = 0.0;
+    double height = 0.0;
+    const bool ok = argc >= 4
+        && napi_get_value_double(env, args[0], &left) == napi_ok
+        && napi_get_value_double(env, args[1], &top) == napi_ok
+        && napi_get_value_double(env, args[2], &width) == napi_ok
+        && napi_get_value_double(env, args[3], &height) == napi_ok
+        && std::isfinite(left) && std::isfinite(top)
+        && std::isfinite(width) && std::isfinite(height)
+        && width > 0.0 && height > 0.0;
+    if (ok) {
+        left = std::max(0.0, std::min(1.0, left));
+        top = std::max(0.0, std::min(1.0, top));
+        width = std::max(0.0, std::min(1.0 - left, width));
+        height = std::max(0.0, std::min(1.0 - top, height));
+        if (width > 0.0 && height > 0.0) {
+            g_dockRectLeft.store(left, std::memory_order_release);
+            g_dockRectTop.store(top, std::memory_order_release);
+            g_dockRectWidth.store(width, std::memory_order_release);
+            g_dockRectHeight.store(height, std::memory_order_release);
+        }
+    }
+    napi_value undef;
+    napi_get_undefined(env, &undef);
+    return undef;
 }
 
 static napi_value ProbeArHardware(napi_env env, napi_callback_info info)
@@ -1449,6 +1516,9 @@ static napi_value Init(napi_env env, napi_value exports)
         // 纯原子量读取，不经过 Qt 线程：ArkTS 用它判断引擎是否已开始出帧，
         // 未就绪前不向 Qt 队列投放任何命令（启动期同步桥调用会拖死 UI 线程）。
         { "isPresentationReady", nullptr, IsPresentationReady, nullptr, nullptr, nullptr, napi_default, nullptr },
+        // Dock 背景明暗采样：原子量读取/更新，不经过 Qt 线程。
+        { "getDockBackdropLuma", nullptr, GetDockBackdropLuma, nullptr, nullptr, nullptr, napi_default, nullptr },
+        { "setDockBackdropSampleRect", nullptr, SetDockBackdropSampleRect, nullptr, nullptr, nullptr, napi_default, nullptr },
         // StelApp::isInitialized()：引擎真正初始化完成（早于出帧），
         // 启动查询必须等它，否则重试链在 init 期间堆积触发 appfreeze。
         { "isEngineReady", nullptr, IsEngineReady, nullptr, nullptr, nullptr, napi_default, nullptr },

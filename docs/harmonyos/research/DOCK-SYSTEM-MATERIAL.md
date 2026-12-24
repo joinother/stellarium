@@ -1,0 +1,103 @@
+# Dock 接入系统沉浸材质调研
+
+> 日期：2026-12-24 / 更新：2026-12-25  
+> 当前选择：手机紧凑布局继续使用 `HdsTabs` 悬浮底部页签承接系统沉浸材质和触摸反馈；前景明暗改由应用侧低频采样星图帧缓冲、ArkUI 侧平滑迟滞决定，不再依赖系统自动反色。展开/悬停布局继续保留现有自绘 Dock。
+
+## 1. 范围
+
+应用不能把入口放进系统手势导航条。底部导航能使用系统沉浸光感的正式组件是 UI Design Kit 的 `HdsTabs`；普通 ArkUI 组件也有 API 26 的 `systemMaterial`，但官方推荐用 HDS 组件承接导航栏材质，以获得随系统策略适配的材质和交互。
+
+目标是验证两条路线在当前星图叠加窗口中的实际表现，不改变应用入口语义和面板逻辑。
+
+## 2. 普通组件 `systemMaterial` 的验证
+
+API 26 的 `ImmersiveMaterial` 支持材质厚度、赋色、自动反色、按压形变和光感交互。理论上可以在现有自绘 Dock 外面直接加材质，但当前结构下没有生效：
+
+- 真机 API 26，`isImmersiveMaterialSupported()` 为 `true`，材质等级为高算力，`MaterialState` 为 `ENABLE`；
+- 外层容器保留透明背景、移除 `backgroundEffect`/边框/阴影，直接设置 `systemMaterial` 或通过 API 版本判断的 `AttributeModifier` 设置，Dock 背景均完全不可见，没有材质或赋色表面；
+- 保留不透明红色背景对照时红色正常显示，系统材质没有覆盖它。
+
+结论只限当前窗口结构：Qt/GL `XComponent` 星图和 ArkUI 覆盖层在同一个页面中，通用组件材质没有呈现。不能据此断言所有应用都不支持，但这条路线不能直接用于当前 Dock。
+
+## 3. `HdsTabs` 与旧分支问题
+
+`HdsTabs` 从 6.1.0(23) 起支持悬浮底部页签和系统材质。它由系统组件自身绘制胶囊、选中态和按压反馈，是当前可用的系统导航路线。
+
+`feat/nav-dock-dev` 的尝试暴露了以下问题：
+
+| 现象 | 原因 |
+| --- | --- |
+| 材质是静态的，没有系统按压和光感 | 页签组件设了 `hitTestBehavior(None)`，触摸全由宿主命中层模拟，组件收不到按压 |
+| 暗色背景出现蒙层白带 | 把默认渐变蒙层删掉时设置 `maskHeight: 0`，接口要求蒙层高度不能为 0 |
+| 夜间和日间颜色都不受控 | 系统材质按硬件和周围内容着色；不能用 `materialColor` 指定品牌底色，`lightColor` 只控制高光 |
+| 平板宽度与面板/读数行错位 | 默认四项以上栏宽上限 328vp，需要 `barWidth` 和 `onBarStyleChange` 回填实际宽度 |
+| 夜间偏色或发亮 | 只设置 `IMMERSIVE` 而没有使用推荐的 `ADAPTIVE`，应用夜间红黑也不是系统深色模式 |
+
+## 4. 前景明暗方案与选中背板
+
+### 4.1 系统自动反色未采用的结论
+
+系统沉浸光感的自动反色在 API 上叫 `colorInvert`。本窗口结构下未能让该能力在 `HdsTabs` 上产生可见效果：
+
+- `HdsTabs.systemMaterialEffect` 只暴露 `materialType` 与 `materialLevel`；`MaterialLevel` 是设备算力档位（EXQUISITE/GENTLE/SMOOTH/ADAPTIVE），不是材质厚度，也没有 `colorInvert` 参数。
+- 普通 ArkUI `Tabs`/`Column` 上直接设置 `uiMaterial.ImmersiveMaterial({ style: ULTRA_THIN, colorInvert: true })` 在当前 Qt/GL `XComponent` + ArkUI 覆盖层窗口中没有呈现材质表面；在宿主根节点叠加全屏 ArkUI 探针层、切换 `barOverlap` 默认模糊样式等尝试同样无效。系统自动反色需要材质实际生效且前景使用特殊 `sys.color.*` 语义资源。
+- 真机相册截图（系统沉浸光感「均衡」设置）证明系统自动反色本身在该设备上可用：深色缩略图区域底部栏为深色底白图标，浅色页面为浅色底深图标。因此问题限定在当前应用窗口/组件组合，不是设备设置问题。
+- 用户最终决定放弃系统自动反色，改用应用内自行探测 Dock 背后明暗，再配合 `HdsTabs` 切换前景配色。
+
+### 4.2 应用侧背景明暗探测
+
+- **原生低频采样：** 渲染线程在 `submitOhosFramebuffer` 中、zero-copy 提前返回之前，约每 300ms 从星图主帧缓冲 `mainFBO` 按 ArkUI 下发的归一化 Dock 矩形读取若干像素行（Dock 垂直中心附近 2–8 行，宽度覆盖 Dock 区域），计算 `0.299R + 0.587G + 0.114B` 的 0–100 感知亮度；排序后去掉最亮 10% 再求均值，避免单颗亮星或月面把整条 Dock 误判为浅色背景。读取前后保存/恢复 `GL_READ_FRAMEBUFFER_BINDING` 与 `GL_PACK_ALIGNMENT`，结果写入 `libentry.so` 原子量，不改变既有零拷贝/CPU 读回路径。
+- **ArkTS 控制器：** `DockContrastController` 每 250ms 经 `DockBackdropPort` 读取原生亮度，并用 hooks 获取当前 Dock 布局换算归一化采样矩形；自动模式下以系数 0.35 短时平滑，围绕阈值（默认 55，调试可调 30–80）±7 迟滞，连续两次越过阈值才切换背景色调，无有效样本时保留上次状态。强制调试模式跳过采样与平滑直接给出目标色调。配色切换时控制器发布 `dockToneFrom` / `dockToneTo` / `dockToneProgress`，在约 320ms 内按 smoothstep 曲线插值；切换中途目标反转时从当前视觉进度折返，避免跳色。
+- **纯决策：** `common/derive/dockContrast.ets` 提供 `resolveDockBackdropTone`、`smoothDockLuminance`、`stepDockTone`、`resolveDockDisplayTone`、`resolveDockTabColors`、`easeDockToneBlend`、`blendDockColor`、`blendDockTabColors` 等纯函数，不读组件、不访问存储。
+- **前景配色：** 日间深色背景选中用主题蓝 `dockActive`（`#70C8FF`）、未选中白色；日间浅色背景选中用较浅的亮蓝 `dockActiveOnLight`（`#2658ED`，与系统相册底部栏选中蓝对比度接近）、未选中深色 `dockIdleOnLight`（`#102033`）；夜间固定红黑阶（选中 `dockActive` 亮红、未选中 `idleIcon` `#8A3020`），不随浅色背景变化；关闭面板时选中色回落到未选中色，由面板状态而非页签索引决定选中。
+- **调试面板：** 「Dock 沉浸光感调试」保留 HdsTabs、沉浸材质、夜间关闭沉浸材质、材质类型/等级、光感强度、栏不透明度，并新增反色模式（自动 / 强制深色背景 / 强制浅色背景）、明暗阈值与只读的当前采样亮度/命中背景色调。
+
+### 4.3 选中背板
+
+药丸形选中背板在系统里的名称是**背板模式**（`SelectedMode.BOARD`），通过 `SubTabBarStyle.selectedMode(...).board({ ... })` 由系统绘制。它只属于 ArkUI 的子页签样式；HdsTabs 只支持 `BottomTabBarStyle` 和 CustomBuilder，没有背板 API。自定义页签内容会失去 HDS 原生页签内容，因此本实现不添加背板，也不自绘。
+
+## 5. 本轮 HdsTabs 真机验证
+
+在 API 26 手机 `192.168.1.5:36717` 上把手机紧凑布局的 Dock 换成 `HdsTabs`，保留空 `TabContent`，并使用 `barPosition(End)`、`vertical(false)`、`barOverlap(true)`、`scrollable(false)`、透明 `gradientMask` 以及：
+
+```ts
+systemMaterialEffect: {
+  materialType: hdsMaterial.MaterialType.ADAPTIVE,
+  materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
+}
+```
+
+只关闭默认的渐变蒙层颜色（`gradientMask: { maskColor: '#00000000' }`），不把 `maskHeight` 改成 0。实现中不设置 `hitTestBehavior(None)`，由 `onTabBarClick` 把点击交回宿主的 Dock 入口；宿主的 Dock 命中层在手机紧凑布局改为不拦截，展开和悬停仍保留原命中层。
+
+验证结果：
+
+- 点击搜索、图层、更多等页签可以直接打开对应面板，再次点击已选页签可以关闭；系统页签组件实际收到了触摸，不再是纯视觉叠层。
+- 脱离 Dock 区域横向拖拽星空后，方位角从约 `1.84°` 变为 `10.21°`，宿主命中层放开后星空手势仍正常。
+- 黑色星空背景下系统材质呈半透明灰蓝，日间明亮地景下会按系统互补色染成黄绿/橄榄色。`HdsTabs` 没有整块材质赋色参数，不能把日间强制成现有深蓝；在上方叠加蓝色透明层只能让颜色变暗并遮住流光，在夜间还会把红色压坏。
+- 应用夜间模式下，全屏红色约束会让页签变成暗红，选中图标和标签仍可读；没有出现旧分支的白带和亮色。
+- 手机栏宽与现有 Dock 接近；平板仍需要按 `onBarStyleChange` 回填宽度后再验收。
+
+### 5.1 向下弹性拖动生硬边界修复
+
+紧凑 `HdsTabs` 原本放在高 66vp 的 Dock `Row` 中，`barFloatingStyle.barBottomMargin` 默认为 0，悬浮栏贴组件底边，向下弹性拖动时会被组件/容器底边裁切出硬边界。
+
+修复方式：紧凑 HdsTabs 模式下，把 Dock `Row` 与 `HdsTabs` 向下延伸到窗口/天空区域底部（高度 `skyHeight - dockTop`，即原 66vp 加上 `dockBottomClearance`），顶部位置 `y = dockTop` 保持不变；`SystemBottomNav` 把 `barFloatingStyle.barBottomMargin` 设为新增的底部余量，静止时悬浮栏位置与原来完全一致。`BottomDock` 回退路径与展开/悬停布局仍保持 66vp/原布局。
+
+## 6. 当前结论
+
+- 手机紧凑布局使用 `HdsTabs` 获得真实系统材质、按压反馈和悬浮栏弹性；前景颜色不再依赖系统自动反色，而由应用侧低频采样星图帧缓冲、ArkUI 侧平滑迟滞决定深浅配色。
+- 夜间固定红黑阶，日间按 Dock 背后采样亮度在“主题蓝 + 白”和“深蓝 + 深色”两套配色间切换；关闭面板时取消选中高亮。
+- 为现场调参，Debug 构建中 `DEV_TOOLS_ENABLED` 打开的开发测试面板提供「Dock 沉浸光感调试」：HdsTabs 切换、沉浸材质/夜间关闭、材质类型（ADAPTIVE / IMMERSIVE）、材质等级（ADAPTIVE / SMOOTH / GENTLE / EXQUISITE）、光感强度（映射到 `lightColor` 透明度）、栏不透明度（`barOpacity`）、反色模式、明暗阈值以及当前采样亮度/命中色调只读展示。验证完成后恢复 `DEV_TOOLS_ENABLED=false`。
+
+展开/悬停布局继续使用现有自绘 Dock。平板星图表面会阻止底层 Dock 接收触摸，必须先把系统页签放到命中层之上或改造宿主命中结构，并处理实际栏宽，才适合扩大范围。`feat/nav-dock-dev` 的通用皮肤抽象可以以后借鉴，不能原样并入。
+
+## 7. 参考
+
+- 本地指南：`开发指南/UI_Design_Kit_UI设计套件/沉浸光感/ui-design-hds-component-material`
+- 本地指南：`最佳实践/沉浸光感/bpta-spatiality-immersive`
+- 本地 API：`API参考/UI_Design_Kit_UI设计套件/ArkTS组件/HdsTabs_底部页签/ui-design-hdstabs`
+- 本地 API：`API参考/UI_Design_Kit_UI设计套件/ArkTS_API/hdsMaterial_hds沉浸光感材质/ui-design-hdsmaterial`
+- 本地 API：`API参考/ArkUI_方舟UI框架/ArkTS_API/UI界面/ohos_arkui_uiMaterial_系统材质_/arkts-apis-uimaterial`
+- 本地 FAQ：`开发指南/ArkUI_方舟UI框架/UI开发调试调优/UI开发常见问题/沉浸光感常见问题/arkts-immersive-light-sense-faq`
+- 声明文件：`E:/code/Huawei/DevEco Studio/sdk/default/openharmony/ets/component/common.d.ts`、`.../ets/api/@ohos.arkui.uiMaterial.d.ts`
+- 旧分支记录：`feat/nav-dock-dev` 的 `docs/harmonyos/research/DOCK-MATERIAL-TABBAR-FEASIBILITY.md`

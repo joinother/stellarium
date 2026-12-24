@@ -1,0 +1,265 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
+import test from 'node:test'
+
+const contrastSource = readFileSync(
+  new URL('../harmonyos/ets-source/common/derive/dockContrast.ets', import.meta.url), 'utf8')
+const {
+  DOCK_LUMA_SMOOTH_ALPHA,
+  DOCK_TONE_TRANSITION_MS,
+  DockBackdropTone,
+  DockContrastMode,
+  blendDockColor,
+  blendDockTabColors,
+  clampDockLuminance,
+  easeDockToneBlend,
+  resolveDockBackdropTone,
+  resolveDockDisplayTone,
+  resolveDockTabColors,
+  smoothDockLuminance,
+  stepDockTone
+} = await import(`data:text/javascript,${encodeURIComponent(stripTypeScriptTypes(contrastSource, { mode: 'transform' }))}`)
+
+const LIGHT = DockBackdropTone.Light
+const DARK = DockBackdropTone.Dark
+const AUTO = DockContrastMode.Auto
+const FORCE_DARK = DockContrastMode.ForceDarkBackdrop
+const FORCE_LIGHT = DockContrastMode.ForceLightBackdrop
+
+test('luminance clamp and smoothing handle invalid samples', () => {
+  assert.equal(clampDockLuminance(-5), 0)
+  assert.equal(clampDockLuminance(120), 100)
+  assert.equal(clampDockLuminance(Number.NaN), 0)
+  assert.equal(smoothDockLuminance(-1, 60), 60)
+  assert.equal(smoothDockLuminance(40, -1), 40)
+  assert.equal(smoothDockLuminance(40, Number.NaN), 40)
+  assert.equal(smoothDockLuminance(40, 60), 40 + (60 - 40) * DOCK_LUMA_SMOOTH_ALPHA)
+})
+
+test('tone resolution applies threshold hysteresis and forced modes', () => {
+  // threshold 55, hysteresis 7 => light at >=62, dark at <=48
+  assert.equal(resolveDockBackdropTone(62, DARK, 55, AUTO), LIGHT)
+  assert.equal(resolveDockBackdropTone(61.9, DARK, 55, AUTO), DARK)
+  assert.equal(resolveDockBackdropTone(48, LIGHT, 55, AUTO), DARK)
+  assert.equal(resolveDockBackdropTone(48.1, LIGHT, 55, AUTO), LIGHT)
+  assert.equal(resolveDockBackdropTone(55, LIGHT, 55, AUTO), LIGHT)
+  assert.equal(resolveDockBackdropTone(55, DARK, 55, AUTO), DARK)
+  // forced modes ignore luminance and previous tone
+  assert.equal(resolveDockBackdropTone(100, LIGHT, 55, FORCE_DARK), DARK)
+  assert.equal(resolveDockBackdropTone(0, DARK, 55, FORCE_LIGHT), LIGHT)
+})
+
+test('tone switching requires two consecutive crossings', () => {
+  let state = { tone: DARK, pendingTone: DARK, pendingCount: 0 }
+  state = stepDockTone(state, 80, 55, AUTO)
+  assert.equal(state.tone, DARK)
+  assert.equal(state.pendingTone, LIGHT)
+  assert.equal(state.pendingCount, 1)
+  // dropping back before the second sample resets the pending count
+  state = stepDockTone(state, 50, 55, AUTO)
+  assert.equal(state.tone, DARK)
+  assert.equal(state.pendingCount, 0)
+  state = stepDockTone(state, 80, 55, AUTO)
+  state = stepDockTone(state, 80, 55, AUTO)
+  assert.equal(state.tone, LIGHT)
+  assert.equal(state.pendingCount, 0)
+  // invalid sample or sample inside hysteresis keeps state untouched
+  const held = stepDockTone(state, -1, 55, AUTO)
+  assert.deepEqual(held, state)
+  const inBand = stepDockTone(state, 55, 55, AUTO)
+  assert.equal(inBand.tone, LIGHT)
+  assert.equal(inBand.pendingCount, 0)
+})
+
+test('forced tone applies immediately and display tone follows mode', () => {
+  const previous = { tone: DARK, pendingTone: DARK, pendingCount: 0 }
+  const forcedLight = stepDockTone(previous, 0, 55, FORCE_LIGHT)
+  assert.equal(forcedLight.tone, LIGHT)
+  const forcedDark = stepDockTone(forcedLight, 100, 55, FORCE_DARK)
+  assert.equal(forcedDark.tone, DARK)
+  assert.equal(resolveDockDisplayTone(AUTO, LIGHT), LIGHT)
+  assert.equal(resolveDockDisplayTone(FORCE_DARK, LIGHT), DARK)
+  assert.equal(resolveDockDisplayTone(FORCE_LIGHT, DARK), LIGHT)
+})
+
+test('tab colors distinguish night, dark/light backdrop and closed panels', () => {
+  const args = ['#4DA3FF', '#FFFFFF', '#2658ED', '#102033', '#E03030', '#8A3020']
+  const dayDark = resolveDockTabColors(false, DARK, true, args[0], args[1], args[2], args[3])
+  assert.deepEqual(dayDark, { selectedColor: '#4DA3FF', unselectedColor: '#FFFFFF' })
+  const dayLight = resolveDockTabColors(false, LIGHT, true, args[0], args[1], args[2], args[3])
+  assert.deepEqual(dayLight, { selectedColor: '#2658ED', unselectedColor: '#102033' })
+  const dayLightClosed = resolveDockTabColors(false, LIGHT, false, args[0], args[1], args[2], args[3])
+  assert.deepEqual(dayLightClosed, { selectedColor: '#102033', unselectedColor: '#102033' })
+  const dayDarkClosed = resolveDockTabColors(false, DARK, false, args[0], args[1], args[2], args[3])
+  assert.deepEqual(dayDarkClosed, { selectedColor: '#FFFFFF', unselectedColor: '#FFFFFF' })
+  // night stays on the red scale regardless of backdrop tone
+  assert.deepEqual(resolveDockTabColors(true, LIGHT, true, args[4], args[5], args[2], args[3]),
+    { selectedColor: '#E03030', unselectedColor: '#8A3020' })
+  assert.deepEqual(resolveDockTabColors(true, DARK, true, args[4], args[5], args[2], args[3]),
+    { selectedColor: '#E03030', unselectedColor: '#8A3020' })
+  assert.deepEqual(resolveDockTabColors(true, LIGHT, false, args[4], args[5], args[2], args[3]),
+    { selectedColor: '#8A3020', unselectedColor: '#8A3020' })
+})
+
+test('palette switching blends colors smoothly over a transition window', () => {
+  assert.equal(DOCK_TONE_TRANSITION_MS, 320)
+  assert.equal(easeDockToneBlend(-1), 0)
+  assert.equal(easeDockToneBlend(0), 0)
+  assert.equal(easeDockToneBlend(0.5), 0.5)
+  assert.equal(easeDockToneBlend(1), 1)
+  assert.equal(easeDockToneBlend(2), 1)
+  // hex RGB blending, including 8-digit ARGB alpha channels
+  assert.equal(blendDockColor('#2658ED', '#102033', 0), '#2658ED')
+  assert.equal(blendDockColor('#2658ED', '#102033', 1), '#102033')
+  assert.equal(blendDockColor('#2658ED', '#102033', 0.5), '#1B3C90')
+  assert.equal(blendDockColor('#FF000000', '#FFFFFFFF', 0.5), '#808080')
+  // non-string colors fall back to the target without throwing
+  assert.equal(blendDockColor('#FFFFFF', 0xff0000, 0.5), 0xff0000)
+  const blended = blendDockTabColors(
+    { selectedColor: '#FFFFFF', unselectedColor: '#E5FFFFFF' },
+    { selectedColor: '#102033', unselectedColor: '#102033' }, 0.5)
+  assert.equal(blended.selectedColor, '#889099')
+  assert.equal(blended.unselectedColor, '#F2889099')
+  // target accent color matches the lighter blue sampled from the reference gallery bar
+  const themeSource = readFileSync(
+    new URL('../harmonyos/ets-source/state/StellariumTheme.ets', import.meta.url), 'utf8')
+  assert.match(themeSource, /dockActiveOnLight:\s*'#2658ED'/)
+})
+
+test('Dock contrast controller eases palettes and reverses without jumping', async () => {
+  const controllerSource = readFileSync(
+    new URL('../harmonyos/ets-source/capability/DockContrastController.ets', import.meta.url), 'utf8')
+  const deriveJs = stripTypeScriptTypes(contrastSource, { mode: 'transform' })
+  const controllerJs = stripTypeScriptTypes(controllerSource, { mode: 'transform' })
+    .replace(/import\s+[\s\S]*?from\s+'[^']+'/g, '')
+  const storage = new Map()
+  const intervals = new Map()
+  let nextTimerId = 1
+  const originalSetInterval = globalThis.setInterval
+  const originalClearInterval = globalThis.clearInterval
+  const originalAppStorage = globalThis.AppStorage
+  const originalDateNow = Date.now
+  let now = 10000
+  globalThis.AppStorage = {
+    get: (key) => storage.get(key),
+    setOrCreate: (key, value) => storage.set(key, value)
+  }
+  globalThis.setInterval = (callback, ms) => {
+    const id = nextTimerId++
+    intervals.set(id, { callback, ms })
+    return id
+  }
+  globalThis.clearInterval = (id) => { intervals.delete(id) }
+  Date.now = () => now
+  try {
+    const mod = await import(`data:text/javascript,${encodeURIComponent(deriveJs + '\n' + controllerJs)}`)
+    let luma = -1
+    const rects = []
+    const controller = new mod.DockContrastController({
+      readLuma: () => luma,
+      setSampleRect: (left, top, width, height) => { rects.push([left, top, width, height]) }
+    }, {
+      skyWidth: () => 1000, skyHeight: () => 2000,
+      dockLeft: () => 50, dockTop: () => 1700, dockWidth: () => 900, dockHeight: () => 66
+    })
+    controller.start()
+    assert.deepEqual(rects[0], [0.05, 0.85, 0.9, 0.033])
+    assert.equal(storage.get('dockToneFrom'), 0)
+    assert.equal(storage.get('dockToneTo'), 0)
+    assert.equal(storage.get('dockToneProgress'), 1)
+    const pollTimer = [...intervals.values()].find((entry) => entry.ms === 250)
+    assert.ok(pollTimer)
+
+    // forced light backdrop starts a smooth dark -> light transition
+    storage.set('dockContrastMode', 2)
+    pollTimer.callback()
+    assert.equal(storage.get('dockToneFrom'), 0)
+    assert.equal(storage.get('dockToneTo'), 1)
+    assert.equal(storage.get('dockToneProgress'), 0)
+    const transitionTimer = [...intervals.values()].find((entry) => entry.ms === 16)
+    assert.ok(transitionTimer)
+
+    now += 160
+    transitionTimer.callback()
+    assert.ok(Math.abs(storage.get('dockToneProgress') - 0.5) < 0.002)
+
+    // switching target mid-transition reverses from the current visual position
+    storage.set('dockContrastMode', 1)
+    pollTimer.callback()
+    assert.equal(storage.get('dockToneFrom'), 1)
+    assert.equal(storage.get('dockToneTo'), 0)
+    assert.ok(Math.abs(storage.get('dockToneProgress') - 0.5) < 0.002)
+
+    now += 80
+    transitionTimer.callback()
+    assert.ok(Math.abs(storage.get('dockToneProgress') - 0.844) < 0.002)
+
+    now += 200
+    transitionTimer.callback()
+    assert.equal(storage.get('dockToneFrom'), 0)
+    assert.equal(storage.get('dockToneTo'), 0)
+    assert.equal(storage.get('dockToneProgress'), 1)
+    assert.equal([...intervals.values()].some((entry) => entry.ms === 16), false)
+
+    controller.stop()
+    assert.equal(intervals.size, 0)
+  } finally {
+    globalThis.setInterval = originalSetInterval
+    globalThis.clearInterval = originalClearInterval
+    globalThis.AppStorage = originalAppStorage
+    Date.now = originalDateNow
+  }
+})
+
+test('Dock shell uses app theme HdsTabs with elastic bottom allowance', () => {
+  const compactShell = readFileSync(
+    new URL('../harmonyos/ets-source/panels/shell/CompactShell.ets', import.meta.url), 'utf8')
+  const nav = readFileSync(
+    new URL('../harmonyos/ets-source/panels/shell/nav/SystemBottomNav.ets', import.meta.url), 'utf8')
+  const debug = readFileSync(
+    new URL('../harmonyos/ets-source/panels/shell/DockMaterialDebugSection.ets', import.meta.url), 'utf8')
+  const host = readFileSync(
+    new URL('../harmonyos/ets-source/pages/MainWindowNativeNode.ets', import.meta.url), 'utf8')
+
+  assert.doesNotMatch(compactShell, /colorMode:\s*ThemeColorMode\.SYSTEM/)
+  assert.match(compactShell, /bottomMargin:\s*this\.dockBottomAllowance\(\)/)
+  assert.match(compactShell, /\.height\(this\.dockContainerHeight\(\)\)/)
+  assert.match(nav, /barBottomMargin:\s*this\.bottomMargin/)
+  assert.match(nav, /responseRegion\(\{\s*x:\s*0,\s*y:\s*0,\s*width:\s*'100%',\s*height:\s*this\.isExpanded \? '100%' : 66\s*\}\)/)
+  assert.match(nav, /gradientMask:\s*\{\s*maskColor:\s*'#00000000'\s*\}/)
+  assert.match(nav, /resolveDockTabColors\(/)
+  assert.match(nav, /blendDockTabColors\(/)
+  assert.match(nav, /@StorageProp\('dockToneFrom'\)/)
+  assert.match(nav, /@StorageProp\('dockToneTo'\)/)
+  assert.match(nav, /@StorageProp\('dockToneProgress'\)/)
+  assert.match(nav, /labelStyle\(/)
+  assert.match(nav, /iconStyle\(/)
+  assert.doesNotMatch(debug, /dockProbeBackground|probeBgLabel|探针底色/)
+  assert.match(debug, /dockContrastMode/)
+  assert.match(debug, /dockContrastThreshold/)
+  assert.match(debug, /dockBackdropLuma/)
+  assert.match(debug, /dockResolvedTone/)
+  assert.doesNotMatch(host, /dockProbeBackground|probeBackground/)
+})
+
+test('native sampler is low frequency and runs before zero-copy return', () => {
+  const view = readFileSync(new URL('../src/StelMainView.cpp', import.meta.url), 'utf8')
+  const entry = readFileSync(new URL('../harmonyos/cpp-source/hello.cpp', import.meta.url), 'utf8')
+  const dts = readFileSync(new URL('../harmonyos/cpp-source/types/libentry/index.d.ts', import.meta.url), 'utf8')
+
+  const submit = view.slice(view.indexOf('submitOhosFramebuffer('))
+  const callIndex = submit.indexOf('sampleOhosDockBackdropLuma(')
+  const zeroCopyIndex = submit.indexOf('if (tryZeroCopy)')
+  assert.ok(callIndex > 0 && zeroCopyIndex > 0 && callIndex < zeroCopyIndex)
+  assert.match(view, /QElapsedTimer[\s\S]{0,400}300/)
+  assert.match(view, /glReadPixels\(/)
+  assert.match(view, /StellariumEntry_setDockBackdropLuma/)
+  assert.match(view, /StellariumEntry_getDockBackdropSampleRect/)
+  assert.match(entry, /StellariumEntry_setDockBackdropLuma/)
+  assert.match(entry, /StellariumEntry_getDockBackdropSampleRect/)
+  assert.match(entry, /GetDockBackdropLuma/)
+  assert.match(entry, /SetDockBackdropSampleRect/)
+  assert.match(dts, /getDockBackdropLuma/)
+  assert.match(dts, /setDockBackdropSampleRect/)
+})

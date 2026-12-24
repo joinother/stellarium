@@ -180,6 +180,8 @@ export interface ThemeSlots {
   errorBg: ResourceColor
   warningBg: ResourceColor
   dockActive: ResourceColor
+  dockActiveOnLight: ResourceColor
+  dockIdleOnLight: ResourceColor
   actionPositive: ResourceColor
   actionLoad: ResourceColor
   actionShare: ResourceColor
@@ -245,6 +247,8 @@ export const DEFAULT_SLOTS: ThemeSlots = {
   errorBg: 'rgba(180,60,50,0.22)',
   warningBg: 'rgba(241,194,125,0.08)',
   dockActive: '#70C8FF',
+  dockActiveOnLight: '#2658ED',
+  dockIdleOnLight: '#102033',
   actionPositive: '#2E7D32',
   actionLoad: '#7D3C98',
   actionShare: 'rgba(68,136,178,0.72)',
@@ -309,6 +313,8 @@ function buildSlotsFromColors(colors: CustomColors, night: boolean): ThemeSlots 
     errorBg: colors.interactiveSelect ?? DEFAULT_SLOTS.errorBg,
     warningBg: colors.iconEmphasize ?? DEFAULT_SLOTS.warningBg,
     dockActive: colors.iconSubEmphasize ?? DEFAULT_SLOTS.dockActive,
+    dockActiveOnLight: DEFAULT_SLOTS.dockActiveOnLight,
+    dockIdleOnLight: DEFAULT_SLOTS.dockIdleOnLight,
     actionPositive: colors.compBackgroundFocus ?? DEFAULT_SLOTS.actionPositive,
     actionLoad: colors.iconOnPrimary ?? DEFAULT_SLOTS.actionLoad,
     actionShare: colors.iconOnSecondary ?? DEFAULT_SLOTS.actionShare,

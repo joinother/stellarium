@@ -15,6 +15,8 @@ import { AstronomyCalendarController, AstronomyCalendarHostHooks, AstronomyCalen
 import { CalendarLandingController, CalendarLandingHostHooks } from '../capability/CalendarLandingController'
 import { StarCatalogController, StarCatalogHostHooks } from '../capability/StarCatalogController'
 import { SkyHoverController, SkyHoverHostHooks } from '../capability/SkyHoverController'
+import { DockContrastController, DockContrastHostHooks } from '../capability/DockContrastController'
+import { HostDockBackdropPort } from '../bridge/ohos/HostDockBackdropPort'
 import { RedLightController, RedLightHostHooks } from '../capability/RedLightController'
 import { QuickPanelInteractionController, QuickPanelInteractionHostHooks } from '../capability/QuickPanelInteractionController'
 import { AstronomyCalendarStore } from '../state/AstronomyCalendarStore'
@@ -609,6 +611,8 @@ export struct WindowNativeNode {
   private hostNightWindowWeatherPort: HostNightWindowWeatherPort = new HostNightWindowWeatherPort()
   private stargazingWeatherControllerImpl: StargazingWeatherController | null = null
   private hostSensorPort: HostSensorPort = new HostSensorPort()
+  private hostDockBackdropPort: HostDockBackdropPort = new HostDockBackdropPort()
+  private dockContrastControllerImpl: DockContrastController | null = null
   // 设备是否具备真实物理陀螺仪 + 姿态传感器（aboutToAppear 中一次性探测；用于紧凑/平板模式右上快捷区显隐陀螺仪按钮）。
   @State private gyroHardwareSupported: boolean = false
   private lastAudioQuickToggleMs: number = 0
@@ -831,6 +835,7 @@ export struct WindowNativeNode {
   @State private locationPickerStore: LocationPickerStore = new LocationPickerStore()
   // 观测/会话工具区块状态（观测星球切换、指星笔、手表陀螺仪模拟、今晚天象）—— s 组件化。
   @State private sessionToolStore: SessionToolStore = new SessionToolStore()
+  @StorageLink('dockUseHdsTabs') private dockUseHdsTabs: boolean = true
   @State private watchLastSend: number = 0
   @State private canUseDistributed: boolean = false
   @State private locationStore: LocationStore = new LocationStore()
@@ -2515,6 +2520,7 @@ export struct WindowNativeNode {
       hint: (text: string) => { this.flashHint(text) }
     })
     this.loadQuickActionOrderFromStorage()
+    this.dockContrastCtl().start()
   }
 
   // 快捷面板 12 格顺序的持久化（store `stellarium_quick_panel` / key `order`，与书签 / 观测列表同套）。
@@ -2592,6 +2598,7 @@ export struct WindowNativeNode {
   // 启动期自动定位（只触发一次）。GPS 可用时更新为真实位置，不可用时回退到已保存/默认位置。
   aboutToDisappear(): void {
     this.redLightCtl().dispose()
+    this.dockContrastCtl().stop()
     this.quickPanelCtl().cancelPending()
     this.skyHoverCtl().cancelPending()
     this.stopStartupChoreographyTimer()
@@ -3966,6 +3973,22 @@ export struct WindowNativeNode {
       this.skyHoverControllerImpl = new SkyHoverController(this.commandPort(), hooks)
     }
     return this.skyHoverControllerImpl
+  }
+
+  // Dock 背景明暗采样控制器：原生低频亮度经端口读取，布局数值经 hooks 注入。
+  private dockContrastCtl(): DockContrastController {
+    if (this.dockContrastControllerImpl === null) {
+      const hooks: DockContrastHostHooks = {
+        skyWidth: (): number => this.skyWidth,
+        skyHeight: (): number => this.skyHeight,
+        dockLeft: (): number => dockLeft(this.isExpandedLayout, this.skyWidth, this.panelVisible, this.panelWidth, this.panelOffsetX, this.EDGE_MARGIN, this.compactDockWidthPercent()),
+        dockTop: (): number => this.dockTop(),
+        dockWidth: (): number => dockWidthPixels(this.isExpandedLayout, this.skyWidth, this.panelVisible, this.panelWidth, this.panelOffsetX, this.EDGE_MARGIN, this.compactDockWidthPercent()),
+        dockHeight: (): number => this.dockHeight()
+      }
+      this.dockContrastControllerImpl = new DockContrastController(this.hostDockBackdropPort, hooks)
+    }
+    return this.dockContrastControllerImpl
   }
 
   private skyInputCtl(): SkyInputController {
@@ -12876,7 +12899,9 @@ export struct WindowNativeNode {
             .width(dockWidthPixels(this.isExpandedLayout, this.skyWidth, this.panelVisible, this.panelWidth, this.panelOffsetX, this.EDGE_MARGIN, this.compactDockWidthPercent()))
             .height(this.dockHeight())
             .position({ x: dockLeft(this.isExpandedLayout, this.skyWidth, this.panelVisible, this.panelWidth, this.panelOffsetX, this.EDGE_MARGIN, this.compactDockWidthPercent()), y: this.dockTop() })
-            .hitTestBehavior(HitTestMode.Block)
+            // 手机紧凑布局由 HdsTabs 自己接收触摸，系统页签才能给出按压光感；
+            // 展开/悬停仍用自绘 Dock，继续由宿主命中层分发。
+            .hitTestBehavior((this.dockUseHdsTabs && !this.isExpandedLayout && !this.isFoldHoverLayout) ? HitTestMode.None : HitTestMode.Block)
             .zIndex(80)
             .onTouch((event: TouchEvent) => {
               this.handleDockTouch(event, true)

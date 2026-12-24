@@ -1,5 +1,16 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-25] Dock 接入 HdsTabs 系统材质、应用侧背景明暗探测与下拉弹性修复
+
+- **修改文件（核心）：** `harmonyos/ets-source/common/derive/dockContrast.ets`（新）、`capability/DockContrastController.ets`（新）、`bridge/DockBackdropPort.ets`（新）、`bridge/ohos/HostDockBackdropPort.ets`（新）、`panels/shell/nav/SystemBottomNav.ets`（新）、`panels/shell/DockMaterialDebugSection.ets`（新）、`panels/shell/CompactShell.ets`、`state/StellariumTheme.ets`、`pages/MainWindowNativeNode.ets`、`panels/panels/DevToolsPanel.ets`、`harmonyos/cpp-source/hello.cpp`、`harmonyos/cpp-source/types/libentry/index.d.ts`、`src/StelMainView.cpp`、`scripts/test-ohos-dock-contrast.mjs`（新）、`docs/harmonyos/research/DOCK-SYSTEM-MATERIAL.md`（新）。
+- **修改内容：**
+  1. **HdsTabs 系统页签：** 手机紧凑布局 Dock 改用 `HdsTabs` 悬浮底部页签（空 `TabContent`、`onTabBarClick` 交回宿主），保留 `ADAPTIVE/IMMERSIVE` 系统材质、`lightColor` 光感强度、`barOpacity` 栏不透明度与透明 `gradientMask`；展开/悬停布局继续使用自绘 Dock。移除此前系统自动反色探针（宿主探针层、`WithTheme(SYSTEM)` 包裹与 `dockProbeBackground`）。
+  2. **应用侧背景明暗探测：** 渲染线程在 `submitOhosFramebuffer` 零拷贝返回前约每 300ms 从 `mainFBO` 采样 Dock 背后窄条（2–8 行），计算 0–100 感知亮度并去掉最亮 10% 后求均值，经 `libentry.so` 原子量/NAPI 桥接给 `DockContrastController`（250ms 轮询、系数 0.35 平滑、阈值 55 上下 ±7 迟滞、连续两次确认、无有效样本保留上次）；调试强制模式跳过采样/平滑。
+  3. **前景配色与过渡动画：** 日间深色背景选中 `#70C8FF`、未选中白色；日间浅色背景选中较浅亮蓝 `#2658ED`（参考系统相册底部栏对比度）、未选中 `#102033`；夜间固定红黑阶不随背景切换；关闭面板时取消选中高亮。深浅配色切换通过 `dockToneFrom`/`dockToneTo`/`dockToneProgress` 在约 320ms 内按 smoothstep 插值，过渡中途目标反转时从当前视觉进度折返。
+  4. **下拉弹性边界：** 紧凑 HdsTabs 容器向下延伸到天空/窗口底部（高度 `skyHeight - dockTop`，即原 66vp 加底部余量），`barFloatingStyle.barBottomMargin` 抵消余量保持静止位置；`responseRegion` 将页签命中限制在静止栏区域。
+  5. **调试面板：** 「Dock 沉浸光感调试」恢复夜间关闭沉浸材质开关，新增反色模式（自动/强制深色/强制浅色）、明暗阈值（30–80，默认 55）及当前采样亮度/命中背景色调只读展示。
+- **验证结果：** 新增 `test-ohos-dock-contrast.mjs` 9/9 通过（含假定时器验证过渡插值、折返与计时器清理）；相关 Dock/几何/生命周期测试 27/27 通过；`check-ohos-ui-contract.mjs`（40 面板/223 静态 id/85 动态前缀/309 锚点/491+ 文件）、`check-ohos-i18n.mjs`、`check-ohos-command-catalog.mjs`（542 命令）通过；全量测试首次 1067 项中 1062 通过、4 跳过、1 项因新增 `aboutToDisappear` 首行顺序断言失败，调整顺序后定向重跑通过。含 C++ 改动在线构建成功（826.6 MB）并安装启动到 `192.168.1.5:36717`；恢复 `DEV_TOOLS_ENABLED=false` 后最终在线构建（826.6 MB）并安装启动成功。真机核对：黑色星空/暗地景采样亮度约 8、命中深色背景；明亮天空采样亮度约 61–82、命中浅色背景，选中项显示 `#2658ED`、未选中 `#102033`；夜间模式固定红黑阶；调试强制深色/浅色背景切换生效；采样日志首次及每 60 次输出，单次 `glReadPixels` 耗时约 12–26 ms。用户真机验证下拉弹性拖动边界修复与配色平滑过渡动画正常。**已知缺口：** 悬浮栏下方新增的约 30vp 弹性预留区域（HdsTabs 容器内）会拦截从该窄条起始的星空拖动；后续如需要可在保持弹性拖动的前提下收紧命中范围（Row 命中保持 66vp 并让 HdsTabs 自身向下溢出的方案未合入）。
+
 ## [2026-12-24] 修复全量测试中 16 个陈旧断言失败并恢复面板 10fp 最小字号
 
 - **修改文件（测试）：** `scripts/test-ohos-{form-cards,haptic-feedback,observer-planet-contract,observing-plan-ui,satellite-panel,satellite-store,stargazing-power,station-oem,vivid-rendering-gate}.mjs`。
