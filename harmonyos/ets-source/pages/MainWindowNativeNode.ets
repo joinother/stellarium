@@ -14559,6 +14559,12 @@ export struct WindowNativeNode {
             targetJd: number): void => {
             this.simulateEclipseAtLocation(event, lat, lon, label, targetJd)
           },
+          probeSatelliteTransitLocal: (item: SatelliteTransitItem, lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {
+            return this.satelliteTransitCtl().probeLocalAt(lat, lon, item)
+          },
+          probeOccultationForecastLocal: (item: OccultationForecastItem, lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {
+            return this.occultationPredictCtl().probeLocalAt(lat, lon, item)
+          },
           openExternalMap: (name: string, latitude: number, longitude: number): void => {
             this.openLocationSharePanel(name, latitude, longitude)
           },

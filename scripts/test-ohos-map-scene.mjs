@@ -32,6 +32,7 @@ const api = new Function('astroEclipseIsEarth', 'astroEclipseSubtype', 'astroEcl
   ; return {
     buildEclipseMapScene, buildSolarEclipseVectorLayersForMap, buildLunarEclipseVectorLayers,
     occultationMapOverlay, occultationOverlayWithLayerFlags, ALL_OCCULTATION_MAP_LAYERS,
+    occultationOverlaySceneSignature,
     occultationMapLayers, occultationEventFromEclipse, buildMapGeodesicCircle,
     MapSceneController, eclipseSceneCacheKey, occultationSceneCacheKey, eclipseMapDataToken
   };`)(() => true, () => 'total', () => '日食');
@@ -211,6 +212,37 @@ test('scene pipeline stays off UI build paths and worker remains pure', () => {
   assert.match(workerSource, /@Concurrent/);
 });
 
+
+test('map overlay scene signature ignores copies and map probe marker survives overlay refresh', () => {
+  const events = [api.occultationEventFromEclipse({
+    id: 'occl:solar-eclipse:sun:moon:test', kind: 'solar-eclipse', title: '日食', at: 2460000000000,
+    jd: 2460000.5, target: 'Sun', primary: 'Moon', secondary: 'Sun'
+  }, 'zh')];
+  const base = api.occultationMapOverlay(events, events[0].id, 'selected',
+    api.ALL_OCCULTATION_MAP_LAYERS, 'zh', 100);
+  assert.ok(base !== undefined);
+  const copied = JSON.parse(JSON.stringify(base));
+  assert.equal(api.occultationOverlaySceneSignature(base), api.occultationOverlaySceneSignature(copied));
+  const selectedChanged = JSON.parse(JSON.stringify(base));
+  selectedChanged.selectedEventId = 'other-event';
+  assert.notEqual(api.occultationOverlaySceneSignature(base), api.occultationOverlaySceneSignature(selectedChanged));
+  const geometryChanged = JSON.parse(JSON.stringify(base));
+  if (geometryChanged.polygons.length > 0 && geometryChanged.polygons[0].points.length > 0) {
+    geometryChanged.polygons[0].points[0].latitude += 0.5;
+  } else {
+    geometryChanged.markers.push({
+      id: 'probe-test', point: { latitude: 22.9, longitude: 113.2 }, kind: 'marker',
+      label: 'test', layer: 'observer', zIndex: 1
+    });
+  }
+  assert.notEqual(api.occultationOverlaySceneSignature(base), api.occultationOverlaySceneSignature(geometryChanged));
+  const modal = read('harmonyos/ets-source/panels/calendar/CalendarEclipsePetalModal.ets');
+  assert.match(modal, /clearPetalOverlays\(keepProbeMarker: boolean = false\)/);
+  assert.match(modal, /renderPetalOverlays\(force: boolean = false\)[\s\S]{0,1100}clearPetalOverlays\(true\)/);
+  assert.match(modal, /renderPetalOverlays\(force: boolean = false\)[\s\S]{0,1800}updateProbeMarker\(this\.probedLat, this\.probedLon\)/);
+  assert.match(modal, /signature === this\.lastRenderedSceneSignature/);
+  assert.match(modal, /overlay === this\.lastOverlayRef && signature === this\.lastOverlaySignature/);
+});
 
 test('built-in day/night ThemeSlots are cached and stable across rebuilds', () => {
   const themeCode = stripModule(read('harmonyos/ets-source/state/StellariumTheme.ets'));

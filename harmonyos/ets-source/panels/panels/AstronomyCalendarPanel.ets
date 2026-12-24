@@ -1,5 +1,10 @@
 import { Theme } from '@kit.ArkUI'
-import { ObservationPlanTargetInput } from '../../pages/StellariumTypes'
+import {
+  ObservationPlanTargetInput,
+  SatelliteTransitItem,
+  OccultationForecastItem,
+  OccultationGenericProbe
+} from '../../pages/StellariumTypes'
 import { observationPlanTargetFromCalendarEvent } from '../../common/derive/observingPlan'
 import { I18n } from '../../pages/I18n'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
@@ -13,7 +18,11 @@ import {
   calendarDayEvents
 } from '../../state/AstronomyCalendarEvent'
 import { calendarText, calendarMonthTitle, calendarEclipseScienceNote, calendarSolarEclipseSafetyNote } from '../../state/AstronomyCalendarText'
-import { OccultationEvent } from '../../common/derive/occultationEvents'
+import {
+  OccultationEvent,
+  occultationEventFromForecast,
+  occultationEventFromSatelliteTransit
+} from '../../common/derive/occultationEvents'
 import { isSatelliteTransitKind } from '../../common/derive/satelliteTransitCalendar'
 import { MapDialogLayout, defaultMapDialogLayout } from '../../common/derive/mapChrome'
 import {
@@ -62,6 +71,7 @@ import {
   OccultationResultPlaceLookup,
   OccultationResultView,
   emptyOccultationResultView,
+  occultationEventSourceFromInfo,
   occultationResultViewFromForecast,
   occultationResultViewFromSatellite
 } from '../../common/derive/occultationResultView'
@@ -105,6 +115,8 @@ export interface AstronomyCalendarPanelHost {
   describePlace?(lat: number, lon: number): string
   openExternalUrl?(url: string): void
   simulateEclipseAtLocation?(event: OccultationEvent, lat: number, lon: number, label: string, targetJd: number): void
+  probeSatelliteTransitLocal?(item: SatelliteTransitItem, lat: number, lon: number): Promise<OccultationGenericProbe | undefined>
+  probeOccultationForecastLocal?(item: OccultationForecastItem, lat: number, lon: number): Promise<OccultationGenericProbe | undefined>
   openExternalMap?(name: string, latitude: number, longitude: number): void
   queryMeteorShowerForecast?(showerCode: string, peakJD: number, lat: number, lon: number, bortle: number): Promise<MeteorShowerForecastResult | undefined>
   jumpToMeteorTime?(jd: number, showerCode: string, targetName: string): void
@@ -935,6 +947,17 @@ export struct AstronomyCalendarPanel {
     }
   }
 
+  private detailOccultationEvent(event: AstronomyCalendarEvent): OccultationEvent | undefined {
+    const occ = event.occultation
+    if (occ !== undefined) {
+      return occultationEventFromForecast(occ.item, this.language,
+        occultationEventSourceFromInfo(this.resultForecastSourceInfo(event)))
+    }
+    const satItem = this.eventSatelliteItem(event)
+    if (satItem !== undefined) return occultationEventFromSatelliteTransit(satItem, this.language)
+    return undefined
+  }
+
   @Builder
   resultDetailPage(event: AstronomyCalendarEvent) {
     OccultationDetailPage({
@@ -951,6 +974,23 @@ export struct AstronomyCalendarPanel {
       localGlobeAllowed: this.localGlobeAllowed,
       mapDialog: this.mapDialog,
       onAction: (actionId: string): void => { this.detailAction(event, actionId) },
+      onProbeMapLocation: (lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {
+        const satItem = this.eventSatelliteItem(event)
+        if (satItem !== undefined && this.host.probeSatelliteTransitLocal !== undefined) {
+          return this.host.probeSatelliteTransitLocal(satItem, lat, lon)
+        }
+        const forecast = this.eventForecastItem(event)
+        if (forecast !== undefined && this.host.probeOccultationForecastLocal !== undefined) {
+          return this.host.probeOccultationForecastLocal(forecast, lat, lon)
+        }
+        return Promise.resolve(undefined)
+      },
+      onSimulateMapLocation: (lat: number, lon: number, label: string, targetJd: number): void => {
+        const detailEvent = this.detailOccultationEvent(event)
+        if (detailEvent !== undefined && this.host.simulateEclipseAtLocation !== undefined) {
+          this.host.simulateEclipseAtLocation(detailEvent, lat, lon, label, targetJd)
+        }
+      },
       onDescribePlace: (lat: number, lon: number): string => {
         return this.host.describePlace !== undefined ? this.host.describePlace(lat, lon) : ''
       },

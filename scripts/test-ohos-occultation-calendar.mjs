@@ -1201,3 +1201,24 @@ test('calendar filter, landing, host, CLI, Astro panel and documentation wiring 
   assert.match(occultationDoc, /saveOccultationToCalendar|月掩亮星自动/);
   assert.match(store + host + astroPanel, /occultationCalendarStore/);
 });
+
+test('calendar result detail wires map probe and simulate-at-location for satellite and forecast events', () => {
+  const calendar = read('harmonyos/ets-source/panels/panels/AstronomyCalendarPanel.ets');
+  const host = read('harmonyos/ets-source/pages/MainWindowNativeNode.ets');
+  const satelliteController = read('harmonyos/ets-source/capability/SatelliteTransitController.ets');
+  const predictController = read('harmonyos/ets-source/capability/OccultationPredictController.ets');
+
+  assert.match(calendar, /onProbeMapLocation: \(lat: number, lon: number\): Promise<OccultationGenericProbe \| undefined> =>/);
+  assert.match(calendar, /onSimulateMapLocation: \(lat: number, lon: number, label: string, targetJd: number\): void =>/);
+  assert.match(calendar, /probeSatelliteTransitLocal\(satItem, lat, lon\)/);
+  assert.match(calendar, /probeOccultationForecastLocal\(forecast, lat, lon\)/);
+  assert.match(calendar, /this\.host\.simulateEclipseAtLocation\(detailEvent, lat, lon, label, targetJd\)/);
+  assert.match(calendar, /occultationEventFromSatelliteTransit\(satItem, this\.language\)/);
+  assert.match(calendar, /occultationEventFromForecast\(occ\.item, this\.language,/);
+  assert.match(host, /probeSatelliteTransitLocal: \(item: SatelliteTransitItem, lat: number, lon: number\): Promise<OccultationGenericProbe \| undefined> =>/);
+  assert.match(host, /this\.satelliteTransitCtl\(\)\.probeLocalAt\(lat, lon, item\)/);
+  assert.match(host, /probeOccultationForecastLocal: \(item: OccultationForecastItem, lat: number, lon: number\): Promise<OccultationGenericProbe \| undefined> =>/);
+  assert.match(host, /this\.occultationPredictCtl\(\)\.probeLocalAt\(lat, lon, item\)/);
+  assert.match(satelliteController, /probeLocalAt\(latitude: number, longitude: number, itemOverride\?: SatelliteTransitItem\)/);
+  assert.match(predictController, /probeLocalAt\(latitude: number, longitude: number, itemOverride\?: OccultationForecastItem/);
+});

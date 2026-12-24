@@ -624,7 +624,7 @@ test('stage B/C native engine, CLI, store, controller, full-screen map and UI mo
   assert.match(occultationController, /importContent\(content: string, fileName: string\)/);
   assert.match(satelliteController, /computeLocalForSelected\(\): void/);
   assert.match(occultationController, /computeLocalForSelected\(\): void/);
-  assert.match(satelliteController, /probeLocalAt\(latitude: number, longitude: number\): Promise<OccultationGenericProbe \| undefined>/);
+  assert.match(satelliteController, /probeLocalAt\(latitude: number, longitude: number, itemOverride\?: SatelliteTransitItem\): Promise<OccultationGenericProbe \| undefined>/);
   assert.match(satelliteController, /selectEvent\(eventId: string\): void/);
   assert.match(satelliteController, /toggleMapLayer\(layer: string\)/);
   assert.match(host, /pickOccultationForecastAndImport\(\): void/);
@@ -1150,8 +1150,8 @@ test('occultation map modal fixes centerline alpha, night theme, radius framing,
   assert.match(modal, /private buildObserverRadiusBounds\(/);
   assert.match(modal, /private async fitObserverRadius\(/);
   assert.match(modal, /map\.newLatLngBounds\(bounds, 36\)/);
-  assert.match(modal, /onGenericOverlayChanged[\s\S]{0,1200}fitObserverRadius/);
-  assert.match(modal, /renderPetalOverlays\(\)[\s\S]{0,300}fitObserverRadius/);
+  assert.match(modal, /onGenericOverlayChanged[\s\S]{0,2200}fitObserverRadius/);
+  assert.match(modal, /renderPetalOverlays\(true\)[\s\S]{0,300}fitObserverRadius/);
 
   // Reset probed location back to the observer site and hand off to external navigation.
   assert.match(panel, /onOpenExternalMap: \(name: string, lat: number, lon: number\): void =>/);

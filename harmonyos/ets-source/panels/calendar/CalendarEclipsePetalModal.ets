@@ -13,7 +13,7 @@ import { FULLSCREEN_MAP_MAX_ZOOM, FULLSCREEN_MAP_MIN_ZOOM, MapDialogLayout, defa
 import { MapLegendItem, eclipseMapTopPanelModel, genericMapTopPanelModel, MapTopPanelModel } from '../../common/derive/mapPresentation'
 import { tintMatrixFor } from '../../common/ui/IconTint'
 import { OccultationEvent, OccultationGeoPoint, occultationEventFromCalendarMap, occultationGeometryFromMap } from '../../common/derive/occultationEvents'
-import { OccultationMapLayerFlags, OccultationMapOverlay, OccultationOverlayPolygon, OccultationOverlayPolyline, dashedGeodesicRuns } from '../../common/derive/occultationMap'
+import { OccultationMapLayerFlags, OccultationMapOverlay, OccultationOverlayPolygon, OccultationOverlayPolyline, dashedGeodesicRuns, occultationOverlaySceneSignature } from '../../common/derive/occultationMap'
 import { buildMapGeodesicCircle } from '../../common/derive/mapGeometry'
 import { mapSceneController } from '../../capability/MapSceneController'
 import { occultationFormatClock, occultationFormatDateTime } from '../../common/derive/occultationFormat'
@@ -178,6 +178,8 @@ export struct CalendarEclipsePetalModal {
   private lastGenericProbeKey: string = ''
   private genericOverlayRenderSeq: number = 0
   private lastOverlayRef: OccultationMapOverlay | undefined = undefined
+  private lastOverlaySignature: string = ''
+  private lastRenderedSceneSignature: string = ''
   private mapClickArmedAt: number = 0
 
   private mapOptions: mapCommon.MapOptions = {
@@ -437,13 +439,13 @@ export struct CalendarEclipsePetalModal {
     }
   }
 
-  private clearPetalOverlays(): void {
+  private clearPetalOverlays(keepProbeMarker: boolean = false): void {
     this.genericOverlayRenderSeq++
     if (this.observerMarkerRef !== undefined) {
       try { this.observerMarkerRef.remove() } catch (_e) {}
       this.observerMarkerRef = undefined
     }
-    if (this.probeMarkerRef !== undefined) {
+    if (!keepProbeMarker && this.probeMarkerRef !== undefined) {
       try { this.probeMarkerRef.remove() } catch (_e) {}
       this.probeMarkerRef = undefined
     }
@@ -543,6 +545,7 @@ export struct CalendarEclipsePetalModal {
   private startPetalMap(): void {
     this.clearPetalTimeout()
     this.clearPetalOverlays()
+    this.lastRenderedSceneSignature = ''
     this.localGlobeSupport.remove2DOverlay()
     this.petalReady = false
     this.petalFailed = false
@@ -572,6 +575,7 @@ export struct CalendarEclipsePetalModal {
   private failMap(): void {
     this.clearPetalTimeout()
     this.clearPetalOverlays()
+    this.lastRenderedSceneSignature = ''
     this.localGlobeSupport.remove2DOverlay()
     this.petalReady = false
     this.petalFailed = true
@@ -584,6 +588,7 @@ export struct CalendarEclipsePetalModal {
   private retryMap(): void {
     this.clearPetalTimeout()
     this.clearPetalOverlays()
+    this.lastRenderedSceneSignature = ''
     this.localGlobeSupport.remove2DOverlay()
     this.petalReady = false
     this.petalFailed = false
@@ -641,7 +646,7 @@ export struct CalendarEclipsePetalModal {
       controller.setDayNightMode(this.c.isNight ? mapCommon.DayNightMode.NIGHT : mapCommon.DayNightMode.AUTO)
     } catch (_e) {}
     this.applyMapPadding()
-    await this.renderPetalOverlays()
+    await this.renderPetalOverlays(true)
     if (this.genericOverlay !== undefined && this.genericOverlay.observerRadiusKm > 0) {
       await this.fitObserverRadius(controller)
     }
@@ -694,20 +699,30 @@ export struct CalendarEclipsePetalModal {
     return mapSceneController.eclipseScene(this.mapData)
   }
 
-  private async renderPetalOverlays(): Promise<void> {
+  private async renderPetalOverlays(force: boolean = false): Promise<void> {
     const controller = this.controller
     const scene = this.currentScene()
     if (!this.alive || !controller || scene === undefined) return
-    this.clearPetalOverlays()
+    const signature = occultationOverlaySceneSignature(scene)
+    if (!force && signature === this.lastRenderedSceneSignature && this.genericOverlayRenderSeq > 0) return
+    this.lastRenderedSceneSignature = signature
+    this.clearPetalOverlays(true)
+    const seq = this.genericOverlayRenderSeq
     await this.renderGenericOverlayPetal(controller, scene)
+    if (!this.alive || this.controller !== controller || seq !== this.genericOverlayRenderSeq) return
+    if (this.probeMarkerRef === undefined && Number.isFinite(this.probedLat) && Number.isFinite(this.probedLon)) {
+      await this.updateProbeMarker(this.probedLat, this.probedLon)
+    }
   }
 
   private onGenericOverlayChanged(): void {
     if (!this.alive) return
     const overlay = this.genericOverlay
     if (overlay === undefined) return
-    if (overlay === this.lastOverlayRef) return
+    const signature = occultationOverlaySceneSignature(overlay)
+    if (overlay === this.lastOverlayRef && signature === this.lastOverlaySignature) return
     this.lastOverlayRef = overlay
+    this.lastOverlaySignature = signature
     if (this.petalReady && this.controller !== undefined) {
       void this.renderPetalOverlays()
     }

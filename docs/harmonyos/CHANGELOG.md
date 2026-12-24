@@ -1,5 +1,21 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-24] 修复天象日历掩凌详情地图「模拟此地…」按钮不可用
+
+- **修改文件：** `harmonyos/ets-source/panels/panels/AstronomyCalendarPanel.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`harmonyos/ets-source/capability/{SatelliteTransitController.ets,OccultationPredictController.ets}`、`scripts/test-ohos-occultation-calendar.mjs`、`scripts/test-ohos-occultation-bands.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **根因：** 天象日历详情复用统一 `OccultationDetailPage` 时只传了 `onDescribePlace`/`onOpenExternalMap` 等回调，没有传 `onProbeMapLocation` 与 `onSimulateMapLocation`；`CalendarEclipsePetalModal.genericSimulateEnabled()` 依赖 `onSimulateGenericAtLocation !== undefined`，因此日历入口的「模拟此地凌甚」按钮始终禁用，点选地图也不会触发本地掩凌重算。
+- **修改内容：** `AstronomyCalendarPanel.resultDetailPage()` 增加 `onProbeMapLocation`（按事件来源调用卫星/预报本地探测）与 `onSimulateMapLocation`（由日历事件构建 `OccultationEvent` 后复用宿主 `simulateEclipseAtLocation` → `occultationViewFromMapSelection` / `executeOccultationView`）；`AstronomyCalendarPanelHost` 新增 `probeSatelliteTransitLocal`/`probeOccultationForecastLocal`，宿主分别调用对应控制器 `probeLocalAt`；`SatelliteTransitController.probeLocalAt` 与 `OccultationPredictController.probeLocalAt` 支持传入事件条目覆盖当前工具选中项（并允许预报源覆盖），避免日历详情探测到工具页旧选中事件。
+- **验证结果：** `test-ohos-occultation-calendar.mjs` 新增日历详情地图探测/模拟接线用例（17/17 通过）；相关地图/掩凌测试 70/70 通过；`check-ohos-ui-contract.mjs` 通过。在线模式 HAP 构建成功（826.5 MB）并安装到 `192.168.1.5:36717`。真机验证（2026-12-24）：从天象日历选中 12 月 25 日 CSS 凌日事件进入详情，点地图预览打开通用地图弹窗；`occultation-map-simulate-here` 按钮 `enabled=true` 且为可用高亮样式（文案「模拟此地凌甚 ↗」）；点选地图其他位置（22.91°N, 112.95°E）后本地探测返回「本地不可见 / 该地点本次不穿目标视面（最大接近 1.091°）」，按钮切换为「模拟此地观测 ↗」并保持可用，点击后地图关闭并跳转到对应时间（出现「2026年12月25日 · 点此还原位置与时间」提示）。
+
+
+## [2026-12-24] 修复掩凌详情地图选择其他观测点后地点标跳回当前观测点/地图反复刷新
+
+- **修改文件：** `harmonyos/ets-source/common/derive/occultationMap.ets`、`harmonyos/ets-source/panels/calendar/CalendarEclipsePetalModal.ets`、`scripts/test-ohos-map-scene.mjs`、`scripts/test-ohos-occultation-bands.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **根因：** ① ArkUI `@Prop` 传入的 `OccultationMapOverlay` 在父面板重建时引用可能变化，`onGenericOverlayChanged` 仅按引用跳过去重，以及全局 `stellariumMapSceneRevision` 的 `onSceneRevisionChanged` 会触发 `renderPetalOverlays()` 反复清空并重绘覆盖物；② `clearPetalOverlays()` 同时移除被选中的红色 `probeMarkerRef`，而重绘路径只重新添加蓝色当前观测点标记，导致用户点选其他观测点后地点标消失/只剩当前位置蓝点，观感上像“跳回当地位置并循环刷新”。
+- **修改内容：** `occultationMap.ets` 新增纯派生 `occultationOverlaySceneSignature()`，对覆盖物语义（选中事件、图层、区域/折线/标记几何等）生成稳定签名；`CalendarEclipsePetalModal` 用该签名对 `genericOverlay` 更新与 `onSceneRevisionChanged` 去重，相同场景不再触发清空/重绘；`clearPetalOverlays(keepProbeMarker: boolean = false)` 在普通覆盖物刷新时保留已选探测标记（地图重建/失败/关闭仍清理），并在刷新后若标记缺失则按 `probedLat/probedLon` 恢复红色选点标记；地图加载/失败/重试恢复场景签名状态。
+- **验证结果：** 新增 `test-ohos-map-scene.mjs` 回归用例（覆盖场景签名对拷贝稳定、选中/几何变化可检测；地图弹窗保留 probeMarker 与语义去重断言），`test-ohos-map-scene.mjs` 7/7 通过；相关地图/掩凌测试 82/82 通过；`check-ohos-ui-contract.mjs` 通过（40 面板 / 223 静态 id / 85 动态前缀 / 309 锚点 / 487 文件）。原有测试集此前未覆盖该交互，因此该 bug 未被现有测试检测出来。在线模式 HAP 构建成功（826.5 MB）并安装到 `192.168.1.5:36717`；真机打开卫星凌日详情地图，执行 `uitest uiInput click 900 1300` 选择东莞观测点后等待 5 秒以上（跨过后台自动同步/覆盖物刷新），卡片保持「东莞 · 中国 22.88°N, 113.49°E」，截图确认红色选点标记保留在东侧选点、蓝色当前观测点标记仍在佛山，不再跳回当前观测点；切换 `setOccultationMapLayer centerline` 触发图层重绘后红色选点标记同样保持。
+
+
 ## [2026-12-23] 面板打开高度按入口决定，不再受 Dock 页面记忆绕开
 
 - **修改文件（核心）：** `harmonyos/ets-source/common/types/StellariumTypes.ets`、`harmonyos/ets-source/common/derive/panelEntry.ets`（新）、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-panel-entry-height.mjs`（新）、`scripts/test-ohos-compact-panel-geometry.mjs`。
