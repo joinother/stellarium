@@ -109,7 +109,7 @@ export struct AboutSection {
       Row() {
         Column({ space: 1 }) {
           Text(I18n.t('about_project_privacy')).fontSize(11).fontColor(this.c.text).width('100%')
-          Text(I18n.t('about_project_privacy_hint')).fontSize(9).fontColor(this.c.sub).width('100%')
+          Text(I18n.t('about_project_privacy_hint')).fontSize(10).fontColor(this.c.sub).width('100%')
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         Text(I18n.t('about_license_view')).fontSize(10).fontColor(this.c.accent)
@@ -121,7 +121,7 @@ export struct AboutSection {
 
       // 第三方开源组件
       this.sectionTitle(I18n.t('about_section_licenses'))
-      Text(I18n.t('about_license_note')).fontSize(9).fontColor(this.c.sub).width('100%')
+      Text(I18n.t('about_license_note')).fontSize(10).fontColor(this.c.sub).width('100%')
         .padding({ left: 10, right: 10 }).margin({ bottom: 5 })
       ForEach(ABOUT_LICENSES, (entry: AboutLicenseEntry) => {
         Row() {
@@ -154,7 +154,7 @@ export struct AboutSection {
         this.linkRow(I18n.t('about_distribution_source'), 'GitHub', DISTRIBUTION_SOURCE_URL)
         InfoRow({ label: I18n.t('about_upstream_version'), value: UPSTREAM_STELLARIUM_VERSION })
         InfoRow({ label: I18n.t('resource_license'), value: DISTRIBUTION_LICENSE })
-        Text(I18n.t('about_distribution_note')).fontSize(9).fontColor(this.c.sub).width('100%')
+        Text(I18n.t('about_distribution_note')).fontSize(10).fontColor(this.c.sub).width('100%')
           .padding({ left: 10, right: 10, top: 4, bottom: 6 })
       }
       .width('100%').padding({ top: 4, bottom: 4 })
@@ -168,9 +168,9 @@ export struct AboutSection {
         this.linkRow(I18n.t('about_credits_distribution'), 'GitHub', DISTRIBUTION_CONTRIBUTORS_URL)
         Text(I18n.t('about_project_citation')).fontSize(10).fontColor(this.c.sub).width('100%')
           .padding({ left: 10, right: 10, top: 5 })
-        Text(I18n.t('about_project_citation_text')).fontSize(9).fontColor(this.c.sub).width('100%')
+        Text(I18n.t('about_project_citation_text')).fontSize(10).fontColor(this.c.sub).width('100%')
           .padding({ left: 10, right: 10, top: 2 })
-        Text('doi.org/10.1558/jsa.17822').fontSize(9).fontColor(this.c.accent)
+        Text('doi.org/10.1558/jsa.17822').fontSize(10).fontColor(this.c.accent)
           .width('100%').padding({ left: 10, right: 10 }).margin({ bottom: 6 })
           .onClick(() => { this.onOpenUrl('https://doi.org/10.1558/jsa.17822') })
       }
@@ -179,25 +179,25 @@ export struct AboutSection {
 
       // 诊断信息
       this.sectionTitle(I18n.t('about_section_diagnostics'))
-      Text(I18n.t('about_diagnostics_note')).fontSize(9).fontColor(this.c.sub).width('100%')
+      Text(I18n.t('about_diagnostics_note')).fontSize(10).fontColor(this.c.sub).width('100%')
         .padding({ left: 10, right: 10 }).margin({ bottom: 4 })
       if (this.tools.aboutUserDir.length > 0) {
-        Text(I18n.t('c_user_dir') + ': ' + this.tools.aboutUserDir).fontSize(9).fontColor(this.c.sub)
+        Text(I18n.t('c_user_dir') + ': ' + this.tools.aboutUserDir).fontSize(10).fontColor(this.c.sub)
           .width('100%').padding({ left: 10, right: 10 }).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       if (this.tools.aboutConfigFile.length > 0) {
-        Text(I18n.t('c_config_file') + ': ' + this.tools.aboutConfigFile).fontSize(9).fontColor(this.c.sub)
+        Text(I18n.t('c_config_file') + ': ' + this.tools.aboutConfigFile).fontSize(10).fontColor(this.c.sub)
           .width('100%').padding({ left: 10, right: 10 }).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       if (this.tools.aboutLogFile.length > 0) {
-        Text(I18n.t('about_log_file') + ': ' + this.tools.aboutLogFile).fontSize(9).fontColor(this.c.sub)
+        Text(I18n.t('about_log_file') + ': ' + this.tools.aboutLogFile).fontSize(10).fontColor(this.c.sub)
           .width('100%').padding({ left: 10, right: 10 }).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
 
       // 版权与许可声明
-      Text('Copyright (C) 2000–2026 Stellarium Developers').fontSize(9).fontColor(this.c.sub).width('100%')
+      Text('Copyright (C) 2000–2026 Stellarium Developers').fontSize(10).fontColor(this.c.sub).width('100%')
         .padding({ left: 10, right: 10 }).margin({ top: 8 })
-      Text(I18n.t('about_gpl_notice')).fontSize(9).fontColor(this.c.sub).width('100%')
+      Text(I18n.t('about_gpl_notice')).fontSize(10).fontColor(this.c.sub).width('100%')
         .padding({ left: 10, right: 10, bottom: 8 }).margin({ top: 2 }).maxLines(3)
     }
     .width('100%')

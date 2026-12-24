@@ -704,7 +704,7 @@ export struct AstronomyCalendarPanel {
                       Circle({ width: 5, height: 5 }).fill(this.eventDotColor(ev))
                     }, (ev: AstronomyCalendarEvent) => ev.id)
                     if (cell.count > 2) {
-                      Text('+' + String(cell.count - 2)).fontSize(9)
+                      Text('+' + String(cell.count - 2)).fontSize(10)
                         .fontColor(this.calendarStore.selectedDay === cell.day ? this.c.onAccent : this.c.sub)
                     }
                   }.justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
@@ -1430,7 +1430,7 @@ export struct AstronomyCalendarPanel {
                         .fontWeight(FontWeight.Medium)
                         .fontColor(this.c.textStrong)
                       Text(this.t('3D 弹道', '3D Map'))
-                        .fontSize(9)
+                        .fontSize(10)
                         .fontWeight(FontWeight.Bold)
                         .fontColor('#0C1320')
                         .padding({ left: 6, right: 6, top: 2, bottom: 2 })
@@ -1495,7 +1495,7 @@ export struct AstronomyCalendarPanel {
                       .fontWeight(FontWeight.Medium)
                       .fontColor(this.c.textStrong)
                     Text(this.t('3D 地球', '3D Globe'))
-                      .fontSize(9)
+                      .fontSize(10)
                       .fontWeight(FontWeight.Medium)
                       .fontColor(this.c.onAccent)
                       .padding({ left: 6, right: 6, top: 2, bottom: 2 })

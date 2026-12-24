@@ -59,11 +59,12 @@ function hostFixture(model) {
   } };
   const Host = new Function('preferences', 'hilog', 'AppStorage', 'I18n', 'Date', 'setTimeout',
     'NIGHT_MODE_STORE', 'QUICK_PANEL_STORE', 'INFO_WINDOW_STORE', 'SATELLITE_TRANSIT_SETTINGS_STORE',
-    'DEFAULT_HAPTIC_ENABLED', 'DEFAULT_HAPTIC_INTENSITY', 'AudioEngine',
+    'DEFAULT_HAPTIC_ENABLED', 'DEFAULT_HAPTIC_INTENSITY', 'AudioEngine', 'panelActionEntryHeight',
     stripTypeScriptTypes(`class Host { ${methods} };`) + 'return Host;')(
     preferences, { info() {}, warn() {} }, { setOrCreate() {} }, { t: key => key, getLanguage: () => 'zh_CN' },
     { now: () => model.state.now }, callback => { timers.push(callback); return timers.length; },
-    'night', 'quick', 'info', 'satelliteTransitSettings', true, 100, { getInstance: () => ({ playUiCue() {} }) }
+    'night', 'quick', 'info', 'satelliteTransitSettings', true, 100, { getInstance: () => ({ playUiCue() {} }) },
+    () => 'standard'
   );
   const host = new Host();
   const calls = { hints: [], panels: [], selections: [], resets: 0, terminations: 0, systemSettings: [], dialogs: [] };

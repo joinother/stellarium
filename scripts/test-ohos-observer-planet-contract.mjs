@@ -169,7 +169,7 @@ test('place panel location rows reuse the observer picker localized label', () =
   // 全屏选点顶部标题（以及搜索占位、离线分区）复用同一标签。
   assert.match(host, /planetLabel: \(en: string\) => this\.sessionToolStore\.observerPlanetLabel\(en\)/)
   assert.match(read('harmonyos/ets-source/panels/location/LocationFullScreenMap.ets'),
-    /Text\(this\.planetLabel\(this\.observerPlanet\)\)/)
+    /title: this\.planetLabel\(this\.observerPlanet\)/)
 });
 
 test('automatic environment switching preserves stored atmosphere and fog preferences', () => {

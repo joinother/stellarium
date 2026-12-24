@@ -241,8 +241,10 @@ test('nightWindowScore matches NightWindow online formula for clear dark sky vs 
     }
   }
 
+  // 固定到测试日期当夜（2026-12-16 21:00 +08:00），避免随真实月相/日期漂移。
+  const fixtureEpochMs = Date.UTC(2026, 11, 16, 13, 0)
   // Dark clear winter night in western Sichuan (Bortle 2, 0% cloud)
-  const darkClear = nwScoreBestTonight(makeDay(0), 30.5, 100.5, 2)
+  const darkClear = nwScoreBestTonight(makeDay(0), 30.5, 100.5, 2, fixtureEpochMs)
   assert.ok(darkClear.weather >= 85, `expected clear weather >= 85, got ${darkClear.weather}`)
   assert.ok(darkClear.sky >= 75, `expected B2 sky >= 75, got ${darkClear.sky}`)
   assert.equal(darkClear.total, Math.round(darkClear.weather * darkClear.sky / 100))
@@ -250,13 +252,13 @@ test('nightWindowScore matches NightWindow online formula for clear dark sky vs 
   assert.ok(darkClear.targetNameZh.length > 0)
 
   // Overcast Chengdu urban night (Bortle 9, 95% cloud): mirrors NightWindow low score (~4)
-  const urbanOvercast = nwScoreBestTonight(makeDay(95, 0, 90), 30.57, 104.07, 9)
+  const urbanOvercast = nwScoreBestTonight(makeDay(95, 0, 90), 30.57, 104.07, 9, fixtureEpochMs)
   assert.equal(urbanOvercast.total, Math.round(urbanOvercast.weather * urbanOvercast.sky / 100))
   assert.ok(urbanOvercast.total <= 12, `expected overcast B9 total <= 12, got ${urbanOvercast.total}`)
   assert.ok(urbanOvercast.cloudPct >= 85 && urbanOvercast.cloudPct <= 95, `expected high cloudPct, got ${urbanOvercast.cloudPct}`)
 
   // Heavy rain forces weather = 0 and total = 0
-  const rain = nwScoreBestTonight(makeDay(100, 3.0), 30.57, 104.07, 4)
+  const rain = nwScoreBestTonight(makeDay(100, 3.0), 30.57, 104.07, 4, fixtureEpochMs)
   assert.equal(rain.weather, 0)
   assert.equal(rain.total, 0)
 

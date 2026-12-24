@@ -1,5 +1,13 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-24] 修复全量测试中 16 个陈旧断言失败并恢复面板 10fp 最小字号
+
+- **修改文件（测试）：** `scripts/test-ohos-{form-cards,haptic-feedback,observer-planet-contract,observing-plan-ui,satellite-panel,satellite-store,stargazing-power,station-oem,vivid-rendering-gate}.mjs`。
+- **修改文件（实现）：** `harmonyos/ets-source/panels/astro/OccultationEventsPanel.ets`（移除与 `occultationResultView.ets` 重复的私有 `satelliteOrbitSourceText`）、16 个面板 `.ets` 共 57 处固定字号由 8/9/9.5fp 提升至 10fp（`CalendarReentryDetailCard`、`CalendarRocketDetailCard`、`RocketLaunchSimModal`、`LayerPresetTab`、`LayerSpectralSection`、`CityChipsRow`、`LocationFullScreenMap`、`LocationSearchPanel`、`SatellitePassDetails`、`ObservingRecordsTab`、`AstronomyCalendarPanel`、`ScriptsPanel`、`SatellitePassAlertCard`、`SearchCalendarStrip`、`AboutSection`、`SkyCultureViewTab`）。
+- **测试修复内容：** NOAA 20 归类为 `weather`（与注册表一致）；触感 fixture 注入 `panelActionEntryHeight`；位置面板标题断言改为 `MapHeaderRow` 的 `title: this.planetLabel(...)`；观测计划 UI 断言对齐已迁移到 `ObservingPlannerController`/`ObservingShareController`/`ObservingImportController`/`SoftKeyboardPort` 与 `observingPlan` 纯派生函数的实现；卫星轨道采样断言对齐单源 OEM 弧的 `validSample(allowOem/centerOem)` 三条失败拒绝路径；卫星 store mock 补 `listSatelliteOems`；夜间观星评分测试固定到 2026-12-16 当夜 epoch，避免随真实月相/日期漂移；OEM 测试对齐共享 `occultationResultView.ets` 的 `satelliteOrbitSourceText(item, language)`；触摸拾取断言对齐 `markerDrawn || iconDrawn` 的星等钳制条件。
+- **验证结果：** 全量 `node --test scripts/test-ohos-*.mjs`：1060 项，1056 通过、4 跳过、0 失败；`check-ohos-ui-contract.mjs`（40 面板/223 静态 id/85 动态前缀/309 锚点/487 文件）、`check-ohos-i18n.mjs`、`check-ohos-command-catalog.mjs`（542 命令）通过；在线模式 HAP 构建成功（826.5 MB），生成的 `build/libstellarium-harmonyos` 源码已同步（`test-ohos-app-filing.mjs` 通过）。
+
+
 ## [2026-12-24] 修复天象日历掩凌详情地图「模拟此地…」按钮不可用
 
 - **修改文件：** `harmonyos/ets-source/panels/panels/AstronomyCalendarPanel.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`harmonyos/ets-source/capability/{SatelliteTransitController.ets,OccultationPredictController.ets}`、`scripts/test-ohos-occultation-calendar.mjs`、`scripts/test-ohos-occultation-bands.mjs`、`docs/harmonyos/CHANGELOG.md`。

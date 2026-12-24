@@ -296,7 +296,7 @@ export struct SkyCultureViewTab {
                     Text(this.cultureDisplayNameById(rec.id))
                       .fontSize(11).fontColor(this.c.text).fontWeight(FontWeight.Medium).maxLines(1)
                     Text(rec.reasonZh)
-                      .fontSize(9).fontColor(this.c.accent).maxLines(1)
+                      .fontSize(10).fontColor(this.c.accent).maxLines(1)
                       .padding({ left: 5, right: 5, top: 1, bottom: 1 })
                       .backgroundColor(this.c.accentSoft).borderRadius(UI_RADIUS_TAG)
                   }
@@ -501,7 +501,7 @@ export struct SkyCultureViewTab {
                       }.padding({ left: 7, right: 7, top: 2, bottom: 2 }).backgroundColor(this.c.accentSoft).borderRadius(UI_RADIUS_TAG)
                     } else if (this.cultureHemisphere(sc.id).length > 0) {
                       Text(this.cultureHemisphere(sc.id))
-                        .fontSize(9).fontColor(this.c.tertiary).maxLines(1)
+                        .fontSize(10).fontColor(this.c.tertiary).maxLines(1)
                     }
                   }.width('100%').alignItems(VerticalAlign.Center)
                   if (this.cultureSummary(sc.id).length > 0) {

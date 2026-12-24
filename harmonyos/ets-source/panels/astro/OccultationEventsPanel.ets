@@ -877,30 +877,6 @@ export struct OccultationEventsPanel {
     return occultationForecastStatusBg(item)
   }
 
-  private satelliteOrbitSourceText(item: SatelliteTransitItem): string {
-    const raw = (item.propagationSource ?? '').trim().toLowerCase()
-    const propagationSource = raw.length > 0 ? raw : (item.oemActive === true ? 'oem' : 'tle')
-    if (propagationSource === 'oem' || propagationSource === 'hybrid') {
-      const oemSource = (item.oemSource ?? '').trim().length > 0
-        ? (item.oemSource ?? '').trim() : (item.oemOriginator ?? '').trim()
-      const frame = (item.oemFrame ?? '').trim()
-      const timeSystem = (item.oemTimeSystem ?? '').trim()
-      const validUntil = (item.oemValidUntilUtc ?? '').trim()
-      const label = propagationSource === 'hybrid'
-        ? this.t('OEM 高精度 + TLE 回退', 'OEM high precision + TLE fallback')
-        : this.t('OEM 高精度', 'OEM high precision')
-      let text = label
-      if (oemSource.length > 0) text += ' · ' + oemSource
-      if (frame.length > 0 || timeSystem.length > 0) {
-        text += ' · ' + (frame.length > 0 ? frame : 'EME2000') +
-          (timeSystem.length > 0 ? '/' + timeSystem : '')
-      }
-      if (validUntil.length > 0) text += this.t(' · 有效至 ', ' · valid until ') + validUntil
-      return text
-    }
-    return this.t('本地 TLE / SGP4', 'Local TLE / SGP4')
-  }
-
   private satelliteOemStatusSummary(): string {
     const status = this.satelliteStore.oemStatus
     if (status.length === 0) {

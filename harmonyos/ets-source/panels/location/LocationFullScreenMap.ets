@@ -2144,7 +2144,7 @@ export struct LocationFullScreenMap {
   dmsRow(isLatitude: boolean) {
     Row({ space: 4 }) {
       Text(isLatitude ? I18n.t('map_coord_lat_short') : I18n.t('map_coord_lon_short'))
-        .fontSize(9).fontColor(this.c.tertiary).width(26)
+        .fontSize(10).fontColor(this.c.tertiary).width(26)
       TextInput({ text: isLatitude ? this.coordLatDeg : this.coordLonDeg, placeholder: '0' })
         .layoutWeight(1).height(32).fontSize(12).type(InputType.NUMBER_DECIMAL)
         .backgroundColor(this.c.input).fontColor(this.c.text).placeholderColor(this.c.tertiary)
@@ -2251,7 +2251,7 @@ export struct LocationFullScreenMap {
       if (this.coordOpen) {
         Column({ space: 6 }) {
           Row({ space: 6 }) {
-            Text(I18n.t('map_coord_wgs84')).fontSize(9).fontColor(this.c.tertiary)
+            Text(I18n.t('map_coord_wgs84')).fontSize(10).fontColor(this.c.tertiary)
               .padding({ left: 6, right: 6, top: 2, bottom: 2 })
               .backgroundColor(this.c.soft)
               .borderRadius(3)
@@ -2265,7 +2265,7 @@ export struct LocationFullScreenMap {
             this.dmsRow(false)
           } else {
             Row({ space: 4 }) {
-              Text(I18n.t('map_coord_lat_short')).fontSize(9).fontColor(this.c.tertiary).width(26)
+              Text(I18n.t('map_coord_lat_short')).fontSize(10).fontColor(this.c.tertiary).width(26)
               TextInput({ text: this.coordLatText, placeholder: '0' })
                 .layoutWeight(1).height(32).fontSize(12).type(InputType.NUMBER_DECIMAL)
                 .backgroundColor(this.c.input).fontColor(this.c.text).placeholderColor(this.c.tertiary)
@@ -2281,7 +2281,7 @@ export struct LocationFullScreenMap {
             }
               .width('100%')
             Row({ space: 4 }) {
-              Text(I18n.t('map_coord_lon_short')).fontSize(9).fontColor(this.c.tertiary).width(26)
+              Text(I18n.t('map_coord_lon_short')).fontSize(10).fontColor(this.c.tertiary).width(26)
               TextInput({ text: this.coordLonText, placeholder: '0' })
                 .layoutWeight(1).height(32).fontSize(12).type(InputType.NUMBER_DECIMAL)
                 .backgroundColor(this.c.input).fontColor(this.c.text).placeholderColor(this.c.tertiary)
@@ -2300,7 +2300,7 @@ export struct LocationFullScreenMap {
           Row({ space: 8 }) {
             Text(this.coordError.length > 0 ? this.coordError :
               (this.coordMode === 'dms' ? I18n.t('map_coord_dms_hint') : I18n.t('map_coord_hint')))
-              .fontSize(9).fontColor(this.coordError.length > 0 ? this.c.accent : this.c.tertiary)
+              .fontSize(10).fontColor(this.coordError.length > 0 ? this.c.accent : this.c.tertiary)
               .layoutWeight(1).maxLines(3)
             Button(I18n.t('map_coord_apply'))
               .height(30).fontSize(12)
@@ -2363,7 +2363,7 @@ export struct LocationFullScreenMap {
                 }
               }
                 .layoutWeight(1).alignItems(HorizontalAlign.Start)
-              Text(I18n.t('map_search_online_badge')).fontSize(8).fontColor(this.c.onAccent)
+              Text(I18n.t('map_search_online_badge')).fontSize(10).fontColor(this.c.onAccent)
                 .padding({ left: 5, right: 5, top: 2, bottom: 2 })
                 .backgroundColor(this.c.accent).borderRadius(3)
             }
@@ -2374,7 +2374,7 @@ export struct LocationFullScreenMap {
             item.mapLatitude.toString() + ',' + item.mapLongitude.toString() + item.name)
         }
         if (this.observerPlanet === 'Earth' && this.petalState === 'error') {
-          Text(I18n.t('map_search_local_hint')).fontSize(9).fontColor(this.c.sub)
+          Text(I18n.t('map_search_local_hint')).fontSize(10).fontColor(this.c.sub)
             .width('100%').padding({ left: 4, top: 2 })
         }
         if (this.locationStore.locSearchResults.length > 0) {
@@ -2392,7 +2392,7 @@ export struct LocationFullScreenMap {
                   .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
               }
                 .layoutWeight(1).alignItems(HorizontalAlign.Start)
-              Text(I18n.t('map_search_offline_badge')).fontSize(8).fontColor(this.c.text)
+              Text(I18n.t('map_search_offline_badge')).fontSize(10).fontColor(this.c.text)
                 .padding({ left: 5, right: 5, top: 2, bottom: 2 })
                 .backgroundColor(this.c.softStrong).borderRadius(3)
             }
@@ -2499,17 +2499,17 @@ export struct LocationFullScreenMap {
     Row({ space: 8 }) {
       if (this.observerPlanet === 'Earth' && this.stargazingHeatmapOn && this.nightWindowWeatherPort !== undefined) {
         Row({ space: 6 }) {
-          Text('差').fontSize(9.5).fontColor('#FF7A59').fontWeight(FontWeight.Medium)
+          Text('差').fontSize(10).fontColor('#FF7A59').fontWeight(FontWeight.Medium)
           Row()
             .width(46).height(6).borderRadius(3)
             .linearGradient({
               direction: GradientDirection.Right,
               colors: [['#D8432E', 0.0], ['#E8892B', 0.25], ['#D9B62B', 0.5], ['#A8C256', 0.75], ['#4CAF50', 1.0]]
             })
-          Text('极佳').fontSize(9.5).fontColor('#4CD995').fontWeight(FontWeight.Medium)
+          Text('极佳').fontSize(10).fontColor('#4CD995').fontWeight(FontWeight.Medium)
           if (this.heatmapModeLabel.length > 0) {
             Text('· ' + this.heatmapModeLabel)
-              .fontSize(9.5)
+              .fontSize(10)
               .fontColor(this.c.sub)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -2591,7 +2591,7 @@ export struct LocationFullScreenMap {
           })
         }
         if (this.gpsMessage.length > 0) {
-          Text(this.gpsMessage).fontSize(9).fontColor(this.c.sub)
+          Text(this.gpsMessage).fontSize(10).fontColor(this.c.sub)
             .width(160).maxLines(2).textAlign(TextAlign.End)
         }
       }

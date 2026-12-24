@@ -279,7 +279,7 @@ export struct RocketLaunchSimModal {
                         .fontWeight(FontWeight.Medium)
                         .fontColor(this.customVehicleId === veh.id ? this.c.onAccent : this.c.text)
                       Text(formatPropellantTag(veh.propellantClass, this.isZh()))
-                        .fontSize(9)
+                        .fontSize(10)
                         .fontColor(this.customVehicleId === veh.id ? this.c.onAccent : this.c.sub)
                     }
                       .alignItems(HorizontalAlign.Start)

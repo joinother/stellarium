@@ -259,6 +259,7 @@ test('C++ and ArkTS wiring for StationOemEphemeris is complete and consistent', 
 
   // ArkTS UI exposes OEM-first policy and actual source instead of claiming OEM is not connected.
   const occPanel = fs.readFileSync(path.join(REPO, 'harmonyos/ets-source/panels/astro/OccultationEventsPanel.ets'), 'utf8')
+  const occResultView = fs.readFileSync(path.join(REPO, 'harmonyos/ets-source/common/derive/occultationResultView.ets'), 'utf8')
   const occFormat = fs.readFileSync(path.join(REPO, 'harmonyos/ets-source/common/derive/occultationFormat.ets'), 'utf8')
   const occTypes = fs.readFileSync(path.join(REPO, 'harmonyos/ets-source/common/types/StellariumTypes.ets'), 'utf8') +
     fs.readFileSync(path.join(REPO, 'harmonyos/ets-source/common/types/SatelliteTransitTypes.ts'), 'utf8')
@@ -266,7 +267,9 @@ test('C++ and ArkTS wiring for StationOemEphemeris is complete and consistent', 
   assert.doesNotMatch(occPanel, /OEM 尚未接入/)
   assert.match(occPanel, /OEM 优先（用户导入 > 官方在线）/)
   assert.match(occPanel, /satelliteOemStatusSummary\(\)/)
-  assert.match(occPanel, /satelliteOrbitSourceText\(item\)/)
+  assert.match(occPanel, /occultationResultViewFromSatellite\(item, this\.language\)/)
+  assert.match(occResultView, /function satelliteOrbitSourceText\(item: SatelliteTransitItem, language: string\)/)
+  assert.match(occResultView, /satelliteOrbitSourceText\(item, language\)/)
   assert.match(occFormat, /轨道数据：OEM 高精度/)
   assert.match(occFormat, /normalizedPropagationSource/)
   assert.match(occTypes, /propagationSource\?: string/)

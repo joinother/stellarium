@@ -291,7 +291,7 @@ export struct SearchCalendarStrip {
       // 右上角日期角标
       Column({ space: 0 }) {
         Text(this.monthBadge(event.at))
-          .fontSize(9)
+          .fontSize(10)
           .fontColor(this.c.isNight ? this.c.sub : '#C6D1E4')
           .maxLines(1)
         Text(this.dayBadge(event.at))
