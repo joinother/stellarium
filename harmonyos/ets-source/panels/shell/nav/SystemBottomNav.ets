@@ -27,8 +27,6 @@ export struct SystemBottomNav {
   @StorageLink('dockNightDisableImmersive') nightDisableImmersive: boolean = false
   @StorageLink('dockMaterialType') materialTypeIndex: number = 0
   @StorageLink('dockMaterialLevel') materialLevelIndex: number = 0
-  @StorageLink('dockGlowStrength') glowStrength: number = 20
-  @StorageLink('dockBarOpacity') barOpacityPercent: number = 100
   @StorageProp('dockToneFrom') toneFrom: number = 0
   @StorageProp('dockToneTo') toneTo: number = 0
   @StorageProp('dockToneProgress') toneProgress: number = 1
@@ -36,6 +34,16 @@ export struct SystemBottomNav {
   onDockTap: (item: ShellAction) => void = () => {}
 
   private controller: HdsTabsController = new HdsTabsController()
+  private immersiveMaterialSupported: boolean = true
+
+  aboutToAppear(): void {
+    try {
+      const types: hdsMaterial.MaterialType[] = hdsMaterial.getSystemMaterialTypes()
+      this.immersiveMaterialSupported = types.indexOf(hdsMaterial.MaterialType.IMMERSIVE) >= 0
+    } catch (error) {
+      this.immersiveMaterialSupported = false
+    }
+  }
 
   onWillApplyTheme(theme: Theme): void {
     this.c = slotsFromTheme(theme)
@@ -86,21 +94,11 @@ export struct SystemBottomNav {
   }
 
   private materialLevel(): hdsMaterial.MaterialLevel {
+    if (!this.immersiveMaterialSupported) return hdsMaterial.MaterialLevel.SMOOTH
     if (this.materialLevelIndex === 1) return hdsMaterial.MaterialLevel.SMOOTH
     if (this.materialLevelIndex === 2) return hdsMaterial.MaterialLevel.GENTLE
     if (this.materialLevelIndex === 3) return hdsMaterial.MaterialLevel.EXQUISITE
     return hdsMaterial.MaterialLevel.ADAPTIVE
-  }
-
-  private lightColor(): ResourceColor {
-    const strength = Math.max(0, Math.min(100, this.glowStrength))
-    if (!this.materialActive() || strength <= 0) return '#00000000'
-    const alpha = (strength * 0.005).toFixed(2)
-    return this.c.isNight ? `rgba(255, 72, 48, ${alpha})` : `rgba(255, 255, 255, ${alpha})`
-  }
-
-  private tabOpacity(): number {
-    return Math.max(0.2, Math.min(1, this.barOpacityPercent / 100))
   }
 
   build() {
@@ -118,16 +116,20 @@ export struct SystemBottomNav {
       .vertical(false)
       .barOverlap(true)
       .scrollable(false)
+      // 按官方沉浸材质最小示例：仅设置悬浮位置与 systemMaterialEffect，
+      // 不叠加 barOpacity/lightColor/barBackgroundColor 等旧背景层。
       .barFloatingStyle({
         barBottomMargin: this.bottomMargin,
-        barOpacity: this.tabOpacity(),
-        lightColor: this.lightColor(),
+        // 只去掉默认背板蒙层的颜色（不设置 maskHeight=0），避免 Dock 下方出现半块黑色/浅色透明蒙层。
         gradientMask: { maskColor: '#00000000' },
         systemMaterialEffect: {
           materialType: this.materialType(),
           materialLevel: this.materialLevel()
         }
       })
+      // barOverlap(true) 默认会设置 COMPONENT_THICK 模糊；关闭默认模糊，避免与系统材质叠加出
+      // 内部背板，也避免系统材质关闭时暴露成白色磨砂。
+      .barBackgroundBlurStyle(BlurStyle.NONE)
       .onTabBarClick((index: number) => {
         if (index >= 0 && index < this.actions.length) {
           this.onDockTap(this.actions[index])

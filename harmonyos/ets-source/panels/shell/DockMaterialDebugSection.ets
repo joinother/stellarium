@@ -9,8 +9,6 @@ export struct DockMaterialDebugSection {
   @StorageLink('dockNightDisableImmersive') nightDisableImmersive: boolean = false
   @StorageLink('dockMaterialType') materialTypeIndex: number = 0
   @StorageLink('dockMaterialLevel') materialLevelIndex: number = 0
-  @StorageLink('dockGlowStrength') glowStrength: number = 20
-  @StorageLink('dockBarOpacity') barOpacityPercent: number = 100
   @StorageLink('dockContrastMode') contrastMode: number = 0
   @StorageLink('dockContrastThreshold') contrastThreshold: number = 55
   @StorageProp('dockBackdropLuma') backdropLuma: number = 0
@@ -85,26 +83,6 @@ export struct DockMaterialDebugSection {
           .layoutWeight(1)
           .onChange((value: number) => { this.materialLevelIndex = Math.round(value) })
         Text(this.levelLabel()).fontSize(11).fontColor(this.c.sub).width(84)
-      }.width('100%')
-
-      Row({ space: 10 }) {
-        Text('光感强度').fontSize(11).fontColor(this.c.text).width(78)
-        Slider({ value: this.glowStrength, min: 0, max: 100, step: 1 })
-          .sliderInteractionMode(SliderInteraction.SLIDE_ONLY).minResponsiveDistance(8)
-          .layoutWeight(1)
-          .onChange((value: number) => { this.glowStrength = Math.round(value) })
-        Text(Math.round(this.glowStrength).toString() + '%')
-          .fontSize(11).fontColor(this.c.sub).width(84)
-      }.width('100%')
-
-      Row({ space: 10 }) {
-        Text('栏不透明度').fontSize(11).fontColor(this.c.text).width(78)
-        Slider({ value: this.barOpacityPercent, min: 30, max: 100, step: 1 })
-          .sliderInteractionMode(SliderInteraction.SLIDE_ONLY).minResponsiveDistance(8)
-          .layoutWeight(1)
-          .onChange((value: number) => { this.barOpacityPercent = Math.round(value) })
-        Text(Math.round(this.barOpacityPercent).toString() + '%')
-          .fontSize(11).fontColor(this.c.sub).width(84)
       }.width('100%')
 
       Row({ space: 10 }) {

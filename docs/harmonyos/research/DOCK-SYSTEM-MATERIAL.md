@@ -50,7 +50,7 @@ API 26 的 `ImmersiveMaterial` 支持材质厚度、赋色、自动反色、按�
 - **ArkTS 控制器：** `DockContrastController` 每 250ms 经 `DockBackdropPort` 读取原生亮度，并用 hooks 获取当前 Dock 布局换算归一化采样矩形；自动模式下以系数 0.35 短时平滑，围绕阈值（默认 55，调试可调 30–80）±7 迟滞，连续两次越过阈值才切换背景色调，无有效样本时保留上次状态。强制调试模式跳过采样与平滑直接给出目标色调。配色切换时控制器发布 `dockToneFrom` / `dockToneTo` / `dockToneProgress`，在约 320ms 内按 smoothstep 曲线插值；切换中途目标反转时从当前视觉进度折返，避免跳色。
 - **纯决策：** `common/derive/dockContrast.ets` 提供 `resolveDockBackdropTone`、`smoothDockLuminance`、`stepDockTone`、`resolveDockDisplayTone`、`resolveDockTabColors`、`easeDockToneBlend`、`blendDockColor`、`blendDockTabColors` 等纯函数，不读组件、不访问存储。
 - **前景配色：** 日间深色背景选中用主题蓝 `dockActive`（`#70C8FF`）、未选中白色；日间浅色背景选中用较浅的亮蓝 `dockActiveOnLight`（`#2658ED`，与系统相册底部栏选中蓝对比度接近）、未选中深色 `dockIdleOnLight`（`#102033`）；夜间固定红黑阶（选中 `dockActive` 亮红、未选中 `idleIcon` `#8A3020`），不随浅色背景变化；关闭面板时选中色回落到未选中色，由面板状态而非页签索引决定选中。
-- **调试面板：** 「Dock 沉浸光感调试」保留 HdsTabs、沉浸材质、夜间关闭沉浸材质、材质类型/等级、光感强度、栏不透明度，并新增反色模式（自动 / 强制深色背景 / 强制浅色背景）、明暗阈值与只读的当前采样亮度/命中背景色调。
+- **调试面板：** 「Dock 沉浸光感调试」保留 HdsTabs、沉浸材质、夜间关闭沉浸材质、材质类型/等级，并新增反色模式（自动 / 强制深色背景 / 强制浅色背景）、明暗阈值与只读的当前采样亮度/命中背景色调。
 
 ### 4.3 选中背板
 
@@ -58,7 +58,7 @@ API 26 的 `ImmersiveMaterial` 支持材质厚度、赋色、自动反色、按�
 
 ## 5. 本轮 HdsTabs 真机验证
 
-在 API 26 手机 `192.168.1.5:36717` 上把手机紧凑布局的 Dock 换成 `HdsTabs`，保留空 `TabContent`，并使用 `barPosition(End)`、`vertical(false)`、`barOverlap(true)`、`scrollable(false)`、透明 `gradientMask` 以及：
+在 API 26 手机 `192.168.1.5:36717` 上把手机紧凑布局的 Dock 换成 `HdsTabs`，保留空 `TabContent`，并使用 `barPosition(End)`、`vertical(false)`、`barOverlap(true)`、`scrollable(false)` 以及：
 
 ```ts
 systemMaterialEffect: {
@@ -67,7 +67,7 @@ systemMaterialEffect: {
 }
 ```
 
-只关闭默认的渐变蒙层颜色（`gradientMask: { maskColor: '#00000000' }`），不把 `maskHeight` 改成 0。实现中不设置 `hitTestBehavior(None)`，由 `onTabBarClick` 把点击交回宿主的 Dock 入口；宿主的 Dock 命中层在手机紧凑布局改为不拦截，展开和悬停仍保留原命中层。
+实现中不设置 `hitTestBehavior(None)`，由 `onTabBarClick` 把点击交回宿主的 Dock 入口；宿主的 Dock 命中层在手机紧凑布局改为不拦截，展开和悬停仍保留原命中层。
 
 验证结果：
 
@@ -83,11 +83,25 @@ systemMaterialEffect: {
 
 修复方式：紧凑 HdsTabs 模式下，把 Dock `Row` 与 `HdsTabs` 向下延伸到窗口/天空区域底部（高度 `skyHeight - dockTop`，即原 66vp 加上 `dockBottomClearance`），顶部位置 `y = dockTop` 保持不变；`SystemBottomNav` 把 `barFloatingStyle.barBottomMargin` 设为新增的底部余量，静止时悬浮栏位置与原来完全一致。`BottomDock` 回退路径与展开/悬停布局仍保持 66vp/原布局。
 
+### 5.2 回归官方最小材质配置（2026-12-26）
+
+真机对比系统「沉浸光感」档位（新机设置页实际为「强 / 均衡 / 弱」）发现：给 `barFloatingStyle` 叠加 `barOpacity: 1`、自定义 `lightColor`、`gradientMask`，或在 HdsTabs 上设置 `barBackgroundColor` / `barBackgroundStyle`，会在系统材质内部额外叠出一层填充/背板，使强档和弱档都呈现白色不透明磨砂。
+
+重新核对本地文档确认：
+
+- 官方 HdsTabs 沉浸材质示例（`ui-design-hds-component-material`、`faqs-arkui-1095` 场景三、`bpta-spatiality-immersive`）只配置 `barBottomMargin` 与 `systemMaterialEffect`（`materialType: ADAPTIVE`，`materialLevel` 默认 `ADAPTIVE`；不支持 `IMMERSIVE` 时降级 `SMOOTH`），未设置 `barOpacity`、`lightColor`、`gradientMask`、`barBackgroundColor`、`barBackgroundStyle`。
+- `ui-design-hds-tabs-fuzzy-style` 明确：`barOverlap(true)` 会把 `barBackgroundBlurStyle` 默认设为 `BlurStyle.COMPONENT_THICK`；设置 `barBackgroundColor` 后 HdsTabs 默认模糊仍会保留 80vp 模糊半径，形成内部磨砂背板；自定义模糊/透明背景需要显式 `barBackgroundBlurStyle(BlurStyle.NONE)`。
+- HdsTabs API 文档：`barOpacity` 的 1 表示不透明；`gradientMask` 默认是浅色 `#CCF1F3F5` / 深色 `#99000000`、高度为页签栏高度加 16vp 的背板蒙层（不设置时会在 Dock 下方呈现半块黑色/浅色透明区域，需用透明 maskColor 关闭）；`lightColor` 是额外光效颜色。
+
+最终配置：`barFloatingStyle` 只保留 `barBottomMargin`、透明 `gradientMask: { maskColor: '#00000000' }`（仅去掉默认背板蒙层的像素颜色，保留默认非零 maskHeight；否则 Dock 下方会出现半块黑色/浅色透明蒙层）与 `systemMaterialEffect`；HdsTabs 显式设置 `.barBackgroundBlurStyle(BlurStyle.NONE)` 去掉 `barOverlap(true)` 的默认 `COMPONENT_THICK` 模糊；移除 `barOpacity`、`lightColor`、`barBackgroundColor`、`barBackgroundStyle` 及对应调试滑块（光感强度/栏不透明度）。`aboutToAppear` 通过 `hdsMaterial.getSystemMaterialTypes()` 探测 `IMMERSIVE` 支持，不支持时材质等级回退 `SMOOTH`。
+
+真机验证（`192.168.3.95:36717`，日间明亮天空/草地与暗夜星空）：系统「强 / 均衡 / 弱」下 Dock 均为通透系统材质，无白色不透明磨砂或内部背板；应用关闭沉浸材质时回到无色/深色半透明回落而非白色磨砂；深色星空下为深色通透玻璃并保持白色前景，明亮背景保持橄榄/背景着色材质。文档中提示的亮色 `EXQUISITE` 白层在当前配置下未复现。
+
 ## 6. 当前结论
 
 - 手机紧凑布局使用 `HdsTabs` 获得真实系统材质、按压反馈和悬浮栏弹性；前景颜色不再依赖系统自动反色，而由应用侧低频采样星图帧缓冲、ArkUI 侧平滑迟滞决定深浅配色。
 - 夜间固定红黑阶，日间按 Dock 背后采样亮度在“主题蓝 + 白”和“深蓝 + 深色”两套配色间切换；关闭面板时取消选中高亮。
-- 为现场调参，Debug 构建中 `DEV_TOOLS_ENABLED` 打开的开发测试面板提供「Dock 沉浸光感调试」：HdsTabs 切换、沉浸材质/夜间关闭、材质类型（ADAPTIVE / IMMERSIVE）、材质等级（ADAPTIVE / SMOOTH / GENTLE / EXQUISITE）、光感强度（映射到 `lightColor` 透明度）、栏不透明度（`barOpacity`）、反色模式、明暗阈值以及当前采样亮度/命中色调只读展示。验证完成后恢复 `DEV_TOOLS_ENABLED=false`。
+- 为现场调参，Debug 构建中 `DEV_TOOLS_ENABLED` 打开的开发测试面板提供「Dock 沉浸光感调试」：HdsTabs 切换、沉浸材质/夜间关闭、材质类型（ADAPTIVE / IMMERSIVE）、材质等级（ADAPTIVE / SMOOTH / GENTLE / EXQUISITE）、反色模式、明暗阈值以及当前采样亮度/命中色调只读展示。验证完成后恢复 `DEV_TOOLS_ENABLED=false`。
 
 展开/悬停布局继续使用现有自绘 Dock。平板星图表面会阻止底层 Dock 接收触摸，必须先把系统页签放到命中层之上或改造宿主命中结构，并处理实际栏宽，才适合扩大范围。`feat/nav-dock-dev` 的通用皮肤抽象可以以后借鉴，不能原样并入。
 
@@ -98,6 +112,8 @@ systemMaterialEffect: {
 - 本地 API：`API参考/UI_Design_Kit_UI设计套件/ArkTS组件/HdsTabs_底部页签/ui-design-hdstabs`
 - 本地 API：`API参考/UI_Design_Kit_UI设计套件/ArkTS_API/hdsMaterial_hds沉浸光感材质/ui-design-hdsmaterial`
 - 本地 API：`API参考/ArkUI_方舟UI框架/ArkTS_API/UI界面/ohos_arkui_uiMaterial_系统材质_/arkts-apis-uimaterial`
+- 本地指南：`开发指南/UI_Design_Kit_UI设计套件/底部页签/设置页签栏的悬浮样式/ui-design-hds-tabs-bar-floating`、`开发指南/UI_Design_Kit_UI设计套件/底部页签/设置页签栏的模糊样式/ui-design-hds-tabs-fuzzy-style`
+- 本地 FAQ：`FAQ/UI框架/UI界面/HarmonyOS下HdsNavigation与HdsTabs实现滚动模糊及沉浸光感材质效果的解决方案/faqs-arkui-1095`
 - 本地 FAQ：`开发指南/ArkUI_方舟UI框架/UI开发调试调优/UI开发常见问题/沉浸光感常见问题/arkts-immersive-light-sense-faq`
 - 声明文件：`E:/code/Huawei/DevEco Studio/sdk/default/openharmony/ets/component/common.d.ts`、`.../ets/api/@ohos.arkui.uiMaterial.d.ts`
 - 旧分支记录：`feat/nav-dock-dev` 的 `docs/harmonyos/research/DOCK-MATERIAL-TABBAR-FEASIBILITY.md`

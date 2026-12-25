@@ -1,5 +1,15 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-26] 修复 Dock HdsTabs 沉浸材质在强/弱系统档位下的白色背板与内部填充
+
+- **修改文件（核心）：** `harmonyos/ets-source/panels/shell/nav/SystemBottomNav.ets`、`harmonyos/ets-source/panels/shell/DockMaterialDebugSection.ets`、`scripts/test-ohos-dock-contrast.mjs`、`docs/harmonyos/research/DOCK-SYSTEM-MATERIAL.md`。
+- **根因：** 重新对照本地文档（`ui-design-hds-component-material`、`faqs-arkui-1095` 场景三、`ui-design-hds-tabs-fuzzy-style`、`ui-design-hdstabs`）确认：① 官方 HdsTabs 沉浸材质最小示例只在 `barFloatingStyle` 配置 `barBottomMargin` 与 `systemMaterialEffect`，未设置 `barOpacity`/`lightColor`/`gradientMask`/`barBackgroundColor`/`barBackgroundStyle`；② `barOverlap(true)` 默认把 `barBackgroundBlurStyle` 设为 `BlurStyle.COMPONENT_THICK`；③ 设置 `barBackgroundColor` 会让 HdsTabs 默认模糊保留 80vp 模糊半径，`barOpacity=1` 语义为不透明；这些额外层在系统材质弱/关闭时暴露为白色不透明磨砂或内部背板。
+- **修改内容：**
+  1. **回归官方最小配置：** `barFloatingStyle` 只保留 `barBottomMargin`、透明 `gradientMask: { maskColor: '#00000000' }`（去掉默认背板蒙层颜色，保留默认非零高度）与 `systemMaterialEffect`（`materialType` 默认 `ADAPTIVE`，`materialLevel` 默认 `ADAPTIVE`；`aboutToAppear` 通过 `hdsMaterial.getSystemMaterialTypes()` 检查 `IMMERSIVE` 支持，不支持时降级 `SMOOTH`）；移除 `barOpacity`、`lightColor`、`barBackgroundColor`、`barBackgroundStyle` 相关传递与计算。
+  2. **去除默认模糊层：** HdsTabs 显式设置 `.barBackgroundBlurStyle(BlurStyle.NONE)`，避免 `barOverlap(true)` 的 `COMPONENT_THICK` 模糊与系统材质叠加或作为白色回落出现。
+  3. **调试面板收敛：** 移除已不再传递的「光感强度」「栏不透明度」滑块及对应 AppStorage 引用，保留 HdsTabs、启用沉浸材质、夜间关闭沉浸材质、材质类型/等级、反色模式、明暗阈值与采样亮度/命中色调只读展示。
+- **验证结果：** 相关 Dock/几何/生命周期测试 27/27 通过（含新增最小配置、默认模糊关闭、`getSystemMaterialTypes` 降级及调试面板无背板参数断言）；`check-ohos-ui-contract.mjs` 通过；在线构建安装到 `192.168.3.95:36717`。真机核对系统设置「强 / 均衡 / 弱」：强档与均衡/弱档在明亮天空/草地背景下均为通透系统材质（无白色不透明磨砂/内部背板），暗夜星空下为深色通透玻璃与白色前景；调试关闭应用沉浸材质后回落为深色半透明而非白色磨砂。设备设置页实际选项为「强 / 均衡 / 弱」（无单独「关闭」项），按最低档「弱」与关闭材质对照验证。`DEV_TOOLS_ENABLED` 已恢复 `false`。
+
 ## [2026-12-25] Dock 接入 HdsTabs 系统材质、应用侧背景明暗探测与下拉弹性修复
 
 - **修改文件（核心）：** `harmonyos/ets-source/common/derive/dockContrast.ets`（新）、`capability/DockContrastController.ets`（新）、`bridge/DockBackdropPort.ets`（新）、`bridge/ohos/HostDockBackdropPort.ets`（新）、`panels/shell/nav/SystemBottomNav.ets`（新）、`panels/shell/DockMaterialDebugSection.ets`（新）、`panels/shell/CompactShell.ets`、`state/StellariumTheme.ets`、`pages/MainWindowNativeNode.ets`、`panels/panels/DevToolsPanel.ets`、`harmonyos/cpp-source/hello.cpp`、`harmonyos/cpp-source/types/libentry/index.d.ts`、`src/StelMainView.cpp`、`scripts/test-ohos-dock-contrast.mjs`（新）、`docs/harmonyos/research/DOCK-SYSTEM-MATERIAL.md`（新）。
