@@ -15,7 +15,7 @@ async function loadTsModule(relPath) {
   return await import(url)
 }
 
-const { computeStargazingIndex, bortleBaseNelm, isStargazingMatchRestorable } = await loadTsModule(
+const { computeStargazingIndex, bortleBaseNelm, isStargazingMatchRestorable, stargazingGradeAccent } = await loadTsModule(
   'harmonyos/ets-source/common/derive/stargazingIndex.ets'
 )
 const { sampleViirsBortleFloat, sampleViirsBortleInt } = await loadTsModule(
@@ -122,6 +122,27 @@ test('stargazing match restore helper restores pre-match Bortle and realistic fl
   // Manual Bortle change or turning realistic visibility off invalidates restore.
   assert.equal(isStargazingMatchRestorable(3, false, 4, 5, true), false)
   assert.equal(isStargazingMatchRestorable(3, false, 4, 4, false), false)
+})
+
+test('stargazing grade accent keeps day colors and uses warm night palette without blue/green glare', () => {
+  assert.equal(stargazingGradeAccent('excellent', false), '#4CD995')
+  assert.equal(stargazingGradeAccent('good', false), '#5BC0FF')
+  assert.equal(stargazingGradeAccent('fair', false), '#F5B841')
+  assert.equal(stargazingGradeAccent('poor', false), '#FF7A59')
+  assert.equal(stargazingGradeAccent('daylight', false), '#94A3B8')
+
+  const grades = ['excellent', 'good', 'fair', 'poor', 'daylight']
+  const night = grades.map((grade) => stargazingGradeAccent(grade, true))
+  assert.equal(new Set(night).size, grades.length)
+  for (const hex of night) {
+    const r = parseInt(hex.slice(1, 3), 16)
+    const g = parseInt(hex.slice(3, 5), 16)
+    const b = parseInt(hex.slice(5, 7), 16)
+    // 夜间配色限定为暖红/琥珀色阶：红分量最高、蓝分量最低，避免夜间蓝绿光刺激。
+    assert.ok(r >= g && g >= b && r > b, `unexpected non-warm night accent ${hex}`)
+  }
+  const card = readFileSync(resolve(root, 'harmonyos/ets-source/panels/layers/StargazingIndexCard.ets'), 'utf8')
+  assert.match(card, /stargazingGradeAccent\(grade,\s*this\.c\.isNight\)/)
 })
 
 test('gyro power optimizations keep 30Hz non-AR sampling, low-rate aux sensors, stillness deadzone, and native idle cadence', () => {

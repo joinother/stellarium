@@ -5,7 +5,7 @@ import { LayerViewStore } from '../../state/LayerViewStore'
 import { UI_RADIUS_CARD, UI_RADIUS_CONTROL, UI_RADIUS_PILL, UI_RADIUS_TAG } from '../../common/ui/UiTokens'
 import { panelFontSize } from '../../common/ui/UiTypography'
 import { InfoTipButton } from '../../common/ui/InfoTipButton'
-import { computeStargazingIndex, isStargazingMatchRestorable, StargazingGrade, StargazingIndexSummary } from '../../common/derive/stargazingIndex'
+import { computeStargazingIndex, isStargazingMatchRestorable, StargazingGrade, StargazingIndexSummary, stargazingGradeAccent } from '../../common/derive/stargazingIndex'
 
 // 观星指数与光污染提示组件（与「今夜星」严格同源）：
 // - 在线且已同意联网时：展示与今夜星完全一致的实时总分（天气分 × 暗空分 ÷ 100）、云量、最佳窗口与推荐深空目标；
@@ -81,11 +81,7 @@ export struct StargazingIndexCard {
   }
 
   private gradeAccentColor(grade: StargazingGrade): string {
-    if (grade === 'excellent') return '#4CD995'
-    if (grade === 'good') return '#5BC0FF'
-    if (grade === 'fair') return '#F5B841'
-    if (grade === 'poor') return '#FF7A59'
-    return '#94A3B8'
+    return stargazingGradeAccent(grade, this.c.isNight)
   }
 
   private compactScoreLabel(): string {

@@ -24,6 +24,7 @@ import {
   occultationEventFromSatelliteTransit
 } from '../../common/derive/occultationEvents'
 import { isSatelliteTransitKind } from '../../common/derive/satelliteTransitCalendar'
+import { satelliteIconAsset } from '../../common/ui/SatelliteIconResources'
 import { MapDialogLayout, defaultMapDialogLayout } from '../../common/derive/mapChrome'
 import {
   CalendarConjunctionCard,
@@ -366,15 +367,6 @@ export struct AstronomyCalendarPanel {
   private showSatelliteSubRow(): boolean {
     if (!isEarthCalendarPlanet(this.calendarStore.observerPlanet)) return false
     return this.calendarStore.selectedCategories.length === 0 || this.isCategorySelected('satellite')
-  }
-
-  private satelliteIconResource(archetype: string | undefined): Resource {
-    if (archetype === 'iss') return $r('app.media.sat_icon_iss')
-    if (archetype === 'tiangong') return $r('app.media.sat_icon_tiangong')
-    if (archetype === 'telescope') return $r('app.media.sat_icon_telescope')
-    if (archetype === 'comms') return $r('app.media.sat_icon_comms')
-    if (archetype === 'earth_obs') return $r('app.media.sat_icon_earth_obs')
-    return $r('app.media.sat_icon_constellation')
   }
 
   private satelliteArchetypeLabel(archetype: string | undefined): string {
@@ -1101,7 +1093,7 @@ export struct AstronomyCalendarPanel {
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1)
 
-        Image(this.satelliteIconResource(event.satArchetype))
+        Image(satelliteIconAsset(event.satArchetype, this.c.isNight))
           .width(detail ? 68 : 52)
           .height(detail ? 68 : 52)
           .objectFit(ImageFit.Contain)
@@ -1182,7 +1174,7 @@ export struct AstronomyCalendarPanel {
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1)
 
-        Image(this.satelliteIconResource(event.satArchetype))
+        Image(satelliteIconAsset(event.satArchetype, this.c.isNight))
           .width(detail ? 68 : 52)
           .height(detail ? 68 : 52)
           .objectFit(ImageFit.Contain)

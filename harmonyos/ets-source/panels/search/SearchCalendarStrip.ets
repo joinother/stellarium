@@ -4,6 +4,7 @@ import { AstronomyCalendarStore } from '../../state/AstronomyCalendarStore'
 import { AstronomyCalendarEvent } from '../../state/AstronomyCalendarEvent'
 import { getIcon } from '../../common/ui/ShellIcons'
 import { tintMatrixFor } from '../../common/ui/IconTint'
+import { satelliteIconAsset } from '../../common/ui/SatelliteIconResources'
 import { UI_RADIUS_CARD } from '../../common/ui/UiTokens'
 import { calendarCardBottomVignette, calendarSyntheticCardBackdrop } from '../../common/ui/CalendarCardTokens'
 import { isSatelliteTransitKind } from '../../common/derive/satelliteTransitCalendar'
@@ -158,7 +159,7 @@ export struct SearchCalendarStrip {
     if (isSatelliteTransitKind(event.kind) || isOccultationForecastKind(event.kind)) {
       if (event.target === 'Sun') return $r('app.media.calendar_solar_detail')
       if (event.target === 'Moon') return $r('app.media.calendar_moon_0_detail')
-      return $r('app.media.sat_icon_constellation')
+      return satelliteIconAsset('constellation', this.c.isNight)
     }
     if (event.target === 'Sun') return $r('app.media.calendar_solar_detail')
     if (event.target === 'Moon') return $r('app.media.calendar_moon_0_detail')
@@ -169,15 +170,6 @@ export struct SearchCalendarStrip {
     if (event.target === 'Uranus') return $r('app.media.calendar_uranus_detail')
     if (event.target === 'Neptune') return $r('app.media.calendar_neptune_detail')
     return $r('app.media.calendar_planet_detail')
-  }
-
-  private satelliteIcon(archetype: string | undefined): Resource {
-    if (archetype === 'iss') return $r('app.media.sat_icon_iss')
-    if (archetype === 'tiangong') return $r('app.media.sat_icon_tiangong')
-    if (archetype === 'telescope') return $r('app.media.sat_icon_telescope')
-    if (archetype === 'comms') return $r('app.media.sat_icon_comms')
-    if (archetype === 'earth_obs') return $r('app.media.sat_icon_earth_obs')
-    return $r('app.media.sat_icon_constellation')
   }
 
   @Builder
@@ -212,7 +204,7 @@ export struct SearchCalendarStrip {
               colors: calendarSyntheticCardBackdrop(this.c.isNight)
             })
           if (isSatelliteTransitKind(event.kind)) {
-            Image(this.satelliteIcon(event.satArchetype))
+            Image(satelliteIconAsset(event.satArchetype, this.c.isNight))
               .width(46)
               .height(46)
               .objectFit(ImageFit.Contain)
@@ -238,7 +230,7 @@ export struct SearchCalendarStrip {
               angle: 135,
               colors: calendarSyntheticCardBackdrop(this.c.isNight)
             })
-          Image(this.satelliteIcon(event.satArchetype))
+          Image(satelliteIconAsset(event.satArchetype, this.c.isNight))
             .width(46)
             .height(46)
             .objectFit(ImageFit.Contain)

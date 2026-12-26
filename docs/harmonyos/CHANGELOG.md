@@ -1,5 +1,13 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-26] 天象日历卫星图标与暗空条件圆点夜间配色适配
+
+- **修改文件（核心）：** `harmonyos/ets-source/common/ui/SatelliteIconResources.ets`（新）、`harmonyos/resources/base/media/sat_icon_{iss,tiangong,telescope,comms,earth_obs,constellation}_night.svg`（新）、`panels/panels/AstronomyCalendarPanel.ets`、`panels/search/SearchCalendarStrip.ets`、`common/derive/stargazingIndex.ets`、`panels/layers/StargazingIndexCard.ets`、`scripts/test-ohos-astronomy-calendar.mjs`、`scripts/test-ohos-stargazing-power.mjs`。
+- **修改内容：**
+  1. 为天象日历卫星过境/凌日卡片新增 6 套夜间 SVG 图标（国际空间站、中国空间站、空间望远镜、通信卫星、对地观测、过境卫星通用），采用暖红/琥珀/赭红配色、无蓝青/紫色成分；`SatelliteIconResources.satelliteIconAsset(archetype, night)` 按昼夜返回对应资源，`AstronomyCalendarPanel` 与 `SearchCalendarStrip` 的卫星卡片均接入，日间原彩色图标保持不变。
+  2. 暗空/观星指数等级强调色提取为纯函数 `stargazingGradeAccent(grade, night)`：日间沿用原绿/蓝/琥珀/橙/灰配色；夜间独立采用暖金-琥珀-赭红-暗红阶（极佳 `#E6B85C`、良 `#D08A4A`、一般 `#B85C3A`、差 `#9C3A28`、日间 `#8A3020`）。`StargazingIndexCard` 的左侧圆点与等级文字统一按 `this.c.isNight` 取色。
+- **验证结果：** `node --test scripts/test-ohos-astronomy-calendar.mjs` 19/19 通过（新增卫星图标夜间资源存在性、调用接线与非暖色像素检查）；`node --test scripts/test-ohos-stargazing-power.mjs` 34/34 通过（新增日/夜等级色板与无蓝绿检查）；`check-ohos-ui-contract.mjs` 通过；在线构建成功并安装到 `192.168.3.95:36717`。真机夜间模式：快捷面板「暗空 65 · 良」左侧圆点与等级文字已变为暖琥珀色（无蓝绿），日间配色不变；天象日历列表中的 NOAA 气象卫星、国际空间站、哈勃空间望远镜卡片图标均呈暖红/琥珀/赭色夜间配色，无蓝色光溢出。改动未提交。
+
 ## [2026-12-26] Dock 深色图标配色定稿与页签闪选修复
 
 - **修改文件（核心）：** `harmonyos/ets-source/state/StellariumTheme.ets`、`harmonyos/ets-source/panels/shell/nav/SystemBottomNav.ets`、`harmonyos/ets-source/panels/shell/CompactShell.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-dock-contrast.mjs`、`docs/harmonyos/research/DOCK-SYSTEM-MATERIAL.md`。

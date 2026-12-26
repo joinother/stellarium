@@ -5,6 +5,22 @@
 
 export type StargazingGrade = 'daylight' | 'excellent' | 'good' | 'fair' | 'poor'
 
+// 暗空/观星指数等级强调色：日间多色区分；夜间独立使用无蓝/绿的暖红-琥珀配色，降低夜间屏幕蓝光刺激。
+export function stargazingGradeAccent(grade: StargazingGrade, night: boolean): string {
+  if (night) {
+    if (grade === 'excellent') return '#E6B85C'
+    if (grade === 'good') return '#D08A4A'
+    if (grade === 'fair') return '#B85C3A'
+    if (grade === 'poor') return '#9C3A28'
+    return '#8A3020'
+  }
+  if (grade === 'excellent') return '#4CD995'
+  if (grade === 'good') return '#5BC0FF'
+  if (grade === 'fair') return '#F5B841'
+  if (grade === 'poor') return '#FF7A59'
+  return '#94A3B8'
+}
+
 export interface StargazingConditionInput {
   onEarth: boolean
   sunAltitudeDeg: number
