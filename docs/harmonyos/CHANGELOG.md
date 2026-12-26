@@ -1,5 +1,49 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-26] Dock 深色图标配色定稿与页签闪选修复
+
+- **修改文件（核心）：** `harmonyos/ets-source/state/StellariumTheme.ets`、`harmonyos/ets-source/panels/shell/nav/SystemBottomNav.ets`、`harmonyos/ets-source/panels/shell/CompactShell.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-dock-contrast.mjs`、`docs/harmonyos/research/DOCK-SYSTEM-MATERIAL.md`。
+- **修改内容：**
+  1. 深色图标模式（日间浅色背景）配色定稿：真机调色期间确定终色后固化为 `dockActiveOnLight = '#245BAE'`（选中深蓝，替代原 `#70C8FF` / `#4DA3FF`），未选中保持 `#3A4657`；夜间红黑与日间深色背景配色不变。
+  2. 调试期使用的 DevTools「Dock 深色图标配色」调色面板（选中项/未选中项预设、RGB/HSL 明度滑块、AppStorage 覆盖）仅用于取色，已整体剥离并不纳入正式提交：删除 `panels/shell/DockColorDebugSection.ets`、`DevToolsPanel` 引用、`SystemBottomNav` 覆盖键与 `dockContrast.ets` 调色辅助函数及相关测试断言；特征文件另存档于仓库外目录 `dock-color-debug-stash-20261226/` 以便复用。
+  3. **页签闪选根因与修复：** 标准 `Tabs` 在重建、系统资源切换或组件属性变化时会跳转到 `index` 指定页（本地 `tabs.d.ts`）。关闭面板后 `activePanel` 保留旧面板，子组件 `pendingTabIndex + @Watch(activePanel)` 回退索引存在同帧时序窗口，且关闭后原生 Tabs 内部选中可能回到 0（「搜索」），重新打开时从搜索动画到目标页签而闪选（HdsTabs 无此逻辑故无症状）。最终改为宿主单一事实源：新增 `@State dockSelectedPanel` / `dockSelectedTabIndex`，在 `activateDockAction` 点击当帧、`setPanel` 可见路由、`onActivePanelChangedForDetail` 旁路同步；`SystemBottomNav` 删除 `pendingTabIndex/displayedIndex/@Watch`，`tabBarStyle(item, index)` 按宿主 `selectedTabIndex` 为每个页签把 `selectedColor` 与 `unselectedColor` 都设成同一颜色（选中页签两者为选中色，其余两者为未选中色），视觉选中态完全不再依赖 Tabs 原生选中状态。
+- **验证结果：** `node --test scripts/test-ohos-dock-contrast.mjs` 11/11 通过（主题默认色更新为 `#245BAE/#3A4657`、宿主选中状态与逐页签自着色断言、调色面板与覆盖键已剥离断言）；`node scripts/check-ohos-ui-contract.mjs` 通过（40 面板/223 静态 id/85 动态前缀/309 锚点/490 文件）；在线构建成功并安装到 `192.168.3.95:36717`，DevTools 控件树确认已无「Dock 深色图标配色」面板。真机复现：修复前连续 `snapshot_display` 抓帧在关闭快捷开关再打开时过渡帧出现「搜索」蓝色像素（约 1491/990 px）；修复后「关闭搜索→打开快捷开关」「关闭快捷开关→打开快捷开关」「CLI 关闭→点页签打开快捷开关」逐帧采样均为关闭态 0 蓝色 → 目标页签独占蓝色（快捷开关约 3519–3653 px），**无任何「搜索」蓝色帧**；快捷开关→图层切换干净；CLI `openUiPanel search` 外部路由时仅搜索页签变蓝。收尾已恢复 `DEV_TOOLS_ENABLED=false`。
+
+## [2026-12-26] 深色图标模式 Dock 选中项改用快捷面板开启图标亮蓝色
+
+- **修改文件（核心）：** `harmonyos/ets-source/state/StellariumTheme.ets`、`scripts/test-ohos-dock-contrast.mjs`、`docs/harmonyos/research/DOCK-SYSTEM-MATERIAL.md`。
+- **修改内容：**
+  1. 截屏采样真机快捷面板开启选项图标的实际渲染色：主导亮蓝为 `rgb(112,200,255)`，即主题 `dockActive = '#70C8FF'`。
+  2. 深色图标模式（浅色背景）`dockActiveOnLight` 由 `#172B49` 调整为 `#70C8FF`（与快捷面板开启选项图标一致），未选中保持标题栏按钮灰蓝色系 `dockIdleOnLight = '#3A4657'`；关闭面板时选中回落 `#3A4657`。夜间红黑与日间深色背景配色不变。此前 `#5B93BF/#0F141E`（过浅/过黑）、`#283140/#20293A`（层级不足）、`#172B49`（深蓝不够醒目）均已废弃。
+- **验证结果：** `node --test scripts/test-ohos-dock-contrast.mjs` 11/11 通过（更新深色图标模式选中亮蓝与主题槽位断言）；在线构建成功并安装到 `192.168.3.95:36717`。真机日间明亮背景（Dock 背景采样亮度约 73.5，命中浅色背景）截图确认：快捷面板打开时 Dock 未选中项为灰蓝 `#3A4657`、选中的「快捷开关」实屏像素约 `rgb(112,199,254)`（即 `#70C8FF`，与快捷面板开启选项图标实屏 `rgb(112,200,255)` 一致）。本轮及前几轮改动均未提交。
+
+## [2026-12-26] 收敛 Dock 调试项：主设置保留夜间模式开启沉浸光感（默认关），兜底不透明度固定 85%
+
+- **修改文件（核心）：** `harmonyos/ets-source/common/derive/dockContrast.ets`、`harmonyos/ets-source/panels/shell/nav/SystemBottomNav.ets`、`harmonyos/ets-source/panels/panels/SettingsPanel.ets`、`harmonyos/ets-source/panels/panels/DevToolsPanel.ets`、删除 `harmonyos/ets-source/panels/shell/DockMaterialDebugSection.ets`、`scripts/test-ohos-dock-contrast.mjs`、`docs/harmonyos/research/DOCK-SYSTEM-MATERIAL.md`。
+- **修改内容：**
+  1. 关闭材质兜底不透明度 `DOCK_FALLBACK_OPACITY_DEFAULT` 由 95 调整为 85（85% → ARGB alpha `D9`，夜间 `#D9190604` / 日间 `#D90F141E`）；`SystemBottomNav` 固定使用该默认值，不再读取调试滑块存储。
+  2. 「设置 › 主设置」新增「夜间模式开启沉浸光感」开关（`@StorageLink('dockNightImmersiveEnabled')`，默认关闭），放在界面语言下方；默认夜间关闭 Dock 系统沉浸材质，开启后夜间才使用系统沉浸材质。
+  3. 开发测试面板移除 `DockMaterialDebugSection` 及其全部 Dock 调试开关/滑块/读数（使用系统底部页签、启用沉浸材质、关闭材质不透明度、按压光晕、按压形变、材质厚度、反色模式、明暗阈值、采样读数），删除对应组件文件；`SystemBottomNav` 移除 `dockImmersiveEnabled/dockMaterialStyle/dockLightEffectEnabled/dockInteractiveEnabled/dockFallbackBarOpacity` 等 StorageLink 依赖，固定 `uiMaterial.ImmersiveMaterial` 参数（`THIN`、`applyShadow: true`、`interactive: true`、`lightEffect: { color: resolveDockPressGlowColor(this.c.isNight) }`，日间白/夜间深红 `#B3261E`）。
+- **验证结果：** `node --test scripts/test-ohos-dock-contrast.mjs` 11/11 通过（默认 85% / `#D9190604` 等断言、无 Dock 调试键残留、主设置开关与 DevTools 不含 Dock 调试断言）；`test-ohos-panel-builders.mjs` 等相关测试通过；`check-ohos-ui-contract.mjs` 通过（40 面板/223 静态 id/85 动态前缀/309 锚点/490 文件）；在线构建成功并安装到 `192.168.3.95:36717`。真机夜间模式（默认关闭沉浸光感）：兜底胶囊按 85% 不透明度生效（深色背景采样约 `rgb(30,8,5)`）；「设置 › 主设置」夜红主题下显示「夜间模式开启沉浸光感」开关（默认关闭，滑块关闭态）；点击开启后夜间胶囊切换为系统材质（采样约 `rgb(36,23,19)`），再次关闭恢复 85% 兜底（约 `rgb(30,8,5)`）；DevTools 面板仅保留虚拟指星笔与手表陀螺仪测试，已无任何 Dock 调试控件。设备停留在夜间模式与应用主设置标签页，`DEV_TOOLS_ENABLED=true` 仍为临时测试状态；本轮及前两轮改动均未提交。
+
+## [2026-12-26] 夜间模式按压光晕改用深红色
+
+- **修改文件（核心）：** `harmonyos/ets-source/common/derive/dockContrast.ets`、`harmonyos/ets-source/panels/shell/nav/SystemBottomNav.ets`、`harmonyos/ets-source/panels/shell/DockMaterialDebugSection.ets`、`scripts/test-ohos-dock-contrast.mjs`、`docs/harmonyos/research/DOCK-SYSTEM-MATERIAL.md`。
+- **修改内容：**
+  1. 新增 `resolveDockPressGlowColor(night)` 与 `DOCK_PRESS_GLOW_NIGHT_COLOR = '#B3261E'`：日间按压光晕保持白色 `#FFFFFF`，夜间跟随红黑配色使用深红 `#B3261E`，避免夜间点按闪白。
+  2. `SystemBottomNav` 创建 `ImmersiveMaterial` 时 `lightEffect.color` 改为 `resolveDockPressGlowColor(night)`，材质缓存键加入 `isNight`，昼夜切换时重建材质刷新光晕颜色。
+  3. 调试面板「按压白色光晕」更名为「按压光晕」。
+- **验证结果：** `node --test scripts/test-ohos-dock-contrast.mjs` 11/11 通过（新增日间白/夜间深红与夜间色常量断言）；在线构建成功并安装到 `192.168.3.95:36717`。真机夜间模式开启沉浸材质与按压光晕后点按页签，按压区域颜色呈红色偏移（R 升高、G/B 未升高，采样约 `rgb(58,29,21)` → `rgb(82,19,14)`），未出现白色提亮。设备现停留夜间模式（夜间关闭沉浸材质=关、启用沉浸材质=开、按压光晕=开、关闭材质不透明度=95%）并打开调试面板供测试；`DEV_TOOLS_ENABLED=true` 仍为临时测试状态。本轮及上一轮不透明度改动均未提交。
+
+## [2026-12-26] 夜间关闭沉浸材质时提高 Dock 兜底底色不透明度并增加调试滑块
+
+- **修改文件（核心）：** `harmonyos/ets-source/common/derive/dockContrast.ets`、`harmonyos/ets-source/panels/shell/nav/SystemBottomNav.ets`、`harmonyos/ets-source/panels/shell/DockMaterialDebugSection.ets`、`scripts/test-ohos-dock-contrast.mjs`、`docs/harmonyos/research/DOCK-SYSTEM-MATERIAL.md`。
+- **修改内容：**
+  1. 新增纯函数 `resolveDockFallbackBarColor(night, opacityPercent)` 与 `DOCK_FALLBACK_OPACITY_DEFAULT = 95`：材质关闭时的兜底胶囊沿用主题 overlayPanel 基色（夜间深红黑 `190604`、日间深蓝黑 `0F141E`），不透明度百分比换算为 ARGB alpha 并钳制到 0–100；夜间默认不透明度由原 `overlayPanel` 的 85% 提升到 95%，减少夜间亮红背景透底。
+  2. `SystemBottomNav` 增加 `@StorageLink('dockFallbackBarOpacity')`（默认 95），材质关闭时 `barBackgroundColor` 改用 `resolveDockFallbackBarColor(this.c.isNight, this.fallbackBarOpacity)`。
+  3. 调试面板新增「关闭材质不透明度」滑块（0–100%，步进 5%，默认 95%，右侧显示百分比），实时调节材质关闭/夜间兜底胶囊不透明度。
+- **验证结果：** `node --test scripts/test-ohos-dock-contrast.mjs` 10/10 通过（新增兜底底色默认值、夜间/日间基色、0–100 钳制与非法值回落断言）；在线构建成功并安装到 `192.168.3.95:36717`。真机夜间模式（默认关闭沉浸材质）兜底胶囊默认 95% 采样约 `rgb(30,8,5)`（原 85% 约 `rgb(37,10,4)`）；在调试面板将滑块拖至 80% 后胶囊采样实时变为约 `rgb(44,12,5)`，滑块取值回读 80%。测试期间真机切到其他应用，未能在结束前将滑块拨回 95%；重新启动应用或上拖滑块到最右即可恢复默认 95%。`DEV_TOOLS_ENABLED=true` 仍为临时测试状态。
+
 ## [2026-12-26] 修复系统浅色模式下点击 Dock 出现整条白色底色
 
 - **修改文件（核心）：** `harmonyos/ets-source/panels/shell/nav/SystemBottomNav.ets`、`harmonyos/ets-source/panels/shell/DockMaterialDebugSection.ets`、`scripts/test-ohos-dock-contrast.mjs`、`docs/harmonyos/research/DOCK-SYSTEM-MATERIAL.md`。

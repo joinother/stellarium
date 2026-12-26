@@ -27,6 +27,23 @@ const TONE_HYSTERESIS: number = 7
 export const DOCK_LUMA_SMOOTH_ALPHA: number = 0.35
 export const DOCK_TONE_CONFIRM_COUNT: number = 2
 export const DOCK_TONE_TRANSITION_MS: number = 320
+export const DOCK_FALLBACK_OPACITY_DEFAULT: number = 85
+export const DOCK_PRESS_GLOW_NIGHT_COLOR: string = '#B3261E'
+
+// 材质按压光晕颜色：日间白色；夜间跟随红黑配色使用深红，避免夜间点按闪白。
+export function resolveDockPressGlowColor(night: boolean): string {
+  return night ? DOCK_PRESS_GLOW_NIGHT_COLOR : '#FFFFFF'
+}
+
+// 沉浸材质关闭（夜间默认/调试关闭/不支持）时的兜底胶囊底色：
+// 沿用主题 overlayPanel 基色（夜间深红黑 190604、日间深蓝黑 0F141E），不透明度可调。
+export function resolveDockFallbackBarColor(night: boolean, opacityPercent: number): string {
+  const clamped = Number.isFinite(opacityPercent)
+    ? Math.max(0, Math.min(100, opacityPercent))
+    : DOCK_FALLBACK_OPACITY_DEFAULT
+  const alphaHex = Math.round(clamped * 255 / 100).toString(16).padStart(2, '0').toUpperCase()
+  return '#' + alphaHex + (night ? '190604' : '0F141E')
+}
 
 interface DockRgbaColor {
   r: number

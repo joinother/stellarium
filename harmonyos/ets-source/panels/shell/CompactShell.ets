@@ -34,6 +34,8 @@ export struct CompactShell {
   @Prop isExpandedLayout: boolean
   @Prop polarScopeVisible: boolean
   @Prop activePanel: string
+  // 宿主同步维护的当前选中页签索引（Dock 自绘选中色与 Tabs index 共用）。
+  @Prop selectedDockTabIndex: number
   @Prop languageRevision: number
   @Prop actions: ShellAction[]
   @Prop chromeOpacity: number
@@ -174,7 +176,7 @@ export struct CompactShell {
         if (this.dockUseHdsTabs) {
           SystemBottomNav({
             actions: this.actions,
-            activePanel: this.activePanel,
+            selectedTabIndex: this.selectedDockTabIndex,
             panelVisible: this.panelVisible,
             languageRevision: this.languageRevision,
             isExpanded: false,

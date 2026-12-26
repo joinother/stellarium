@@ -246,9 +246,11 @@ export const DEFAULT_SLOTS: ThemeSlots = {
   errorText: '#F59B9B',
   errorBg: 'rgba(180,60,50,0.22)',
   warningBg: 'rgba(241,194,125,0.08)',
+  // 深色图标模式（浅色背景）：未选中取标题栏按钮（关闭/编辑/地点/暗空/B3）实屏灰蓝色系 #3A4657；
+  // 选中取真机调色定稿的深蓝色 #245BAE（与未选中灰蓝形成清晰层级）。
   dockActive: '#70C8FF',
-  dockActiveOnLight: '#2658ED',
-  dockIdleOnLight: '#102033',
+  dockActiveOnLight: '#245BAE',
+  dockIdleOnLight: '#3A4657',
   actionPositive: '#2E7D32',
   actionLoad: '#7D3C98',
   actionShare: 'rgba(68,136,178,0.72)',

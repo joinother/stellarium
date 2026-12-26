@@ -1,7 +1,7 @@
 # Dock 接入系统沉浸材质调研
 
 > 日期：2026-12-24 / 更新：2026-12-26  
-> 当前选择：手机紧凑布局使用 ArkUI 标准 `Tabs` 悬浮底部页签 + `uiMaterial.ImmersiveMaterial`（`lightEffect: null` 关闭材质自带按压白色光晕）承接系统沉浸材质和触摸反馈；前景明暗由应用侧低频采样星图帧缓冲、ArkUI 侧平滑迟滞决定，不再依赖系统自动反色。展开/悬停布局继续保留现有自绘 Dock。
+> 当前选择：手机紧凑布局使用 ArkUI 标准 `Tabs` 悬浮底部页签 + `uiMaterial.ImmersiveMaterial`（`lightEffect.color` 按昼夜取色，日间白色、夜间深红 `#B3261E`；材质关闭时用 85% 不透明度深色兜底胶囊）承接系统沉浸材质和触摸反馈；主设置提供「夜间模式开启沉浸光感」开关（默认关闭）。前景明暗由应用侧低频采样星图帧缓冲、ArkUI 侧平滑迟滞决定，不再依赖系统自动反色。展开/悬停布局继续保留现有自绘 Dock。
 
 ## 1. 范围
 
@@ -49,8 +49,9 @@ API 26 的 `ImmersiveMaterial` 支持材质厚度、赋色、自动反色、按�
 - **原生低频采样：** 渲染线程在 `submitOhosFramebuffer` 中、zero-copy 提前返回之前，约每 300ms 从星图主帧缓冲 `mainFBO` 按 ArkUI 下发的归一化 Dock 矩形读取若干像素行（Dock 垂直中心附近 2–8 行，宽度覆盖 Dock 区域），计算 `0.299R + 0.587G + 0.114B` 的 0–100 感知亮度；排序后去掉最亮 10% 再求均值，避免单颗亮星或月面把整条 Dock 误判为浅色背景。读取前后保存/恢复 `GL_READ_FRAMEBUFFER_BINDING` 与 `GL_PACK_ALIGNMENT`，结果写入 `libentry.so` 原子量，不改变既有零拷贝/CPU 读回路径。
 - **ArkTS 控制器：** `DockContrastController` 每 250ms 经 `DockBackdropPort` 读取原生亮度，并用 hooks 获取当前 Dock 布局换算归一化采样矩形；自动模式下以系数 0.35 短时平滑，围绕阈值（默认 55，调试可调 30–80）±7 迟滞，连续两次越过阈值才切换背景色调，无有效样本时保留上次状态。强制调试模式跳过采样与平滑直接给出目标色调。配色切换时控制器发布 `dockToneFrom` / `dockToneTo` / `dockToneProgress`，在约 320ms 内按 smoothstep 曲线插值；切换中途目标反转时从当前视觉进度折返，避免跳色。
 - **纯决策：** `common/derive/dockContrast.ets` 提供 `resolveDockBackdropTone`、`smoothDockLuminance`、`stepDockTone`、`resolveDockDisplayTone`、`resolveDockTabColors`、`easeDockToneBlend`、`blendDockColor`、`blendDockTabColors` 等纯函数，不读组件、不访问存储。
-- **前景配色：** 日间深色背景选中用主题蓝 `dockActive`（`#70C8FF`）、未选中白色；日间浅色背景选中用较浅的亮蓝 `dockActiveOnLight`（`#2658ED`，与系统相册底部栏选中蓝对比度接近）、未选中深色 `dockIdleOnLight`（`#102033`）；夜间固定红黑阶（选中 `dockActive` 亮红、未选中 `idleIcon` `#8A3020`），不随浅色背景变化；关闭面板时选中色回落到未选中色，由面板状态而非页签索引决定选中。
-- **调试面板：** 「Dock 沉浸光感调试」保留「使用系统底部页签」、启用沉浸材质、夜间关闭沉浸材质，并提供按压白色光晕（默认关）、按压形变（默认开）、材质厚度（ULTRA_THIN / THIN / REGULAR / THICK / ULTRA_THICK，默认 THIN）、反色模式（自动 / 强制深色背景 / 强制浅色背景）、明暗阈值与只读的当前采样亮度/命中背景色调。
+- **前景配色：** 日间深色背景选中用主题蓝 `dockActive`（`#70C8FF`）、未选中白色；日间浅色背景（深色图标模式）：未选中用标题栏按钮（关闭/编辑/地点/暗空/B3）实屏灰蓝色系 `dockIdleOnLight`（`#3A4657`，实测约 rgb(40,49,64)），选中用真机调色定稿的深蓝色 `dockActiveOnLight`（`#245BAE`）；夜间固定红黑阶（选中 `dockActive` 亮红、未选中 `idleIcon` `#8A3020`），不随浅色背景变化；关闭面板时选中色回落到未选中色，由面板状态而非页签索引决定选中。
+- **主设置开关：** 「设置 › 主设置」保留「夜间模式开启沉浸光感」开关（`@StorageLink('dockNightImmersiveEnabled')`，默认关闭），即夜间默认关闭 Dock 系统沉浸材质并使用 85% 不透明度深色兜底胶囊；DevTools 中的 Dock 调试开关及调试期临时的配色选色器均已剥离，不随正式代码提交。
+- **切换/关闭后再打开页签闪选修复：** 本地 SDK `tabs.d.ts` 说明标准 `Tabs` 在“Tabs 重建、系统资源切换或组件属性变化时，会跳转到 `index` 对应的页面”。面板关闭/打开会改变 `panelVisible` 与 `BottomTabBarStyle` 颜色，加上宿主逐帧重建传入新 `actions` 数组，都会触发该行为；而关闭面板后 `activePanel` 仍保留旧面板（如 `'search'`），子组件用 `pendingTabIndex + @Watch(activePanel)` 回退计算索引存在同帧时序窗口，且关闭后原生 Tabs 内部选中态可能回到默认 0（「搜索」），再打开时会从搜索动画到目标页签，表现为「搜索」先高亮一瞬（HdsTabs 内部逻辑不同，无此现象）。最终修复分两层：① 宿主新增 `dockSelectedPanel` 与 `dockSelectedTabIndex`（`setDockSelectedPanel()` 在 `activateDockAction` 点击当帧、`setPanel` 可见路由、`onActivePanelChangedForDetail` 旁路写入），通过 `dockDisplayPanel()` / `selectedDockTabIndex` 传给壳层；② `SystemBottomNav` 删除所有乐观索引与 `@Watch`，选中色**不再依赖 Tabs 原生选中态**：`tabBarStyle(item, index)` 按宿主同步的 `selectedTabIndex` 把当前选中页签的 `selectedColor` 与 `unselectedColor` 都设为选中色，其余页签两者都设为未选中色。原生 Tabs 内部即使重建/跳转/动画，每个页签两种状态同色，旧页签不会再闪选中色。
 
 ### 4.3 选中背板
 
@@ -95,7 +96,7 @@ systemMaterialEffect: {
 
 最终配置：`barFloatingStyle` 只保留 `barBottomMargin`、透明 `gradientMask: { maskColor: '#00000000' }`（仅去掉默认背板蒙层的像素颜色，保留默认非零 maskHeight；否则 Dock 下方会出现半块黑色/浅色透明蒙层）、透明 `lightColor: '#00000000'`（关闭按压白色高光，避免系统浅色模式点按时短暂闪出浅色/白色光效）与 `systemMaterialEffect`；HdsTabs 显式设置 `.barBackgroundBlurStyle(BlurStyle.NONE)` 去掉 `barOverlap(true)` 的默认 `COMPONENT_THICK` 模糊；移除 `barOpacity`、`barBackgroundColor`、`barBackgroundStyle` 及对应调试滑块（光感强度/栏不透明度）。`aboutToAppear` 通过 `hdsMaterial.getSystemMaterialTypes()` 探测 `IMMERSIVE` 支持，不支持时材质等级回退 `SMOOTH`。
 
-系统深浅色固定：仅调用 `ApplicationContext.setColorMode(COLOR_MODE_DARK)` 会被页面根节点的 `WithTheme` 默认 `ThemeColorMode.SYSTEM` 覆盖；因此根节点改为 `WithTheme({ theme: stellariumTheme(...), colorMode: ThemeColorMode.DARK })` 并保留应用级深色设置。该设置使应用内组件保持深色风格，但后续验证确认系统沉浸材质本身按系统深浅色自适应，应用颜色模式不能改变它（见 §5.3）。夜间模式默认开启「夜间关闭沉浸材质」（`dockNightDisableImmersive=true`）：HdsTabs 系统材质无法染成严格红光，点触还会发出蓝白/明亮白光，因此夜间使用应用红黑配色并关闭系统材质；调试面板仍可切换对比。
+系统深浅色固定：仅调用 `ApplicationContext.setColorMode(COLOR_MODE_DARK)` 会被页面根节点的 `WithTheme` 默认 `ThemeColorMode.SYSTEM` 覆盖；因此根节点改为 `WithTheme({ theme: stellariumTheme(...), colorMode: ThemeColorMode.DARK })` 并保留应用级深色设置。该设置使应用内组件保持深色风格，但后续验证确认系统沉浸材质本身按系统深浅色自适应，应用颜色模式不能改变它（见 §5.3）。夜间模式默认开启「夜间模式开启沉浸光感」关闭状态（`dockNightImmersiveEnabled=false`，即夜间关闭系统材质）：HdsTabs 系统材质无法染成严格红光，点触还会发出蓝白/明亮白光，因此夜间使用应用红黑配色并关闭系统材质；主设置可切换为夜间开启沉浸光感。
 
 > 注：本小节末段此前记录的「`lightColor: '#00000000'` 解决点按闪白」仅在长时间按压测试中得出，后续对照用户录屏与真实点击复现证实不成立（`lightColor` 只控制按压高光，整条胶囊发白是材质自带光效），已由 §5.3 替代。
 
@@ -119,24 +120,25 @@ systemMaterialEffect: {
     style: uiMaterial.ImmersiveStyle.THIN,
     applyShadow: true,
     interactive: true,
-    lightEffect: null
+    lightEffect: { color: resolveDockPressGlowColor(this.c.isNight) }
   })
 })
-.barBackgroundColor(this.materialOn() ? Color.Transparent : this.c.overlayPanel)
+.barBackgroundColor(this.materialOn() ? Color.Transparent : resolveDockFallbackBarColor(this.c.isNight, DOCK_FALLBACK_OPACITY_DEFAULT))
 .barBackgroundBlurStyle(BlurStyle.NONE)
 ```
 
-- `lightEffect: null` 关闭材质自带按压光晕（`uiMaterial.d.ts`：传 null 即禁用光感交互反馈），`interactive: true` 保留按压形变；`style` 默认 `THIN`，调试面板可切换。`aboutToAppear` 通过 `uiMaterial.isImmersiveMaterialSupported()` 判断能力。
+- 最终材质参数固定：`style: THIN`、`applyShadow: true`、`interactive: true` 保留按压形变；`lightEffect.color` 经 `resolveDockPressGlowColor(night)` 取色（日间 `#FFFFFF`、夜间深红 `#B3261E`）；材质缓存键为 `night` / `day`，昼夜切换时重建 `ImmersiveMaterial`。`aboutToAppear` 通过 `uiMaterial.isImmersiveMaterialSupported()` 判断能力。
 - 标准 `Tabs` 与 HdsTabs 的页签位置、尺寸与胶囊几何一致（真机控件树：搜索 `[182,2545][366,2713]`、图层 `[731,2545][915,2713]`）；静止材质观感一致（草地背景胶囊采样同为约 `rgb(90,95,45)` 深色玻璃）；`onTabBarClick` 打开/关闭面板正常。
-- 材质关闭（夜间默认、调试关闭或设备不支持）时用 `barBackgroundColor(this.c.overlayPanel)` 绘制深色半透明兜底胶囊，避免 HdsTabs 默认浅色栏底或透明无底；夜间保持红黑阶。
-- 真机验证（系统浅色模式，`192.168.3.95:36717`）：静止、点按页签、面板打开/关闭与 CLI 关面板动画逐帧采样胶囊均保持约 `rgb(90,95,45)`，无白色提亮；调试关闭沉浸材质后胶囊约 `rgb(39,44,41)`、白字可读；夜间默认关闭材质时深红黑胶囊与红色前景正常。
-- 调试面板同步更新：按压白色光晕（默认关；开启传 `lightEffect: { color: Color.White }` 供对照）、按压形变（默认开）、材质厚度（ULTRA_THIN / THIN / REGULAR / THICK / ULTRA_THICK，默认 THIN）、启用沉浸材质、夜间关闭沉浸材质、反色模式、阈值与采样读数；移除失效的 HdsTabs 材质类型/等级滑块。
+- 材质关闭（夜间默认或设备不支持）时用 `resolveDockFallbackBarColor(this.c.isNight, DOCK_FALLBACK_OPACITY_DEFAULT)` 计算兜底胶囊底色，避免 HdsTabs 默认浅色栏底或透明无底：基色沿用主题 overlayPanel（夜间深红黑 `190604`、日间深蓝黑 `0F141E`），不透明度固定 `DOCK_FALLBACK_OPACITY_DEFAULT = 85%`。
+- 真机验证（系统浅色模式，`192.168.3.95:36717`）：静止、点按页签、面板打开/关闭与 CLI 关面板动画逐帧采样胶囊均保持约 `rgb(90,95,45)`，无白色提亮；夜间默认关闭材质时 85% 深红黑胶囊与红色前景正常（较 95% 略透）；夜间开启沉浸材质时按压区域呈红色偏移而非白色。
+- 调试面板与主设置：原 DevTools「Dock 沉浸光感调试」区域（`DockMaterialDebugSection`）及其余 Dock 调试开关、滑块、读数已删除；仅「设置 › 主设置」保留「夜间模式开启沉浸光感」开关（默认关闭）。调试期间曾临时使用 DevTools 配色调色器（RGB/HSL/明度滑块与 AppStorage 覆盖）确定深色图标模式终色 `#245BAE` / `#3A4657`，该调色功能已剥离并从正式代码移除，仅保留固化的主题默认色。`DEV_TOOLS_ENABLED` 仍为测试期临时开启，收尾恢复 `false`。
 
 ## 6. 当前结论
 
-- 手机紧凑布局使用 ArkUI 标准 `Tabs` 悬浮页签 + `uiMaterial.ImmersiveMaterial` 获得真实系统材质、按压形变和悬浮栏弹性；`lightEffect: null` 关闭系统浅色模式下整条胶囊发白的按压光效。前景颜色不再依赖系统自动反色，而由应用侧低频采样星图帧缓冲、ArkUI 侧平滑迟滞决定深浅配色。
-- 夜间固定红黑阶，日间按 Dock 背后采样亮度在“主题蓝 + 白”和“深蓝 + 深色”两套配色间切换；关闭面板时取消选中高亮。
-- 为现场调参，Debug 构建中 `DEV_TOOLS_ENABLED` 打开的开发测试面板提供「Dock 沉浸光感调试」：系统底部页签切换、启用沉浸材质、夜间关闭沉浸材质、按压白色光晕、按压形变、材质厚度（ULTRA_THIN / THIN / REGULAR / THICK / ULTRA_THICK）、反色模式、明暗阈值以及当前采样亮度/命中色调只读展示。验证完成后恢复 `DEV_TOOLS_ENABLED=false`。
+- 手机紧凑布局使用 ArkUI 标准 `Tabs` 悬浮页签 + `uiMaterial.ImmersiveMaterial`（`THIN`、`interactive: true`，按压光晕日间白/夜间深红 `#B3261E`）获得真实系统材质、按压形变和悬浮栏弹性。前景颜色不再依赖系统自动反色，而由应用侧低频采样星图帧缓冲、ArkUI 侧平滑迟滞决定深浅配色。
+- 夜间固定红黑阶，日间按 Dock 背后采样亮度在“主题蓝 + 白”和“深蓝 + 深色”两套配色间切换；关闭面板时取消选中高亮。深色图标模式默认未选中 `#3A4657`、选中 `#245BAE`。
+- Dock 页签选中态由宿主同步维护的 `dockSelectedPanel` / `dockSelectedTabIndex` 单一事实源决定；`SystemBottomNav` 按 `selectedTabIndex` 为每个页签把 `selectedColor/unselectedColor` 设为同色（选中页签两者都为选中色、其余两者都为未选中色），不依赖标准 Tabs 的内部选中状态，避免面板切换/关闭后再打开及 Tabs 重建、属性变化时旧页签（「搜索」）闪选。
+- 「设置 › 主设置」保留「夜间模式开启沉浸光感」开关（默认关闭）：夜间默认关闭系统沉浸材质并改用 85% 不透明度深色兜底胶囊；开启后才在夜间使用系统沉浸材质（按压光晕为深红 `#B3261E`）。DevTools 中其余 Dock 调试开关已移除。
 
 展开/悬停布局继续使用现有自绘 Dock。平板星图表面会阻止底层 Dock 接收触摸，必须先把系统页签放到命中层之上或改造宿主命中结构，并处理实际栏宽，才适合扩大范围。`feat/nav-dock-dev` 的通用皮肤抽象可以以后借鉴，不能原样并入。
 

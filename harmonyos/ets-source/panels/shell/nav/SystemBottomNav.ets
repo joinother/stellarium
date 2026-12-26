@@ -2,11 +2,13 @@ import { Theme, uiMaterial } from '@kit.ArkUI'
 import { ShellAction } from '../../../pages/StellariumTypes'
 import { getIcon } from '../../../common/ui/ShellIcons'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../../state/StellariumTheme'
-import { panelRouteRoot } from '../../../common/derive/actions'
 import {
+  DOCK_FALLBACK_OPACITY_DEFAULT,
   DockBackdropTone,
   DockTabColors,
   blendDockTabColors,
+  resolveDockFallbackBarColor,
+  resolveDockPressGlowColor,
   resolveDockTabColors
 } from '../../../common/derive/dockContrast'
 
@@ -15,7 +17,7 @@ import {
 @Component
 export struct SystemBottomNav {
   @Prop actions: ShellAction[]
-  @Prop activePanel: string
+  @Prop selectedTabIndex: number
   @Prop panelVisible: boolean
   @Prop languageRevision: number
   @Prop isExpanded: boolean
@@ -23,11 +25,7 @@ export struct SystemBottomNav {
   // 额外向下延伸的底部余量（vp），用于给悬浮栏向下弹性让出空间；
   // 通过 barBottomMargin 抵消，保持静止位置不变。
   @Prop bottomMargin: number = 0
-  @StorageLink('dockImmersiveEnabled') immersiveEnabled: boolean = true
-  @StorageLink('dockNightDisableImmersive') nightDisableImmersive: boolean = true
-  @StorageLink('dockMaterialStyle') materialStyleIndex: number = 1
-  @StorageLink('dockLightEffectEnabled') materialLightEffectEnabled: boolean = false
-  @StorageLink('dockInteractiveEnabled') materialInteractiveEnabled: boolean = true
+  @StorageLink('dockNightImmersiveEnabled') nightImmersiveEnabled: boolean = false
   @StorageProp('dockToneFrom') toneFrom: number = 0
   @StorageProp('dockToneTo') toneTo: number = 0
   @StorageProp('dockToneProgress') toneProgress: number = 1
@@ -55,12 +53,6 @@ export struct SystemBottomNav {
     this.c = slotsFromTheme(theme)
   }
 
-  private activeIndex(): number {
-    const root = panelRouteRoot(this.activePanel)
-    const index = this.actions.findIndex((item: ShellAction) => item.panel === root)
-    return index >= 0 ? index : 0
-  }
-
   private colorsForTone(tone: DockBackdropTone): DockTabColors {
     return resolveDockTabColors(
       this.c.isNight, tone, this.panelVisible,
@@ -77,61 +69,50 @@ export struct SystemBottomNav {
     return blendDockTabColors(this.colorsForTone(fromTone), this.colorsForTone(toTone), this.toneProgress)
   }
 
-  private tabBarStyle(item: ShellAction): BottomTabBarStyle {
+  private tabBarStyle(item: ShellAction, index: number): BottomTabBarStyle {
     const colors = this.tabColors()
+    // 选中色由宿主同步的 selectedTabIndex 决定，并同时写入每个页签的 selected/unselected 色：
+    // 标准 Tabs 在重建或属性变化时可能先按内部索引动画/跳转，但每个页签自身两种状态同色，
+    // 因此不会再出现旧页签（如「搜索」）短暂按选中色高亮。
+    const tabColor = index === this.selectedTabIndex ? colors.selectedColor : colors.unselectedColor
     return new BottomTabBarStyle(getIcon(item.icon, false), item.label)
       .labelStyle({
-        selectedColor: colors.selectedColor,
-        unselectedColor: colors.unselectedColor
+        selectedColor: tabColor,
+        unselectedColor: tabColor
       })
       .iconStyle({
-        selectedColor: colors.selectedColor,
-        unselectedColor: colors.unselectedColor
+        selectedColor: tabColor,
+        unselectedColor: tabColor
       })
-  }
-
-  private materialUseEnabled(): boolean {
-    return this.immersiveEnabled && !(this.c.isNight && this.nightDisableImmersive)
   }
 
   private materialOn(): boolean {
-    return this.materialUseEnabled() && this.immersiveMaterialSupported
-  }
-
-  private createMaterial(styleIndex: number, lightEffect: boolean, interactive: boolean): uiMaterial.ImmersiveMaterial {
-    let style: uiMaterial.ImmersiveStyle = uiMaterial.ImmersiveStyle.THIN
-    if (styleIndex === 0) style = uiMaterial.ImmersiveStyle.ULTRA_THIN
-    else if (styleIndex === 2) style = uiMaterial.ImmersiveStyle.REGULAR
-    else if (styleIndex === 3) style = uiMaterial.ImmersiveStyle.THICK
-    else if (styleIndex === 4) style = uiMaterial.ImmersiveStyle.ULTRA_THICK
-    return new uiMaterial.ImmersiveMaterial({
-      style: style,
-      applyShadow: true,
-      interactive: interactive,
-      // lightEffect: null 关闭系统材质自带的按压光效（系统浅色模式下会在点按时照亮整条胶囊）；
-      // 传入白色光效则恢复系统默认按压光效，供调试面板对照。
-      lightEffect: lightEffect ? { color: Color.White } : null
-    })
+    // 夜间默认关闭系统沉浸材质（主设置「夜间模式开启沉浸光感」默认关闭），使用 85% 不透明度深色兜底胶囊。
+    return this.immersiveMaterialSupported && (!this.c.isNight || this.nightImmersiveEnabled)
   }
 
   private currentMaterial(): uiMaterial.ImmersiveMaterial {
-    const key = this.materialStyleIndex.toString() + '|' +
-      (this.materialLightEffectEnabled ? '1' : '0') + '|' +
-      (this.materialInteractiveEnabled ? '1' : '0')
+    const key = this.c.isNight ? 'night' : 'day'
     if (key !== this.materialCacheKey) {
       this.materialCacheKey = key
-      this.materialInstance = this.createMaterial(
-        this.materialStyleIndex, this.materialLightEffectEnabled, this.materialInteractiveEnabled)
+      this.materialInstance = new uiMaterial.ImmersiveMaterial({
+        style: uiMaterial.ImmersiveStyle.THIN,
+        applyShadow: true,
+        interactive: true,
+        // 按压光晕颜色按昼夜适配：日间白色，夜间深红，避免夜间点按闪白。
+        lightEffect: { color: resolveDockPressGlowColor(this.c.isNight) }
+      })
     }
     return this.materialInstance
   }
 
   build() {
-    Tabs({ barPosition: BarPosition.End, index: this.activeIndex() }) {
-      ForEach(this.actions, (item: ShellAction) => {
+    // index 由宿主同步维护；视觉选中色不依赖 Tabs 原生选中状态（见 tabBarStyle）。
+    Tabs({ barPosition: BarPosition.End, index: this.selectedTabIndex }) {
+      ForEach(this.actions, (item: ShellAction, index: number) => {
         TabContent() {
         }
-        .tabBar(this.tabBarStyle(item))
+        .tabBar(this.tabBarStyle(item, index))
       }, (item: ShellAction) => item.panel + '/' + this.languageRevision.toString())
     }
       .width(this.isExpanded ? '100%' : this.widthPercent + '%')
@@ -145,11 +126,12 @@ export struct SystemBottomNav {
         barBottomMargin: this.bottomMargin,
         // 去掉默认浅色/深色蒙层；不设置时系统浅色模式下会出现白色渐变背板。
         maskColor: '#00000000',
-        // 使用 ArkUI 系统沉浸材质而非 HdsTabs：可显式关闭材质自带的按压白色光晕。
+        // 使用 ArkUI 系统沉浸材质而非 HdsTabs：可按昼夜控制按压光晕颜色。
         systemMaterial: this.materialOn() ? this.currentMaterial() : undefined
       })
-      // 材质关闭（夜间或调试开关）时提供深色半透明基底，避免浅色系统模式下露出白色默认栏底。
-      .barBackgroundColor(this.materialOn() ? Color.Transparent : this.c.overlayPanel)
+      // 材质关闭（夜间默认/不支持）时提供 85% 不透明度深色基底，
+      // 避免浅色系统模式下露出白色默认栏底。
+      .barBackgroundColor(this.materialOn() ? Color.Transparent : resolveDockFallbackBarColor(this.c.isNight, DOCK_FALLBACK_OPACITY_DEFAULT))
       // 关闭 barOverlap(true) 默认的 COMPONENT_THICK 模糊，避免叠加内部背板与白色磨砂。
       .barBackgroundBlurStyle(BlurStyle.NONE)
       .onTabBarClick((index: number) => {

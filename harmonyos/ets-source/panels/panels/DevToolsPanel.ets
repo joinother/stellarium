@@ -3,7 +3,6 @@ import { I18n } from '../../pages/I18n'
 import { SessionToolStore } from '../../state/SessionToolStore'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
 import { PointingTestSection, WatchGyroSection } from '../astro/SessionToolSections'
-import { DockMaterialDebugSection } from '../shell/DockMaterialDebugSection'
 
 // 开发测试面板：只放联调/诊断用的虚拟指星笔与手表陀螺仪模拟器。
 // 入口在“更多功能”菜单末尾，并由 DEV_TOOLS_ENABLED 编译开关在正式发布时隐藏。
@@ -27,7 +26,6 @@ export struct DevToolsPanel {
         .fontColor(this.c.sub)
         .width('100%')
         .padding({ left: 10, right: 10, top: 2, bottom: 4 })
-      DockMaterialDebugSection()
       PointingTestSection({ store: this.sessionToolStore, onPoint: () => { this.onPoint() } })
       WatchGyroSection({
         store: this.sessionToolStore,

@@ -557,6 +557,12 @@ export struct WindowNativeNode {
   @State private uiLayoutOverride: string = 'auto'
   // 面板/页面切换时同步详情卡形态：时间面板打开 → 轻量卡；其余 → 极简大卡。
   @Watch('onActivePanelChangedForDetail') @State private activePanel: string = 'object'
+  // Dock 当前高亮的根面板：由宿主在点击/路由入口同步写入，不受面板内容切换动画延迟影响。
+  // 页面重建或 Tabs 属性变化时始终指向目标页签，避免回退到旧面板（如「搜索」）造成闪选。
+  @State private dockSelectedPanel: string = 'more'
+  // 与 dockSelectedPanel 同步的页签索引；经 CompactShell 传入 SystemBottomNav，
+  // 作为 Tabs index 与逐页签自绘选中色的唯一依据。
+  @State private dockSelectedTabIndex: number = 4
   // 面板可见性变化时同步"返回可消费"镜像（系统返回手势据此决定接管还是退出），
   // 并同步详情卡形态（时间面板关闭 → 恢复极简大卡）。
   @Watch('onPanelVisibilityChanged') @State private panelVisible: boolean = false
@@ -5324,6 +5330,23 @@ export struct WindowNativeNode {
 
   private onActivePanelChangedForDetail(): void {
     this.syncDetailCardForPanel()
+    if (this.activePanel.length > 0) {
+      this.setDockSelectedPanel(this.activePanel)
+    }
+  }
+
+  private dockTabIndexForPanel(panel: string): number {
+    const root = panelRouteRoot(panel)
+    if (root === 'search') return 0
+    if (root === 'time') return 1
+    if (root === 'quick') return 2
+    if (root === 'layers') return 3
+    return 4
+  }
+
+  private setDockSelectedPanel(panel: string): void {
+    this.dockSelectedPanel = panelRouteRoot(panel)
+    this.dockSelectedTabIndex = this.dockTabIndexForPanel(panel)
   }
 
   // 时间面板是唯一启用轻量详情卡的状态；进入时顺带收起「临时展开」，退出后恢复极简大卡。
@@ -6747,6 +6770,9 @@ export struct WindowNativeNode {
       : (routeDirection < 0 ? -1 : 1)
     hilog.info(0x0000, 'StellariumArkUI', 'setPanel ' + panel)
     const nextVisible = panel.length === 0 ? false : (forceVisible ? true : (this.activePanel === panel ? !this.panelVisible : true))
+    if (nextVisible) {
+      this.setDockSelectedPanel(panel)
+    }
     // 页签不持久化：观测面板组件重建后默认「观测计划」；打开时刷新计划/记录快照。
     if (panel === 'observing' && nextVisible) {
       this.observingPlannerCtl().load()
@@ -7105,6 +7131,12 @@ export struct WindowNativeNode {
 
   private dockActivePanel(): string {
     return this.panelVisible ? this.currentDockRootOwner() : this.activePanel
+  }
+
+  // 传给各壳层用于 Dock 高亮的选中根：宿主同步维护的 dockSelectedPanel 优先，
+  // 保证切换动画和面板重建期间页签高亮始终指向目标项。
+  private dockDisplayPanel(): string {
+    return this.dockSelectedPanel.length > 0 ? this.dockSelectedPanel : this.dockActivePanel()
   }
 
   private activePanelScroller(): Scroller {
@@ -8257,6 +8289,8 @@ export struct WindowNativeNode {
       this.showFullObjectInspector()
       return
     }
+    // 点击即锁定目标页签：关闭/切换/打开都先同步高亮，后文的动画完成回调不再影响选中态。
+    this.setDockSelectedPanel(item.panel)
     // 再次点击当前已打开的同一 Dock 入口：保存当前页面/滚动状态并收起面板。
     if (this.panelVisible && this.currentDockRootOwner() === item.panel) {
       this.closePanel(true)
@@ -12530,7 +12564,7 @@ export struct WindowNativeNode {
                 panelIdleGlass: this.panelIdleGlass,
                 panelVisible: this.panelVisible,
                 isExpandedLayout: this.isExpandedLayout,
-                activePanel: this.dockActivePanel(),
+                activePanel: this.dockDisplayPanel(),
                 languageRevision: this.languageStore.languageRevision,
                 actions: this.canonicalDockActions(),
                 chromeOpacity: this.phoneChromeOpacity(),
@@ -12624,7 +12658,7 @@ export struct WindowNativeNode {
                 expandedUiAllowed: this.expandedUiAllowed(),
                 panelVisible: this.panelVisible,
                 isExpandedLayout: this.isExpandedLayout,
-                activePanel: this.dockActivePanel(),
+                activePanel: this.dockDisplayPanel(),
                 languageRevision: this.languageStore.languageRevision,
                 actions: this.canonicalDockActions(),
                 chromeOpacity: this.phoneChromeOpacity(),
@@ -12767,7 +12801,8 @@ export struct WindowNativeNode {
                 panelVisible: this.panelVisible,
                 isExpandedLayout: this.isExpandedLayout,
                 polarScopeVisible: this.polarScopeStore.polarScopeVisible,
-                activePanel: this.dockActivePanel(),
+                activePanel: this.dockDisplayPanel(),
+                selectedDockTabIndex: this.dockSelectedTabIndex,
                 languageRevision: this.languageStore.languageRevision,
                 actions: this.canonicalDockActions(),
                 chromeOpacity: this.phoneChromeOpacity(),

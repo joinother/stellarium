@@ -64,6 +64,8 @@ export struct SettingsPanel {
   @StorageProp('stellariumUiFontScale') uiFontScale: number = 1.0
   @StorageProp('stellariumControlScale') controlScale: number = 1.0
   @StorageProp('stellariumSystemFontScale') systemFontScale: number = 1.0
+  // 主设置：夜间模式下是否开启 Dock 的系统沉浸光感（默认关闭，使用 85% 不透明度深色胶囊兜底）。
+  @StorageLink('dockNightImmersiveEnabled') dockNightImmersiveEnabled: boolean = false
   @Prop uiFontScaleMode: string = 'system'
   setUiFontScaleMode: (mode: string) => void = () => {}
   @ObjectLink gyroStore: GyroStore
@@ -408,6 +410,24 @@ export struct SettingsPanel {
             .borderRadius(UI_RADIUS_CARD)
             .margin({ bottom: 6 })
             LanguageRow({ selectedLanguage: this.selectedLanguage, onSelect: (code: string) => { this.setLanguage(code) } })
+            Row({ space: 6 }) {
+              Text('夜间模式开启沉浸光感')
+                .fontSize(Math.round(panelFontSize(13, this.readableUi) * this.uiFontScale))
+                .fontColor(this.c.text)
+                .layoutWeight(1)
+              Toggle({ type: ToggleType.Switch, isOn: this.dockNightImmersiveEnabled })
+                .width(44).height(26)
+                .selectedColor(this.c.accent)
+                .clickEffect({ level: ClickEffectLevel.LIGHT })
+                .onChange((enabled: boolean) => { this.dockNightImmersiveEnabled = enabled })
+            }
+            .width('100%')
+            .constraintSize({ minHeight: uiControlHeight(44, this.readableUi, this.controlScale) })
+            .padding({ left: 12, right: 10 })
+            .backgroundColor(this.c.bg)
+            .border({ width: 1, color: this.c.dividerSoft })
+            .borderRadius(UI_RADIUS_CARD)
+            .margin({ top: 6, bottom: 6 })
             // 统一界面字体与按钮尺寸分级控制（跟随系统或手动 3 档，统筹管理按钮行高与字号）
             Column({ space: 8 }) {
               Row() {
