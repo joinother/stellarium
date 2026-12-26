@@ -12355,7 +12355,7 @@ export struct WindowNativeNode {
 // ===== 页面渲染入口与内联 @Builder =====
 
   build() {
-    WithTheme({ theme: stellariumTheme(this.nightModeStore.nightMode) }) {
+    WithTheme({ theme: stellariumTheme(this.nightModeStore.nightMode), colorMode: ThemeColorMode.DARK }) {
     Stack() {
       // Language refresh anchor: reading i18nLang creates a reactive
       // dependency on AppStorage('i18nLang'). When language changes,
@@ -12899,7 +12899,7 @@ export struct WindowNativeNode {
             .width(dockWidthPixels(this.isExpandedLayout, this.skyWidth, this.panelVisible, this.panelWidth, this.panelOffsetX, this.EDGE_MARGIN, this.compactDockWidthPercent()))
             .height(this.dockHeight())
             .position({ x: dockLeft(this.isExpandedLayout, this.skyWidth, this.panelVisible, this.panelWidth, this.panelOffsetX, this.EDGE_MARGIN, this.compactDockWidthPercent()), y: this.dockTop() })
-            // 手机紧凑布局由 HdsTabs 自己接收触摸，系统页签才能给出按压光感；
+            // 手机紧凑布局由系统页签（Tabs）自己接收触摸，才能保留系统手势与按压形变；
             // 展开/悬停仍用自绘 Dock，继续由宿主命中层分发。
             .hitTestBehavior((this.dockUseHdsTabs && !this.isExpandedLayout && !this.isFoldHoverLayout) ? HitTestMode.None : HitTestMode.Block)
             .zIndex(80)

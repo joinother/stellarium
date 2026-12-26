@@ -1,5 +1,4 @@
-import { Theme } from '@kit.ArkUI'
-import { HdsTabs, HdsTabsController, hdsMaterial } from '@kit.UIDesignKit'
+import { Theme, uiMaterial } from '@kit.ArkUI'
 import { ShellAction } from '../../../pages/StellariumTypes'
 import { getIcon } from '../../../common/ui/ShellIcons'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../../state/StellariumTheme'
@@ -11,7 +10,8 @@ import {
   resolveDockTabColors
 } from '../../../common/derive/dockContrast'
 
-// HdsTabs 系统底部页签皮肤。TabContent 留空，入口语义和面板仍由宿主管理。
+// 系统底部页签皮肤：标准 Tabs 悬浮页签 + ArkUI 系统沉浸材质。
+// TabContent 留空，入口语义和面板仍由宿主管理。
 @Component
 export struct SystemBottomNav {
   @Prop actions: ShellAction[]
@@ -24,22 +24,28 @@ export struct SystemBottomNav {
   // 通过 barBottomMargin 抵消，保持静止位置不变。
   @Prop bottomMargin: number = 0
   @StorageLink('dockImmersiveEnabled') immersiveEnabled: boolean = true
-  @StorageLink('dockNightDisableImmersive') nightDisableImmersive: boolean = false
-  @StorageLink('dockMaterialType') materialTypeIndex: number = 0
-  @StorageLink('dockMaterialLevel') materialLevelIndex: number = 0
+  @StorageLink('dockNightDisableImmersive') nightDisableImmersive: boolean = true
+  @StorageLink('dockMaterialStyle') materialStyleIndex: number = 1
+  @StorageLink('dockLightEffectEnabled') materialLightEffectEnabled: boolean = false
+  @StorageLink('dockInteractiveEnabled') materialInteractiveEnabled: boolean = true
   @StorageProp('dockToneFrom') toneFrom: number = 0
   @StorageProp('dockToneTo') toneTo: number = 0
   @StorageProp('dockToneProgress') toneProgress: number = 1
   @State c: ThemeSlots = DEFAULT_SLOTS
   onDockTap: (item: ShellAction) => void = () => {}
 
-  private controller: HdsTabsController = new HdsTabsController()
   private immersiveMaterialSupported: boolean = true
+  private materialCacheKey: string = ''
+  private materialInstance: uiMaterial.ImmersiveMaterial = new uiMaterial.ImmersiveMaterial({
+    style: uiMaterial.ImmersiveStyle.THIN,
+    applyShadow: true,
+    interactive: true,
+    lightEffect: null
+  })
 
   aboutToAppear(): void {
     try {
-      const types: hdsMaterial.MaterialType[] = hdsMaterial.getSystemMaterialTypes()
-      this.immersiveMaterialSupported = types.indexOf(hdsMaterial.MaterialType.IMMERSIVE) >= 0
+      this.immersiveMaterialSupported = uiMaterial.isImmersiveMaterialSupported()
     } catch (error) {
       this.immersiveMaterialSupported = false
     }
@@ -84,25 +90,44 @@ export struct SystemBottomNav {
       })
   }
 
-  private materialActive(): boolean {
+  private materialUseEnabled(): boolean {
     return this.immersiveEnabled && !(this.c.isNight && this.nightDisableImmersive)
   }
 
-  private materialType(): hdsMaterial.MaterialType {
-    if (!this.materialActive()) return hdsMaterial.MaterialType.NONE
-    return this.materialTypeIndex === 1 ? hdsMaterial.MaterialType.IMMERSIVE : hdsMaterial.MaterialType.ADAPTIVE
+  private materialOn(): boolean {
+    return this.materialUseEnabled() && this.immersiveMaterialSupported
   }
 
-  private materialLevel(): hdsMaterial.MaterialLevel {
-    if (!this.immersiveMaterialSupported) return hdsMaterial.MaterialLevel.SMOOTH
-    if (this.materialLevelIndex === 1) return hdsMaterial.MaterialLevel.SMOOTH
-    if (this.materialLevelIndex === 2) return hdsMaterial.MaterialLevel.GENTLE
-    if (this.materialLevelIndex === 3) return hdsMaterial.MaterialLevel.EXQUISITE
-    return hdsMaterial.MaterialLevel.ADAPTIVE
+  private createMaterial(styleIndex: number, lightEffect: boolean, interactive: boolean): uiMaterial.ImmersiveMaterial {
+    let style: uiMaterial.ImmersiveStyle = uiMaterial.ImmersiveStyle.THIN
+    if (styleIndex === 0) style = uiMaterial.ImmersiveStyle.ULTRA_THIN
+    else if (styleIndex === 2) style = uiMaterial.ImmersiveStyle.REGULAR
+    else if (styleIndex === 3) style = uiMaterial.ImmersiveStyle.THICK
+    else if (styleIndex === 4) style = uiMaterial.ImmersiveStyle.ULTRA_THICK
+    return new uiMaterial.ImmersiveMaterial({
+      style: style,
+      applyShadow: true,
+      interactive: interactive,
+      // lightEffect: null 关闭系统材质自带的按压光效（系统浅色模式下会在点按时照亮整条胶囊）；
+      // 传入白色光效则恢复系统默认按压光效，供调试面板对照。
+      lightEffect: lightEffect ? { color: Color.White } : null
+    })
+  }
+
+  private currentMaterial(): uiMaterial.ImmersiveMaterial {
+    const key = this.materialStyleIndex.toString() + '|' +
+      (this.materialLightEffectEnabled ? '1' : '0') + '|' +
+      (this.materialInteractiveEnabled ? '1' : '0')
+    if (key !== this.materialCacheKey) {
+      this.materialCacheKey = key
+      this.materialInstance = this.createMaterial(
+        this.materialStyleIndex, this.materialLightEffectEnabled, this.materialInteractiveEnabled)
+    }
+    return this.materialInstance
   }
 
   build() {
-    HdsTabs({ barPosition: BarPosition.End, controller: this.controller, index: this.activeIndex() }) {
+    Tabs({ barPosition: BarPosition.End, index: this.activeIndex() }) {
       ForEach(this.actions, (item: ShellAction) => {
         TabContent() {
         }
@@ -116,19 +141,16 @@ export struct SystemBottomNav {
       .vertical(false)
       .barOverlap(true)
       .scrollable(false)
-      // 按官方沉浸材质最小示例：仅设置悬浮位置与 systemMaterialEffect，
-      // 不叠加 barOpacity/lightColor/barBackgroundColor 等旧背景层。
       .barFloatingStyle({
         barBottomMargin: this.bottomMargin,
-        // 只去掉默认背板蒙层的颜色（不设置 maskHeight=0），避免 Dock 下方出现半块黑色/浅色透明蒙层。
-        gradientMask: { maskColor: '#00000000' },
-        systemMaterialEffect: {
-          materialType: this.materialType(),
-          materialLevel: this.materialLevel()
-        }
+        // 去掉默认浅色/深色蒙层；不设置时系统浅色模式下会出现白色渐变背板。
+        maskColor: '#00000000',
+        // 使用 ArkUI 系统沉浸材质而非 HdsTabs：可显式关闭材质自带的按压白色光晕。
+        systemMaterial: this.materialOn() ? this.currentMaterial() : undefined
       })
-      // barOverlap(true) 默认会设置 COMPONENT_THICK 模糊；关闭默认模糊，避免与系统材质叠加出
-      // 内部背板，也避免系统材质关闭时暴露成白色磨砂。
+      // 材质关闭（夜间或调试开关）时提供深色半透明基底，避免浅色系统模式下露出白色默认栏底。
+      .barBackgroundColor(this.materialOn() ? Color.Transparent : this.c.overlayPanel)
+      // 关闭 barOverlap(true) 默认的 COMPONENT_THICK 模糊，避免叠加内部背板与白色磨砂。
       .barBackgroundBlurStyle(BlurStyle.NONE)
       .onTabBarClick((index: number) => {
         if (index >= 0 && index < this.actions.length) {

@@ -1,4 +1,5 @@
 import AbilityConstant from '@ohos.app.ability.AbilityConstant';
+import ConfigurationConstant from '@ohos.app.ability.ConfigurationConstant';
 import { Configuration } from '@ohos.app.ability.Configuration';
 import QAbilityStage from '../qabilitystage/QAbilityStage';
 import UIAbility from '@ohos.app.ability.UIAbility';
@@ -1805,6 +1806,13 @@ export default class QAbility extends UIAbility {
       this.qtWindowStage = new QtWindowStageAdapter(windowStage, this.rootStorage);
       await windowStage.loadContent('pages/ApplicationRoot', this.rootStorage);
       this.rootContentLoaded = true;
+      // 星图界面整体固定深色风格：这里将应用配色固定为深色，使 ArkUI 系统控件在系统浅色模式下
+      // 仍保持深色外观。注意系统沉浸材质按系统深浅色自适应，Dock 材质问题由 Tabs 的 lightEffect 配置处理。
+      try {
+        this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+      } catch (err) {
+        hilog.warn(LOG_DOMAIN, LOG_TAG, `pin application dark color mode failed: ${JSON.stringify(err)}`);
+      }
       if (engineLessEmulatorUiOnly()) {
         this.releaseUiOnlyStartupGates();
       }

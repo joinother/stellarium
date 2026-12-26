@@ -142,7 +142,7 @@ export struct CompactShell {
     this.c = slotsFromTheme(theme)
   }
 
-  // 仅紧凑 HdsTabs：把容器向下延伸到天空/窗口底部，为悬浮栏向下弹性留出余量；
+  // 仅紧凑系统页签（Tabs）：把容器向下延伸到天空/窗口底部，为悬浮栏向下弹性留出余量；
   // 通过 barBottomMargin 抵消，静止位置保持 66vp 高度时的位置不变。
   private dockContainerHeight(): number {
     if (!this.dockUseHdsTabs) return 66

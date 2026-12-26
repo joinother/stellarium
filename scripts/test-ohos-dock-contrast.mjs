@@ -212,7 +212,7 @@ test('Dock contrast controller eases palettes and reverses without jumping', asy
   }
 })
 
-test('Dock shell uses app theme HdsTabs with elastic bottom allowance', () => {
+test('Dock shell uses Tabs immersive material with elastic bottom allowance', () => {
   const compactShell = readFileSync(
     new URL('../harmonyos/ets-source/panels/shell/CompactShell.ets', import.meta.url), 'utf8')
   const nav = readFileSync(
@@ -221,20 +221,31 @@ test('Dock shell uses app theme HdsTabs with elastic bottom allowance', () => {
     new URL('../harmonyos/ets-source/panels/shell/DockMaterialDebugSection.ets', import.meta.url), 'utf8')
   const host = readFileSync(
     new URL('../harmonyos/ets-source/pages/MainWindowNativeNode.ets', import.meta.url), 'utf8')
+  const ability = readFileSync(
+    new URL('../harmonyos/ets-source/qability/QAbility.ets', import.meta.url), 'utf8')
 
   const navCode = nav.replace(/\/\/.*$/gm, '')
+  assert.match(host, /WithTheme\(\{\s*theme:\s*stellariumTheme\(this\.nightModeStore\.nightMode\),\s*colorMode:\s*ThemeColorMode\.DARK\s*\}\)/)
+  assert.match(ability, /setColorMode\(ConfigurationConstant\.ColorMode\.COLOR_MODE_DARK\)/)
+  assert.match(navCode, /@StorageLink\('dockNightDisableImmersive'\) nightDisableImmersive: boolean = true/)
+  assert.match(debug, /@StorageLink\('dockNightDisableImmersive'\) nightDisableImmersive: boolean = true/)
   assert.doesNotMatch(compactShell, /colorMode:\s*ThemeColorMode\.SYSTEM/)
   assert.match(compactShell, /bottomMargin:\s*this\.dockBottomAllowance\(\)/)
   assert.match(compactShell, /\.height\(this\.dockContainerHeight\(\)\)/)
   assert.match(navCode, /barBottomMargin:\s*this\.bottomMargin/)
   assert.match(navCode, /responseRegion\(\{\s*x:\s*0,\s*y:\s*0,\s*width:\s*'100%',\s*height:\s*this\.isExpanded \? '100%' : 66\s*\}\)/)
   assert.match(navCode, /\.barBackgroundBlurStyle\(BlurStyle\.NONE\)/)
-  assert.match(navCode, /gradientMask:\s*\{\s*maskColor:\s*'#00000000'\s*\}/)
-  assert.match(navCode, /systemMaterialEffect:\s*\{\s*materialType:\s*this\.materialType\(\),\s*materialLevel:\s*this\.materialLevel\(\)\s*\}/)
-  assert.doesNotMatch(navCode, /barOpacity|lightColor|barBackgroundColor|barBackgroundStyle/)
-  assert.match(navCode, /getSystemMaterialTypes\(\)/)
-  assert.match(navCode, /MaterialLevel\.SMOOTH/)
-  assert.match(navCode, /MaterialLevel\.ADAPTIVE/)
+  assert.match(navCode, /Tabs\(\{\s*barPosition:\s*BarPosition\.End,\s*index:\s*this\.activeIndex\(\)\s*\}\)/)
+  assert.match(navCode, /uiMaterial\.isImmersiveMaterialSupported\(\)/)
+  assert.match(navCode, /new uiMaterial\.ImmersiveMaterial\(\{\s*style:\s*style,\s*applyShadow:\s*true,\s*interactive:\s*interactive,\s*lightEffect:\s*lightEffect \? \{ color: Color\.White \} : null\s*\}\)/)
+  assert.match(navCode, /@StorageLink\('dockMaterialStyle'\) materialStyleIndex: number = 1/)
+  assert.match(navCode, /@StorageLink\('dockLightEffectEnabled'\) materialLightEffectEnabled: boolean = false/)
+  assert.match(navCode, /@StorageLink\('dockInteractiveEnabled'\) materialInteractiveEnabled: boolean = true/)
+  assert.match(navCode, /maskColor:\s*'#00000000'/)
+  assert.match(navCode, /systemMaterial:\s*this\.materialOn\(\) \? this\.currentMaterial\(\) : undefined/)
+  assert.match(navCode, /\.barBackgroundColor\(this\.materialOn\(\) \? Color\.Transparent : this\.c\.overlayPanel\)/)
+  assert.match(navCode, /\.onTabBarClick\(/)
+  assert.doesNotMatch(navCode, /HdsTabs|lightColor|barOpacity|barBackgroundStyle|gradientMask|getSystemMaterialTypes|MaterialLevel/)
   assert.match(navCode, /resolveDockTabColors\(/)
   assert.match(navCode, /blendDockTabColors\(/)
   assert.match(navCode, /@StorageProp\('dockToneFrom'\)/)
@@ -244,8 +255,10 @@ test('Dock shell uses app theme HdsTabs with elastic bottom allowance', () => {
   assert.match(navCode, /iconStyle\(/)
   assert.doesNotMatch(debug, /dockProbeBackground|probeBgLabel|探针底色/)
   assert.doesNotMatch(debug, /dockGlowStrength|dockBarOpacity|光感强度|栏不透明度/)
-  assert.match(debug, /dockMaterialType/)
-  assert.match(debug, /dockMaterialLevel/)
+  assert.doesNotMatch(debug, /dockMaterialType|dockMaterialLevel/)
+  assert.match(debug, /@StorageLink\('dockMaterialStyle'\) materialStyleIndex: number = 1/)
+  assert.match(debug, /@StorageLink\('dockLightEffectEnabled'\) materialLightEffectEnabled: boolean = false/)
+  assert.match(debug, /@StorageLink\('dockInteractiveEnabled'\) materialInteractiveEnabled: boolean = true/)
   assert.match(debug, /dockContrastMode/)
   assert.match(debug, /dockContrastThreshold/)
   assert.match(debug, /dockBackdropLuma/)

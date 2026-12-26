@@ -6,9 +6,10 @@ import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/Stellariu
 export struct DockMaterialDebugSection {
   @StorageLink('dockUseHdsTabs') useHdsTabs: boolean = true
   @StorageLink('dockImmersiveEnabled') immersiveEnabled: boolean = true
-  @StorageLink('dockNightDisableImmersive') nightDisableImmersive: boolean = false
-  @StorageLink('dockMaterialType') materialTypeIndex: number = 0
-  @StorageLink('dockMaterialLevel') materialLevelIndex: number = 0
+  @StorageLink('dockNightDisableImmersive') nightDisableImmersive: boolean = true
+  @StorageLink('dockMaterialStyle') materialStyleIndex: number = 1
+  @StorageLink('dockLightEffectEnabled') materialLightEffectEnabled: boolean = false
+  @StorageLink('dockInteractiveEnabled') materialInteractiveEnabled: boolean = true
   @StorageLink('dockContrastMode') contrastMode: number = 0
   @StorageLink('dockContrastThreshold') contrastThreshold: number = 55
   @StorageProp('dockBackdropLuma') backdropLuma: number = 0
@@ -19,11 +20,12 @@ export struct DockMaterialDebugSection {
     this.c = slotsFromTheme(theme)
   }
 
-  private levelLabel(): string {
-    if (this.materialLevelIndex === 1) return 'SMOOTH'
-    if (this.materialLevelIndex === 2) return 'GENTLE'
-    if (this.materialLevelIndex === 3) return 'EXQUISITE'
-    return 'ADAPTIVE'
+  private styleLabel(): string {
+    if (this.materialStyleIndex === 0) return 'ULTRA_THIN'
+    if (this.materialStyleIndex === 2) return 'REGULAR'
+    if (this.materialStyleIndex === 3) return 'THICK'
+    if (this.materialStyleIndex === 4) return 'ULTRA_THICK'
+    return 'THIN'
   }
 
   private contrastModeLabel(): string {
@@ -49,7 +51,7 @@ export struct DockMaterialDebugSection {
         .width('100%')
 
       Row({ space: 8 }) {
-        Text('使用 HdsTabs 系统页签').fontSize(12).fontColor(this.c.text).layoutWeight(1)
+        Text('使用系统底部页签').fontSize(12).fontColor(this.c.text).layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.useHdsTabs })
           .onChange((value: boolean) => { this.useHdsTabs = value })
       }.width('100%')
@@ -66,23 +68,26 @@ export struct DockMaterialDebugSection {
           .onChange((value: boolean) => { this.nightDisableImmersive = value })
       }.width('100%')
 
-      Row({ space: 10 }) {
-        Text('材质类型').fontSize(11).fontColor(this.c.text).width(78)
-        Slider({ value: this.materialTypeIndex, min: 0, max: 1, step: 1 })
-          .sliderInteractionMode(SliderInteraction.SLIDE_ONLY).minResponsiveDistance(8)
-          .layoutWeight(1)
-          .onChange((value: number) => { this.materialTypeIndex = Math.round(value) })
-        Text(this.materialTypeIndex === 1 ? 'IMMERSIVE' : 'ADAPTIVE')
-          .fontSize(11).fontColor(this.c.sub).width(84)
+      Row({ space: 8 }) {
+        Text('按压白色光晕').fontSize(12).fontColor(this.c.text).layoutWeight(1)
+        Toggle({ type: ToggleType.Switch, isOn: this.materialLightEffectEnabled })
+          .onChange((value: boolean) => { this.materialLightEffectEnabled = value })
+      }.width('100%')
+
+      Row({ space: 8 }) {
+        Text('按压形变').fontSize(12).fontColor(this.c.text).layoutWeight(1)
+        Toggle({ type: ToggleType.Switch, isOn: this.materialInteractiveEnabled })
+          .onChange((value: boolean) => { this.materialInteractiveEnabled = value })
       }.width('100%')
 
       Row({ space: 10 }) {
-        Text('材质等级').fontSize(11).fontColor(this.c.text).width(78)
-        Slider({ value: this.materialLevelIndex, min: 0, max: 3, step: 1 })
+        Text('材质厚度').fontSize(11).fontColor(this.c.text).width(78)
+        Slider({ value: this.materialStyleIndex, min: 0, max: 4, step: 1 })
           .sliderInteractionMode(SliderInteraction.SLIDE_ONLY).minResponsiveDistance(8)
           .layoutWeight(1)
-          .onChange((value: number) => { this.materialLevelIndex = Math.round(value) })
-        Text(this.levelLabel()).fontSize(11).fontColor(this.c.sub).width(84)
+          .onChange((value: number) => { this.materialStyleIndex = Math.round(value) })
+        Text(this.styleLabel())
+          .fontSize(11).fontColor(this.c.sub).width(84)
       }.width('100%')
 
       Row({ space: 10 }) {
@@ -91,7 +96,8 @@ export struct DockMaterialDebugSection {
           .sliderInteractionMode(SliderInteraction.SLIDE_ONLY).minResponsiveDistance(8)
           .layoutWeight(1)
           .onChange((value: number) => { this.contrastMode = Math.round(value) })
-        Text(this.contrastModeLabel()).fontSize(11).fontColor(this.c.sub).width(84)
+        Text(this.contrastModeLabel())
+          .fontSize(11).fontColor(this.c.sub).width(84)
       }.width('100%')
 
       Row({ space: 10 }) {
