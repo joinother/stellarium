@@ -260,7 +260,7 @@ export struct ScriptsPanel {
                 Text('#' + (cIdx + 1).toString() + '  ' + cmd.c + (cmd.p.length > 0 ? ' · ' + cmd.p : ''))
                   .fontSize(10).fontColor(this.c.sub).fontFamily('monospace')
                   .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-                Button('移除').fontSize(9).fontColor(this.c.errorText).backgroundColor(this.c.input)
+                Button('移除').fontSize(10).fontColor(this.c.errorText).backgroundColor(this.c.input)
                   .borderRadius(UI_RADIUS_CONTROL).height(22).padding({ left: 6, right: 6 })
                   .onClick(() => { this.onRemoveLoadedRecordingStep(cIdx) })
               }.width('100%')

@@ -832,6 +832,55 @@ export function occultationOverlayWithLayerFlags(overlay: OccultationMapOverlay,
   return result
 }
 
+// 语义签名：用于地图弹窗判断新传入的覆盖场景是否真的发生变化。
+// ArkUI @Prop 传递对象时可能重建引用；仅比较引用会让相同场景反复清空/重绘覆盖物，
+// 进而把用户刚点选的地点标（probeMarker）清掉并出现“地点标跳回当前观测点/地图反复刷新”。
+export function occultationOverlaySceneSignature(overlay: OccultationMapOverlay): string {
+  const focus = overlay.focus
+  const parts: Array<string> = [
+    overlay.title,
+    overlay.subtitle,
+    overlay.selectedEventId,
+    String(overlay.selectedIndex),
+    String(overlay.selectedJd),
+    overlay.selectedEventKind,
+    overlay.selectedEventSubtype,
+    String(overlay.eventCount),
+    overlay.filter,
+    overlay.activeLayers.join(','),
+    focus !== undefined ? `${focus.latitude.toFixed(5)},${focus.longitude.toFixed(5)}` : '',
+    String(overlay.zoom),
+    String(overlay.observerRadiusKm),
+    overlay.legend,
+    overlay.empty ? '1' : '0'
+  ]
+  for (let i = 0; i < overlay.polygons.length; i++) {
+    const polygon = overlay.polygons[i]
+    const first = polygon.points.length > 0 ? polygon.points[0] : undefined
+    const last = polygon.points.length > 0 ? polygon.points[polygon.points.length - 1] : undefined
+    parts.push(`p:${polygon.id}:${polygon.layer}:${polygon.points.length}:` +
+      (first !== undefined ? `${first.latitude.toFixed(4)},${first.longitude.toFixed(4)}` : '') + ':' +
+      (last !== undefined ? `${last.latitude.toFixed(4)},${last.longitude.toFixed(4)}` : ''))
+  }
+  for (let i = 0; i < overlay.polylines.length; i++) {
+    const line = overlay.polylines[i]
+    const first = line.points.length > 0 ? line.points[0] : undefined
+    const last = line.points.length > 0 ? line.points[line.points.length - 1] : undefined
+    parts.push(`l:${line.id}:${line.layer}:${line.points.length}:` +
+      (first !== undefined ? `${first.latitude.toFixed(4)},${first.longitude.toFixed(4)}` : '') + ':' +
+      (last !== undefined ? `${last.latitude.toFixed(4)},${last.longitude.toFixed(4)}` : ''))
+  }
+  for (let i = 0; i < overlay.terminator.length; i++) {
+    const line = overlay.terminator[i]
+    parts.push(`t:${line.id}:${line.points.length}`)
+  }
+  for (let i = 0; i < overlay.markers.length; i++) {
+    const marker = overlay.markers[i]
+    parts.push(`m:${marker.id}:${marker.layer}:${marker.point.latitude.toFixed(4)},${marker.point.longitude.toFixed(4)}`)
+  }
+  return parts.join('|')
+}
+
 export function occultationKindLabel(kind: string, language: string = 'zh'): string {
   const zh = language.toLowerCase().startsWith('zh')
   if (kind === 'satellite-solar-transit') return zh ? '卫星凌日' : 'Satellite solar transit'

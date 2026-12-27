@@ -1,5 +1,10 @@
 import { Theme } from '@kit.ArkUI'
-import { ObservationPlanTargetInput } from '../../pages/StellariumTypes'
+import {
+  ObservationPlanTargetInput,
+  SatelliteTransitItem,
+  OccultationForecastItem,
+  OccultationGenericProbe
+} from '../../pages/StellariumTypes'
 import { observationPlanTargetFromCalendarEvent } from '../../common/derive/observingPlan'
 import { I18n } from '../../pages/I18n'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
@@ -13,8 +18,13 @@ import {
   calendarDayEvents
 } from '../../state/AstronomyCalendarEvent'
 import { calendarText, calendarMonthTitle, calendarEclipseScienceNote, calendarSolarEclipseSafetyNote } from '../../state/AstronomyCalendarText'
-import { OccultationEvent } from '../../common/derive/occultationEvents'
+import {
+  OccultationEvent,
+  occultationEventFromForecast,
+  occultationEventFromSatelliteTransit
+} from '../../common/derive/occultationEvents'
 import { isSatelliteTransitKind } from '../../common/derive/satelliteTransitCalendar'
+import { satelliteIconAsset } from '../../common/ui/SatelliteIconResources'
 import { MapDialogLayout, defaultMapDialogLayout } from '../../common/derive/mapChrome'
 import {
   CalendarConjunctionCard,
@@ -62,6 +72,7 @@ import {
   OccultationResultPlaceLookup,
   OccultationResultView,
   emptyOccultationResultView,
+  occultationEventSourceFromInfo,
   occultationResultViewFromForecast,
   occultationResultViewFromSatellite
 } from '../../common/derive/occultationResultView'
@@ -105,6 +116,8 @@ export interface AstronomyCalendarPanelHost {
   describePlace?(lat: number, lon: number): string
   openExternalUrl?(url: string): void
   simulateEclipseAtLocation?(event: OccultationEvent, lat: number, lon: number, label: string, targetJd: number): void
+  probeSatelliteTransitLocal?(item: SatelliteTransitItem, lat: number, lon: number): Promise<OccultationGenericProbe | undefined>
+  probeOccultationForecastLocal?(item: OccultationForecastItem, lat: number, lon: number): Promise<OccultationGenericProbe | undefined>
   openExternalMap?(name: string, latitude: number, longitude: number): void
   queryMeteorShowerForecast?(showerCode: string, peakJD: number, lat: number, lon: number, bortle: number): Promise<MeteorShowerForecastResult | undefined>
   jumpToMeteorTime?(jd: number, showerCode: string, targetName: string): void
@@ -354,15 +367,6 @@ export struct AstronomyCalendarPanel {
   private showSatelliteSubRow(): boolean {
     if (!isEarthCalendarPlanet(this.calendarStore.observerPlanet)) return false
     return this.calendarStore.selectedCategories.length === 0 || this.isCategorySelected('satellite')
-  }
-
-  private satelliteIconResource(archetype: string | undefined): Resource {
-    if (archetype === 'iss') return $r('app.media.sat_icon_iss')
-    if (archetype === 'tiangong') return $r('app.media.sat_icon_tiangong')
-    if (archetype === 'telescope') return $r('app.media.sat_icon_telescope')
-    if (archetype === 'comms') return $r('app.media.sat_icon_comms')
-    if (archetype === 'earth_obs') return $r('app.media.sat_icon_earth_obs')
-    return $r('app.media.sat_icon_constellation')
   }
 
   private satelliteArchetypeLabel(archetype: string | undefined): string {
@@ -692,7 +696,7 @@ export struct AstronomyCalendarPanel {
                       Circle({ width: 5, height: 5 }).fill(this.eventDotColor(ev))
                     }, (ev: AstronomyCalendarEvent) => ev.id)
                     if (cell.count > 2) {
-                      Text('+' + String(cell.count - 2)).fontSize(9)
+                      Text('+' + String(cell.count - 2)).fontSize(10)
                         .fontColor(this.calendarStore.selectedDay === cell.day ? this.c.onAccent : this.c.sub)
                     }
                   }.justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
@@ -935,6 +939,17 @@ export struct AstronomyCalendarPanel {
     }
   }
 
+  private detailOccultationEvent(event: AstronomyCalendarEvent): OccultationEvent | undefined {
+    const occ = event.occultation
+    if (occ !== undefined) {
+      return occultationEventFromForecast(occ.item, this.language,
+        occultationEventSourceFromInfo(this.resultForecastSourceInfo(event)))
+    }
+    const satItem = this.eventSatelliteItem(event)
+    if (satItem !== undefined) return occultationEventFromSatelliteTransit(satItem, this.language)
+    return undefined
+  }
+
   @Builder
   resultDetailPage(event: AstronomyCalendarEvent) {
     OccultationDetailPage({
@@ -951,6 +966,23 @@ export struct AstronomyCalendarPanel {
       localGlobeAllowed: this.localGlobeAllowed,
       mapDialog: this.mapDialog,
       onAction: (actionId: string): void => { this.detailAction(event, actionId) },
+      onProbeMapLocation: (lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {
+        const satItem = this.eventSatelliteItem(event)
+        if (satItem !== undefined && this.host.probeSatelliteTransitLocal !== undefined) {
+          return this.host.probeSatelliteTransitLocal(satItem, lat, lon)
+        }
+        const forecast = this.eventForecastItem(event)
+        if (forecast !== undefined && this.host.probeOccultationForecastLocal !== undefined) {
+          return this.host.probeOccultationForecastLocal(forecast, lat, lon)
+        }
+        return Promise.resolve(undefined)
+      },
+      onSimulateMapLocation: (lat: number, lon: number, label: string, targetJd: number): void => {
+        const detailEvent = this.detailOccultationEvent(event)
+        if (detailEvent !== undefined && this.host.simulateEclipseAtLocation !== undefined) {
+          this.host.simulateEclipseAtLocation(detailEvent, lat, lon, label, targetJd)
+        }
+      },
       onDescribePlace: (lat: number, lon: number): string => {
         return this.host.describePlace !== undefined ? this.host.describePlace(lat, lon) : ''
       },
@@ -1061,7 +1093,7 @@ export struct AstronomyCalendarPanel {
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1)
 
-        Image(this.satelliteIconResource(event.satArchetype))
+        Image(satelliteIconAsset(event.satArchetype, this.c.isNight))
           .width(detail ? 68 : 52)
           .height(detail ? 68 : 52)
           .objectFit(ImageFit.Contain)
@@ -1142,7 +1174,7 @@ export struct AstronomyCalendarPanel {
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1)
 
-        Image(this.satelliteIconResource(event.satArchetype))
+        Image(satelliteIconAsset(event.satArchetype, this.c.isNight))
           .width(detail ? 68 : 52)
           .height(detail ? 68 : 52)
           .objectFit(ImageFit.Contain)
@@ -1390,7 +1422,7 @@ export struct AstronomyCalendarPanel {
                         .fontWeight(FontWeight.Medium)
                         .fontColor(this.c.textStrong)
                       Text(this.t('3D 弹道', '3D Map'))
-                        .fontSize(9)
+                        .fontSize(10)
                         .fontWeight(FontWeight.Bold)
                         .fontColor('#0C1320')
                         .padding({ left: 6, right: 6, top: 2, bottom: 2 })
@@ -1455,7 +1487,7 @@ export struct AstronomyCalendarPanel {
                       .fontWeight(FontWeight.Medium)
                       .fontColor(this.c.textStrong)
                     Text(this.t('3D 地球', '3D Globe'))
-                      .fontSize(9)
+                      .fontSize(10)
                       .fontWeight(FontWeight.Medium)
                       .fontColor(this.c.onAccent)
                       .padding({ left: 6, right: 6, top: 2, bottom: 2 })

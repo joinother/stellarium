@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 
@@ -23,6 +23,7 @@ class AstronomyCalendarCache {
 export function resetAstronomyCalendarCacheForTest() { AstronomyCalendarCache.instance = null }
 `;
 const source = ['state/ObserverRegionScope.ts', 'state/AstronomyCalendarText.ts', 'state/AstronomyCalendarEvent.ts',
+  'common/derive/satelliteNames.ts',
   'state/AstronomyCalendarFilter.ts', 'state/RemoteCalendarFeed.ts', 'common/config/OhosFeatureFlags.ets',
   'state/AstronomyCalendarStore.ets']
   .map(path => read('harmonyos/ets-source/' + path)).concat(cacheStub, controllerSource).join('\n')
@@ -370,4 +371,29 @@ test('dynamic astronomy calendar copy adapts to hemisphere, moon phase, micromoo
   assert.match(pZh[0].body, /木星迎来冲日/);
   assert.match(pZh[1].body, /日落后不久面向西方低空/);
   assert.match(pZh[2].body, /金星与木星上演行星相合（最近角距约 0\.8°）/);
+});
+
+test('calendar satellite icons switch to warm night SVG assets with no blue glare', () => {
+  const panel = read('harmonyos/ets-source/panels/panels/AstronomyCalendarPanel.ets');
+  const strip = read('harmonyos/ets-source/panels/search/SearchCalendarStrip.ets');
+  const helper = read('harmonyos/ets-source/common/ui/SatelliteIconResources.ets');
+  assert.doesNotMatch(panel, /app\.media\.sat_icon_/);
+  assert.doesNotMatch(strip, /app\.media\.sat_icon_/);
+  assert.equal((panel.match(/satelliteIconAsset\(event\.satArchetype,\s*this\.c\.isNight\)/g) ?? []).length, 2);
+  assert.equal((strip.match(/satelliteIconAsset\(event\.satArchetype,\s*this\.c\.isNight\)/g) ?? []).length, 2);
+  assert.match(strip, /satelliteIconAsset\('constellation',\s*this\.c\.isNight\)/);
+  for (const name of ['iss', 'tiangong', 'telescope', 'comms', 'earth_obs', 'constellation']) {
+    assert.match(helper, new RegExp(`sat_icon_${name}_night`));
+    const rel = `harmonyos/resources/base/media/sat_icon_${name}_night.svg`;
+    assert.equal(existsSync(new URL('../' + rel, import.meta.url)), true, `${rel} missing`);
+    const svg = read(rel);
+    const colors = [...new Set(svg.match(/#[0-9A-Fa-f]{6}/g) ?? [])];
+    assert.ok(colors.length > 0, `${rel} has no colors`);
+    for (const hex of colors) {
+      const r = parseInt(hex.slice(1, 3), 16);
+      const g = parseInt(hex.slice(3, 5), 16);
+      const b = parseInt(hex.slice(5, 7), 16);
+      assert.ok(r >= g && g >= b && r > b, `${rel} has non-warm night color ${hex}`);
+    }
+  }
 });

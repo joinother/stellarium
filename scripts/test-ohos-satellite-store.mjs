@@ -43,6 +43,8 @@ function fixture() {
     requestWhenReady(name, payload, callback) {
       if (name === 'getSatelliteSources') {
         callback({ ok: true, sources: [], settings: { ...state.settings } });
+      } else if (name === 'listSatelliteOems') {
+        callback({ ok: true, oemTracks: [] });
       } else if (name === 'getSatellites') {
         state.reads++;
         callback(state.pending ? { ok: false, error: 'pending' } : {

@@ -79,6 +79,19 @@ test('host opens the hub for normal entry and preserves deep-linked tool pages',
   assert.match(host, /if \(this\.activePanel === 'astro' && this\.astroStore\.astroPage !== 'hub'\) \{[\s\S]*openAstroHub\(\)/);
 });
 
+test('system back closes astro result detail before returning to the hub', () => {
+  const backBlock = host.slice(host.indexOf('  private handlePanelBackTap('), host.indexOf('  private goBackPanel('));
+  const detailIdx = backBlock.indexOf('this.astroStore.detailEventId.length > 0');
+  const occultationIdx = backBlock.indexOf('this.occultationPredictStore.extraDetailOpen');
+  const hubIdx = backBlock.indexOf("this.activePanel === 'astro' && this.astroStore.astroPage !== 'hub'");
+  assert.ok(detailIdx >= 0, 'astro eclipse/transit detail layer handled in back');
+  assert.ok(occultationIdx >= 0, 'satellite/occultation detail layer handled in back');
+  assert.ok(hubIdx >= 0 && hubIdx < detailIdx && hubIdx < occultationIdx, 'detail layers close before astro hub');
+  assert.match(backBlock, /const eclipseTool = this\.astroStore\.astroPage === 'eclipseTransit' \|\| this\.astroStore\.astroTab === 7/);
+  assert.match(backBlock, /if \(eclipseTool && this\.astroStore\.detailEventId\.length > 0\) \{\s*this\.astroCalcCtl\(\)\.closeOccultationDetail\(\)/);
+  assert.match(backBlock, /if \(\(satelliteTool \|\| occultationTool\) && this\.occultationPredictStore\.extraDetailOpen\) \{\s*this\.occultationPredictCtl\(\)\.closeDetail\(\)/);
+});
+
 test('all twelve tool pages are extracted into narrow-host components', () => {
   const expected = {
     AstroPlanetPositions: 'AstroPlanetPositionsHost',

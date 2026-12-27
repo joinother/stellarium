@@ -1,5 +1,168 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-27] 修复 quick-red-light 测试对 aboutToDisappear 清理顺序的过窄断言
+
+- **修改文件：** `scripts/test-ohos-quick-red-light.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **原因：** `dffce956ad` 在 `aboutToDisappear()` 开头新增 `this.hostNightModeEventPort.clear()` 注销夜间模式推送监听，旧正则要求 `aboutToDisappear() {` 后紧接 `this.redLightCtl().dispose()`，导致测试误报；运行时清理逻辑仍正常执行。
+- **修改内容：** 放宽断言，允许 `aboutToDisappear()` 开头 160 个字符内存在前置清理语句后再匹配 `this.redLightCtl().dispose()`。
+- **验证结果：** `test-ohos-quick-red-light.mjs` 6/6 通过；全量 `node --test scripts/test-ohos-*.mjs` 1075 通过 / 0 失败 / 4 跳过。
+
+
+## [2026-12-27] 天文计算结果详情支持系统返回/侧滑返回列表
+
+- **修改文件：** `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-astro-hub.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** `handlePanelBackTap()` 在进入「天文计算工具页 → Hub」分支前，先按当前工具页匹配处理结果详情层：日月食/行星凌日详情（`astroStore.detailEventId`）调用 `astroCalcCtl().closeOccultationDetail()`；卫星凌日/掩星预报详情（`occultationPredictStore.extraDetailOpen`）调用 `occultationPredictCtl().closeDetail()`，与详情页内部返回按钮一致回到当前工具结果列表，再返回一次才回天文计算 Hub；仅在当前工具页匹配时消费，避免旧详情状态残留。宿主 `closeOccultationDetail` 回调与 CLI 分支同步按当前工具页判断，避免残留的 `detailEventId` 吞掉卫星/掩星详情关闭动作。系统侧滑/返回键与面板顶栏返回按钮均经此入口生效。
+- **验证结果：** `test-ohos-astro-hub.mjs` 新增「系统返回先关闭天文计算详情再回 Hub」断言；相关 8 个测试文件 91/91 通过；`check-ohos-ui-contract.mjs`（40 面板/223 静态 id/85 动态前缀/309 锚点/494 文件）、`check-ohos-i18n.mjs`、`check-ohos-command-catalog.mjs`（542 命令）、`check-ohos-network-sources.mjs` 通过；在线模式 HAP 构建成功（826.6 MB）。
+
+
+## [2026-12-27] 空间站凌掩标题统一使用中文人造天体名称
+
+- **修改文件：** `harmonyos/ets-source/common/derive/satelliteNames.ts`（新）、`harmonyos/ets-source/common/derive/{occultationEvents,occultationFormat,occultationResultView,observingPlan}.ets`、`harmonyos/ets-source/common/derive/satelliteTransitCalendar.ts`、`harmonyos/ets-source/state/AstronomyCalendarFilter.ts`、相关 Node 测试与夹具。
+- **修改内容：** 抽出纯函数 `localizedSatelliteDisplayName(rawName, englishName, catalogId, chinese)` 作为唯一译名映射：NORAD 25544 →「国际空间站 ISS」、48274 →「中国空间站 天宫」、20580 →「哈勃空间望远镜」，并沿用天象日历过境预报的 NOAA 19/20、Landsat 8、Sentinel-2A、Aqua、Terra 等中文名与名称兜底；英文语言保持原英文名。空间站凌掩事件标题（工具列表/统一详情页/全屏地图标题/保存结果导入天象日历/通知与提醒标题/观测计划备注）与天象日历过境预报共用该函数；原始 `satelliteName`/`satelliteId` 元数据保持不变，搜索仍可按原始名与编号命中。
+- **验证结果：** 新增/更新 `test-ohos-occultation-bands.mjs`、`test-ohos-occultation-calendar.mjs`、`test-ohos-satellite-transit-calendar.mjs`、`test-ohos-calendar-filter.mjs`、`test-ohos-observing-plan-event-import.mjs` 断言（ISS/天宫/哈勃中文标题、英文回退、日历搜索原始元数据保留）；相关 8 个测试文件 91/91 通过；`check-ohos-ui-contract.mjs`、i18n、命令目录与网络数据源检查通过；在线模式 HAP 构建成功（826.6 MB）。
+
+
+## [2026-12-27] 帮助新增传统星空、观测条件与地景任务，支持多入口与侧滑返回，小艺入口延后，理论流星率滑块防误触
+
+- **修改文件（核心）：** `harmonyos/ets-source/common/derive/help/HelpCatalog.ets`、`harmonyos/ets-source/panels/help/HelpTaskView.ets`、`harmonyos/ets-source/panels/panels/HelpPanel.ets`、`harmonyos/ets-source/state/HelpStore.ets`（新）、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`harmonyos/ets-source/capability/I18n.ets`、`harmonyos/ets-source/panels/layers/LayerViewTabs.ets`、`harmonyos/ets-source/common/config/OhosFeatureFlags.ets`、`docs/harmonyos/NETWORK-INVENTORY.md`、`scripts/test-ohos-{help-catalog,sky-tone-grs-meteors}.mjs`。
+- **修改内容：**
+  1. **帮助任务扩为 8 个：** 新增「查看中国传统星空」「调整观测条件」和「查看与更换地景」；任务仍只读、只说明，不自动改设置。
+  2. **任务支持多个面板入口与页签直达：** 帮助任务由单个 `targetPanel` 改为 `panelActions` 列表；「调整时间和观测位置」同时提供“打开时间”和“打开观测位置”；图层类入口可携带 `layerTab`，星空文化直达“文化”页（5）、地景直达“地景”页（4）、观测条件直达“天空”页（0），按钮文案同步为“打开星空文化”“打开地景”等。
+  3. **帮助任务页返回适配：** 新增 `HelpStore.selectedTaskId`；帮助任务页打开时宿主 `canGoBackPanel` 返回 true，侧滑返回/系统返回/面板返回键先清空任务回到帮助首页，再次返回才离开帮助面板；关闭面板时清空任务状态。打开相关面板后返回仍停留在原任务页。
+  4. **小艺助手延后：** `XIAOYI_ASSISTANT_ENABLED` 恢复关闭，入口不再显示；AgentID、入口代码与网络台账保留。
+  5. **传统星空文案按实际界面修正：** 列表条目使用中文界面实际名称“中国”，步骤明确在“文化 → 探索文化”中使用搜索框或“细筛”按分类/地区查找；任务标题「查看中国传统星空」保持不变。回归测试从 `po/stellarium-skycultures-descriptions/zh_CN.po` 校验本地化名称。
+  6. **理论流星率滑块：** 交互方式由 `SLIDE_AND_CLICK` 改为 `SLIDE_ONLY` 并设置 `minResponsiveDistance(8)`，与上方星等限制滑块一致，减少在面板滚动或轻触时误改流星率。
+- **验证（2026-12-27）：** `test-ohos-help-catalog.mjs`、`test-ohos-xiaoyi-support.mjs`、`test-ohos-sky-tone-grs-meteors.mjs` 均通过；在线构建并安装到 `192.168.3.95:36717` 成功（826.6 MB）。真机已验证“调整时间和观测位置”提供“打开时间”“打开观测位置”两个入口，星空文化任务文案与页签直达生效，任务页侧滑/系统返回先回帮助首页；用户确认测试通过后提交。
+
+## [2026-12-27] 修复全屏地图拖动卡顿，并将夜间模式同步改为引擎事件推送（移除 1s 轮询）
+
+- **分析样本：** `.deveco/profile/Frame_SGT-AL00_com.joinother.skyinstrument_Main Process_20261226T211613.insight`（19.0s 全屏地图拖动）。ArkTS/JS 主线程占用 91.5% CPU（16.0s / 17.5s），每 0.45–0.58s 出现一次约 250ms 的整树重渲染突发。
+- **根因（拖动卡顿）：** 宿主 1s Dock 时钟 `syncDockClockTimer()` 每 tick 调用 `nightModeStore.refreshFromEngine()`；`NightModeStore` 是 `@Observed` 类，ArkUI V1 兼容模式按对象订阅。旧实现每次轮询都写 `engineRefreshLastAt`/`engineRefreshInFlight`，`getNightMode` 回包经 `commitNightMode()` 无条件写待定窗口与 `nightMode` 并调用 `AppStorage.setOrCreate`；即使夜间模式未变，也会把根 `WithTheme.create` 标脏，触发 `arkTheme.forceRerenderScope` → `onWillApplyTheme` 让整个主题作用域重跑，形成每秒两次的 ~250ms 主线程卡顿。该 1s 轮询同时也是外部夜间模式切换（RemoteControl / 脚本 / CLI / 属性设置）同步到 ArkUI 的唯一链路，空闲时每秒发一次桥请求。
+- **修改文件（核心）：** `src/StelMainView.cpp`、`harmonyos/cpp-source/hello.cpp`、`harmonyos/cpp-source/types/libentry/index.d.ts`、`harmonyos/ets-source/bridge/NightModeEventPort.ets`（新）、`harmonyos/ets-source/bridge/ohos/HostNightModeEventPort.ets`（新）、`harmonyos/ets-source/state/NightModeStore.ets`、`harmonyos/ets-source/state/TimeStore.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`harmonyos/ets-source/common/types/StellariumTypes.ets`、`harmonyos/ets-source/capability/StartupBridge.ets`、`scripts/test-ohos-remote-control.mjs`、`scripts/test-ohos-haptic-feedback.mjs`。
+- **修改内容：**
+  1. **消除轮询响应式写入：** 新增非 `@Observed` 的普通运行态对象 `NightModeRuntime`，持有端口/持久化回调、待定窗口、`requestEpoch`、`engineRevision`、`reconcileInFlight`；`commitNightMode()` 在值未变化时直接返回，`applyNightMode()` 仅在值变化时写 `nightMode`/`AppStorage`，同值推送/回包零响应式写入。
+  2. **引擎事件推送（方案 A）：** `StelMainView::updateNightModeProperty` 递增单调 `s_ohosNightModeRevision`（`std::atomic<quint64>`），经 `dlopen`/`dlsym` 调用 `libentry.so` 导出的 `StellariumEntry_notifyNightMode(bool, uint64_t)`（失败不缓存，下次事件重试）；OHOS 始终建立 `visionNightModeChanged` 信号连接；`getState`/`getNightMode`/`setNightMode` 回包新增 `nightModeRevision`。RemoteControl、脚本、CLI 与本地 `setNightMode` 均经 `StelApp::setVisionModeNight` 汇入该信号。
+  3. **NAPI 桥：** `hello.cpp` 新增 `registerNightModeListener(callback)`/`clearNightModeListener()` 与 C 导出 `StellariumEntry_notifyNightMode`；通过 `napi_create_threadsafe_function` + `napi_acquire_threadsafe_function` 把 Qt 线程事件投递到 ArkTS UI 线程（`(revision<<1)|night` 打包传入，无堆分配），含回调异常清理、限频日志、旧监听替换与环境清理钩子；`index.d.ts` 增补声明。
+  4. **ArkTS 同步与对账：** 新增 `NightModeEventPort` 与 `HostNightModeEventPort`（`libentry.so` 缺导出时 `register` 返回 false，宿主记录警告并回退对账）；宿主 `aboutToAppear` 注册推送、`aboutToDisappear` 清理，`engineReady` 时调用一次 `reconcileFromEngine()`；移除 `syncDockClockTimer` 与 `TimeStore.loadTimeExtras` 的 `getNightMode` 轮询及相关 hooks。`NightModeStore` 用 `engineRevision` 单调守卫丢弃乱序旧推送/旧快照/旧回执，保留本地 `requestEpoch` 与待定窗口；`reconcileFromEngine()` 为单飞一次性对账（旧回执或写回终态失败时触发）；`getState` 回包把 `nightModeRevision` 透传给 `syncNightModeFromEngine`。
+  5. **测试：** `scripts/test-ohos-remote-control.mjs` 覆盖推送/修订号单调、旧回执触发一次对账、终态失败对账、同值零观察写入及静态接线断言；`scripts/test-ohos-haptic-feedback.mjs` 补齐宿主夹具缺失的 `setDockSelectedPanel` 桩。
+- **验证结果：** `node --test scripts/test-ohos-remote-control.mjs scripts/test-ohos-haptic-feedback.mjs scripts/test-ohos-dock-contrast.mjs scripts/test-ohos-time-panel.mjs` 56/56 通过；`check-ohos-ui-contract.mjs`、`check-ohos-command-catalog.mjs`、`check-ohos-i18n.mjs` 通过。在线 Release 引擎 + HAP 构建成功（`libstellarium.so` 47MB / HAP 内 43MB，`libentry.so` 1.1MB，`Repair-NeededPaths` 通过），安装到 `192.168.3.95:36717`。真机冷启动稳定无 appfreeze，hilog 出现 `OpenHarmony night-mode push bridge resolved.`；空闲 10s 内 `getNightMode` 命令计数为 0（`getSimulationTime`/`getFieldOfView` 属既有 Dock 时钟路径）。外部 CLI `setNightMode false`/`true` 后 `getNightMode` 与 `getState` 返回递增 `nightModeRevision`（1→3→5），约 1.2s 内截图确认主题由夜间红黑切到日间深色再切回；快速连续外部切换（false→true）后界面与引擎最终一致（`night=true, nightModeRevision=5`），无 NAPI 错误日志。改动已按本轮逻辑整理提交。
+
+## [2026-12-26] 天象日历卫星图标与暗空条件圆点夜间配色适配
+
+- **修改文件（核心）：** `harmonyos/ets-source/common/ui/SatelliteIconResources.ets`（新）、`harmonyos/resources/base/media/sat_icon_{iss,tiangong,telescope,comms,earth_obs,constellation}_night.svg`（新）、`panels/panels/AstronomyCalendarPanel.ets`、`panels/search/SearchCalendarStrip.ets`、`common/derive/stargazingIndex.ets`、`panels/layers/StargazingIndexCard.ets`、`scripts/test-ohos-astronomy-calendar.mjs`、`scripts/test-ohos-stargazing-power.mjs`。
+- **修改内容：**
+  1. 为天象日历卫星过境/凌日卡片新增 6 套夜间 SVG 图标（国际空间站、中国空间站、空间望远镜、通信卫星、对地观测、过境卫星通用），采用暖红/琥珀/赭红配色、无蓝青/紫色成分；`SatelliteIconResources.satelliteIconAsset(archetype, night)` 按昼夜返回对应资源，`AstronomyCalendarPanel` 与 `SearchCalendarStrip` 的卫星卡片均接入，日间原彩色图标保持不变。
+  2. 暗空/观星指数等级强调色提取为纯函数 `stargazingGradeAccent(grade, night)`：日间沿用原绿/蓝/琥珀/橙/灰配色；夜间独立采用暖金-琥珀-赭红-暗红阶（极佳 `#E6B85C`、良 `#D08A4A`、一般 `#B85C3A`、差 `#9C3A28`、日间 `#8A3020`）。`StargazingIndexCard` 的左侧圆点与等级文字统一按 `this.c.isNight` 取色。
+- **验证结果：** `node --test scripts/test-ohos-astronomy-calendar.mjs` 19/19 通过（新增卫星图标夜间资源存在性、调用接线与非暖色像素检查）；`node --test scripts/test-ohos-stargazing-power.mjs` 34/34 通过（新增日/夜等级色板与无蓝绿检查）；`check-ohos-ui-contract.mjs` 通过；在线构建成功并安装到 `192.168.3.95:36717`。真机夜间模式：快捷面板「暗空 65 · 良」左侧圆点与等级文字已变为暖琥珀色（无蓝绿），日间配色不变；天象日历列表中的 NOAA 气象卫星、国际空间站、哈勃空间望远镜卡片图标均呈暖红/琥珀/赭色夜间配色，无蓝色光溢出。改动未提交。
+
+## [2026-12-26] Dock 深色图标配色定稿与页签闪选修复
+
+- **修改文件（核心）：** `harmonyos/ets-source/state/StellariumTheme.ets`、`harmonyos/ets-source/panels/shell/nav/SystemBottomNav.ets`、`harmonyos/ets-source/panels/shell/CompactShell.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-dock-contrast.mjs`、`docs/harmonyos/research/DOCK-SYSTEM-MATERIAL.md`。
+- **修改内容：**
+  1. 深色图标模式（日间浅色背景）配色定稿：真机调色期间确定终色后固化为 `dockActiveOnLight = '#245BAE'`（选中深蓝，替代原 `#70C8FF` / `#4DA3FF`），未选中保持 `#3A4657`；夜间红黑与日间深色背景配色不变。
+  2. 调试期使用的 DevTools「Dock 深色图标配色」调色面板（选中项/未选中项预设、RGB/HSL 明度滑块、AppStorage 覆盖）仅用于取色，已整体剥离并不纳入正式提交：删除 `panels/shell/DockColorDebugSection.ets`、`DevToolsPanel` 引用、`SystemBottomNav` 覆盖键与 `dockContrast.ets` 调色辅助函数及相关测试断言；特征文件另存档于仓库外目录 `dock-color-debug-stash-20261226/` 以便复用。
+  3. **页签闪选根因与修复：** 标准 `Tabs` 在重建、系统资源切换或组件属性变化时会跳转到 `index` 指定页（本地 `tabs.d.ts`）。关闭面板后 `activePanel` 保留旧面板，子组件 `pendingTabIndex + @Watch(activePanel)` 回退索引存在同帧时序窗口，且关闭后原生 Tabs 内部选中可能回到 0（「搜索」），重新打开时从搜索动画到目标页签而闪选（HdsTabs 无此逻辑故无症状）。最终改为宿主单一事实源：新增 `@State dockSelectedPanel` / `dockSelectedTabIndex`，在 `activateDockAction` 点击当帧、`setPanel` 可见路由、`onActivePanelChangedForDetail` 旁路同步；`SystemBottomNav` 删除 `pendingTabIndex/displayedIndex/@Watch`，`tabBarStyle(item, index)` 按宿主 `selectedTabIndex` 为每个页签把 `selectedColor` 与 `unselectedColor` 都设成同一颜色（选中页签两者为选中色，其余两者为未选中色），视觉选中态完全不再依赖 Tabs 原生选中状态。
+- **验证结果：** `node --test scripts/test-ohos-dock-contrast.mjs` 11/11 通过（主题默认色更新为 `#245BAE/#3A4657`、宿主选中状态与逐页签自着色断言、调色面板与覆盖键已剥离断言）；`node scripts/check-ohos-ui-contract.mjs` 通过（40 面板/223 静态 id/85 动态前缀/309 锚点/490 文件）；在线构建成功并安装到 `192.168.3.95:36717`，DevTools 控件树确认已无「Dock 深色图标配色」面板。真机复现：修复前连续 `snapshot_display` 抓帧在关闭快捷开关再打开时过渡帧出现「搜索」蓝色像素（约 1491/990 px）；修复后「关闭搜索→打开快捷开关」「关闭快捷开关→打开快捷开关」「CLI 关闭→点页签打开快捷开关」逐帧采样均为关闭态 0 蓝色 → 目标页签独占蓝色（快捷开关约 3519–3653 px），**无任何「搜索」蓝色帧**；快捷开关→图层切换干净；CLI `openUiPanel search` 外部路由时仅搜索页签变蓝。收尾已恢复 `DEV_TOOLS_ENABLED=false`。
+
+## [2026-12-26] 深色图标模式 Dock 选中项改用快捷面板开启图标亮蓝色
+
+- **修改文件（核心）：** `harmonyos/ets-source/state/StellariumTheme.ets`、`scripts/test-ohos-dock-contrast.mjs`、`docs/harmonyos/research/DOCK-SYSTEM-MATERIAL.md`。
+- **修改内容：**
+  1. 截屏采样真机快捷面板开启选项图标的实际渲染色：主导亮蓝为 `rgb(112,200,255)`，即主题 `dockActive = '#70C8FF'`。
+  2. 深色图标模式（浅色背景）`dockActiveOnLight` 由 `#172B49` 调整为 `#70C8FF`（与快捷面板开启选项图标一致），未选中保持标题栏按钮灰蓝色系 `dockIdleOnLight = '#3A4657'`；关闭面板时选中回落 `#3A4657`。夜间红黑与日间深色背景配色不变。此前 `#5B93BF/#0F141E`（过浅/过黑）、`#283140/#20293A`（层级不足）、`#172B49`（深蓝不够醒目）均已废弃。
+- **验证结果：** `node --test scripts/test-ohos-dock-contrast.mjs` 11/11 通过（更新深色图标模式选中亮蓝与主题槽位断言）；在线构建成功并安装到 `192.168.3.95:36717`。真机日间明亮背景（Dock 背景采样亮度约 73.5，命中浅色背景）截图确认：快捷面板打开时 Dock 未选中项为灰蓝 `#3A4657`、选中的「快捷开关」实屏像素约 `rgb(112,199,254)`（即 `#70C8FF`，与快捷面板开启选项图标实屏 `rgb(112,200,255)` 一致）。本轮及前几轮改动均未提交。
+
+## [2026-12-26] 收敛 Dock 调试项：主设置保留夜间模式开启沉浸光感（默认关），兜底不透明度固定 85%
+
+- **修改文件（核心）：** `harmonyos/ets-source/common/derive/dockContrast.ets`、`harmonyos/ets-source/panels/shell/nav/SystemBottomNav.ets`、`harmonyos/ets-source/panels/panels/SettingsPanel.ets`、`harmonyos/ets-source/panels/panels/DevToolsPanel.ets`、删除 `harmonyos/ets-source/panels/shell/DockMaterialDebugSection.ets`、`scripts/test-ohos-dock-contrast.mjs`、`docs/harmonyos/research/DOCK-SYSTEM-MATERIAL.md`。
+- **修改内容：**
+  1. 关闭材质兜底不透明度 `DOCK_FALLBACK_OPACITY_DEFAULT` 由 95 调整为 85（85% → ARGB alpha `D9`，夜间 `#D9190604` / 日间 `#D90F141E`）；`SystemBottomNav` 固定使用该默认值，不再读取调试滑块存储。
+  2. 「设置 › 主设置」新增「夜间模式开启沉浸光感」开关（`@StorageLink('dockNightImmersiveEnabled')`，默认关闭），放在界面语言下方；默认夜间关闭 Dock 系统沉浸材质，开启后夜间才使用系统沉浸材质。
+  3. 开发测试面板移除 `DockMaterialDebugSection` 及其全部 Dock 调试开关/滑块/读数（使用系统底部页签、启用沉浸材质、关闭材质不透明度、按压光晕、按压形变、材质厚度、反色模式、明暗阈值、采样读数），删除对应组件文件；`SystemBottomNav` 移除 `dockImmersiveEnabled/dockMaterialStyle/dockLightEffectEnabled/dockInteractiveEnabled/dockFallbackBarOpacity` 等 StorageLink 依赖，固定 `uiMaterial.ImmersiveMaterial` 参数（`THIN`、`applyShadow: true`、`interactive: true`、`lightEffect: { color: resolveDockPressGlowColor(this.c.isNight) }`，日间白/夜间深红 `#B3261E`）。
+- **验证结果：** `node --test scripts/test-ohos-dock-contrast.mjs` 11/11 通过（默认 85% / `#D9190604` 等断言、无 Dock 调试键残留、主设置开关与 DevTools 不含 Dock 调试断言）；`test-ohos-panel-builders.mjs` 等相关测试通过；`check-ohos-ui-contract.mjs` 通过（40 面板/223 静态 id/85 动态前缀/309 锚点/490 文件）；在线构建成功并安装到 `192.168.3.95:36717`。真机夜间模式（默认关闭沉浸光感）：兜底胶囊按 85% 不透明度生效（深色背景采样约 `rgb(30,8,5)`）；「设置 › 主设置」夜红主题下显示「夜间模式开启沉浸光感」开关（默认关闭，滑块关闭态）；点击开启后夜间胶囊切换为系统材质（采样约 `rgb(36,23,19)`），再次关闭恢复 85% 兜底（约 `rgb(30,8,5)`）；DevTools 面板仅保留虚拟指星笔与手表陀螺仪测试，已无任何 Dock 调试控件。设备停留在夜间模式与应用主设置标签页，`DEV_TOOLS_ENABLED=true` 仍为临时测试状态；本轮及前两轮改动均未提交。
+
+## [2026-12-26] 夜间模式按压光晕改用深红色
+
+- **修改文件（核心）：** `harmonyos/ets-source/common/derive/dockContrast.ets`、`harmonyos/ets-source/panels/shell/nav/SystemBottomNav.ets`、`harmonyos/ets-source/panels/shell/DockMaterialDebugSection.ets`、`scripts/test-ohos-dock-contrast.mjs`、`docs/harmonyos/research/DOCK-SYSTEM-MATERIAL.md`。
+- **修改内容：**
+  1. 新增 `resolveDockPressGlowColor(night)` 与 `DOCK_PRESS_GLOW_NIGHT_COLOR = '#B3261E'`：日间按压光晕保持白色 `#FFFFFF`，夜间跟随红黑配色使用深红 `#B3261E`，避免夜间点按闪白。
+  2. `SystemBottomNav` 创建 `ImmersiveMaterial` 时 `lightEffect.color` 改为 `resolveDockPressGlowColor(night)`，材质缓存键加入 `isNight`，昼夜切换时重建材质刷新光晕颜色。
+  3. 调试面板「按压白色光晕」更名为「按压光晕」。
+- **验证结果：** `node --test scripts/test-ohos-dock-contrast.mjs` 11/11 通过（新增日间白/夜间深红与夜间色常量断言）；在线构建成功并安装到 `192.168.3.95:36717`。真机夜间模式开启沉浸材质与按压光晕后点按页签，按压区域颜色呈红色偏移（R 升高、G/B 未升高，采样约 `rgb(58,29,21)` → `rgb(82,19,14)`），未出现白色提亮。设备现停留夜间模式（夜间关闭沉浸材质=关、启用沉浸材质=开、按压光晕=开、关闭材质不透明度=95%）并打开调试面板供测试；`DEV_TOOLS_ENABLED=true` 仍为临时测试状态。本轮及上一轮不透明度改动均未提交。
+
+## [2026-12-26] 夜间关闭沉浸材质时提高 Dock 兜底底色不透明度并增加调试滑块
+
+- **修改文件（核心）：** `harmonyos/ets-source/common/derive/dockContrast.ets`、`harmonyos/ets-source/panels/shell/nav/SystemBottomNav.ets`、`harmonyos/ets-source/panels/shell/DockMaterialDebugSection.ets`、`scripts/test-ohos-dock-contrast.mjs`、`docs/harmonyos/research/DOCK-SYSTEM-MATERIAL.md`。
+- **修改内容：**
+  1. 新增纯函数 `resolveDockFallbackBarColor(night, opacityPercent)` 与 `DOCK_FALLBACK_OPACITY_DEFAULT = 95`：材质关闭时的兜底胶囊沿用主题 overlayPanel 基色（夜间深红黑 `190604`、日间深蓝黑 `0F141E`），不透明度百分比换算为 ARGB alpha 并钳制到 0–100；夜间默认不透明度由原 `overlayPanel` 的 85% 提升到 95%，减少夜间亮红背景透底。
+  2. `SystemBottomNav` 增加 `@StorageLink('dockFallbackBarOpacity')`（默认 95），材质关闭时 `barBackgroundColor` 改用 `resolveDockFallbackBarColor(this.c.isNight, this.fallbackBarOpacity)`。
+  3. 调试面板新增「关闭材质不透明度」滑块（0–100%，步进 5%，默认 95%，右侧显示百分比），实时调节材质关闭/夜间兜底胶囊不透明度。
+- **验证结果：** `node --test scripts/test-ohos-dock-contrast.mjs` 10/10 通过（新增兜底底色默认值、夜间/日间基色、0–100 钳制与非法值回落断言）；在线构建成功并安装到 `192.168.3.95:36717`。真机夜间模式（默认关闭沉浸材质）兜底胶囊默认 95% 采样约 `rgb(30,8,5)`（原 85% 约 `rgb(37,10,4)`）；在调试面板将滑块拖至 80% 后胶囊采样实时变为约 `rgb(44,12,5)`，滑块取值回读 80%。测试期间真机切到其他应用，未能在结束前将滑块拨回 95%；重新启动应用或上拖滑块到最右即可恢复默认 95%。`DEV_TOOLS_ENABLED=true` 仍为临时测试状态。
+
+## [2026-12-26] 修复系统浅色模式下点击 Dock 出现整条白色底色
+
+- **修改文件（核心）：** `harmonyos/ets-source/panels/shell/nav/SystemBottomNav.ets`、`harmonyos/ets-source/panels/shell/DockMaterialDebugSection.ets`、`scripts/test-ohos-dock-contrast.mjs`、`docs/harmonyos/research/DOCK-SYSTEM-MATERIAL.md`。
+- **根因：** 对用户录屏 `docs/SVID_20261226_121847_1.mp4` 逐帧分析并在 `192.168.3.95:36717` 系统浅色模式下复现：点击 Dock 页签时整条胶囊从深色玻璃（约 `rgb(91,95,45)`）瞬时提亮约 40%（约 `rgb(159,162,129)`），持续约 0.3–1s，白色前景几乎不可读；系统深色模式无此现象。该白色并非 `barFloatingStyle.lightColor` 控制的按压高光——将其临时改为 `#FF00FF00` 后按压高光变绿（用户真机确认），但整条胶囊仍发白；设为 `#00000000` 亦无效。它来自 HdsTabs `systemMaterialEffect` 系统材质自身的按压光效（材质等级 GENTLE 仅减弱约一半，ADAPTIVE/IMMERSIVE 均存在，关闭材质后消失），HdsTabs 只暴露 `materialType/materialLevel`，无法关闭；系统沉浸材质按系统深浅色模式自适应（`arkts-immersive-light-sense`「深浅色自适应」），应用侧 `WithTheme(DARK)` 与 `ApplicationContext.setColorMode(COLOR_MODE_DARK)` 不能改变。
+- **修改内容：**
+  1. **改用标准 ArkUI `Tabs` + `uiMaterial.ImmersiveMaterial`：** `SystemBottomNav` 由 `HdsTabs` 改为 `Tabs({ barPosition: BarPosition.End, index })`，`barFloatingStyle` 配置 `maskColor: '#00000000'` 与 `uiMaterial.ImmersiveMaterial({ style, applyShadow: true, interactive, lightEffect: null })`；`lightEffect: null` 关闭材质自带按压光晕，`interactive: true` 保留按压形变，`aboutToAppear` 用 `uiMaterial.isImmersiveMaterialSupported()` 判断能力。移除 `lightColor`、`gradientMask` 与 HdsTabs 专用材质参数，保留 `.barBackgroundBlurStyle(BlurStyle.NONE)`；页签位置尺寸与原 HdsTabs 完全一致（控件树 bounds 相同），静止材质观感一致（草地背景同为约 `rgb(90,95,45)`）。
+  2. **材质关闭兜底：** 夜间关闭沉浸材质（默认开启）、调试关闭或设备不支持时，`barBackgroundColor` 使用主题 `overlayPanel` 绘制深色半透明胶囊，避免 HdsTabs 默认浅色栏底或透明无底，夜间保持红黑阶。
+  3. **调试面板：** 保留启用沉浸材质、夜间关闭沉浸材质、反色模式、明暗阈值与采样读数；移除失效的 HdsTabs 材质类型/等级滑块，新增「按压白色光晕」（默认关；开启传 `lightEffect: { color: Color.White }` 对照）、「按压形变」（默认开）与「材质厚度」滑块（ULTRA_THIN / THIN / REGULAR / THICK / ULTRA_THICK，默认 THIN）；「使用 HdsTabs 系统页签」改为「使用系统底部页签」。
+- **验证结果：** `node --test scripts/test-ohos-dock-contrast.mjs` 9/9 通过；`check-ohos-ui-contract.mjs` 通过；测试相关静态断言确认无 HdsTabs/lightColor 残留；在线构建成功并安装到 `192.168.3.95:36717`。真机系统浅色模式：静止胶囊采样约 `rgb(90,95,45)`；点按页签打开图层、连续点按、CLI 关闭面板动画逐帧采样均约 `rgb(90,95,45)`，无白色提亮，面板开关正常；调试关闭沉浸材质回落深色半透明胶囊（约 `rgb(39,44,41)`，白字可读）；夜间默认关闭材质时显示深红黑半透明胶囊与红色前景。`DEV_TOOLS_ENABLED=true` 仅供测试，收尾恢复 `false`。
+
+## [2026-12-26] 修复 Dock HdsTabs 沉浸材质在强/弱系统档位下的白色背板与内部填充
+
+- **修改文件（核心）：** `harmonyos/ets-source/panels/shell/nav/SystemBottomNav.ets`、`harmonyos/ets-source/panels/shell/DockMaterialDebugSection.ets`、`scripts/test-ohos-dock-contrast.mjs`、`docs/harmonyos/research/DOCK-SYSTEM-MATERIAL.md`。
+- **根因：** 重新对照本地文档（`ui-design-hds-component-material`、`faqs-arkui-1095` 场景三、`ui-design-hds-tabs-fuzzy-style`、`ui-design-hdstabs`）确认：① 官方 HdsTabs 沉浸材质最小示例只在 `barFloatingStyle` 配置 `barBottomMargin` 与 `systemMaterialEffect`，未设置 `barOpacity`/`lightColor`/`gradientMask`/`barBackgroundColor`/`barBackgroundStyle`；② `barOverlap(true)` 默认把 `barBackgroundBlurStyle` 设为 `BlurStyle.COMPONENT_THICK`；③ 设置 `barBackgroundColor` 会让 HdsTabs 默认模糊保留 80vp 模糊半径，`barOpacity=1` 语义为不透明；这些额外层在系统材质弱/关闭时暴露为白色不透明磨砂或内部背板。
+- **修改内容：**
+  1. **回归官方最小配置：** `barFloatingStyle` 只保留 `barBottomMargin`、透明 `gradientMask: { maskColor: '#00000000' }`（去掉默认背板蒙层颜色，保留默认非零高度）与 `systemMaterialEffect`（`materialType` 默认 `ADAPTIVE`，`materialLevel` 默认 `ADAPTIVE`；`aboutToAppear` 通过 `hdsMaterial.getSystemMaterialTypes()` 检查 `IMMERSIVE` 支持，不支持时降级 `SMOOTH`）；移除 `barOpacity`、`lightColor`、`barBackgroundColor`、`barBackgroundStyle` 相关传递与计算。
+  2. **去除默认模糊层：** HdsTabs 显式设置 `.barBackgroundBlurStyle(BlurStyle.NONE)`，避免 `barOverlap(true)` 的 `COMPONENT_THICK` 模糊与系统材质叠加或作为白色回落出现。
+  3. **调试面板收敛：** 移除已不再传递的「光感强度」「栏不透明度」滑块及对应 AppStorage 引用，保留 HdsTabs、启用沉浸材质、夜间关闭沉浸材质、材质类型/等级、反色模式、明暗阈值与采样亮度/命中色调只读展示。
+- **验证结果：** 相关 Dock/几何/生命周期测试 27/27 通过（含新增最小配置、默认模糊关闭、`getSystemMaterialTypes` 降级及调试面板无背板参数断言）；`check-ohos-ui-contract.mjs` 通过；在线构建安装到 `192.168.3.95:36717`。真机核对系统设置「强 / 均衡 / 弱」：强档与均衡/弱档在明亮天空/草地背景下均为通透系统材质（无白色不透明磨砂/内部背板），暗夜星空下为深色通透玻璃与白色前景；调试关闭应用沉浸材质后回落为深色半透明而非白色磨砂。后续补充：① 仅 `ApplicationContext.setColorMode(COLOR_MODE_DARK)` 会被根 `WithTheme` 默认 SYSTEM 覆盖，根节点改为 `WithTheme({ theme: stellariumTheme(...), colorMode: ThemeColorMode.DARK })` 后系统浅色/深色下 Dock 材质亮度一致；② 系统浅色模式点按 HdsTabs 页签出现的整条白色底色实为 HdsTabs 系统材质自带的按压光效（`lightColor` 仅控制按压高光，无法消除），后续已改用标准 Tabs + `ImmersiveMaterial(lightEffect: null)` 修复，见上方 2026-12-26 修复条目；③ 夜间模式默认 `dockNightDisableImmersive=true` 关闭系统材质，避免严格红光无法控制及点触白色光效。设备设置页实际选项为「强 / 均衡 / 弱」（无单独「关闭」项），按最低档「弱」与关闭材质对照验证。测试后打开 `DEV_TOOLS_ENABLED=true` 调试面板供现场测试，收尾时恢复 `false`。
+
+## [2026-12-25] Dock 接入 HdsTabs 系统材质、应用侧背景明暗探测与下拉弹性修复
+
+- **修改文件（核心）：** `harmonyos/ets-source/common/derive/dockContrast.ets`（新）、`capability/DockContrastController.ets`（新）、`bridge/DockBackdropPort.ets`（新）、`bridge/ohos/HostDockBackdropPort.ets`（新）、`panels/shell/nav/SystemBottomNav.ets`（新）、`panels/shell/DockMaterialDebugSection.ets`（新）、`panels/shell/CompactShell.ets`、`state/StellariumTheme.ets`、`pages/MainWindowNativeNode.ets`、`panels/panels/DevToolsPanel.ets`、`harmonyos/cpp-source/hello.cpp`、`harmonyos/cpp-source/types/libentry/index.d.ts`、`src/StelMainView.cpp`、`scripts/test-ohos-dock-contrast.mjs`（新）、`docs/harmonyos/research/DOCK-SYSTEM-MATERIAL.md`（新）。
+- **修改内容：**
+  1. **HdsTabs 系统页签：** 手机紧凑布局 Dock 改用 `HdsTabs` 悬浮底部页签（空 `TabContent`、`onTabBarClick` 交回宿主），保留 `ADAPTIVE/IMMERSIVE` 系统材质、`lightColor` 光感强度、`barOpacity` 栏不透明度与透明 `gradientMask`；展开/悬停布局继续使用自绘 Dock。移除此前系统自动反色探针（宿主探针层、`WithTheme(SYSTEM)` 包裹与 `dockProbeBackground`）。
+  2. **应用侧背景明暗探测：** 渲染线程在 `submitOhosFramebuffer` 零拷贝返回前约每 300ms 从 `mainFBO` 采样 Dock 背后窄条（2–8 行），计算 0–100 感知亮度并去掉最亮 10% 后求均值，经 `libentry.so` 原子量/NAPI 桥接给 `DockContrastController`（250ms 轮询、系数 0.35 平滑、阈值 55 上下 ±7 迟滞、连续两次确认、无有效样本保留上次）；调试强制模式跳过采样/平滑。
+  3. **前景配色与过渡动画：** 日间深色背景选中 `#70C8FF`、未选中白色；日间浅色背景选中较浅亮蓝 `#2658ED`（参考系统相册底部栏对比度）、未选中 `#102033`；夜间固定红黑阶不随背景切换；关闭面板时取消选中高亮。深浅配色切换通过 `dockToneFrom`/`dockToneTo`/`dockToneProgress` 在约 320ms 内按 smoothstep 插值，过渡中途目标反转时从当前视觉进度折返。
+  4. **下拉弹性边界：** 紧凑 HdsTabs 容器向下延伸到天空/窗口底部（高度 `skyHeight - dockTop`，即原 66vp 加底部余量），`barFloatingStyle.barBottomMargin` 抵消余量保持静止位置；`responseRegion` 将页签命中限制在静止栏区域。
+  5. **调试面板：** 「Dock 沉浸光感调试」恢复夜间关闭沉浸材质开关，新增反色模式（自动/强制深色/强制浅色）、明暗阈值（30–80，默认 55）及当前采样亮度/命中背景色调只读展示。
+- **验证结果：** 新增 `test-ohos-dock-contrast.mjs` 9/9 通过（含假定时器验证过渡插值、折返与计时器清理）；相关 Dock/几何/生命周期测试 27/27 通过；`check-ohos-ui-contract.mjs`（40 面板/223 静态 id/85 动态前缀/309 锚点/491+ 文件）、`check-ohos-i18n.mjs`、`check-ohos-command-catalog.mjs`（542 命令）通过；全量测试首次 1067 项中 1062 通过、4 跳过、1 项因新增 `aboutToDisappear` 首行顺序断言失败，调整顺序后定向重跑通过。含 C++ 改动在线构建成功（826.6 MB）并安装启动到 `192.168.1.5:36717`；恢复 `DEV_TOOLS_ENABLED=false` 后最终在线构建（826.6 MB）并安装启动成功。真机核对：黑色星空/暗地景采样亮度约 8、命中深色背景；明亮天空采样亮度约 61–82、命中浅色背景，选中项显示 `#2658ED`、未选中 `#102033`；夜间模式固定红黑阶；调试强制深色/浅色背景切换生效；采样日志首次及每 60 次输出，单次 `glReadPixels` 耗时约 12–26 ms。用户真机验证下拉弹性拖动边界修复与配色平滑过渡动画正常。**已知缺口：** 悬浮栏下方新增的约 30vp 弹性预留区域（HdsTabs 容器内）会拦截从该窄条起始的星空拖动；后续如需要可在保持弹性拖动的前提下收紧命中范围（Row 命中保持 66vp 并让 HdsTabs 自身向下溢出的方案未合入）。
+
+## [2026-12-24] 修复全量测试中 16 个陈旧断言失败并恢复面板 10fp 最小字号
+
+- **修改文件（测试）：** `scripts/test-ohos-{form-cards,haptic-feedback,observer-planet-contract,observing-plan-ui,satellite-panel,satellite-store,stargazing-power,station-oem,vivid-rendering-gate}.mjs`。
+- **修改文件（实现）：** `harmonyos/ets-source/panels/astro/OccultationEventsPanel.ets`（移除与 `occultationResultView.ets` 重复的私有 `satelliteOrbitSourceText`）、16 个面板 `.ets` 共 57 处固定字号由 8/9/9.5fp 提升至 10fp（`CalendarReentryDetailCard`、`CalendarRocketDetailCard`、`RocketLaunchSimModal`、`LayerPresetTab`、`LayerSpectralSection`、`CityChipsRow`、`LocationFullScreenMap`、`LocationSearchPanel`、`SatellitePassDetails`、`ObservingRecordsTab`、`AstronomyCalendarPanel`、`ScriptsPanel`、`SatellitePassAlertCard`、`SearchCalendarStrip`、`AboutSection`、`SkyCultureViewTab`）。
+- **测试修复内容：** NOAA 20 归类为 `weather`（与注册表一致）；触感 fixture 注入 `panelActionEntryHeight`；位置面板标题断言改为 `MapHeaderRow` 的 `title: this.planetLabel(...)`；观测计划 UI 断言对齐已迁移到 `ObservingPlannerController`/`ObservingShareController`/`ObservingImportController`/`SoftKeyboardPort` 与 `observingPlan` 纯派生函数的实现；卫星轨道采样断言对齐单源 OEM 弧的 `validSample(allowOem/centerOem)` 三条失败拒绝路径；卫星 store mock 补 `listSatelliteOems`；夜间观星评分测试固定到 2026-12-16 当夜 epoch，避免随真实月相/日期漂移；OEM 测试对齐共享 `occultationResultView.ets` 的 `satelliteOrbitSourceText(item, language)`；触摸拾取断言对齐 `markerDrawn || iconDrawn` 的星等钳制条件。
+- **验证结果：** 全量 `node --test scripts/test-ohos-*.mjs`：1060 项，1056 通过、4 跳过、0 失败；`check-ohos-ui-contract.mjs`（40 面板/223 静态 id/85 动态前缀/309 锚点/487 文件）、`check-ohos-i18n.mjs`、`check-ohos-command-catalog.mjs`（542 命令）通过；在线模式 HAP 构建成功（826.5 MB），生成的 `build/libstellarium-harmonyos` 源码已同步（`test-ohos-app-filing.mjs` 通过）。
+
+
+## [2026-12-24] 修复天象日历掩凌详情地图「模拟此地…」按钮不可用
+
+- **修改文件：** `harmonyos/ets-source/panels/panels/AstronomyCalendarPanel.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`harmonyos/ets-source/capability/{SatelliteTransitController.ets,OccultationPredictController.ets}`、`scripts/test-ohos-occultation-calendar.mjs`、`scripts/test-ohos-occultation-bands.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **根因：** 天象日历详情复用统一 `OccultationDetailPage` 时只传了 `onDescribePlace`/`onOpenExternalMap` 等回调，没有传 `onProbeMapLocation` 与 `onSimulateMapLocation`；`CalendarEclipsePetalModal.genericSimulateEnabled()` 依赖 `onSimulateGenericAtLocation !== undefined`，因此日历入口的「模拟此地凌甚」按钮始终禁用，点选地图也不会触发本地掩凌重算。
+- **修改内容：** `AstronomyCalendarPanel.resultDetailPage()` 增加 `onProbeMapLocation`（按事件来源调用卫星/预报本地探测）与 `onSimulateMapLocation`（由日历事件构建 `OccultationEvent` 后复用宿主 `simulateEclipseAtLocation` → `occultationViewFromMapSelection` / `executeOccultationView`）；`AstronomyCalendarPanelHost` 新增 `probeSatelliteTransitLocal`/`probeOccultationForecastLocal`，宿主分别调用对应控制器 `probeLocalAt`；`SatelliteTransitController.probeLocalAt` 与 `OccultationPredictController.probeLocalAt` 支持传入事件条目覆盖当前工具选中项（并允许预报源覆盖），避免日历详情探测到工具页旧选中事件。
+- **验证结果：** `test-ohos-occultation-calendar.mjs` 新增日历详情地图探测/模拟接线用例（17/17 通过）；相关地图/掩凌测试 70/70 通过；`check-ohos-ui-contract.mjs` 通过。在线模式 HAP 构建成功（826.5 MB）并安装到 `192.168.1.5:36717`。真机验证（2026-12-24）：从天象日历选中 12 月 25 日 CSS 凌日事件进入详情，点地图预览打开通用地图弹窗；`occultation-map-simulate-here` 按钮 `enabled=true` 且为可用高亮样式（文案「模拟此地凌甚 ↗」）；点选地图其他位置（22.91°N, 112.95°E）后本地探测返回「本地不可见 / 该地点本次不穿目标视面（最大接近 1.091°）」，按钮切换为「模拟此地观测 ↗」并保持可用，点击后地图关闭并跳转到对应时间（出现「2026年12月25日 · 点此还原位置与时间」提示）。
+
+
+## [2026-12-24] 修复掩凌详情地图选择其他观测点后地点标跳回当前观测点/地图反复刷新
+
+- **修改文件：** `harmonyos/ets-source/common/derive/occultationMap.ets`、`harmonyos/ets-source/panels/calendar/CalendarEclipsePetalModal.ets`、`scripts/test-ohos-map-scene.mjs`、`scripts/test-ohos-occultation-bands.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **根因：** ① ArkUI `@Prop` 传入的 `OccultationMapOverlay` 在父面板重建时引用可能变化，`onGenericOverlayChanged` 仅按引用跳过去重，以及全局 `stellariumMapSceneRevision` 的 `onSceneRevisionChanged` 会触发 `renderPetalOverlays()` 反复清空并重绘覆盖物；② `clearPetalOverlays()` 同时移除被选中的红色 `probeMarkerRef`，而重绘路径只重新添加蓝色当前观测点标记，导致用户点选其他观测点后地点标消失/只剩当前位置蓝点，观感上像“跳回当地位置并循环刷新”。
+- **修改内容：** `occultationMap.ets` 新增纯派生 `occultationOverlaySceneSignature()`，对覆盖物语义（选中事件、图层、区域/折线/标记几何等）生成稳定签名；`CalendarEclipsePetalModal` 用该签名对 `genericOverlay` 更新与 `onSceneRevisionChanged` 去重，相同场景不再触发清空/重绘；`clearPetalOverlays(keepProbeMarker: boolean = false)` 在普通覆盖物刷新时保留已选探测标记（地图重建/失败/关闭仍清理），并在刷新后若标记缺失则按 `probedLat/probedLon` 恢复红色选点标记；地图加载/失败/重试恢复场景签名状态。
+- **验证结果：** 新增 `test-ohos-map-scene.mjs` 回归用例（覆盖场景签名对拷贝稳定、选中/几何变化可检测；地图弹窗保留 probeMarker 与语义去重断言），`test-ohos-map-scene.mjs` 7/7 通过；相关地图/掩凌测试 82/82 通过；`check-ohos-ui-contract.mjs` 通过（40 面板 / 223 静态 id / 85 动态前缀 / 309 锚点 / 487 文件）。原有测试集此前未覆盖该交互，因此该 bug 未被现有测试检测出来。在线模式 HAP 构建成功（826.5 MB）并安装到 `192.168.1.5:36717`；真机打开卫星凌日详情地图，执行 `uitest uiInput click 900 1300` 选择东莞观测点后等待 5 秒以上（跨过后台自动同步/覆盖物刷新），卡片保持「东莞 · 中国 22.88°N, 113.49°E」，截图确认红色选点标记保留在东侧选点、蓝色当前观测点标记仍在佛山，不再跳回当前观测点；切换 `setOccultationMapLayer centerline` 触发图层重绘后红色选点标记同样保持。
+
+
+## [2026-12-24] 帮助中心改为离线任务页，并预留小艺在线入口（默认关闭）
+
+- **修改文件（核心）：** `harmonyos/ets-source/panels/panels/HelpPanel.ets`、`harmonyos/ets-source/panels/help/{HelpHome,HelpTaskView,XiaoyiEntry}.ets`（新）、`harmonyos/ets-source/common/derive/help/HelpCatalog.ets`（新）、`harmonyos/ets-source/common/derive/xiaoyiSupport.ets`（新）、`common/config/{OhosFeatureFlags,XiaoyiAssistantConfig}.ets`、`capability/I18n.ets`、`pages/MainWindowNativeNode.ets`、`docs/harmonyos/NETWORK-INVENTORY.md`、`scripts/test-ohos-{help-catalog,xiaoyi-support}.mjs`（新）。
+- **修改内容：**
+  1. **帮助中心首页 + 任务页：** 用离线目录提供 5 个任务（星图操作、查找定位、时间位置、今晚天象、观测计划与记录）；步骤只读，最多一个“打开相关面板”按钮，经宿主现有面板路由跳转并保留返回路径，不自动修改时间、地点或记录。
+  2. **文案与无障碍：** 新增帮助和小艺文案的英文/简体中文条目；卡片与按钮使用稳定 `.id()` 锚点并更新 UI 契约基线。
+  3. **小艺入口骨架：** 仅在 `XIAOYI_ASSISTANT_ENABLED=true` 且配置了 `XIAOYI_AGENT_ID` 时显示；默认折叠不联网，用户展开后才检查可用性，通过官方 `FunctionComponent` 拉起智能体。首期不传 `queryText`，不附带位置、时间、观测记录或账号；Phone/Tablet 与 `SystemCapability.AI.Agent.AgentKit` 双重判断；检查有 8 秒超时和取消，失败保留本地帮助。网络行为已登记到联网台账。
+- **验证（2026-12-24）：** `node scripts/test-ohos-help-catalog.mjs`、`node scripts/test-ohos-xiaoyi-support.mjs` 均通过；`check-ohos-ui-contract.mjs` 通过（40 面板、223 静态 id、85 动态前缀、309 锚点）；`check-ohos-i18n.mjs` 通过；在线构建 `-SkipEngine -SkipDeploy -SkipResources -NetworkMode online` 成功（826.5 MB）。已按要求开启 `XIAOYI_ASSISTANT_ENABLED` 并构建安装到 `192.168.1.5:36717`，安装与启动成功；真机帮助首页显示「问小艺（在线）」，展开后显示说明并完成检查，结果提示“小艺暂不可用，本地帮助仍可正常使用”，未出现官方按钮。**缺口：** 当前安装包使用自动调试签名，AppID 与平台关联应用不一致，智能体关联/手动签名尚未验证；帮助面板缺少打开用语义命令，本次以 uitest 控件树定位并点击（建议补 help 面板语义入口）；发布前需完成关联验证或关闭开关。
+
 ## [2026-12-23] 面板打开高度按入口决定，不再受 Dock 页面记忆绕开
 
 - **修改文件（核心）：** `harmonyos/ets-source/common/types/StellariumTypes.ets`、`harmonyos/ets-source/common/derive/panelEntry.ets`（新）、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-panel-entry-height.mjs`（新）、`scripts/test-ohos-compact-panel-geometry.mjs`。

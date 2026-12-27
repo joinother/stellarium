@@ -371,7 +371,7 @@ export struct ObservingRecordsTab {
               .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
             if (this.entryHasTle(entry)) {
               Text('TLE')
-                .fontSize(9).fontColor(this.c.accent).backgroundColor(this.c.softStrong)
+                .fontSize(10).fontColor(this.c.accent).backgroundColor(this.c.softStrong)
                 .borderRadius(UI_RADIUS_CONTROL).height(16).padding({ left: 5, right: 5 })
             }
             if (this.entryTimeShort(entry).length > 0) {

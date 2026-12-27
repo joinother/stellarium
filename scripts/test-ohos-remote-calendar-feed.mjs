@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 
 if (!process.execArgv.includes('--experimental-strip-types')) {
@@ -15,11 +16,14 @@ const {
   retractedRemoteEventIds,
   countRemoteDynamicEvents
 } = await import('../harmonyos/ets-source/state/RemoteCalendarFeed.ts');
+const filterSource = readFileSync(new URL('../harmonyos/ets-source/state/AstronomyCalendarFilter.ts', import.meta.url), 'utf8')
+  .replace(/^import \{ localizedSatelliteDisplayName \} from '\.\.\/common\/derive\/satelliteNames'\r?\n/m, '');
+const namesSource = readFileSync(new URL('../harmonyos/ets-source/common/derive/satelliteNames.ts', import.meta.url), 'utf8');
 const {
   calendarCategoryOfKind,
   isHighlightCalendarEvent,
   filterCalendarEvents
-} = await import('../harmonyos/ets-source/state/AstronomyCalendarFilter.ts');
+} = await import('data:text/javascript,' + encodeURIComponent(stripTypeScriptTypes(namesSource + '\n' + filterSource)));
 const {
   buildNoaaAuroraEntries,
   buildCalendarFeedArtifacts

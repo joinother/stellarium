@@ -129,7 +129,7 @@ test('satellite marker layer has an independent platform switch', () => {
 test('satellite touch picking uses markerDrawn instead of faking icon magnitude', () => {
   const picker = read('src/core/TouchPicker.cpp');
   assert.match(picker, /state\.markerDrawn/);
-  assert.match(picker, /state\.markerDrawn && !state\.pointDrawn && !state\.iconDrawn/);
+  assert.match(picker, /\(\(state\.markerDrawn \|\| state\.iconDrawn\) && !state\.pointDrawn/);
 });
 
 test('comet analytical tail has an independent switch linked to vivid mode', () => {

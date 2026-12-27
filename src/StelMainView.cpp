@@ -182,7 +182,9 @@ Q_LOGGING_CATEGORY(mainview, "stel.MainView")
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
+#include <vector>
 #include <clocale>
 #if defined(__OHOS__)
 #include <array>
@@ -205,6 +207,37 @@ namespace
 using OhosSubmitFrameFunc = void (*)(const unsigned char*, int, int);
 using OhosSubmitTextureFunc = bool (*)(unsigned int, int, int, void*, void*);
 using OhosSetRenderedFovFunc = void (*)(double);
+using OhosSetDockBackdropLumaFunc = void (*)(double);
+using OhosGetDockBackdropSampleRectFunc = bool (*)(double*);
+using OhosNotifyNightModeFunc = void (*)(bool, std::uint64_t);
+
+// 夜间模式引擎事件的单调修订号：随每次 updateNightModeProperty 递增。
+// 推送与 getState/getNightMode/setNightMode JSON 共用同一修订号，ArkTS 侧据此
+// 丢弃乱序到达的旧快照/旧回执（移除 1s 轮询后仍能保证最终一致）。
+std::atomic<quint64> s_ohosNightModeRevision{0};
+
+void notifyOhosNightMode(bool night)
+{
+    const quint64 revision = ++s_ohosNightModeRevision;
+    static OhosNotifyNightModeFunc notifyNightMode = nullptr;
+    if (!notifyNightMode)
+    {
+        void* entryHandle = dlopen("libentry.so", RTLD_NOW | RTLD_NOLOAD);
+        if (!entryHandle)
+            entryHandle = dlopen("libentry.so", RTLD_NOW);
+        notifyNightMode = reinterpret_cast<OhosNotifyNightModeFunc>(
+            entryHandle ? dlsym(entryHandle, "StellariumEntry_notifyNightMode")
+                        : dlsym(RTLD_DEFAULT, "StellariumEntry_notifyNightMode"));
+        if (!notifyNightMode)
+        {
+            // Do not negative-cache: libentry.so may not be loaded yet during
+            // early engine construction. Retry on the next night-mode change.
+            return;
+        }
+        qInfo() << "OpenHarmony night-mode push bridge resolved.";
+    }
+    notifyNightMode(night, static_cast<std::uint64_t>(revision));
+}
 // The CPU fallback still copies every frame GPU -> CPU -> GPU. Keep it below
 // the display refresh rate, but do not cap it at 30 FPS when recent timings
 // show a frame has enough headroom for fluid touch manipulation.
@@ -2547,6 +2580,96 @@ static QImage captureOhosReadbackImage(QOpenGLFunctions* gl)
 	return out;
 }
 
+// 低频采样星图帧缓冲中 Dock 背后的窄条亮度（0–100），供 ArkUI 侧决定 Dock 前景深浅。
+// 每约 300ms 最多读取若干行，去掉最亮 10% 后求感知亮度均值；不改变既有读回/零拷贝路径。
+static void sampleOhosDockBackdropLuma(QOpenGLFunctions* gl, GLuint readFbo, int width, int height,
+	OhosSetDockBackdropLumaFunc setLuma, OhosGetDockBackdropSampleRectFunc getRect)
+{
+	if (!gl || !setLuma || !getRect || width <= 0 || height <= 0)
+		return;
+	static QElapsedTimer sampleTimer;
+	static bool timerStarted = false;
+	static int sampleCount = 0;
+	if (!timerStarted)
+	{
+		sampleTimer.start();
+		timerStarted = true;
+	}
+	if (sampleTimer.elapsed() < 300)
+		return;
+	sampleTimer.restart();
+
+	double rect[4] = {0.0, 0.0, 0.0, 0.0};
+	if (!getRect(rect))
+		return;
+	const double left = qBound(0.0, rect[0], 1.0);
+	const double top = qBound(0.0, rect[1], 1.0);
+	const double wf = qBound(0.0, rect[2], 1.0 - left);
+	const double hf = qBound(0.0, rect[3], 1.0 - top);
+	if (wf <= 0.0 || hf <= 0.0)
+		return;
+
+	int x0 = int(std::floor(left * width));
+	int x1 = int(std::ceil((left + wf) * width));
+	int yTop = int(std::floor(top * height));
+	int yBottom = int(std::ceil((top + hf) * height));
+	x0 = qBound(0, x0, width - 1);
+	x1 = qBound(x0 + 1, x1, width);
+	yTop = qBound(0, yTop, height - 1);
+	yBottom = qBound(yTop + 1, yBottom, height);
+	const int sampleW = x1 - x0;
+	const int bandH = qBound(2, (yBottom - yTop) / 6, 8);
+	const int centerFromTop = (yTop + yBottom) / 2;
+	const int bandTopFromTop = qBound(yTop, centerFromTop - bandH / 2, yBottom - bandH);
+	const int glY = height - (bandTopFromTop + bandH);
+
+	GLint prevReadFbo = 0;
+	GLint prevPack = 4;
+	gl->glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prevReadFbo);
+	gl->glGetIntegerv(GL_PACK_ALIGNMENT, &prevPack);
+	QByteArray buffer(sampleW * bandH * 4, Qt::Uninitialized);
+	gl->glPixelStorei(GL_PACK_ALIGNMENT, 1);
+	gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, readFbo);
+	const double sampleStart = StelApp::getTotalRunTime();
+	gl->glReadPixels(x0, glY, sampleW, bandH, GL_RGBA, GL_UNSIGNED_BYTE, buffer.data());
+	const double sampleMs = (StelApp::getTotalRunTime() - sampleStart) * 1000.0;
+	const GLenum error = gl->glGetError();
+	gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(prevReadFbo));
+	gl->glPixelStorei(GL_PACK_ALIGNMENT, prevPack);
+	if (error != GL_NO_ERROR || buffer.size() < sampleW * bandH * 4)
+		return;
+
+	const int pixelCount = sampleW * bandH;
+	std::vector<float> lumas;
+	lumas.reserve(static_cast<size_t>(pixelCount));
+	const unsigned char* rgba = reinterpret_cast<const unsigned char*>(buffer.constData());
+	for (int i = 0; i < pixelCount; ++i)
+	{
+		const int index = i * 4;
+		const float r = rgba[index];
+		const float g = rgba[index + 1];
+		const float b = rgba[index + 2];
+		lumas.push_back((0.299f * r + 0.587f * g + 0.114f * b) * (100.0f / 255.0f));
+	}
+	std::sort(lumas.begin(), lumas.end());
+	// 去掉最亮 10%，避免单颗亮星或月面让整条 Dock 误判为浅色背景。
+	const int keep = std::max(1, int(lumas.size() * 0.9f));
+	double sum = 0.0;
+	for (int i = 0; i < keep; ++i)
+		sum += lumas[static_cast<size_t>(i)];
+	const double luma = sum / keep;
+	if (!std::isfinite(luma))
+		return;
+	setLuma(luma);
+	++sampleCount;
+	if (sampleCount == 1 || (sampleCount % 60) == 0)
+	{
+		OH_LOG_Print(LOG_APP, LOG_INFO, 0x0000, "StellariumCpp",
+			"dock luma sample=%{public}.1f ms=%{public}.2f rect=%{public}dx%{public}d",
+			luma, sampleMs, sampleW, bandH);
+	}
+}
+
 void submitOhosFramebuffer(QOpenGLFunctions* gl)
 {
 	static int paintCounter = 0;
@@ -2560,6 +2683,8 @@ void submitOhosFramebuffer(QOpenGLFunctions* gl)
 	static OhosSubmitFrameFunc submitFrame = nullptr;
 	static OhosSubmitTextureFunc submitTexture = nullptr;
 	static OhosSetRenderedFovFunc setRenderedFov = nullptr;
+	static OhosSetDockBackdropLumaFunc setDockBackdropLuma = nullptr;
+	static OhosGetDockBackdropSampleRectFunc getDockBackdropSampleRect = nullptr;
 	if (!resolved)
 	{
 		resolved = true;
@@ -2572,6 +2697,10 @@ void submitOhosFramebuffer(QOpenGLFunctions* gl)
 													: dlsym(RTLD_DEFAULT, "StellariumEntry_submitTexture"));
 		setRenderedFov = reinterpret_cast<OhosSetRenderedFovFunc>(entryHandle ? dlsym(entryHandle, "StellariumEntry_setRenderedFov")
 													: dlsym(RTLD_DEFAULT, "StellariumEntry_setRenderedFov"));
+		setDockBackdropLuma = reinterpret_cast<OhosSetDockBackdropLumaFunc>(entryHandle ? dlsym(entryHandle, "StellariumEntry_setDockBackdropLuma")
+													: dlsym(RTLD_DEFAULT, "StellariumEntry_setDockBackdropLuma"));
+		getDockBackdropSampleRect = reinterpret_cast<OhosGetDockBackdropSampleRectFunc>(entryHandle ? dlsym(entryHandle, "StellariumEntry_getDockBackdropSampleRect")
+													: dlsym(RTLD_DEFAULT, "StellariumEntry_getDockBackdropSampleRect"));
 		qInfo() << "OpenHarmony native frame bridge" << (submitFrame ? "resolved." : "not found.");
 		ohosMark(submitTexture ? "zero-copy frame bridge resolved" : (submitFrame ? "frame bridge resolved" : "frame bridge not found"));
 	}
@@ -2762,6 +2891,9 @@ void submitOhosFramebuffer(QOpenGLFunctions* gl)
 				setRenderedFov(mvMgr->getCurrentFov());
 		}
 	}
+
+	sampleOhosDockBackdropLuma(gl, static_cast<GLuint>(mainFBO), width, height,
+		setDockBackdropLuma, getDockBackdropSampleRect);
 
 	// When both EGL contexts can join the same share group, the XComponent can
 	// sample this texture directly. That removes the full-frame GPU -> CPU -> GPU
@@ -5990,6 +6122,9 @@ QJsonObject currentStateJson()
 	// The ArkUI shell is rendered separately from Stellarium's Qt scene.  Return
 	// the authoritative property here instead of inferring night mode from a UI action.
 	result["nightMode"] = StelApp::getInstance().getVisionModeNight();
+#if defined(__OHOS__)
+	result["nightModeRevision"] = static_cast<qint64>(s_ohosNightModeRevision.load());
+#endif
 	result["decimalDegreesCoords"] = StelApp::getInstance().getFlagUseDecDegreesCoords();
 	result["decimalDegreesOther"] = StelApp::getInstance().getFlagUseDecDegreesOther();
 
@@ -25591,6 +25726,9 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 		{
 			result["ok"] = true;
 			result["night"] = StelApp::getInstance().getVisionModeNight();
+#if defined(__OHOS__)
+			result["nightModeRevision"] = static_cast<qint64>(s_ohosNightModeRevision.load());
+#endif
 			return result;
 		}
 		if (commandName == "setNightMode")
@@ -25610,6 +25748,9 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				StelApp::getInstance().setVisionModeNight(on);
 			result["ok"] = true;
 			result["night"] = StelApp::getInstance().getVisionModeNight();
+#if defined(__OHOS__)
+			result["nightModeRevision"] = static_cast<qint64>(s_ohosNightModeRevision.load());
+#endif
 			return result;
 		}
 
@@ -30139,6 +30280,8 @@ void StelMainView::init()
 	StelGui* sgui = dynamic_cast<StelGui*>(stelApp->getGui());
 	if (sgui!=Q_NULLPTR)
 		setStyleSheet(sgui->getStelStyle().qtStyleSheet);
+#endif
+#if !defined(NO_GUI) || defined(__OHOS__)
 	connect(stelApp, &StelApp::visionNightModeChanged, this, &StelMainView::updateNightModeProperty);
 #endif
 
@@ -30212,6 +30355,11 @@ void StelMainView::updateNightModeProperty(bool b)
 	// So that the bottom bar tooltips get properly rendered in night mode.
 	setProperty("nightMode", b);
 	nightModeEffect->setEnabled(b);
+#if defined(__OHOS__)
+	// Engine-authoritative night mode changed (RemoteControl / script / CLI /
+	// local bridge toggle). Push it to ArkUI with a monotonic revision.
+	notifyOhosNightMode(b);
+#endif
 }
 
 void StelMainView::reloadShaders()

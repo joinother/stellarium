@@ -876,14 +876,16 @@ export class OccultationPredictController {
     return 'zh'
   }
 
-  probeLocalAt(latitude: number, longitude: number): Promise<OccultationGenericProbe | undefined> {
+  probeLocalAt(latitude: number, longitude: number, itemOverride?: OccultationForecastItem,
+    sourceOverride?: OccultationEventSource): Promise<OccultationGenericProbe | undefined> {
     return new Promise<OccultationGenericProbe | undefined>((resolve) => {
       const port = this.port
       if (port === null) { resolve(undefined); return }
-      const item = this.selectedItem()
+      const item = itemOverride !== undefined ? itemOverride : this.selectedItem()
       if (item === undefined) { resolve(undefined); return }
       const lang = this.language()
-      const event: OccultationEvent = occultationEventFromForecast(item, lang, this.forecastSource())
+      const event: OccultationEvent = occultationEventFromForecast(item, lang,
+        sourceOverride !== undefined ? sourceOverride : this.forecastSource())
       const eventId = item.id ?? ''
       const kind = event.kind
       const context = this.hooks.currentContext()

@@ -1,5 +1,6 @@
 import { curves, Theme } from '@kit.ArkUI'
 import { ShellAction, SatellitePass, StationComplexMember } from '../../pages/StellariumTypes'
+import { SystemBottomNav } from './nav/SystemBottomNav'
 import { BottomDock } from './BottomDock'
 import { CompactTopQuickControls } from './CompactTopQuickControls'
 import { DockClockLayer, DockFovLayer, SkyZoomLayer } from './PanelChromeExtras'
@@ -26,12 +27,15 @@ export struct CompactShell {
   @ObjectLink objectDetailStore: ObjectDetailStore
   @ObjectLink objectMediaStore: ObjectMediaStore
   @ObjectLink gyroStore: GyroStore
+  @StorageLink('dockUseHdsTabs') dockUseHdsTabs: boolean = true
 
   @Prop skyHeight: number
   @Prop panelVisible: boolean
   @Prop isExpandedLayout: boolean
   @Prop polarScopeVisible: boolean
   @Prop activePanel: string
+  // 宿主同步维护的当前选中页签索引（Dock 自绘选中色与 Tabs index 共用）。
+  @Prop selectedDockTabIndex: number
   @Prop languageRevision: number
   @Prop actions: ShellAction[]
   @Prop chromeOpacity: number
@@ -140,6 +144,17 @@ export struct CompactShell {
     this.c = slotsFromTheme(theme)
   }
 
+  // 仅紧凑系统页签（Tabs）：把容器向下延伸到天空/窗口底部，为悬浮栏向下弹性留出余量；
+  // 通过 barBottomMargin 抵消，静止位置保持 66vp 高度时的位置不变。
+  private dockContainerHeight(): number {
+    if (!this.dockUseHdsTabs) return 66
+    return Math.max(66, this.skyHeight - this.dockTop)
+  }
+
+  private dockBottomAllowance(): number {
+    return Math.max(0, this.dockContainerHeight() - 66)
+  }
+
   build() {
     Stack() {
       Column() {
@@ -158,22 +173,35 @@ export struct CompactShell {
         .zIndex(1)
 
       Row() {
-         BottomDock({
-          actions: this.actions, isExpanded: this.isExpandedLayout,
-          panelVisible: this.panelVisible, chromeOpacity: this.chromeOpacity,
-          isGlass: this.chromeIsGlass, widthPercent: this.dockWidthPercent,
-          languageRevision: this.languageRevision,
-          iconSize: this.dockIconSize,
-          labelFontSize: this.dockLabelFontSize,
-          itemHeight: this.dockItemHeight,
-          activePanel: this.activePanel,
-          onDockTouch: (event: TouchEvent) => { this.onDockTouch(event) },
-          onDockTap: (item: ShellAction) => { this.onDockTap(item) },
-          onPanelTouch: (event: TouchEvent) => { this.onPanelTouch(event) }
-        })
+        if (this.dockUseHdsTabs) {
+          SystemBottomNav({
+            actions: this.actions,
+            selectedTabIndex: this.selectedDockTabIndex,
+            panelVisible: this.panelVisible,
+            languageRevision: this.languageRevision,
+            isExpanded: false,
+            widthPercent: this.dockWidthPercent,
+            bottomMargin: this.dockBottomAllowance(),
+            onDockTap: (item: ShellAction) => { this.onDockTap(item) }
+          })
+        } else {
+          BottomDock({
+            actions: this.actions, isExpanded: this.isExpandedLayout,
+            panelVisible: this.panelVisible, chromeOpacity: this.chromeOpacity,
+            isGlass: this.chromeIsGlass, widthPercent: this.dockWidthPercent,
+            languageRevision: this.languageRevision,
+            iconSize: this.dockIconSize,
+            labelFontSize: this.dockLabelFontSize,
+            itemHeight: this.dockItemHeight,
+            activePanel: this.activePanel,
+            onDockTouch: (event: TouchEvent) => { this.onDockTouch(event) },
+            onDockTap: (item: ShellAction) => { this.onDockTap(item) },
+            onPanelTouch: (event: TouchEvent) => { this.onPanelTouch(event) }
+          })
+        }
       }
         .width('100%')
-        .height(66)
+        .height(this.dockContainerHeight())
         .justifyContent(FlexAlign.Center)
         .position({ x: 0, y: this.dockTop })
         .zIndex(40)

@@ -7,6 +7,7 @@ import {
   PlanetaryTransitLocalResult
 } from '../../pages/StellariumTypes'
 import { occultationConfidenceLabel, occultationKindLabel } from './occultationMap'
+import { localizedSatelliteDisplayName } from './satelliteNames'
 
 function pad2(v: number): string {
   return v < 10 ? '0' + v.toString() : v.toString()
@@ -104,8 +105,15 @@ function satelliteTargetKindLabel(item: SatelliteTransitItem, language: string):
 
 export function satelliteTransitDetailLines(item: SatelliteTransitItem, language: string = 'zh'): Array<string> {
   const lines: Array<string> = []
+  const zh = language.toLowerCase().startsWith('zh')
   const kind = satelliteTargetKindLabel(item, language)
-  lines.push((item.satelliteName ?? item.satelliteEnglishName ?? item.satelliteId ?? '') + ' · ' + kind +
+  const rawName = (item.satelliteName ?? '').trim()
+  const englishName = (item.satelliteEnglishName ?? item.satelliteName ?? '').trim()
+  const catalogId = (item.satelliteId ?? item.occulter ?? '').trim()
+  const localized = localizedSatelliteDisplayName(rawName, englishName, catalogId, zh)
+  const satName = localized.length > 0 ? localized : (rawName.length > 0 ? rawName
+    : (englishName.length > 0 ? englishName : catalogId))
+  lines.push(satName + ' · ' + kind +
     '   ' + occultationFormatDateTime(item.jd))
   const diameterText = t('卫星角直径 ', 'Satellite angular diameter ', language) +
     (item.angularDiameterArcsec ?? 0).toFixed(1) + '″'

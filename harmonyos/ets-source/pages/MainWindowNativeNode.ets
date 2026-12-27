@@ -15,6 +15,9 @@ import { AstronomyCalendarController, AstronomyCalendarHostHooks, AstronomyCalen
 import { CalendarLandingController, CalendarLandingHostHooks } from '../capability/CalendarLandingController'
 import { StarCatalogController, StarCatalogHostHooks } from '../capability/StarCatalogController'
 import { SkyHoverController, SkyHoverHostHooks } from '../capability/SkyHoverController'
+import { DockContrastController, DockContrastHostHooks } from '../capability/DockContrastController'
+import { HostDockBackdropPort } from '../bridge/ohos/HostDockBackdropPort'
+import { HostNightModeEventPort } from '../bridge/ohos/HostNightModeEventPort'
 import { RedLightController, RedLightHostHooks } from '../capability/RedLightController'
 import { QuickPanelInteractionController, QuickPanelInteractionHostHooks } from '../capability/QuickPanelInteractionController'
 import { AstronomyCalendarStore } from '../state/AstronomyCalendarStore'
@@ -246,6 +249,7 @@ import { MinorBodiesPanel } from '../panels/panels/MinorBodiesPanel'
 import { NomenclatureStore } from '../state/NomenclatureStore'
 import { NomenclaturePanel } from '../panels/panels/NomenclaturePanel'
 import { SearchStore } from '../state/SearchStore'
+import { HelpStore } from '../state/HelpStore'
 import { ObjectDetailStore } from '../state/ObjectDetailStore'
 import { GyroStore } from '../state/GyroStore'
 import { WutStore } from '../state/WutStore'
@@ -555,6 +559,12 @@ export struct WindowNativeNode {
   @State private uiLayoutOverride: string = 'auto'
   // 面板/页面切换时同步详情卡形态：时间面板打开 → 轻量卡；其余 → 极简大卡。
   @Watch('onActivePanelChangedForDetail') @State private activePanel: string = 'object'
+  // Dock 当前高亮的根面板：由宿主在点击/路由入口同步写入，不受面板内容切换动画延迟影响。
+  // 页面重建或 Tabs 属性变化时始终指向目标页签，避免回退到旧面板（如「搜索」）造成闪选。
+  @State private dockSelectedPanel: string = 'more'
+  // 与 dockSelectedPanel 同步的页签索引；经 CompactShell 传入 SystemBottomNav，
+  // 作为 Tabs index 与逐页签自绘选中色的唯一依据。
+  @State private dockSelectedTabIndex: number = 4
   // 面板可见性变化时同步"返回可消费"镜像（系统返回手势据此决定接管还是退出），
   // 并同步详情卡形态（时间面板关闭 → 恢复极简大卡）。
   @Watch('onPanelVisibilityChanged') @State private panelVisible: boolean = false
@@ -576,6 +586,7 @@ export struct WindowNativeNode {
   private readonly HOME_BACK_CONFIRM_MS: number = 2500
   private lastHomeBackAt: number = 0
   @State private searchStore: SearchStore = new SearchStore()
+  @State private helpStore: HelpStore = new HelpStore()
   @State private objectDetailStore: ObjectDetailStore = new ObjectDetailStore()
   // 无线控制（RemoteControl 插件对内网暴露 HTTP REST API / 网页遥控）
   @State private remoteControlEnabled: boolean = false
@@ -609,6 +620,9 @@ export struct WindowNativeNode {
   private hostNightWindowWeatherPort: HostNightWindowWeatherPort = new HostNightWindowWeatherPort()
   private stargazingWeatherControllerImpl: StargazingWeatherController | null = null
   private hostSensorPort: HostSensorPort = new HostSensorPort()
+  private hostDockBackdropPort: HostDockBackdropPort = new HostDockBackdropPort()
+  private hostNightModeEventPort: HostNightModeEventPort = new HostNightModeEventPort()
+  private dockContrastControllerImpl: DockContrastController | null = null
   // 设备是否具备真实物理陀螺仪 + 姿态传感器（aboutToAppear 中一次性探测；用于紧凑/平板模式右上快捷区显隐陀螺仪按钮）。
   @State private gyroHardwareSupported: boolean = false
   private lastAudioQuickToggleMs: number = 0
@@ -831,6 +845,7 @@ export struct WindowNativeNode {
   @State private locationPickerStore: LocationPickerStore = new LocationPickerStore()
   // 观测/会话工具区块状态（观测星球切换、指星笔、手表陀螺仪模拟、今晚天象）—— s 组件化。
   @State private sessionToolStore: SessionToolStore = new SessionToolStore()
+  @StorageLink('dockUseHdsTabs') private dockUseHdsTabs: boolean = true
   @State private watchLastSend: number = 0
   @State private canUseDistributed: boolean = false
   @State private locationStore: LocationStore = new LocationStore()
@@ -1530,6 +1545,15 @@ export struct WindowNativeNode {
     // store，复用同一 HostCommandPort；两 store 无 publish* 发布点，故仅注入端口与跨域/UI hooks。
     this.nightModeStore.attachPort(hostPort)
     this.nightModeStore.attachPersistFn((night: boolean) => { this.persistNightModePreference(night) })
+    // 引擎夜间模式事件推送（RemoteControl / 脚本 / CLI 等外部切换即时同步到 UI）。
+    const nightListenerRegistered = this.hostNightModeEventPort.register(
+      (night: boolean, revision: number): void => {
+        this.nightModeStore.onEngineNightModeEvent(night, revision)
+      })
+    if (!nightListenerRegistered) {
+      hilog.warn(0x0000, 'StellariumArkUI', '[night] native push listener unavailable; falling back to getState reconciliation')
+    }
+    if (this.engineReady) { this.nightModeStore.reconcileFromEngine() }
     this.mapSceneRevision = 0
     mapSceneController.attachComputePort(new MapSceneWorkerPort())
     mapSceneController.setChangeNotifier(() => {
@@ -1659,8 +1683,8 @@ export struct WindowNativeNode {
       failObjectInspectorModelTexture: (mediaGeneration: number, reason: string): void => this.objectModelRendererCtl().failObjectInspectorModelTexture(mediaGeneration, reason)
     })
     // TimeStore，均复用同一 HostCommandPort 实例。三者消费方均为 @ObjectLink（字段赋值即刷新），
-    // 且无 publish* 发布点，故 onChanged 传空实现。跨 store 写入的字段与两个与宿主动作共享的
-    // 助手（applySelectedInfoMode / applyTimeSettings / syncNightModeFromEngine）按 「额外注入」
+    // 且无 publish* 发布点，故 onChanged 传空实现。跨 store 写入的字段与宿主动作共享的
+    // 助手（applySelectedInfoMode / applyTimeSettings）按 「额外注入」
     // 经具名 hooks 注入；applyAtmosphereResponse 已于 并回 AtmosphereStore。
     this.locationPickerStore.attachPort(hostPort, () => {})
     this.locationPickerStore.attachHooks({
@@ -1684,9 +1708,6 @@ export struct WindowNativeNode {
     // 不在 aboutToAppear 提前下发（否则早于 Qt 核心初始化，1s 超时后误弹「切换观测点失败」）。
     this.timeStore.attachPort(hostPort, () => {})
     this.timeStore.attachHooks({
-      // TimeStore 在 getNightMode 首次入队时记录该序号，回包到达时用它校验快照年龄。
-      nightModeEpoch: (): number => this.nightModeStore.nightModeEpoch(),
-      syncNightModeFromEngine: (engineNight: boolean, requestEpoch: number): void => this.nightModeStore.syncNightModeFromEngine(engineNight, requestEpoch),
       applyAtmosphereResponse: (response: StellariumBridgeResponse): void => this.atmosphereStore.applyAtmosphereResponse(response)
     })
     // 设置「配置回读」加载在 settingsCtl()：TimeSettingsStore 为纯数据，
@@ -2106,7 +2127,8 @@ export struct WindowNativeNode {
         return
       }
       if (commandName === 'closeOccultationDetail') {
-        if (this.astroStore.detailEventId.length > 0) {
+        const eclipseTool = this.astroStore.astroPage === 'eclipseTransit' || this.astroStore.astroTab === 7
+        if (eclipseTool && this.astroStore.detailEventId.length > 0) {
           this.astroCalcCtl().closeOccultationDetail()
         } else {
           this.occultationPredictCtl().closeDetail()
@@ -2515,6 +2537,7 @@ export struct WindowNativeNode {
       hint: (text: string) => { this.flashHint(text) }
     })
     this.loadQuickActionOrderFromStorage()
+    this.dockContrastCtl().start()
   }
 
   // 快捷面板 12 格顺序的持久化（store `stellarium_quick_panel` / key `order`，与书签 / 观测列表同套）。
@@ -2591,7 +2614,9 @@ export struct WindowNativeNode {
 
   // 启动期自动定位（只触发一次）。GPS 可用时更新为真实位置，不可用时回退到已保存/默认位置。
   aboutToDisappear(): void {
+    this.hostNightModeEventPort.clear()
     this.redLightCtl().dispose()
+    this.dockContrastCtl().stop()
     this.quickPanelCtl().cancelPending()
     this.skyHoverCtl().cancelPending()
     this.stopStartupChoreographyTimer()
@@ -3968,6 +3993,22 @@ export struct WindowNativeNode {
     return this.skyHoverControllerImpl
   }
 
+  // Dock 背景明暗采样控制器：原生低频亮度经端口读取，布局数值经 hooks 注入。
+  private dockContrastCtl(): DockContrastController {
+    if (this.dockContrastControllerImpl === null) {
+      const hooks: DockContrastHostHooks = {
+        skyWidth: (): number => this.skyWidth,
+        skyHeight: (): number => this.skyHeight,
+        dockLeft: (): number => dockLeft(this.isExpandedLayout, this.skyWidth, this.panelVisible, this.panelWidth, this.panelOffsetX, this.EDGE_MARGIN, this.compactDockWidthPercent()),
+        dockTop: (): number => this.dockTop(),
+        dockWidth: (): number => dockWidthPixels(this.isExpandedLayout, this.skyWidth, this.panelVisible, this.panelWidth, this.panelOffsetX, this.EDGE_MARGIN, this.compactDockWidthPercent()),
+        dockHeight: (): number => this.dockHeight()
+      }
+      this.dockContrastControllerImpl = new DockContrastController(this.hostDockBackdropPort, hooks)
+    }
+    return this.dockContrastControllerImpl
+  }
+
   private skyInputCtl(): SkyInputController {
     if (this.skyInputControllerImpl === null) {
       const hooks: SkyInputHostHooks = {
@@ -5301,6 +5342,23 @@ export struct WindowNativeNode {
 
   private onActivePanelChangedForDetail(): void {
     this.syncDetailCardForPanel()
+    if (this.activePanel.length > 0) {
+      this.setDockSelectedPanel(this.activePanel)
+    }
+  }
+
+  private dockTabIndexForPanel(panel: string): number {
+    const root = panelRouteRoot(panel)
+    if (root === 'search') return 0
+    if (root === 'time') return 1
+    if (root === 'quick') return 2
+    if (root === 'layers') return 3
+    return 4
+  }
+
+  private setDockSelectedPanel(panel: string): void {
+    this.dockSelectedPanel = panelRouteRoot(panel)
+    this.dockSelectedTabIndex = this.dockTabIndexForPanel(panel)
   }
 
   // 时间面板是唯一启用轻量详情卡的状态；进入时顺带收起「临时展开」，退出后恢复极简大卡。
@@ -6724,6 +6782,9 @@ export struct WindowNativeNode {
       : (routeDirection < 0 ? -1 : 1)
     hilog.info(0x0000, 'StellariumArkUI', 'setPanel ' + panel)
     const nextVisible = panel.length === 0 ? false : (forceVisible ? true : (this.activePanel === panel ? !this.panelVisible : true))
+    if (nextVisible) {
+      this.setDockSelectedPanel(panel)
+    }
     // 页签不持久化：观测面板组件重建后默认「观测计划」；打开时刷新计划/记录快照。
     if (panel === 'observing' && nextVisible) {
       this.observingPlannerCtl().load()
@@ -7084,6 +7145,12 @@ export struct WindowNativeNode {
     return this.panelVisible ? this.currentDockRootOwner() : this.activePanel
   }
 
+  // 传给各壳层用于 Dock 高亮的选中根：宿主同步维护的 dockSelectedPanel 优先，
+  // 保证切换动画和面板重建期间页签高亮始终指向目标项。
+  private dockDisplayPanel(): string {
+    return this.dockSelectedPanel.length > 0 ? this.dockSelectedPanel : this.dockActivePanel()
+  }
+
   private activePanelScroller(): Scroller {
     return this.isExpandedLayout ? this.widePanelScroller : this.compactPanelScroller
   }
@@ -7353,6 +7420,9 @@ export struct WindowNativeNode {
   }
 
   private canGoBackPanel(): boolean {
+    if (this.activePanel === 'help' && this.helpStore.selectedTaskId.length > 0) {
+      return true
+    }
     if (this.activePanel === 'calendar' && this.calendarStore.selectedEventId.length > 0) {
       return true
     }
@@ -7372,6 +7442,11 @@ export struct WindowNativeNode {
       this.quickPanelStore.discardEdit()
       return
     }
+    // 帮助任务页：返回先回帮助首页，再按一次才离开帮助面板。
+    if (this.activePanel === 'help' && this.helpStore.selectedTaskId.length > 0) {
+      this.helpStore.selectedTaskId = ''
+      return
+    }
     // 天文日历处于单条天象详情时：
     // - 若由「探索」大卡片直达详情（未经过日历列表），直接返回上级（探索主界面），并在换页瞬间再清选中态避免闪回列表；
     // - 若由日历列表点入详情，则先退回日历列表（并恢复列表滚动位置），再点一次才回上级菜单。
@@ -7387,8 +7462,20 @@ export struct WindowNativeNode {
       this.restoreScrollKeyAsync('calendar:list', 32)
       return
     }
-    // 天文计算工具页：第一次返回回 Hub，再按一次才离开天文计算面板。
+    // 天文计算工具页：结果详情层与详情页内部返回按钮一致，先回当前工具的结果列表，
+    // 再按一次才回天文计算 Hub；仅在当前工具页匹配时消费，避免旧详情状态残留。
     if (this.activePanel === 'astro' && this.astroStore.astroPage !== 'hub') {
+      const eclipseTool = this.astroStore.astroPage === 'eclipseTransit' || this.astroStore.astroTab === 7
+      const satelliteTool = this.astroStore.astroPage === 'satelliteTransits' || this.astroStore.astroTab === 10
+      const occultationTool = this.astroStore.astroPage === 'occultationCalc' || this.astroStore.astroTab === 11
+      if (eclipseTool && this.astroStore.detailEventId.length > 0) {
+        this.astroCalcCtl().closeOccultationDetail()
+        return
+      }
+      if ((satelliteTool || occultationTool) && this.occultationPredictStore.extraDetailOpen) {
+        this.occultationPredictCtl().closeDetail()
+        return
+      }
       this.astroCalcCtl().openAstroHub()
       return
     }
@@ -7472,6 +7559,9 @@ export struct WindowNativeNode {
     this.getUIContext().animateTo({ duration: 170, curve: Curve.EaseIn, onFinish: () => {
       if (this.panelContentKey !== closeSerial) return
       this.panelVisible = false
+      if (this.activePanel === 'help') {
+        this.helpStore.selectedTaskId = ''
+      }
       this.panelRouteOpacity = 1
       this.panelRouteOffsetX = 0
       this.panelPresentationOpacity = 1
@@ -8234,6 +8324,8 @@ export struct WindowNativeNode {
       this.showFullObjectInspector()
       return
     }
+    // 点击即锁定目标页签：关闭/切换/打开都先同步高亮，后文的动画完成回调不再影响选中态。
+    this.setDockSelectedPanel(item.panel)
     // 再次点击当前已打开的同一 Dock 入口：保存当前页面/滚动状态并收起面板。
     if (this.panelVisible && this.currentDockRootOwner() === item.panel) {
       this.closePanel(true)
@@ -11345,10 +11437,8 @@ export struct WindowNativeNode {
     if (this.timeWheelController !== undefined) { this.timeWheelController.stop() }
     if (!this.applicationInForeground) { return }
     this.refreshDockClock()
-    this.nightModeStore.refreshFromEngine()
     this.dockClockTimer = setInterval(() => {
       this.refreshDockClock()
-      this.nightModeStore.refreshFromEngine()
     }, 1000)
   }
 
@@ -11870,10 +11960,11 @@ export struct WindowNativeNode {
     }
     // The native Stellarium property is authoritative. The QAction is not
     // guaranteed to update when the time-panel uses the direct bridge command.
+    const nightRevision: number = typeof result.nightModeRevision === 'number' ? result.nightModeRevision : 0
     if (result.nightMode !== undefined) {
-      this.nightModeStore.syncNightModeFromEngine(result.nightMode === true, nightEpoch)
+      this.nightModeStore.syncNightModeFromEngine(result.nightMode === true, nightEpoch, nightRevision)
           } else if (result.actionShow_Night_Mode !== undefined) {
-      this.nightModeStore.syncNightModeFromEngine(result.actionShow_Night_Mode === true, nightEpoch)
+      this.nightModeStore.syncNightModeFromEngine(result.actionShow_Night_Mode === true, nightEpoch, nightRevision)
           }
     this.layerStore.flipHoriz = result.actionHorizontal_Flip === true
     this.layerStore.flipVert = result.actionVertical_Flip === true
@@ -12332,7 +12423,7 @@ export struct WindowNativeNode {
 // ===== 页面渲染入口与内联 @Builder =====
 
   build() {
-    WithTheme({ theme: stellariumTheme(this.nightModeStore.nightMode) }) {
+    WithTheme({ theme: stellariumTheme(this.nightModeStore.nightMode), colorMode: ThemeColorMode.DARK }) {
     Stack() {
       // Language refresh anchor: reading i18nLang creates a reactive
       // dependency on AppStorage('i18nLang'). When language changes,
@@ -12507,7 +12598,7 @@ export struct WindowNativeNode {
                 panelIdleGlass: this.panelIdleGlass,
                 panelVisible: this.panelVisible,
                 isExpandedLayout: this.isExpandedLayout,
-                activePanel: this.dockActivePanel(),
+                activePanel: this.dockDisplayPanel(),
                 languageRevision: this.languageStore.languageRevision,
                 actions: this.canonicalDockActions(),
                 chromeOpacity: this.phoneChromeOpacity(),
@@ -12601,7 +12692,7 @@ export struct WindowNativeNode {
                 expandedUiAllowed: this.expandedUiAllowed(),
                 panelVisible: this.panelVisible,
                 isExpandedLayout: this.isExpandedLayout,
-                activePanel: this.dockActivePanel(),
+                activePanel: this.dockDisplayPanel(),
                 languageRevision: this.languageStore.languageRevision,
                 actions: this.canonicalDockActions(),
                 chromeOpacity: this.phoneChromeOpacity(),
@@ -12744,7 +12835,8 @@ export struct WindowNativeNode {
                 panelVisible: this.panelVisible,
                 isExpandedLayout: this.isExpandedLayout,
                 polarScopeVisible: this.polarScopeStore.polarScopeVisible,
-                activePanel: this.dockActivePanel(),
+                activePanel: this.dockDisplayPanel(),
+                selectedDockTabIndex: this.dockSelectedTabIndex,
                 languageRevision: this.languageStore.languageRevision,
                 actions: this.canonicalDockActions(),
                 chromeOpacity: this.phoneChromeOpacity(),
@@ -12876,7 +12968,9 @@ export struct WindowNativeNode {
             .width(dockWidthPixels(this.isExpandedLayout, this.skyWidth, this.panelVisible, this.panelWidth, this.panelOffsetX, this.EDGE_MARGIN, this.compactDockWidthPercent()))
             .height(this.dockHeight())
             .position({ x: dockLeft(this.isExpandedLayout, this.skyWidth, this.panelVisible, this.panelWidth, this.panelOffsetX, this.EDGE_MARGIN, this.compactDockWidthPercent()), y: this.dockTop() })
-            .hitTestBehavior(HitTestMode.Block)
+            // 手机紧凑布局由系统页签（Tabs）自己接收触摸，才能保留系统手势与按压形变；
+            // 展开/悬停仍用自绘 Dock，继续由宿主命中层分发。
+            .hitTestBehavior((this.dockUseHdsTabs && !this.isExpandedLayout && !this.isFoldHoverLayout) ? HitTestMode.None : HitTestMode.Block)
             .zIndex(80)
             .onTouch((event: TouchEvent) => {
               this.handleDockTouch(event, true)
@@ -14559,6 +14653,12 @@ export struct WindowNativeNode {
             targetJd: number): void => {
             this.simulateEclipseAtLocation(event, lat, lon, label, targetJd)
           },
+          probeSatelliteTransitLocal: (item: SatelliteTransitItem, lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {
+            return this.satelliteTransitCtl().probeLocalAt(lat, lon, item)
+          },
+          probeOccultationForecastLocal: (item: OccultationForecastItem, lat: number, lon: number): Promise<OccultationGenericProbe | undefined> => {
+            return this.occultationPredictCtl().probeLocalAt(lat, lon, item)
+          },
           openExternalMap: (name: string, latitude: number, longitude: number): void => {
             this.openLocationSharePanel(name, latitude, longitude)
           },
@@ -14863,7 +14963,8 @@ export struct WindowNativeNode {
             }
           },
           closeOccultationDetail: () => {
-            if (this.astroStore.detailEventId.length > 0) this.astroCalcCtl().closeOccultationDetail()
+            const eclipseTool = this.astroStore.astroPage === 'eclipseTransit' || this.astroStore.astroTab === 7
+            if (eclipseTool && this.astroStore.detailEventId.length > 0) this.astroCalcCtl().closeOccultationDetail()
             else this.occultationPredictCtl().closeDetail()
           },
           openOccultationOptions: () => {
@@ -14895,7 +14996,16 @@ export struct WindowNativeNode {
       })
         } else if (this.activePanel === 'help') {
       HelpPanel({
-        onOpenTools: () => { this.openSubPanel('tools') }
+        helpStore: this.helpStore,
+        onOpenTools: () => { this.openSubPanel('tools') },
+        onOpenPanel: (panel: string, layerTab?: number) => {
+          if (panel === 'layers' && layerTab !== undefined) {
+            this.viewTab = layerTab
+            this.viewTabContentOpacity = 1
+            this.viewTabContentOffsetX = 0
+          }
+          this.openSubPanel(panel)
+        }
       })
 	    } else if (this.activePanel === 'catalogs') {
       CatalogsPanel({

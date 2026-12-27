@@ -104,7 +104,7 @@ test('cached month events still pass through current-time subscription filtering
   const { state, load } = monthFixture();
   const at = new Date(2030, 0, 2).getTime();
   const source = plain('state/ObserverRegionScope.ts') + plain('qability/AstronomyNotificationPolicy.ts') +
-    plain('common/derive/satelliteTransitCalendar.ts') + plain('common/derive/satelliteTransitAlert.ts') +
+    plain('common/derive/satelliteNames.ts') + plain('common/derive/satelliteTransitCalendar.ts') + plain('common/derive/satelliteTransitAlert.ts') +
     plain('qability/AstronomyNotificationTiming.ts') + plain('qability/AstronomySubscriptionPolicy.ts');
   const candidates = new Function(source + ';return subscriptionCandidates')();
   const preferences = { astronomyEventsEnabled: true, dndEnabled: false, passLeadMinutes: 0 };
@@ -241,7 +241,7 @@ test('satellite feed merges local-visible saved transits and policy applies them
   assert.ok(loaded.events.some(e => e.kind === 'satellite-pass'));
 
   const source = plain('state/ObserverRegionScope.ts') + plain('qability/AstronomyNotificationPolicy.ts') +
-    plain('common/derive/satelliteTransitCalendar.ts') + plain('common/derive/satelliteTransitAlert.ts') +
+    plain('common/derive/satelliteNames.ts') + plain('common/derive/satelliteTransitCalendar.ts') + plain('common/derive/satelliteTransitAlert.ts') +
     plain('qability/AstronomyNotificationTiming.ts') + plain('qability/AstronomySubscriptionPolicy.ts');
   const candidates = new Function(source + ';return subscriptionCandidates')();
   const preferences = { astronomyEventsEnabled: true, satellitePassEnabled: true, dndEnabled: false,

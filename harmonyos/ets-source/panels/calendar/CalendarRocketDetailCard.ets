@@ -137,7 +137,7 @@ export struct CalendarRocketDetailCard {
               Text(String(this.simulation.summary.plumeScore))
                 .fontSize(24).fontWeight(FontWeight.Bold)
                 .fontColor(this.scoreColor(this.simulation.summary.plumeGrade))
-              Text(this.t('火箭云指数', 'Plume')).fontSize(9).fontColor(this.c.sub)
+              Text(this.t('火箭云指数', 'Plume')).fontSize(10).fontColor(this.c.sub)
             }
               .width(64).padding({ top: 5, bottom: 5 })
               .backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL)
@@ -149,7 +149,7 @@ export struct CalendarRocketDetailCard {
                   .fontSize(14).fontWeight(FontWeight.Bold)
                   .fontColor(this.scoreColor(this.simulation.summary.plumeGrade))
                 Text(formatPropellantTag(this.simulation.vehicle.propellantClass, this.isZh()))
-                  .fontSize(9).fontColor(this.c.text)
+                  .fontSize(10).fontColor(this.c.text)
                   .padding({ left: 6, right: 6, top: 2, bottom: 2 })
                   .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_PILL)
               }
@@ -234,7 +234,7 @@ export struct CalendarRocketDetailCard {
   @Builder
   private miniMetric(label: string, val: string) {
     Column({ space: 2 }) {
-      Text(label).fontSize(9).fontColor(this.c.sub).maxLines(1)
+      Text(label).fontSize(10).fontColor(this.c.sub).maxLines(1)
       Text(val).fontSize(10).fontWeight(FontWeight.Bold).fontColor(this.c.text).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
     }
       .layoutWeight(1).padding({ left: 4, right: 4, top: 5, bottom: 5 })

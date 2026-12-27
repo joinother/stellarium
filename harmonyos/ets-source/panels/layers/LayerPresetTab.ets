@@ -318,7 +318,7 @@ export struct LayerPresetTab {
         Text(I18n.t('preset_keep_hint'))
           .fontSize(10).fontColor(this.c.sub).layoutWeight(1)
         if (!this.canAddCustom()) {
-          Text(I18n.t('preset_custom_limit')).fontSize(9).fontColor(this.c.sub)
+          Text(I18n.t('preset_custom_limit')).fontSize(10).fontColor(this.c.sub)
         }
       }.width('100%').padding({ left: 2, right: 2 })
       ForEach(this.presetStore.presets, (preset: LayerPresetDefinition, index: number) => {

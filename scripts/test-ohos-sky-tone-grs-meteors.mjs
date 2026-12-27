@@ -135,4 +135,10 @@ test('realistic star visibility pins star brightness at 1.0x and disables the br
   assert.match(tabsSrc, /木星大红斑校准 \(GRS\)/);
   assert.match(tabsSrc, /✦ 试看流星/);
   assert.match(tabsSrc, /SliderInteraction\.SLIDE_AND_CLICK/);
+  const meteorSliderStart = tabsSrc.indexOf("Text('理论流星率')");
+  const meteorSliderEnd = tabsSrc.indexOf('Flex(', meteorSliderStart);
+  const meteorSliderBlock = tabsSrc.slice(meteorSliderStart, meteorSliderEnd);
+  assert.match(meteorSliderBlock, /SliderInteraction\.SLIDE_ONLY/);
+  assert.match(meteorSliderBlock, /minResponsiveDistance\(8\)/);
+  assert.doesNotMatch(meteorSliderBlock, /SLIDE_AND_CLICK/);
 });

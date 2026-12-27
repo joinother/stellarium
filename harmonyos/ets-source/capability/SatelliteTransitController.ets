@@ -1669,11 +1669,11 @@ export class SatelliteTransitController {
     this.hooks.publishAstroPanelState()
   }
 
-  probeLocalAt(latitude: number, longitude: number): Promise<OccultationGenericProbe | undefined> {
+  probeLocalAt(latitude: number, longitude: number, itemOverride?: SatelliteTransitItem): Promise<OccultationGenericProbe | undefined> {
     return new Promise<OccultationGenericProbe | undefined>((resolve) => {
       const port = this.port
       if (port === null) { resolve(undefined); return }
-      const item = this.selectedItem()
+      const item = itemOverride !== undefined ? itemOverride : this.selectedItem()
       if (item === undefined) { resolve(undefined); return }
       const lang = this.lang()
       const event = occultationEventFromSatelliteTransit(item, lang)

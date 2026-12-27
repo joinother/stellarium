@@ -187,14 +187,14 @@ export struct LayerSpectralSection {
                 .fontColor(this.surveyStore.hipsCatalogActiveUrl.length > 0 ? this.c.accent : this.c.text)
               if (this.surveyStore.hipsCatalogActiveUrl.length > 0) {
                 Text('已开启')
-                  .fontSize(9.5)
+                  .fontSize(10)
                   .fontColor(this.c.accent)
                   .backgroundColor(this.c.accentSoft)
                   .borderRadius(UI_RADIUS_TAG)
                   .padding({ left: 5, right: 5, top: 1, bottom: 1 })
               } else if (this.surveyStore.hipsCatalogTotalCount > 0) {
                 Text(this.surveyStore.hipsCatalogTotalCount.toString() + ' 项')
-                  .fontSize(9.5)
+                  .fontSize(10)
                   .fontColor(this.c.sub)
                   .backgroundColor(this.c.bg)
                   .borderRadius(UI_RADIUS_TAG)
@@ -383,7 +383,7 @@ export struct LayerSpectralSection {
                         .layoutWeight(1)
                       if (item.custom === true) {
                         Text('自定义')
-                          .fontSize(9)
+                          .fontSize(10)
                           .fontColor(this.c.accent)
                           .backgroundColor(this.c.accentSoft)
                           .borderRadius(UI_RADIUS_TAG)
@@ -392,7 +392,7 @@ export struct LayerSpectralSection {
                     }
                       .width('100%')
                     Text((item.subtitle ?? '').length > 0 ? (item.subtitle ?? '') : (item.sourceHost ?? item.url))
-                      .fontSize(9.5)
+                      .fontSize(10)
                       .fontColor(this.c.sub)
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })

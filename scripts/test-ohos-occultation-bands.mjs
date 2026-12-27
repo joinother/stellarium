@@ -15,6 +15,7 @@ function stripModule(src) {
   );
 }
 
+const namesCode = stripModule(read('harmonyos/ets-source/common/derive/satelliteNames.ts'));
 const contactsCode = stripModule(read('harmonyos/ets-source/common/derive/occultationContacts.ets'));
 const taxonomyCode = stripModule(read('harmonyos/ets-source/common/derive/occultationTaxonomy.ets'));
 const fieldCode = stripModule(read('harmonyos/ets-source/common/derive/sphericalField.ts'));
@@ -23,7 +24,7 @@ const viewCode = stripModule(read('harmonyos/ets-source/common/derive/occultatio
 const mapCode = stripModule(read('harmonyos/ets-source/common/derive/occultationMap.ets'));
 const formatCode = stripModule(read('harmonyos/ets-source/common/derive/occultationFormat.ets'));
 const api = new Function('astroEclipseIsEarth', 'astroEclipseSubtype', 'astroEclipseTitle',
-  contactsCode + '\n' + taxonomyCode + '\n' + fieldCode + '\n' + eventsCode + '\n' + viewCode + '\n' + mapCode + '\n' + formatCode + `; return {
+  namesCode + '\n' + contactsCode + '\n' + taxonomyCode + '\n' + fieldCode + '\n' + eventsCode + '\n' + viewCode + '\n' + mapCode + '\n' + formatCode + `; return {
     occultationContactLabel, occultationContactsForOccultationKind, occultationContactsForSatellite, occultationContactsSorted,
     occultationQuery, occultationQueryFromLegacyKind, occultationOcculterLabel,
     occultationTargetTypeLabel, occultationTargetOptions, occultationPredictorKind,
@@ -151,6 +152,35 @@ test('satellite and forecast records adapt to the unified occultation event mode
   assert.equal(asteroid.rank, 88);
   assert.equal(asteroid.bands.uncertaintyPolygon.length, 4);
   assert.equal(api.occultationKindLabel('lunar-occultation', 'en'), 'Lunar occultation');
+});
+
+test('satellite transit titles reuse calendar pass forecast localized satellite names', () => {
+  const iss = api.occultationEventFromSatelliteTransit(satelliteRaw, 'zh');
+  const cssSource = {
+    ...satelliteRaw,
+    id: 'occl:satellite-solar-transit:sun:48274:20261215T051243Z',
+    satelliteId: '48274',
+    satelliteName: 'CSS (TIANHE)',
+    satelliteEnglishName: 'CSS (TIANHE)',
+    occulter: '48274'
+  };
+  const hstSource = {
+    ...satelliteRaw,
+    id: 'occl:satellite-lunar-transit:moon:20580:20261215T051243Z',
+    kind: 'satellite-lunar-transit',
+    subtype: 'lunar',
+    target: 'moon',
+    satelliteId: '20580',
+    satelliteName: 'HST',
+    satelliteEnglishName: 'HST',
+    occulter: '20580'
+  };
+  assert.equal(iss.title, '国际空间站 ISS 凌日');
+  assert.equal(api.occultationEventFromSatelliteTransit(cssSource, 'zh').title, '中国空间站 天宫 凌日');
+  const hst = api.occultationEventFromSatelliteTransit(hstSource, 'zh');
+  assert.equal(hst.title, '哈勃空间望远镜 凌月');
+  assert.match(api.satelliteTransitDetailLines(hstSource, 'zh')[0], /哈勃空间望远镜/);
+  assert.equal(api.occultationEventFromSatelliteTransit(satelliteRaw, 'en').title, 'ISS (ZARYA) solar transit');
 });
 
 test('jump plans preserve best-site/local/lunar rules for satellite and forecast events', () => {
@@ -624,7 +654,7 @@ test('stage B/C native engine, CLI, store, controller, full-screen map and UI mo
   assert.match(occultationController, /importContent\(content: string, fileName: string\)/);
   assert.match(satelliteController, /computeLocalForSelected\(\): void/);
   assert.match(occultationController, /computeLocalForSelected\(\): void/);
-  assert.match(satelliteController, /probeLocalAt\(latitude: number, longitude: number\): Promise<OccultationGenericProbe \| undefined>/);
+  assert.match(satelliteController, /probeLocalAt\(latitude: number, longitude: number, itemOverride\?: SatelliteTransitItem\): Promise<OccultationGenericProbe \| undefined>/);
   assert.match(satelliteController, /selectEvent\(eventId: string\): void/);
   assert.match(satelliteController, /toggleMapLayer\(layer: string\)/);
   assert.match(host, /pickOccultationForecastAndImport\(\): void/);
@@ -674,7 +704,7 @@ test('satellite planet targets adapt, filter and label consistently', () => {
   };
   const planetZh = api.occultationEventFromSatelliteTransit(planetRaw, 'zh');
   assert.equal(planetZh.kind, 'satellite-planet-transit');
-  assert.equal(planetZh.title, 'ISS (ZARYA) 凌木星');
+  assert.equal(planetZh.title, '国际空间站 ISS 凌木星');
   assert.equal(planetZh.target, 'Jupiter');
   const planetEn = api.occultationEventFromSatelliteTransit(planetRaw, 'en');
   assert.equal(planetEn.title, 'ISS (ZARYA) Jupiter transit');
@@ -1150,8 +1180,8 @@ test('occultation map modal fixes centerline alpha, night theme, radius framing,
   assert.match(modal, /private buildObserverRadiusBounds\(/);
   assert.match(modal, /private async fitObserverRadius\(/);
   assert.match(modal, /map\.newLatLngBounds\(bounds, 36\)/);
-  assert.match(modal, /onGenericOverlayChanged[\s\S]{0,1200}fitObserverRadius/);
-  assert.match(modal, /renderPetalOverlays\(\)[\s\S]{0,300}fitObserverRadius/);
+  assert.match(modal, /onGenericOverlayChanged[\s\S]{0,2200}fitObserverRadius/);
+  assert.match(modal, /renderPetalOverlays\(true\)[\s\S]{0,300}fitObserverRadius/);
 
   // Reset probed location back to the observer site and hand off to external navigation.
   assert.match(panel, /onOpenExternalMap: \(name: string, lat: number, lon: number\): void =>/);

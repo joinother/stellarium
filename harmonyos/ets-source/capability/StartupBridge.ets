@@ -201,7 +201,7 @@ export class StartupBridge {
     this.skyCultureViewStore.loadSkyCultureList()
     this.pluginStore.loadPluginList()
     // 赤道仪/地平仪是引擎行为：无论是否有 UI 偏好缓存，都回读引擎真实状态。
-    // 夜间模式由 QAbility 的首帧缓存 + 后续 getNightMode 回读负责，不在此下发。
+    // 夜间模式由 QAbility 的首帧缓存 + 引擎事件推送 / getState 对账负责，不在此下发。
     this.port.requestWhenReady('getMountMode', '', (r: StellariumBridgeResponse) => {
       this.telescopeStore.equatorialMount = r.equatorial === true
     })

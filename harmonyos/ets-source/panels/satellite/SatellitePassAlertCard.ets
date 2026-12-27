@@ -1318,7 +1318,7 @@ export struct SatellitePassAlertCard {
         if (this.isTransit() && this.transitTargetLabel() === (this.isZh() ? '太阳' : 'Sun')) {
           Text(this.isZh() ? '观测太阳请使用合格滤光设备，禁止肉眼直视。'
             : 'Use certified solar filters; never view the Sun with naked eyes.')
-            .fontSize(9.5)
+            .fontSize(10)
             .lineHeight(13)
             .fontColor(this.c.isNight ? '#FFB2A0' : '#FCD34D')
             .width('100%')

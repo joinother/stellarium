@@ -147,7 +147,7 @@ export struct CalendarReentryDetailCard {
               Text(String(this.simulation.summary.viewingScore))
                 .fontSize(24).fontWeight(FontWeight.Bold)
                 .fontColor(this.scoreColor(this.simulation.summary.viewingGrade))
-              Text(this.t('火流星指数', 'Fireball')).fontSize(9).fontColor(this.c.sub)
+              Text(this.t('火流星指数', 'Fireball')).fontSize(10).fontColor(this.c.sub)
             }
               .width(64).padding({ top: 5, bottom: 5 })
               .backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL)
@@ -159,7 +159,7 @@ export struct CalendarReentryDetailCard {
                   .fontSize(14).fontWeight(FontWeight.Bold)
                   .fontColor(this.scoreColor(this.simulation.summary.viewingGrade))
                 Text(this.isZh() ? this.simulation.landingSite.nameZh : this.simulation.landingSite.nameEn)
-                  .fontSize(9).fontColor(this.c.text)
+                  .fontSize(10).fontColor(this.c.text)
                   .padding({ left: 6, right: 6, top: 2, bottom: 2 })
                   .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_PILL)
               }
@@ -203,22 +203,22 @@ export struct CalendarReentryDetailCard {
 
           Row({ space: 6 }) {
             Column({ space: 2 }) {
-              Text(this.t('轨道倾角', 'Inc')).fontSize(9).fontColor(this.c.sub).maxLines(1)
+              Text(this.t('轨道倾角', 'Inc')).fontSize(10).fontColor(this.c.sub).maxLines(1)
               Text(`${this.simulation.inclinationDeg.toFixed(1)}°`).fontSize(10).fontWeight(FontWeight.Bold).fontColor(this.c.text).maxLines(1)
             }.layoutWeight(1).padding({ left: 4, right: 4, top: 5, bottom: 5 }).backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).alignItems(HorizontalAlign.Center)
 
             Column({ space: 2 }) {
-              Text(this.t('最高仰角', 'Max Alt')).fontSize(9).fontColor(this.c.sub).maxLines(1)
+              Text(this.t('最高仰角', 'Max Alt')).fontSize(10).fontColor(this.c.sub).maxLines(1)
               Text(this.simulation.summary.visibleFromObserver ? `${this.simulation.summary.maxAltDeg.toFixed(1)}°` : this.t('地平线下', 'Hidden')).fontSize(10).fontWeight(FontWeight.Bold).fontColor(this.c.text).maxLines(1)
             }.layoutWeight(1).padding({ left: 4, right: 4, top: 5, bottom: 5 }).backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).alignItems(HorizontalAlign.Center)
 
             Column({ space: 2 }) {
-              Text(this.t('峰值亮度', 'Peak Mag')).fontSize(9).fontColor(this.c.sub).maxLines(1)
+              Text(this.t('峰值亮度', 'Peak Mag')).fontSize(10).fontColor(this.c.sub).maxLines(1)
               Text(this.simulation.summary.plasmaVisibleFromObserver ? `${this.simulation.summary.peakVisualMag.toFixed(1)}等` : '--').fontSize(10).fontWeight(FontWeight.Bold).fontColor('#FFBF47').maxLines(1)
             }.layoutWeight(1).padding({ left: 4, right: 4, top: 5, bottom: 5 }).backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).alignItems(HorizontalAlign.Center)
 
             Column({ space: 2 }) {
-              Text(this.t('黑障方位', 'Peak Az')).fontSize(9).fontColor(this.c.sub).maxLines(1)
+              Text(this.t('黑障方位', 'Peak Az')).fontSize(10).fontColor(this.c.sub).maxLines(1)
               Text(`${Math.round(this.simulation.summary.maxAltAzDeg)}° ${formatCompassBearing(this.simulation.summary.maxAltAzDeg, this.isZh())}`).fontSize(10).fontWeight(FontWeight.Bold).fontColor(this.c.text).maxLines(1)
             }.layoutWeight(1).padding({ left: 4, right: 4, top: 5, bottom: 5 }).backgroundColor(this.c.bg).borderRadius(UI_RADIUS_CONTROL).alignItems(HorizontalAlign.Center)
           }.width('100%')
@@ -305,7 +305,7 @@ export struct CalendarReentryDetailCard {
   @Builder
   private miniMetric(label: string, val: string) {
     Column({ space: 2 }) {
-      Text(label).fontSize(9).fontColor(this.c.sub).maxLines(1)
+      Text(label).fontSize(10).fontColor(this.c.sub).maxLines(1)
       Text(val).fontSize(10).fontWeight(FontWeight.Bold).fontColor(this.c.text).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
     }
       .layoutWeight(1).padding({ left: 4, right: 4, top: 5, bottom: 5 })

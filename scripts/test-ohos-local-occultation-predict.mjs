@@ -17,13 +17,14 @@ function stripModule(src) {
   );
 }
 
+const namesCode = stripModule(read('harmonyos/ets-source/common/derive/satelliteNames.ts'));
 const contactsCode = stripModule(read('harmonyos/ets-source/common/derive/occultationContacts.ets'));
 const taxonomyCode = stripModule(read('harmonyos/ets-source/common/derive/occultationTaxonomy.ets'));
 const fieldCode = stripModule(read('harmonyos/ets-source/common/derive/sphericalField.ts'));
 const eventsCode = stripModule(read('harmonyos/ets-source/common/derive/occultationEvents.ets'));
 const mapCode = stripModule(read('harmonyos/ets-source/common/derive/occultationMap.ets'));
 const deriveApi = new Function('astroEclipseIsEarth', 'astroEclipseSubtype', 'astroEclipseTitle',
-  contactsCode + '\n' + taxonomyCode + '\n' + fieldCode + '\n' + eventsCode + '\n' + mapCode + `; return {
+  namesCode + '\n' + contactsCode + '\n' + taxonomyCode + '\n' + fieldCode + '\n' + eventsCode + '\n' + mapCode + `; return {
     occultationEventFromForecast, occultationMapOverlay,
     buildVisibleHemisphereLayer, defaultOccultationMapLayerFlags
   };`)(

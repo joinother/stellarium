@@ -15,7 +15,7 @@ async function loadTsModule(relPath) {
   return await import(url)
 }
 
-const { computeStargazingIndex, bortleBaseNelm, isStargazingMatchRestorable } = await loadTsModule(
+const { computeStargazingIndex, bortleBaseNelm, isStargazingMatchRestorable, stargazingGradeAccent } = await loadTsModule(
   'harmonyos/ets-source/common/derive/stargazingIndex.ets'
 )
 const { sampleViirsBortleFloat, sampleViirsBortleInt } = await loadTsModule(
@@ -122,6 +122,27 @@ test('stargazing match restore helper restores pre-match Bortle and realistic fl
   // Manual Bortle change or turning realistic visibility off invalidates restore.
   assert.equal(isStargazingMatchRestorable(3, false, 4, 5, true), false)
   assert.equal(isStargazingMatchRestorable(3, false, 4, 4, false), false)
+})
+
+test('stargazing grade accent keeps day colors and uses warm night palette without blue/green glare', () => {
+  assert.equal(stargazingGradeAccent('excellent', false), '#4CD995')
+  assert.equal(stargazingGradeAccent('good', false), '#5BC0FF')
+  assert.equal(stargazingGradeAccent('fair', false), '#F5B841')
+  assert.equal(stargazingGradeAccent('poor', false), '#FF7A59')
+  assert.equal(stargazingGradeAccent('daylight', false), '#94A3B8')
+
+  const grades = ['excellent', 'good', 'fair', 'poor', 'daylight']
+  const night = grades.map((grade) => stargazingGradeAccent(grade, true))
+  assert.equal(new Set(night).size, grades.length)
+  for (const hex of night) {
+    const r = parseInt(hex.slice(1, 3), 16)
+    const g = parseInt(hex.slice(3, 5), 16)
+    const b = parseInt(hex.slice(5, 7), 16)
+    // 夜间配色限定为暖红/琥珀色阶：红分量最高、蓝分量最低，避免夜间蓝绿光刺激。
+    assert.ok(r >= g && g >= b && r > b, `unexpected non-warm night accent ${hex}`)
+  }
+  const card = readFileSync(resolve(root, 'harmonyos/ets-source/panels/layers/StargazingIndexCard.ets'), 'utf8')
+  assert.match(card, /stargazingGradeAccent\(grade,\s*this\.c\.isNight\)/)
 })
 
 test('gyro power optimizations keep 30Hz non-AR sampling, low-rate aux sensors, stillness deadzone, and native idle cadence', () => {
@@ -241,8 +262,10 @@ test('nightWindowScore matches NightWindow online formula for clear dark sky vs 
     }
   }
 
+  // 固定到测试日期当夜（2026-12-16 21:00 +08:00），避免随真实月相/日期漂移。
+  const fixtureEpochMs = Date.UTC(2026, 11, 16, 13, 0)
   // Dark clear winter night in western Sichuan (Bortle 2, 0% cloud)
-  const darkClear = nwScoreBestTonight(makeDay(0), 30.5, 100.5, 2)
+  const darkClear = nwScoreBestTonight(makeDay(0), 30.5, 100.5, 2, fixtureEpochMs)
   assert.ok(darkClear.weather >= 85, `expected clear weather >= 85, got ${darkClear.weather}`)
   assert.ok(darkClear.sky >= 75, `expected B2 sky >= 75, got ${darkClear.sky}`)
   assert.equal(darkClear.total, Math.round(darkClear.weather * darkClear.sky / 100))
@@ -250,13 +273,13 @@ test('nightWindowScore matches NightWindow online formula for clear dark sky vs 
   assert.ok(darkClear.targetNameZh.length > 0)
 
   // Overcast Chengdu urban night (Bortle 9, 95% cloud): mirrors NightWindow low score (~4)
-  const urbanOvercast = nwScoreBestTonight(makeDay(95, 0, 90), 30.57, 104.07, 9)
+  const urbanOvercast = nwScoreBestTonight(makeDay(95, 0, 90), 30.57, 104.07, 9, fixtureEpochMs)
   assert.equal(urbanOvercast.total, Math.round(urbanOvercast.weather * urbanOvercast.sky / 100))
   assert.ok(urbanOvercast.total <= 12, `expected overcast B9 total <= 12, got ${urbanOvercast.total}`)
   assert.ok(urbanOvercast.cloudPct >= 85 && urbanOvercast.cloudPct <= 95, `expected high cloudPct, got ${urbanOvercast.cloudPct}`)
 
   // Heavy rain forces weather = 0 and total = 0
-  const rain = nwScoreBestTonight(makeDay(100, 3.0), 30.57, 104.07, 4)
+  const rain = nwScoreBestTonight(makeDay(100, 3.0), 30.57, 104.07, 4, fixtureEpochMs)
   assert.equal(rain.weather, 0)
   assert.equal(rain.total, 0)
 

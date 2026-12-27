@@ -386,12 +386,13 @@ test('eclipse View follows desktop best-point / local / lunar rules with unified
     .replace(/import\s*\{[\s\S]*?\}\s*from\s*'[^']*'\s*;?\r?\n/g, '')
     .replace(/^import .*\r?\n/gm, '')
     .replaceAll('export ', '');
+  const namesSource = stripImports(read('harmonyos/ets-source/common/derive/satelliteNames.ts'));
   const contactsSource = stripImports(read('harmonyos/ets-source/common/derive/occultationContacts.ets'));
   const taxonomySource = stripImports(read('harmonyos/ets-source/common/derive/occultationTaxonomy.ets'));
   const deriveSource = stripImports(read('harmonyos/ets-source/common/derive/occultationEvents.ets'));
   const viewSource = stripImports(read('harmonyos/ets-source/common/derive/occultationView.ets'));
   const planFns = new Function('astroEclipseIsEarth', 'astroEclipseSubtype', 'astroEclipseTitle',
-    stripTypeScriptTypes(contactsSource + '\n' + taxonomySource + '\n' + deriveSource + '\n' + viewSource) +
+    stripTypeScriptTypes(namesSource + '\n' + contactsSource + '\n' + taxonomySource + '\n' + deriveSource + '\n' + viewSource) +
     '; return { occultationViewFromEclipse };')(
     (e) => (e.occulter === undefined || e.occulter.length === 0) &&
       ((e.observerPlanet ?? '').toLowerCase() === '' || (e.observerPlanet ?? '').toLowerCase() === 'earth'),

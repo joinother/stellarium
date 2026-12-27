@@ -98,7 +98,11 @@ test('orbit preview does not rewrite saved per-object flags and keeps position u
 
 test('orbit samples reject failed propagation and restore the current epoch', () => {
   const sampling = satellite.slice(satellite.indexOf('void Satellite::computeOrbitPoints()'), satellite.indexOf('bool operator <'));
-  assert.equal((sampling.match(/if \(!validSample\(\)\) return;/g) ?? []).length, 3);
   assert.match(sampling, /getPropagationStatus\(\) == QLatin1String\("valid"\)/);
+  // 每条采样路径（对称重建、前向滑移、后向滑移）都在传播失败时拒绝样点。
+  assert.match(sampling, /if \(!validSample\(allowOem\)\) return false;/);
+  assert.match(sampling, /if \(!validSample\(centerOem\)\) return;/);
+  assert.match(sampling, /if \(!samplePoint\(epochTm\.getGmtTm\(\), centerOem, altKm\)\) return false;/);
+  assert.match(sampling, /if \(!samplePoint\(epochTm\.getGmtTm\(\), centerOem, altKm\)\) return;/);
   assert.match(sampling, /pSatWrapper->setEpoch\(epochTime\);\r?\n\}/);
 });

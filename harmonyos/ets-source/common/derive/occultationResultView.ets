@@ -13,6 +13,7 @@ import {
   occultationEventFromForecast,
   occultationEventFromSatelliteTransit
 } from './occultationEvents'
+import { localizedSatelliteDisplayName } from './satelliteNames'
 import { occultationKindLabel } from './occultationMap'
 import {
   forecastDetailLines,
@@ -329,9 +330,12 @@ export function occultationSatelliteTitle(item: SatelliteTransitItem, language: 
   const target = (item.target ?? item.subtype ?? '').trim().toLowerCase()
   const kind = item.kind ?? ''
   const zh = language.toLowerCase().startsWith('zh')
-  const satName = (item.satelliteName ?? item.satelliteEnglishName ?? item.satelliteId ?? '').trim()
+  const rawName = (item.satelliteName ?? '').trim()
+  const englishName = (item.satelliteEnglishName ?? item.satelliteName ?? '').trim()
+  const catalogId = (item.satelliteId ?? item.occulter ?? '').trim()
   const fallback = item.title ?? occultationResultText(language, '卫星', 'Satellite')
-  const name = satName.length > 0 ? satName : fallback
+  const localized = localizedSatelliteDisplayName(rawName, englishName, catalogId, zh)
+  const name = localized.length > 0 ? localized : fallback
   if (kind === 'satellite-solar-transit' || target === 'sun' || target === 'solar') {
     return zh ? name + ' 凌日' : name + ' solar transit'
   }

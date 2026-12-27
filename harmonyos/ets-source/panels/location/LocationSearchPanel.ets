@@ -283,7 +283,7 @@ export struct LocationSearchPanel {
                 Row() {
                   Text(item.displayName ?? item.name).fontSize(12).fontColor(this.c.text).maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-                  Text(I18n.t('map_search_online_badge')).fontSize(8).fontColor(this.c.onAccent)
+                  Text(I18n.t('map_search_online_badge')).fontSize(10).fontColor(this.c.onAccent)
                     .padding({ left: 5, right: 5, top: 2, bottom: 2 })
                     .backgroundColor(this.c.accent).borderRadius(3)
                 }.width('100%')

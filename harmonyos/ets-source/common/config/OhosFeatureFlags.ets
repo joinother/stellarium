@@ -37,3 +37,9 @@ export const WIDGETS_FEATURE_ENABLED: boolean = false
 // (category filter, built-in/remote launch cards, trajectory/NOTAM simulator) and Notifications
 // (rocket push topic switch & cloud push subscription).
 export const ROCKET_LAUNCH_FEATURE_ENABLED: boolean = false
+
+// XIAOYI_ASSISTANT_ENABLED gates the optional "Ask Xiaoyi (online)" section in Help.
+// Deferred for now: keep it off while app association, signing, and the privacy
+// notice are still being verified. The agent ID lives in
+// common/config/XiaoyiAssistantConfig.ets.
+export const XIAOYI_ASSISTANT_ENABLED: boolean = false
