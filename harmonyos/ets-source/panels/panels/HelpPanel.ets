@@ -1,98 +1,35 @@
-import { Theme } from '@kit.ArkUI'
-import { I18n } from '../../pages/I18n'
-import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
-import { UI_RADIUS_CONTROL } from '../../common/ui/UiTokens'
+import { HelpHome } from '../help/HelpHome'
+import { HelpTaskView } from '../help/HelpTaskView'
+import { HelpStore } from '../../state/HelpStore'
 
-// 帮助面板，对应 `activePanel === 'help'`：手势、键盘与面板入口说明。
+// 帮助面板，对应 `activePanel === 'help'`：首页任务目录 + 任务详情。
 //
-// 版本、备案、开源许可统一放在「设置 → 关于」，本面板不再重复 About 信息；
-// “数据与工具”按钮经回调打开工具面板。
-// 主题色走「机制四」：onWillApplyTheme 自取当前主题槽位，调用点不再注入颜色。
+// 当前任务 ID 放在宿主共享的 HelpStore：宿主据此让侧滑/返回键先从任务页退回
+// 帮助首页，再关闭面板。任务内容来自离线目录；打开相关面板与工具面板经回调
+// 交还宿主，本面板不执行任何变更命令。
 
 @Component
 export struct HelpPanel {
-  @State private c: ThemeSlots = DEFAULT_SLOTS
-  onWillApplyTheme(theme: Theme) {
-    this.c = slotsFromTheme(theme)
-  }
+  @ObjectLink helpStore: HelpStore
   onOpenTools: () => void = () => {}
+  onOpenPanel: (panel: string, layerTab?: number) => void = () => {}
 
   build() {
-    Scroll() {
-      Column({ space: 8 }) {
-        // ===== 手势指南 =====
-        Row()
-          .width('100%').height(0.5)
-          .backgroundColor(this.c.border)
-          .margin({ top: 8, bottom: 4 })
-        Text(I18n.t('i0310')).fontSize(13).fontColor(this.c.text).width('100%')
-        Row({ space: 10 }) {
-          Text('DRAG').fontSize(10).fontColor(this.c.accent).fontWeight(FontWeight.Bold).width(36).height(20)
-            .textAlign(TextAlign.Center).borderRadius(UI_RADIUS_CONTROL).backgroundColor(this.c.bg)
-          Text(I18n.t('i0311')).fontSize(10).fontColor(this.c.sub).layoutWeight(1)
-        }.width('100%').padding({ left: 4, right: 4 }).alignItems(VerticalAlign.Center)
-        Row({ space: 10 }) {
-          Text('PINCH').fontSize(10).fontColor(this.c.accent).fontWeight(FontWeight.Bold).width(36).height(20)
-            .textAlign(TextAlign.Center).borderRadius(UI_RADIUS_CONTROL).backgroundColor(this.c.bg)
-          Text(I18n.t('i0312')).fontSize(10).fontColor(this.c.sub).layoutWeight(1)
-        }.width('100%').padding({ left: 4, right: 4 }).alignItems(VerticalAlign.Center)
-        Row({ space: 10 }) {
-          Text('TAP').fontSize(10).fontColor(this.c.accent).fontWeight(FontWeight.Bold).width(36).height(20)
-            .textAlign(TextAlign.Center).borderRadius(UI_RADIUS_CONTROL).backgroundColor(this.c.bg)
-          Text(I18n.t('i0313')).fontSize(10).fontColor(this.c.sub).layoutWeight(1)
-        }.width('100%').padding({ left: 4, right: 4 }).alignItems(VerticalAlign.Center)
-        Row({ space: 10 }) {
-          Text('2FD').fontSize(10).fontColor(this.c.accent).fontWeight(FontWeight.Bold).width(36).height(20)
-            .textAlign(TextAlign.Center).borderRadius(UI_RADIUS_CONTROL).backgroundColor(this.c.bg)
-          Text(I18n.t('i0314')).fontSize(10).fontColor(this.c.sub).layoutWeight(1)
-        }.width('100%').padding({ left: 4, right: 4 }).alignItems(VerticalAlign.Center)
-        Row({ space: 10 }) {
-          Text('HOLD').fontSize(10).fontColor(this.c.accent).fontWeight(FontWeight.Bold).width(36).height(20)
-            .textAlign(TextAlign.Center).borderRadius(UI_RADIUS_CONTROL).backgroundColor(this.c.bg)
-          Text(I18n.t('i0315')).fontSize(10).fontColor(this.c.sub).layoutWeight(1)
-        }.width('100%').padding({ left: 4, right: 4 }).alignItems(VerticalAlign.Center)
-        Row()
-          .width('100%').height(0.5)
-          .backgroundColor(this.c.border)
-          .margin({ top: 8, bottom: 4 })
-        Text('键盘、鼠标与触摸板').fontSize(13).fontColor(this.c.text).width('100%')
-        Text('鼠标左键点击选中天体，按住左键拖动星图，滚轮缩放视场。').fontSize(10).fontColor(this.c.sub).width('100%')
-        Text('触摸板双指滚动平移星图，双指捏合缩放视场。').fontSize(10).fontColor(this.c.sub).width('100%')
-        Text('方向键平移，+ / - 缩放，空格或回车定位已选天体，F 打开搜索，N 切换夜视，Esc 关闭面板。')
-          .fontSize(10).fontColor(this.c.sub).width('100%')
-        // ===== 快捷操作 =====
-        Row()
-          .width('100%').height(0.5)
-          .backgroundColor(this.c.border)
-          .margin({ top: 8, bottom: 4 })
-        Text(I18n.t('i0217')).fontSize(13).fontColor(this.c.text).width('100%')
-        Text(I18n.t('i0265')).fontSize(10).fontColor(this.c.sub).width('100%')
-        Text(I18n.t('i0266')).fontSize(10).fontColor(this.c.sub).width('100%')
-        Text(I18n.t('i0267')).fontSize(10).fontColor(this.c.sub).width('100%')
-        Text(I18n.t('i0268')).fontSize(10).fontColor(this.c.sub).width('100%')
-        Row()
-          .width('100%').height(0.5)
-          .backgroundColor(this.c.border)
-          .margin({ top: 8, bottom: 4 })
-        Text(I18n.t('i0218')).fontSize(13).fontColor(this.c.text).width('100%')
-        Text(I18n.t('i0269')).fontSize(10).fontColor(this.c.sub).width('100%')
-        Text(I18n.t('i0270')).fontSize(10).fontColor(this.c.sub).width('100%')
-        Text(I18n.t('i0271')).fontSize(10).fontColor(this.c.sub).width('100%')
-        Text(I18n.t('i0272')).fontSize(10).fontColor(this.c.sub).width('100%')
-        Text(I18n.t('i0273')).fontSize(10).fontColor(this.c.sub).width('100%')
-        Text(I18n.t('i0274')).fontSize(10).fontColor(this.c.sub).width('100%')
-        Row()
-          .width('100%').height(0.5)
-          .backgroundColor(this.c.border)
-          .margin({ top: 8, bottom: 4 })
-        Text(I18n.t('tools_data_hint')).fontSize(10).fontColor(this.c.sub).width('100%')
-        Button(I18n.t('panel_tools_data'))
-          .fontSize(11).fontColor(this.c.text).backgroundColor(this.c.bg)
-          .borderRadius(UI_RADIUS_CONTROL).height(30).width('100%')
-          .onClick(() => { this.onOpenTools() })
+    Column() {
+      if (this.helpStore.selectedTaskId.length === 0) {
+        HelpHome({
+          onSelectTask: (taskId: string) => { this.helpStore.selectedTaskId = taskId },
+          onOpenTools: () => { this.onOpenTools() }
+        })
+      } else {
+        HelpTaskView({
+          taskId: this.helpStore.selectedTaskId,
+          onBack: () => { this.helpStore.selectedTaskId = '' },
+          onOpenPanel: (panel: string, layerTab?: number) => { this.onOpenPanel(panel, layerTab) }
+        })
       }
-      .width('100%')
-      .padding({ left: 4, right: 4 })
-    }.width('100%').layoutWeight(1).scrollBar(BarState.Auto).scrollBarWidth(4).scrollBarColor(this.c.scrollbar)
+    }
+    .width('100%')
+    .layoutWeight(1)
   }
 }

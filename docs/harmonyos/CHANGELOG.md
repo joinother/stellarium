@@ -1,5 +1,17 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-27] 帮助新增传统星空、观测条件与地景任务，支持多入口与侧滑返回，小艺入口延后，理论流星率滑块防误触
+
+- **修改文件（核心）：** `harmonyos/ets-source/common/derive/help/HelpCatalog.ets`、`harmonyos/ets-source/panels/help/HelpTaskView.ets`、`harmonyos/ets-source/panels/panels/HelpPanel.ets`、`harmonyos/ets-source/state/HelpStore.ets`（新）、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`harmonyos/ets-source/capability/I18n.ets`、`harmonyos/ets-source/panels/layers/LayerViewTabs.ets`、`harmonyos/ets-source/common/config/OhosFeatureFlags.ets`、`docs/harmonyos/NETWORK-INVENTORY.md`、`scripts/test-ohos-{help-catalog,sky-tone-grs-meteors}.mjs`。
+- **修改内容：**
+  1. **帮助任务扩为 8 个：** 新增「查看中国传统星空」「调整观测条件」和「查看与更换地景」；任务仍只读、只说明，不自动改设置。
+  2. **任务支持多个面板入口与页签直达：** 帮助任务由单个 `targetPanel` 改为 `panelActions` 列表；「调整时间和观测位置」同时提供“打开时间”和“打开观测位置”；图层类入口可携带 `layerTab`，星空文化直达“文化”页（5）、地景直达“地景”页（4）、观测条件直达“天空”页（0），按钮文案同步为“打开星空文化”“打开地景”等。
+  3. **帮助任务页返回适配：** 新增 `HelpStore.selectedTaskId`；帮助任务页打开时宿主 `canGoBackPanel` 返回 true，侧滑返回/系统返回/面板返回键先清空任务回到帮助首页，再次返回才离开帮助面板；关闭面板时清空任务状态。打开相关面板后返回仍停留在原任务页。
+  4. **小艺助手延后：** `XIAOYI_ASSISTANT_ENABLED` 恢复关闭，入口不再显示；AgentID、入口代码与网络台账保留。
+  5. **传统星空文案按实际界面修正：** 列表条目使用中文界面实际名称“中国”，步骤明确在“文化 → 探索文化”中使用搜索框或“细筛”按分类/地区查找；任务标题「查看中国传统星空」保持不变。回归测试从 `po/stellarium-skycultures-descriptions/zh_CN.po` 校验本地化名称。
+  6. **理论流星率滑块：** 交互方式由 `SLIDE_AND_CLICK` 改为 `SLIDE_ONLY` 并设置 `minResponsiveDistance(8)`，与上方星等限制滑块一致，减少在面板滚动或轻触时误改流星率。
+- **验证（2026-12-27）：** `test-ohos-help-catalog.mjs`、`test-ohos-xiaoyi-support.mjs`、`test-ohos-sky-tone-grs-meteors.mjs` 均通过；在线构建并安装到 `192.168.3.95:36717` 成功（826.6 MB）。真机已验证“调整时间和观测位置”提供“打开时间”“打开观测位置”两个入口，星空文化任务文案与页签直达生效，任务页侧滑/系统返回先回帮助首页；用户确认测试通过后提交。
+
 ## [2026-12-27] 修复全屏地图拖动卡顿，并将夜间模式同步改为引擎事件推送（移除 1s 轮询）
 
 - **分析样本：** `.deveco/profile/Frame_SGT-AL00_com.joinother.skyinstrument_Main Process_20261226T211613.insight`（19.0s 全屏地图拖动）。ArkTS/JS 主线程占用 91.5% CPU（16.0s / 17.5s），每 0.45–0.58s 出现一次约 250ms 的整树重渲染突发。
@@ -119,6 +131,15 @@
 - **修改内容：** `occultationMap.ets` 新增纯派生 `occultationOverlaySceneSignature()`，对覆盖物语义（选中事件、图层、区域/折线/标记几何等）生成稳定签名；`CalendarEclipsePetalModal` 用该签名对 `genericOverlay` 更新与 `onSceneRevisionChanged` 去重，相同场景不再触发清空/重绘；`clearPetalOverlays(keepProbeMarker: boolean = false)` 在普通覆盖物刷新时保留已选探测标记（地图重建/失败/关闭仍清理），并在刷新后若标记缺失则按 `probedLat/probedLon` 恢复红色选点标记；地图加载/失败/重试恢复场景签名状态。
 - **验证结果：** 新增 `test-ohos-map-scene.mjs` 回归用例（覆盖场景签名对拷贝稳定、选中/几何变化可检测；地图弹窗保留 probeMarker 与语义去重断言），`test-ohos-map-scene.mjs` 7/7 通过；相关地图/掩凌测试 82/82 通过；`check-ohos-ui-contract.mjs` 通过（40 面板 / 223 静态 id / 85 动态前缀 / 309 锚点 / 487 文件）。原有测试集此前未覆盖该交互，因此该 bug 未被现有测试检测出来。在线模式 HAP 构建成功（826.5 MB）并安装到 `192.168.1.5:36717`；真机打开卫星凌日详情地图，执行 `uitest uiInput click 900 1300` 选择东莞观测点后等待 5 秒以上（跨过后台自动同步/覆盖物刷新），卡片保持「东莞 · 中国 22.88°N, 113.49°E」，截图确认红色选点标记保留在东侧选点、蓝色当前观测点标记仍在佛山，不再跳回当前观测点；切换 `setOccultationMapLayer centerline` 触发图层重绘后红色选点标记同样保持。
 
+
+## [2026-12-24] 帮助中心改为离线任务页，并预留小艺在线入口（默认关闭）
+
+- **修改文件（核心）：** `harmonyos/ets-source/panels/panels/HelpPanel.ets`、`harmonyos/ets-source/panels/help/{HelpHome,HelpTaskView,XiaoyiEntry}.ets`（新）、`harmonyos/ets-source/common/derive/help/HelpCatalog.ets`（新）、`harmonyos/ets-source/common/derive/xiaoyiSupport.ets`（新）、`common/config/{OhosFeatureFlags,XiaoyiAssistantConfig}.ets`、`capability/I18n.ets`、`pages/MainWindowNativeNode.ets`、`docs/harmonyos/NETWORK-INVENTORY.md`、`scripts/test-ohos-{help-catalog,xiaoyi-support}.mjs`（新）。
+- **修改内容：**
+  1. **帮助中心首页 + 任务页：** 用离线目录提供 5 个任务（星图操作、查找定位、时间位置、今晚天象、观测计划与记录）；步骤只读，最多一个“打开相关面板”按钮，经宿主现有面板路由跳转并保留返回路径，不自动修改时间、地点或记录。
+  2. **文案与无障碍：** 新增帮助和小艺文案的英文/简体中文条目；卡片与按钮使用稳定 `.id()` 锚点并更新 UI 契约基线。
+  3. **小艺入口骨架：** 仅在 `XIAOYI_ASSISTANT_ENABLED=true` 且配置了 `XIAOYI_AGENT_ID` 时显示；默认折叠不联网，用户展开后才检查可用性，通过官方 `FunctionComponent` 拉起智能体。首期不传 `queryText`，不附带位置、时间、观测记录或账号；Phone/Tablet 与 `SystemCapability.AI.Agent.AgentKit` 双重判断；检查有 8 秒超时和取消，失败保留本地帮助。网络行为已登记到联网台账。
+- **验证（2026-12-24）：** `node scripts/test-ohos-help-catalog.mjs`、`node scripts/test-ohos-xiaoyi-support.mjs` 均通过；`check-ohos-ui-contract.mjs` 通过（40 面板、223 静态 id、85 动态前缀、309 锚点）；`check-ohos-i18n.mjs` 通过；在线构建 `-SkipEngine -SkipDeploy -SkipResources -NetworkMode online` 成功（826.5 MB）。已按要求开启 `XIAOYI_ASSISTANT_ENABLED` 并构建安装到 `192.168.1.5:36717`，安装与启动成功；真机帮助首页显示「问小艺（在线）」，展开后显示说明并完成检查，结果提示“小艺暂不可用，本地帮助仍可正常使用”，未出现官方按钮。**缺口：** 当前安装包使用自动调试签名，AppID 与平台关联应用不一致，智能体关联/手动签名尚未验证；帮助面板缺少打开用语义命令，本次以 uitest 控件树定位并点击（建议补 help 面板语义入口）；发布前需完成关联验证或关闭开关。
 
 ## [2026-12-23] 面板打开高度按入口决定，不再受 Dock 页面记忆绕开
 

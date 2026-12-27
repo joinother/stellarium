@@ -249,6 +249,7 @@ import { MinorBodiesPanel } from '../panels/panels/MinorBodiesPanel'
 import { NomenclatureStore } from '../state/NomenclatureStore'
 import { NomenclaturePanel } from '../panels/panels/NomenclaturePanel'
 import { SearchStore } from '../state/SearchStore'
+import { HelpStore } from '../state/HelpStore'
 import { ObjectDetailStore } from '../state/ObjectDetailStore'
 import { GyroStore } from '../state/GyroStore'
 import { WutStore } from '../state/WutStore'
@@ -585,6 +586,7 @@ export struct WindowNativeNode {
   private readonly HOME_BACK_CONFIRM_MS: number = 2500
   private lastHomeBackAt: number = 0
   @State private searchStore: SearchStore = new SearchStore()
+  @State private helpStore: HelpStore = new HelpStore()
   @State private objectDetailStore: ObjectDetailStore = new ObjectDetailStore()
   // 无线控制（RemoteControl 插件对内网暴露 HTTP REST API / 网页遥控）
   @State private remoteControlEnabled: boolean = false
@@ -7417,6 +7419,9 @@ export struct WindowNativeNode {
   }
 
   private canGoBackPanel(): boolean {
+    if (this.activePanel === 'help' && this.helpStore.selectedTaskId.length > 0) {
+      return true
+    }
     if (this.activePanel === 'calendar' && this.calendarStore.selectedEventId.length > 0) {
       return true
     }
@@ -7434,6 +7439,11 @@ export struct WindowNativeNode {
     // 否则误拖无处撤回（见计划 §13.5）。
     if (this.activePanel === 'quick' && this.quickPanelStore.editable) {
       this.quickPanelStore.discardEdit()
+      return
+    }
+    // 帮助任务页：返回先回帮助首页，再按一次才离开帮助面板。
+    if (this.activePanel === 'help' && this.helpStore.selectedTaskId.length > 0) {
+      this.helpStore.selectedTaskId = ''
       return
     }
     // 天文日历处于单条天象详情时：
@@ -7536,6 +7546,9 @@ export struct WindowNativeNode {
     this.getUIContext().animateTo({ duration: 170, curve: Curve.EaseIn, onFinish: () => {
       if (this.panelContentKey !== closeSerial) return
       this.panelVisible = false
+      if (this.activePanel === 'help') {
+        this.helpStore.selectedTaskId = ''
+      }
       this.panelRouteOpacity = 1
       this.panelRouteOffsetX = 0
       this.panelPresentationOpacity = 1
@@ -14969,7 +14982,16 @@ export struct WindowNativeNode {
       })
         } else if (this.activePanel === 'help') {
       HelpPanel({
-        onOpenTools: () => { this.openSubPanel('tools') }
+        helpStore: this.helpStore,
+        onOpenTools: () => { this.openSubPanel('tools') },
+        onOpenPanel: (panel: string, layerTab?: number) => {
+          if (panel === 'layers' && layerTab !== undefined) {
+            this.viewTab = layerTab
+            this.viewTabContentOpacity = 1
+            this.viewTabContentOffsetX = 0
+          }
+          this.openSubPanel(panel)
+        }
       })
 	    } else if (this.activePanel === 'catalogs') {
       CatalogsPanel({

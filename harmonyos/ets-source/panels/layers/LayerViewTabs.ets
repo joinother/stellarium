@@ -321,7 +321,7 @@ export struct LayerSkyTab {
             step: 1,
             style: SliderStyle.OutSet
           })
-            .sliderInteractionMode(SliderInteraction.SLIDE_AND_CLICK)
+            .sliderInteractionMode(SliderInteraction.SLIDE_ONLY).minResponsiveDistance(8)
             .width('100%')
             .trackColor(this.c.softStrong)
             .selectedColor(this.c.accent)
