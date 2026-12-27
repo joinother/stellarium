@@ -14,10 +14,11 @@ function stripModule(src) {
       .replaceAll('export ', '')
   );
 }
+const namesCode = stripModule(read('harmonyos/ets-source/common/derive/satelliteNames.ts'));
 const contactsCode = stripModule(read('harmonyos/ets-source/common/derive/occultationContacts.ets'));
 const taxonomyCode = stripModule(read('harmonyos/ets-source/common/derive/occultationTaxonomy.ets'));
 const eventsCode = stripModule(read('harmonyos/ets-source/common/derive/occultationEvents.ets'));
-const plainDerive = contactsCode + '\n' + taxonomyCode + '\n' + eventsCode;
+const plainDerive = namesCode + '\n' + contactsCode + '\n' + taxonomyCode + '\n' + eventsCode;
 const api = new Function('astroEclipseIsEarth', 'astroEclipseSubtype', 'astroEclipseTitle',
   plainDerive + `; return {
     occultationUtcToken, occultationJdFromId, occultationEclipseId,

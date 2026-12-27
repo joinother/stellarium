@@ -2127,7 +2127,8 @@ export struct WindowNativeNode {
         return
       }
       if (commandName === 'closeOccultationDetail') {
-        if (this.astroStore.detailEventId.length > 0) {
+        const eclipseTool = this.astroStore.astroPage === 'eclipseTransit' || this.astroStore.astroTab === 7
+        if (eclipseTool && this.astroStore.detailEventId.length > 0) {
           this.astroCalcCtl().closeOccultationDetail()
         } else {
           this.occultationPredictCtl().closeDetail()
@@ -7461,8 +7462,20 @@ export struct WindowNativeNode {
       this.restoreScrollKeyAsync('calendar:list', 32)
       return
     }
-    // 天文计算工具页：第一次返回回 Hub，再按一次才离开天文计算面板。
+    // 天文计算工具页：结果详情层与详情页内部返回按钮一致，先回当前工具的结果列表，
+    // 再按一次才回天文计算 Hub；仅在当前工具页匹配时消费，避免旧详情状态残留。
     if (this.activePanel === 'astro' && this.astroStore.astroPage !== 'hub') {
+      const eclipseTool = this.astroStore.astroPage === 'eclipseTransit' || this.astroStore.astroTab === 7
+      const satelliteTool = this.astroStore.astroPage === 'satelliteTransits' || this.astroStore.astroTab === 10
+      const occultationTool = this.astroStore.astroPage === 'occultationCalc' || this.astroStore.astroTab === 11
+      if (eclipseTool && this.astroStore.detailEventId.length > 0) {
+        this.astroCalcCtl().closeOccultationDetail()
+        return
+      }
+      if ((satelliteTool || occultationTool) && this.occultationPredictStore.extraDetailOpen) {
+        this.occultationPredictCtl().closeDetail()
+        return
+      }
       this.astroCalcCtl().openAstroHub()
       return
     }
@@ -14950,7 +14963,8 @@ export struct WindowNativeNode {
             }
           },
           closeOccultationDetail: () => {
-            if (this.astroStore.detailEventId.length > 0) this.astroCalcCtl().closeOccultationDetail()
+            const eclipseTool = this.astroStore.astroPage === 'eclipseTransit' || this.astroStore.astroTab === 7
+            if (eclipseTool && this.astroStore.detailEventId.length > 0) this.astroCalcCtl().closeOccultationDetail()
             else this.occultationPredictCtl().closeDetail()
           },
           openOccultationOptions: () => {

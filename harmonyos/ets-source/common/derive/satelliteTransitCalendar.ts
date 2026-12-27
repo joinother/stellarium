@@ -19,6 +19,7 @@ import type {
   AstronomyCalendarEvent,
   SatelliteTransitCalendarMeta
 } from '../../state/AstronomyCalendarEvent'
+import { localizedSatelliteDisplayName } from './satelliteNames'
 
 export const SATELLITE_TRANSIT_SAVED_SCHEMA_VERSION: number = 1
 export const SATELLITE_TRANSIT_SAVED_FILE_NAME: string = 'satellite_transit_saved_v1.json'
@@ -822,8 +823,11 @@ export function satelliteTransitCalendarEventFromSavedItem(
   const targetEnglish = satelliteTransitTargetEnglish(targetKey)
   const targetLabel = satelliteTransitTargetLabel(targetKey, language)
   const satId = (item.satelliteId ?? item.occulter ?? '').trim()
-  const satRawName = (item.satelliteName ?? item.satelliteEnglishName ?? '').trim()
+  const satRawName = (item.satelliteName ?? '').trim()
+  const satEnglishName = (item.satelliteEnglishName ?? item.satelliteName ?? '').trim()
   const satName = satRawName.length > 0 ? satRawName : (satId.length > 0 ? satId : (item.title ?? (zh ? '卫星' : 'Satellite')))
+  const satDisplayNameRaw = localizedSatelliteDisplayName(satRawName, satEnglishName, satId, zh)
+  const satDisplayName = satDisplayNameRaw.length > 0 ? satDisplayNameRaw : satName
   const physicalId = satelliteTransitPhysicalId(item)
   const observer = entry.condition.observer
   const savedSite: SatelliteTransitSavedSite = {
@@ -882,7 +886,7 @@ export function satelliteTransitCalendarEventFromSavedItem(
   const event: AstronomyCalendarEvent = {
     id: physicalId,
     kind: kind,
-    title: savedTransitTitle(satName, targetKey, zh),
+    title: savedTransitTitle(satDisplayName, targetKey, zh),
     at: at,
     jd: exactJd,
     body: '',

@@ -2,6 +2,7 @@
 // Kept free of ArkUI imports so both ArkTS panels/stores and Node host test suites can run it directly.
 import type { SatelliteTransitCalendarMeta } from './AstronomyCalendarEvent'
 import type { OccultationCalendarMeta } from '../common/types/OccultationCalendarTypes'
+import { localizedSatelliteDisplayName } from '../common/derive/satelliteNames'
 
 export type CalendarFilterCategory =
   'moon' | 'planet' | 'meteor' | 'solar' | 'satellite' | 'transit' | 'occultation' | 'companion' | 'eclipse' | 'season' | 'dynamic' | 'rocket'
@@ -314,23 +315,6 @@ function classifySatellitePassArchetype(name: string, catalogId: string): string
   return 'constellation'
 }
 
-function localizedSatellitePassName(rawName: string, englishName: string, catalogId: string, zh: boolean): string {
-  if (!zh) return englishName || rawName || catalogId
-  const cid = catalogId.trim()
-  if (cid === '25544') return '国际空间站 ISS'
-  if (cid === '48274') return '中国空间站 天宫'
-  if (cid === '20580') return '哈勃空间望远镜'
-  if (rawName.trim().length > 0 && rawName !== englishName) return rawName.trim()
-  const upper = (englishName || rawName).toUpperCase()
-  if (upper.includes('NOAA 19')) return 'NOAA 19 气象卫星'
-  if (upper.includes('NOAA 20')) return 'NOAA 20 气象卫星'
-  if (upper.includes('LANDSAT 8')) return '陆地卫星 8 号'
-  if (upper.includes('SENTINEL-2A')) return '哨兵-2A 观测卫星'
-  if (upper === 'AQUA') return 'Aqua 地球观测卫星'
-  if (upper === 'TERRA') return 'Terra 地球观测卫星'
-  return rawName.trim() || englishName.trim() || ('卫星 ' + cid)
-}
-
 export function parseTonightSatellitePassesToCalendarEvents(
   rawPasses: NativeSatellitePassRecord[],
   monthStartMs: number,
@@ -367,7 +351,7 @@ export function parseTonightSatellitePassesToCalendarEvents(
       ? Math.round(item.trainSpanSec) : 120
     const displayName = isTrain
       ? (zh ? `星链列车（${trainCount} 颗）` : `Starlink Train (${trainCount})`)
-      : localizedSatellitePassName(rawName, englishName, catalogId, zh)
+      : localizedSatelliteDisplayName(rawName, englishName, catalogId, zh)
     const archetype = isTrain ? 'starlink_train' : classifySatellitePassArchetype(englishName + ' ' + rawName, catalogId)
     const maxAlt = typeof item.maxAlt === 'number' && Number.isFinite(item.maxAlt) ? Math.round(item.maxAlt) : 20
     const startAz = typeof item.startAz === 'number' && Number.isFinite(item.startAz) ? item.startAz : 240

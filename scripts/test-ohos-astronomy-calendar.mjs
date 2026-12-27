@@ -23,6 +23,7 @@ class AstronomyCalendarCache {
 export function resetAstronomyCalendarCacheForTest() { AstronomyCalendarCache.instance = null }
 `;
 const source = ['state/ObserverRegionScope.ts', 'state/AstronomyCalendarText.ts', 'state/AstronomyCalendarEvent.ts',
+  'common/derive/satelliteNames.ts',
   'state/AstronomyCalendarFilter.ts', 'state/RemoteCalendarFeed.ts', 'common/config/OhosFeatureFlags.ets',
   'state/AstronomyCalendarStore.ets']
   .map(path => read('harmonyos/ets-source/' + path)).concat(cacheStub, controllerSource).join('\n')

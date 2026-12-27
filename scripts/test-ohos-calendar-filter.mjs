@@ -4,8 +4,11 @@ import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 
 const read = (rel) => readFileSync(new URL('../' + rel, import.meta.url), 'utf8');
-const filterSource = read('harmonyos/ets-source/state/AstronomyCalendarFilter.ts');
-const filterModule = await import('data:text/javascript,' + encodeURIComponent(stripTypeScriptTypes(filterSource)));
+const filterSource = read('harmonyos/ets-source/state/AstronomyCalendarFilter.ts')
+  .replace(/^import \{ localizedSatelliteDisplayName \} from '\.\.\/common\/derive\/satelliteNames'\r?\n/m, '');
+const namesSource = read('harmonyos/ets-source/common/derive/satelliteNames.ts');
+const filterModule = await import('data:text/javascript,' + encodeURIComponent(
+  stripTypeScriptTypes(namesSource + '\n' + filterSource)));
 const {
   calendarCategoriesForPlanet,
   countCalendarEventsByCategory,
@@ -109,6 +112,21 @@ test('parseTonightSatellitePassesToCalendarEvents formats rich Chinese/English p
   const enEvents = parseTonightSatellitePassesToCalendarEvents(passes, monthStart, monthEnd, 'en');
   assert.equal(enEvents.length, 1);
   assert.match(enEvents[0].title, /CSS \(TIANHE\) Pass · Max 54°/);
+});
+
+test('satellite pass forecast localizes ISS, CSS and HST names for calendar titles', () => {
+  const monthStart = new Date(2026, 10, 1, 0, 0, 0, 0).getTime();
+  const monthEnd = new Date(2026, 11, 1, 0, 0, 0, 0).getTime();
+  const insideMs = new Date(2026, 10, 21, 20, 0, 0, 0).getTime();
+  const passes = [
+    { id: '25544', name: 'ISS (ZARYA)', englishName: 'ISS (ZARYA)', peakAt: insideMs, maxAlt: 50, visible: true },
+    { id: '48274', name: 'CSS (TIANHE)', englishName: 'CSS (TIANHE)', peakAt: insideMs + 60000, maxAlt: 48, visible: true },
+    { id: '20580', name: 'HST', englishName: 'HST', peakAt: insideMs + 120000, maxAlt: 35, visible: true }
+  ];
+  const zhEvents = parseTonightSatellitePassesToCalendarEvents(passes, monthStart, monthEnd, 'zh');
+  assert.deepEqual(zhEvents.map(e => e.title.split(' 过境')[0]), ['国际空间站 ISS', '中国空间站 天宫', '哈勃空间望远镜']);
+  const enEvents = parseTonightSatellitePassesToCalendarEvents(passes, monthStart, monthEnd, 'en');
+  assert.deepEqual(enEvents.map(e => e.title.split(' Pass')[0]), ['ISS (ZARYA)', 'CSS (TIANHE)', 'HST']);
 });
 
 test('monthOverlapsSatelliteWindow detects current 48h TLE forecast window accurately', () => {

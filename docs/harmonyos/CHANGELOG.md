@@ -1,5 +1,27 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-27] 修复 quick-red-light 测试对 aboutToDisappear 清理顺序的过窄断言
+
+- **修改文件：** `scripts/test-ohos-quick-red-light.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **原因：** `dffce956ad` 在 `aboutToDisappear()` 开头新增 `this.hostNightModeEventPort.clear()` 注销夜间模式推送监听，旧正则要求 `aboutToDisappear() {` 后紧接 `this.redLightCtl().dispose()`，导致测试误报；运行时清理逻辑仍正常执行。
+- **修改内容：** 放宽断言，允许 `aboutToDisappear()` 开头 160 个字符内存在前置清理语句后再匹配 `this.redLightCtl().dispose()`。
+- **验证结果：** `test-ohos-quick-red-light.mjs` 6/6 通过；全量 `node --test scripts/test-ohos-*.mjs` 1075 通过 / 0 失败 / 4 跳过。
+
+
+## [2026-12-27] 天文计算结果详情支持系统返回/侧滑返回列表
+
+- **修改文件：** `harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`scripts/test-ohos-astro-hub.mjs`、`docs/harmonyos/CHANGELOG.md`。
+- **修改内容：** `handlePanelBackTap()` 在进入「天文计算工具页 → Hub」分支前，先按当前工具页匹配处理结果详情层：日月食/行星凌日详情（`astroStore.detailEventId`）调用 `astroCalcCtl().closeOccultationDetail()`；卫星凌日/掩星预报详情（`occultationPredictStore.extraDetailOpen`）调用 `occultationPredictCtl().closeDetail()`，与详情页内部返回按钮一致回到当前工具结果列表，再返回一次才回天文计算 Hub；仅在当前工具页匹配时消费，避免旧详情状态残留。宿主 `closeOccultationDetail` 回调与 CLI 分支同步按当前工具页判断，避免残留的 `detailEventId` 吞掉卫星/掩星详情关闭动作。系统侧滑/返回键与面板顶栏返回按钮均经此入口生效。
+- **验证结果：** `test-ohos-astro-hub.mjs` 新增「系统返回先关闭天文计算详情再回 Hub」断言；相关 8 个测试文件 91/91 通过；`check-ohos-ui-contract.mjs`（40 面板/223 静态 id/85 动态前缀/309 锚点/494 文件）、`check-ohos-i18n.mjs`、`check-ohos-command-catalog.mjs`（542 命令）、`check-ohos-network-sources.mjs` 通过；在线模式 HAP 构建成功（826.6 MB）。
+
+
+## [2026-12-27] 空间站凌掩标题统一使用中文人造天体名称
+
+- **修改文件：** `harmonyos/ets-source/common/derive/satelliteNames.ts`（新）、`harmonyos/ets-source/common/derive/{occultationEvents,occultationFormat,occultationResultView,observingPlan}.ets`、`harmonyos/ets-source/common/derive/satelliteTransitCalendar.ts`、`harmonyos/ets-source/state/AstronomyCalendarFilter.ts`、相关 Node 测试与夹具。
+- **修改内容：** 抽出纯函数 `localizedSatelliteDisplayName(rawName, englishName, catalogId, chinese)` 作为唯一译名映射：NORAD 25544 →「国际空间站 ISS」、48274 →「中国空间站 天宫」、20580 →「哈勃空间望远镜」，并沿用天象日历过境预报的 NOAA 19/20、Landsat 8、Sentinel-2A、Aqua、Terra 等中文名与名称兜底；英文语言保持原英文名。空间站凌掩事件标题（工具列表/统一详情页/全屏地图标题/保存结果导入天象日历/通知与提醒标题/观测计划备注）与天象日历过境预报共用该函数；原始 `satelliteName`/`satelliteId` 元数据保持不变，搜索仍可按原始名与编号命中。
+- **验证结果：** 新增/更新 `test-ohos-occultation-bands.mjs`、`test-ohos-occultation-calendar.mjs`、`test-ohos-satellite-transit-calendar.mjs`、`test-ohos-calendar-filter.mjs`、`test-ohos-observing-plan-event-import.mjs` 断言（ISS/天宫/哈勃中文标题、英文回退、日历搜索原始元数据保留）；相关 8 个测试文件 91/91 通过；`check-ohos-ui-contract.mjs`、i18n、命令目录与网络数据源检查通过；在线模式 HAP 构建成功（826.6 MB）。
+
+
 ## [2026-12-27] 帮助新增传统星空、观测条件与地景任务，支持多入口与侧滑返回，小艺入口延后，理论流星率滑块防误触
 
 - **修改文件（核心）：** `harmonyos/ets-source/common/derive/help/HelpCatalog.ets`、`harmonyos/ets-source/panels/help/HelpTaskView.ets`、`harmonyos/ets-source/panels/panels/HelpPanel.ets`、`harmonyos/ets-source/state/HelpStore.ets`（新）、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`harmonyos/ets-source/capability/I18n.ets`、`harmonyos/ets-source/panels/layers/LayerViewTabs.ets`、`harmonyos/ets-source/common/config/OhosFeatureFlags.ets`、`docs/harmonyos/NETWORK-INVENTORY.md`、`scripts/test-ohos-{help-catalog,sky-tone-grs-meteors}.mjs`。

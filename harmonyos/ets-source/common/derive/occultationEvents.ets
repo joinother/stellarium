@@ -6,6 +6,7 @@
 import { EclipseItem, PlanetaryTransitItem, SatelliteTransitItem, OccultationForecastItem, OccultationGeoJsonPoint, OccultationBandGeometryRaw, OccultationContact, OccultationContactRole } from '../../pages/StellariumTypes'
 import { AstronomyCalendarEvent, CalendarEclipseMapData } from '../../state/AstronomyCalendarEvent'
 import { astroEclipseIsEarth, astroEclipseSubtype, astroEclipseTitle } from './astroEclipse'
+import { localizedSatelliteDisplayName } from './satelliteNames'
 import { occultationContact, occultationContactsOrUndefined } from './occultationContacts'
 import { OCCULTATION_PREDICTOR_KIND_ASTEROID_STAR, OCCULTATION_PREDICTOR_KIND_LUNAR_PLANET, OCCULTATION_PREDICTOR_KIND_LUNAR_STAR, OCCULTATION_PREDICTOR_KIND_PLANET_SATELLITE, OCCULTATION_PREDICTOR_KIND_PLANET_STAR } from './occultationTaxonomy'
 
@@ -860,9 +861,13 @@ export function occultationEventFromSatelliteTransit(item: SatelliteTransitItem,
     uncertaintyPolygon: geometryRaw?.uncertaintyPolygon,
     bestPoint: geometryRaw?.bestPoint
   })
-  const satelliteName = (item.satelliteName ?? item.satelliteEnglishName ?? '').trim()
+  const satelliteName = (item.satelliteName ?? '').trim()
+  const satelliteEnglishName = (item.satelliteEnglishName ?? item.satelliteName ?? '').trim()
   const satelliteId = (item.satelliteId ?? item.occulter ?? '').trim()
-  const satLabel = satelliteName.length > 0 ? satelliteName : (satelliteId.length > 0 ? satelliteId : (item.title ?? 'Satellite'))
+  const satelliteDisplayName = localizedSatelliteDisplayName(satelliteName, satelliteEnglishName, satelliteId, zh)
+  const satLabel = satelliteDisplayName.length > 0 ? satelliteDisplayName
+    : (satelliteName.length > 0 ? satelliteName
+      : (satelliteId.length > 0 ? satelliteId : (item.title ?? 'Satellite')))
   let title = ''
   if (zh) {
     if (isLunar) title = satLabel + ' 凌月'

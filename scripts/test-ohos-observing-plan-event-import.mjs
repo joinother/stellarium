@@ -11,6 +11,7 @@ const plain = (source) => stripTypeScriptTypes(source
   .replace(/^@Observed\r?\n/gm, ''))
 
 const combined = [
+  'common/derive/satelliteNames.ts',
   'common/derive/observingPlan.ets',
   'common/derive/observationInput.ets',
   'state/ObservationPlanStore.ets',
@@ -215,7 +216,7 @@ test('satellite transit import maps the transited body and forecast notes', () =
   assert.equal(solar.hasManualCoords, false)
   assert.equal(solar.plannedDate, expectedDate(JD, 'Earth', false))
   assert.match(solar.notes, /卫星凌日/)
-  assert.match(solar.notes, /ISS \(ZARYA\) 凌太阳/)
+  assert.match(solar.notes, /国际空间站 ISS 凌太阳/)
   assert.match(solar.notes, /最大时刻 \d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
   assert.match(solar.notes, /持续 1\.2 s/)
   assert.match(solar.notes, /最小角距 0\.01°/)
@@ -404,7 +405,7 @@ test('calendar event import reuses result mappings and handles eclipse events', 
     satelliteTransit: { satelliteId: '25544', satelliteName: 'ISS (ZARYA)', resultItem: satelliteItem() }
   }, 'zh')
   assert.equal(mappedSat.designation, 'Sun')
-  assert.match(mappedSat.notes, /ISS \(ZARYA\) 凌太阳/)
+  assert.match(mappedSat.notes, /国际空间站 ISS 凌太阳/)
 
   const mappedSatSynthetic = m.observationPlanTargetFromCalendarEvent({
     id: 'sat-event-2', kind: 'satellite-lunar-transit', title: 'CSS 凌月',
@@ -416,7 +417,7 @@ test('calendar event import reuses result mappings and handles eclipse events', 
     }
   }, 'zh')
   assert.equal(mappedSatSynthetic.designation, 'Moon')
-  assert.match(mappedSatSynthetic.notes, /CSS \(TIANHE\) 凌月亮/)
+  assert.match(mappedSatSynthetic.notes, /中国空间站 天宫 凌月亮/)
 
   const mappedSolar = m.observationPlanTargetFromCalendarEvent({
     id: 'solar-event', kind: 'solar-eclipse', title: '日全食', jd: JD,

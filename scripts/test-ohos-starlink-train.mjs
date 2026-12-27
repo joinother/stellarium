@@ -22,7 +22,8 @@ const loadTs = (relPath) =>
   );
 
 const filterFns = new Function(
-  loadTs('state/AstronomyCalendarFilter.ts') +
+  loadTs('common/derive/satelliteNames.ts') +
+    loadTs('state/AstronomyCalendarFilter.ts') +
     ';return { parseTonightSatellitePassesToCalendarEvents, isHighlightCalendarEvent };',
 )();
 

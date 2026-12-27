@@ -11,6 +11,7 @@ import {
 } from '../types/StellariumTypes'
 import type { AstronomyCalendarEvent } from '../../state/AstronomyCalendarEvent'
 import type { OccultationForecastSourceInfo } from './occultationResultView'
+import { localizedSatelliteDisplayName } from './satelliteNames'
 
 export function observationPlanTargetKey(type: string, designation: string): string {
   return type.trim().toLowerCase() + '|' + designation.trim().toLowerCase()
@@ -499,9 +500,13 @@ export function observationPlanTargetFromSatelliteTransit(item: SatelliteTransit
   if (plannedDate.length === 0) return null
   const zh = observationPlanIsZh(language)
   const targetDisplay = observationPlanLocalizedBody(targetName, language)
-  const satelliteRaw = (item.satelliteName ?? item.satelliteEnglishName ?? item.satelliteId ?? '').trim()
-  const satelliteName = satelliteRaw.length > 0 ? satelliteRaw
-    : ((item.title ?? '').trim().length > 0 ? String(item.title).trim() : observationPlanText(language, '卫星', 'Satellite'))
+  const satelliteRaw = (item.satelliteName ?? '').trim()
+  const satelliteEnglish = (item.satelliteEnglishName ?? item.satelliteName ?? '').trim()
+  const satelliteId = (item.satelliteId ?? item.occulter ?? '').trim()
+  const satelliteLocalized = localizedSatelliteDisplayName(satelliteRaw, satelliteEnglish, satelliteId, zh)
+  const satelliteName = satelliteLocalized.length > 0 ? satelliteLocalized
+    : (satelliteRaw.length > 0 ? satelliteRaw
+      : ((item.title ?? '').trim().length > 0 ? String(item.title).trim() : observationPlanText(language, '卫星', 'Satellite')))
   const kind = (item.kind ?? '').trim()
   const kindLabel = kind.length > 0 ? observationPlanKindLabel(kind, language)
     : observationPlanText(language, '卫星凌', 'Satellite transit')

@@ -16,6 +16,7 @@ function stripModule(src) {
   );
 }
 
+const namesCode = stripModule(read('harmonyos/ets-source/common/derive/satelliteNames.ts'));
 const contactsCode = stripModule(read('harmonyos/ets-source/common/derive/occultationContacts.ets'));
 const taxonomyCode = stripModule(read('harmonyos/ets-source/common/derive/occultationTaxonomy.ets'));
 const fieldCode = stripModule(read('harmonyos/ets-source/common/derive/sphericalField.ts'));
@@ -27,7 +28,7 @@ const geometryCode = stripModule(read('harmonyos/ets-source/common/derive/mapGeo
 const controllerCode = stripModule(read('harmonyos/ets-source/capability/MapSceneController.ets'));
 
 const api = new Function('astroEclipseIsEarth', 'astroEclipseSubtype', 'astroEclipseTitle',
-  contactsCode + '\n' + taxonomyCode + '\n' + fieldCode + '\n' + eventsCode + '\n' + mapCode + '\n' +
+  namesCode + '\n' + contactsCode + '\n' + taxonomyCode + '\n' + fieldCode + '\n' + eventsCode + '\n' + mapCode + '\n' +
   builderCode + '\n' + sceneCode + '\n' + geometryCode + '\n' + controllerCode + `
   ; return {
     buildEclipseMapScene, buildSolarEclipseVectorLayersForMap, buildLunarEclipseVectorLayers,

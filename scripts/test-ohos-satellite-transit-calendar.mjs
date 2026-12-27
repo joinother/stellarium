@@ -20,7 +20,8 @@ const contactsCode = stripModule(read('harmonyos/ets-source/common/derive/occult
 const taxonomyCode = stripModule(read('harmonyos/ets-source/common/derive/occultationTaxonomy.ets'));
 const viewCode = stripModule(read('harmonyos/ets-source/common/derive/occultationView.ets'));
 const filterCode = stripModule(read('harmonyos/ets-source/state/AstronomyCalendarFilter.ts'));
-const source = calendarCode + '\n' + alertCode + '\n' + contactsCode + '\n' + taxonomyCode + '\n' +
+const namesCode = stripModule(read('harmonyos/ets-source/common/derive/satelliteNames.ts'));
+const source = namesCode + '\n' + calendarCode + '\n' + alertCode + '\n' + contactsCode + '\n' + taxonomyCode + '\n' +
   eventsCode + '\n' + viewCode + '\n' + filterCode;
 const api = new Function(source + `; return {
   SATELLITE_TRANSIT_SAVED_SCHEMA_VERSION, SATELLITE_TRANSIT_SAVED_MAX_ENTRIES, SATELLITE_TRANSIT_SAVED_MAX_ITEMS,
@@ -203,7 +204,7 @@ test('projection uses exact maxJd, saved site semantics, localized title/body an
   assert.equal(ev.at, AT);
   assert.equal(ev.jd, 2461389.71717);
   assert.equal(ev.id, 'occl:satellite-solar-transit:sun:25544:20261215T051243Z');
-  assert.equal(ev.title, 'ISS (ZARYA) 凌日');
+  assert.equal(ev.title, '国际空间站 ISS 凌日');
   assert.equal(ev.target, 'Sun');
   assert.equal(ev.panel, 'astro');
   assert.equal(ev.tab, 10);
@@ -238,7 +239,7 @@ test('projection uses exact maxJd, saved site semantics, localized title/body an
   })] });
   const lunarEvents = api.calendarEventsFromSavedSatelliteTransits([lunar], AT - 1000, AT + 1000, 'zh', 39.9, 116.4, 44);
   assert.equal(lunarEvents[0].kind, 'satellite-lunar-transit');
-  assert.equal(lunarEvents[0].title, 'CSS (TIANHE) 凌月');
+  assert.equal(lunarEvents[0].title, '中国空间站 天宫 凌月');
   assert.equal(lunarEvents[0].satelliteTransit.localVisible, false);
   assert.match(lunarEvents[0].body, /保存地点未见凌/);
   const planet = entry({ items: [transitItem({
@@ -247,8 +248,39 @@ test('projection uses exact maxJd, saved site semantics, localized title/body an
   })] });
   const planetEvents = api.calendarEventsFromSavedSatelliteTransits([planet], AT - 1000, AT + 1000, 'zh', 39.9, 116.4, 44);
   assert.equal(planetEvents[0].kind, 'satellite-planet-transit');
-  assert.equal(planetEvents[0].title, 'ISS (ZARYA) 凌木星');
+  assert.equal(planetEvents[0].title, '国际空间站 ISS 凌木星');
   assert.equal(planetEvents[0].target, 'Jupiter');
+});
+
+test('saved transit calendar titles localize iconic station names while keeping raw metadata for search', () => {
+  const iss = entry();
+  const issEvents = api.calendarEventsFromSavedSatelliteTransits([iss], AT - 1000, AT + 1000, 'zh', 39.9, 116.4, 44);
+  assert.equal(issEvents[0].title, '国际空间站 ISS 凌日');
+  assert.equal(issEvents[0].satelliteTransit.satelliteName, 'ISS (ZARYA)');
+  assert.equal(issEvents[0].satelliteTransit.satelliteId, '25544');
+
+  const hstItem = transitItem({
+    id: 'occl:satellite-solar-transit:sun:20580:20261215T051243Z',
+    satelliteId: '20580',
+    satelliteName: 'HST',
+    satelliteEnglishName: 'HST',
+    occulter: '20580'
+  });
+  const hstEvents = api.calendarEventsFromSavedSatelliteTransits(
+    [entry({ items: [hstItem] })], AT - 1000, AT + 1000, 'zh', 39.9, 116.4, 44);
+  assert.equal(hstEvents[0].title, '哈勃空间望远镜 凌日');
+  const hstEn = api.calendarEventsFromSavedSatelliteTransits(
+    [entry({ items: [hstItem] })], AT - 1000, AT + 1000, 'en', 39.9, 116.4, 44);
+  assert.equal(hstEn[0].title, 'HST solar transit');
+
+  const cssItem = transitItem({
+    id: 'occl:satellite-lunar-transit:moon:48274:20261215T060000Z',
+    kind: 'satellite-lunar-transit', subtype: 'lunar', target: 'moon', satelliteId: '48274',
+    satelliteName: 'CSS (TIANHE)', satelliteEnglishName: 'CSS (TIANHE)', occulter: '48274'
+  });
+  const cssEvents = api.calendarEventsFromSavedSatelliteTransits(
+    [entry({ items: [cssItem] })], AT - 1000, AT + 1000, 'zh', 39.9, 116.4, 44);
+  assert.equal(cssEvents[0].title, '中国空间站 天宫 凌月');
 });
 
 test('cross-condition dedupe merges condition names and prefers local-visible snapshot', () => {

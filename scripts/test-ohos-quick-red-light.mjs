@@ -55,7 +55,7 @@ test('the host owns red-light state, dispatches it and renders a full-screen ove
   assert.match(host, /onClick\(\(\) => \{ this\.setRedLight\(false\) \}\)/);
   assert.match(host, /if \(this\.redLightOn\) \{ this\.setRedLight\(false\); return \}/);
   assert.match(host, /if \(!foreground && this\.redLightOn\) this\.setRedLight\(false\)/);
-  assert.match(host, /aboutToDisappear\(\): void \{\s*this\.redLightCtl\(\)\.dispose\(\)/);
+  assert.match(host, /aboutToDisappear\(\): void \{[\s\S]{0,160}?this\.redLightCtl\(\)\.dispose\(\)/);
 });
 
 test('red light applies the chosen brightness and keeps the screen on, then restores both', () => {

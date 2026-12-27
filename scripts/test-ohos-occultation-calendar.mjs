@@ -14,6 +14,7 @@ const stripModule = (src) => stripTypeScriptTypes(
 
 let nowJd = 2461400.5;
 const deriveFiles = [
+  'harmonyos/ets-source/common/derive/satelliteNames.ts',
   'harmonyos/ets-source/common/derive/occultationContacts.ets',
   'harmonyos/ets-source/common/derive/occultationTaxonomy.ets',
   'harmonyos/ets-source/common/derive/occultationFormat.ets',
@@ -476,7 +477,7 @@ test('shared result view derives unified card and detail data for forecast and s
   const satView = api.occultationResultViewFromSatellite(satellite, 'zh');
   assert.equal(satView.sourceKind, 'satellite');
   assert.equal(satView.kind, 'satellite-solar-transit');
-  assert.match(satView.title, /CSS \(TIANHE\)/);
+  assert.equal(satView.title, '中国空间站 天宫 凌日');
   assert.ok(satView.kindLabel.includes('凌日') || satView.kindLabel.includes('凌'));
   assert.equal(satView.diagram.kind, 'satellite-solar-transit');
   assert.equal(satView.diagram.targetKind, 'sun');
@@ -802,7 +803,7 @@ test('search strip and calendar cards reuse shared result visuals and unify synt
   assert.match(strip, /private hasResultView\(event: AstronomyCalendarEvent\): boolean/);
   assert.match(strip, /if \(this\.hasResultView\(event\)\)[\s\S]{0,300}?OccultationTransitDiagram\(\{/);
   assert.match(strip, /else if \(this\.isResultEvent\(event\)\)[\s\S]{0,700}?calendarSyntheticCardBackdrop/);
-  assert.match(strip, /if \(isSatelliteTransitKind\(event\.kind\) \|\| isOccultationForecastKind\(event\.kind\)\)[\s\S]{0,220}?sat_icon_constellation/);
+  assert.match(strip, /if \(isSatelliteTransitKind\(event\.kind\) \|\| isOccultationForecastKind\(event\.kind\)\)[\s\S]{0,220}?satelliteIconAsset\('constellation'/);
   assert.match(strip, /private isResultEvent\(event: AstronomyCalendarEvent\): boolean/);
   assert.match(strip, /featuredResult/);
   assert.match(strip, /ev\.kind !== 'satellite-pass' && !isResultCard\(ev\)/);
