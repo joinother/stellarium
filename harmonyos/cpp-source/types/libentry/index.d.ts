@@ -5,6 +5,8 @@ export const isPresentationReady: () => boolean;
 export const getDockBackdropLuma: () => number;
 export const setDockBackdropSampleRect: (left: number, top: number, width: number, height: number) => void;
 export const isEngineReady: () => boolean;
+export const registerNightModeListener: (callback: (night: boolean, revision: number) => void) => boolean;
+export const clearNightModeListener: () => void;
 export const probeArHardware: () => string;
 export const createArCameraSurface: () => string;
 export const destroyArCameraSurface: () => void;

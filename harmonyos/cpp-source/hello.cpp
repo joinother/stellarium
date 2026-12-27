@@ -19,6 +19,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <dlfcn.h>
 #include <mutex>
@@ -31,6 +32,130 @@ namespace {
 constexpr unsigned int STEL_ENTRY_LOG_DOMAIN = 0x0000;
 constexpr const char* STEL_ENTRY_LOG_TAG = "StellariumEntryGL";
 using StellariumCommandFunc = const char* (*)(const char*, const char*);
+
+// 夜间模式引擎事件推送：Qt 主线程经 StellariumEntry_notifyNightMode 调用，
+// 通过 NAPI thread-safe function 投递到 ArkTS UI 线程。所有注册/清理/发送
+// 共用一把锁，避免 notify 与 clear/replace 的释放竞争。
+std::mutex g_nightModeListenerMutex;
+napi_threadsafe_function g_nightModeTsfn = nullptr;
+napi_env g_nightModeEnv = nullptr;
+
+void onNightModeCallJs(napi_env env, napi_value jsCallback, void*, void* data)
+{
+    if (env == nullptr || jsCallback == nullptr)
+        return;
+    const std::uintptr_t packed = reinterpret_cast<std::uintptr_t>(data);
+    const bool night = (packed & 1u) != 0;
+    const uint64_t revision = static_cast<uint64_t>(packed >> 1);
+    napi_value argv[2] = { nullptr, nullptr };
+    napi_get_boolean(env, night, &argv[0]);
+    napi_create_double(env, static_cast<double>(revision), &argv[1]);
+    napi_value undefined = nullptr;
+    napi_get_undefined(env, &undefined);
+    napi_value result = nullptr;
+    const napi_status status = napi_call_function(env, undefined, jsCallback, 2, argv, &result);
+    if (status == napi_pending_exception) {
+        napi_value ignored = nullptr;
+        napi_get_and_clear_last_exception(env, &ignored);
+        OH_LOG_Print(LOG_APP, LOG_WARN, STEL_ENTRY_LOG_DOMAIN, STEL_ENTRY_LOG_TAG,
+                     "night mode listener callback threw; exception cleared");
+    } else if (status != napi_ok) {
+        OH_LOG_Print(LOG_APP, LOG_WARN, STEL_ENTRY_LOG_DOMAIN, STEL_ENTRY_LOG_TAG,
+                     "night mode listener callback failed status=%{public}d", static_cast<int>(status));
+    }
+}
+
+void releaseNightModeTsfn(napi_threadsafe_function tsfn)
+{
+    if (tsfn == nullptr)
+        return;
+    // The tsfn is created with initial_thread_count=1 (creator token) and the
+    // native Qt producer acquires one more reference. Release both tokens.
+    napi_release_threadsafe_function(tsfn, napi_tsfn_abort);
+    napi_release_threadsafe_function(tsfn, napi_tsfn_release);
+}
+
+void cleanupNightModeListenerForEnv(void* arg)
+{
+    napi_env env = static_cast<napi_env>(arg);
+    napi_threadsafe_function old = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_nightModeListenerMutex);
+        if (g_nightModeEnv == env) {
+            old = g_nightModeTsfn;
+            g_nightModeTsfn = nullptr;
+            g_nightModeEnv = nullptr;
+        }
+    }
+    if (old != nullptr)
+        releaseNightModeTsfn(old);
+}
+
+napi_value RegisterNightModeListener(napi_env env, napi_callback_info info)
+{
+    size_t argc = 1;
+    napi_value args[1] = { nullptr };
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+    napi_valuetype type = napi_undefined;
+    if (argc < 1 || args[0] == nullptr || napi_typeof(env, args[0], &type) != napi_ok || type != napi_function) {
+        napi_value result = nullptr;
+        napi_get_boolean(env, false, &result);
+        return result;
+    }
+    napi_value resourceName = nullptr;
+    if (napi_create_string_utf8(env, "StellariumNightMode", NAPI_AUTO_LENGTH, &resourceName) != napi_ok) {
+        napi_value result = nullptr;
+        napi_get_boolean(env, false, &result);
+        return result;
+    }
+    napi_threadsafe_function tsfn = nullptr;
+    napi_status status = napi_create_threadsafe_function(env, args[0], nullptr, resourceName,
+        0, 1, nullptr, nullptr, nullptr, onNightModeCallJs, &tsfn);
+    if (status != napi_ok || tsfn == nullptr) {
+        OH_LOG_Print(LOG_APP, LOG_ERROR, STEL_ENTRY_LOG_DOMAIN, STEL_ENTRY_LOG_TAG,
+                     "night mode tsfn create failed status=%{public}d", static_cast<int>(status));
+        napi_value result = nullptr;
+        napi_get_boolean(env, false, &result);
+        return result;
+    }
+    if (napi_acquire_threadsafe_function(tsfn) != napi_ok) {
+        OH_LOG_Print(LOG_APP, LOG_ERROR, STEL_ENTRY_LOG_DOMAIN, STEL_ENTRY_LOG_TAG,
+                     "night mode tsfn acquire failed");
+        napi_release_threadsafe_function(tsfn, napi_tsfn_abort);
+        napi_value result = nullptr;
+        napi_get_boolean(env, false, &result);
+        return result;
+    }
+    napi_threadsafe_function old = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_nightModeListenerMutex);
+        old = g_nightModeTsfn;
+        g_nightModeTsfn = tsfn;
+        g_nightModeEnv = env;
+    }
+    if (old != nullptr)
+        releaseNightModeTsfn(old);
+    napi_value result = nullptr;
+    napi_get_boolean(env, true, &result);
+    return result;
+}
+
+napi_value ClearNightModeListener(napi_env env, napi_callback_info info)
+{
+    (void)info;
+    napi_threadsafe_function old = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_nightModeListenerMutex);
+        old = g_nightModeTsfn;
+        g_nightModeTsfn = nullptr;
+        g_nightModeEnv = nullptr;
+    }
+    if (old != nullptr)
+        releaseNightModeTsfn(old);
+    napi_value undefined = nullptr;
+    napi_get_undefined(env, &undefined);
+    return undefined;
+}
 
 struct EglState
 {
@@ -1105,6 +1230,24 @@ extern "C" __attribute__((visibility("default"))) bool StellariumEntry_getDockBa
     return out[2] > 0.0 && out[3] > 0.0;
 }
 
+extern "C" __attribute__((visibility("default"))) void StellariumEntry_notifyNightMode(bool night, std::uint64_t revision)
+{
+    const std::uintptr_t packed = (static_cast<std::uintptr_t>(revision) << 1) |
+        static_cast<std::uintptr_t>(night ? 1u : 0u);
+    std::lock_guard<std::mutex> lock(g_nightModeListenerMutex);
+    napi_threadsafe_function tsfn = g_nightModeTsfn;
+    if (tsfn == nullptr)
+        return;
+    const napi_status status = napi_call_threadsafe_function(tsfn, reinterpret_cast<void*>(packed), napi_tsfn_nonblocking);
+    if (status != napi_ok && status != napi_closing) {
+        static std::atomic<int> failureCount{0};
+        if (failureCount.fetch_add(1) < 5) {
+            OH_LOG_Print(LOG_APP, LOG_WARN, STEL_ENTRY_LOG_DOMAIN, STEL_ENTRY_LOG_TAG,
+                         "night mode notify failed status=%{public}d", static_cast<int>(status));
+        }
+    }
+}
+
 extern "C" __attribute__((visibility("default"))) bool StellariumEntry_submitTexture(
     unsigned int texture, int width, int height, void* qtDisplay, void* qtContext)
 {
@@ -1522,6 +1665,9 @@ static napi_value Init(napi_env env, napi_value exports)
         // StelApp::isInitialized()：引擎真正初始化完成（早于出帧），
         // 启动查询必须等它，否则重试链在 init 期间堆积触发 appfreeze。
         { "isEngineReady", nullptr, IsEngineReady, nullptr, nullptr, nullptr, napi_default, nullptr },
+        // 引擎夜间模式事件推送：Qt 线程 -> NAPI thread-safe function -> ArkTS UI 线程。
+        { "registerNightModeListener", nullptr, RegisterNightModeListener, nullptr, nullptr, nullptr, napi_default, nullptr },
+        { "clearNightModeListener", nullptr, ClearNightModeListener, nullptr, nullptr, nullptr, napi_default, nullptr },
         // AR 实景相机 GPU 融合与硬件能力探测（OH_NativeImage + GL_TEXTURE_EXTERNAL_OES）。
         { "probeArHardware", nullptr, ProbeArHardware, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "createArCameraSurface", nullptr, CreateArCameraSurface, nullptr, nullptr, nullptr, napi_default, nullptr },
@@ -1529,6 +1675,7 @@ static napi_value Init(napi_env env, napi_value exports)
         { "setArCameraComposite", nullptr, SetArCameraComposite, nullptr, nullptr, nullptr, napi_default, nullptr },
     };
     napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
+    napi_add_env_cleanup_hook(env, cleanupNightModeListenerForEnv, env);
     registerDetailModelNapi(env, exports);
     registerAetherisAudioNapi(env, exports);
     registerNativeXComponent(env, exports);

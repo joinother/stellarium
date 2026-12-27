@@ -17,6 +17,7 @@ import { StarCatalogController, StarCatalogHostHooks } from '../capability/StarC
 import { SkyHoverController, SkyHoverHostHooks } from '../capability/SkyHoverController'
 import { DockContrastController, DockContrastHostHooks } from '../capability/DockContrastController'
 import { HostDockBackdropPort } from '../bridge/ohos/HostDockBackdropPort'
+import { HostNightModeEventPort } from '../bridge/ohos/HostNightModeEventPort'
 import { RedLightController, RedLightHostHooks } from '../capability/RedLightController'
 import { QuickPanelInteractionController, QuickPanelInteractionHostHooks } from '../capability/QuickPanelInteractionController'
 import { AstronomyCalendarStore } from '../state/AstronomyCalendarStore'
@@ -618,6 +619,7 @@ export struct WindowNativeNode {
   private stargazingWeatherControllerImpl: StargazingWeatherController | null = null
   private hostSensorPort: HostSensorPort = new HostSensorPort()
   private hostDockBackdropPort: HostDockBackdropPort = new HostDockBackdropPort()
+  private hostNightModeEventPort: HostNightModeEventPort = new HostNightModeEventPort()
   private dockContrastControllerImpl: DockContrastController | null = null
   // 设备是否具备真实物理陀螺仪 + 姿态传感器（aboutToAppear 中一次性探测；用于紧凑/平板模式右上快捷区显隐陀螺仪按钮）。
   @State private gyroHardwareSupported: boolean = false
@@ -1541,6 +1543,15 @@ export struct WindowNativeNode {
     // store，复用同一 HostCommandPort；两 store 无 publish* 发布点，故仅注入端口与跨域/UI hooks。
     this.nightModeStore.attachPort(hostPort)
     this.nightModeStore.attachPersistFn((night: boolean) => { this.persistNightModePreference(night) })
+    // 引擎夜间模式事件推送（RemoteControl / 脚本 / CLI 等外部切换即时同步到 UI）。
+    const nightListenerRegistered = this.hostNightModeEventPort.register(
+      (night: boolean, revision: number): void => {
+        this.nightModeStore.onEngineNightModeEvent(night, revision)
+      })
+    if (!nightListenerRegistered) {
+      hilog.warn(0x0000, 'StellariumArkUI', '[night] native push listener unavailable; falling back to getState reconciliation')
+    }
+    if (this.engineReady) { this.nightModeStore.reconcileFromEngine() }
     this.mapSceneRevision = 0
     mapSceneController.attachComputePort(new MapSceneWorkerPort())
     mapSceneController.setChangeNotifier(() => {
@@ -1670,8 +1681,8 @@ export struct WindowNativeNode {
       failObjectInspectorModelTexture: (mediaGeneration: number, reason: string): void => this.objectModelRendererCtl().failObjectInspectorModelTexture(mediaGeneration, reason)
     })
     // TimeStore，均复用同一 HostCommandPort 实例。三者消费方均为 @ObjectLink（字段赋值即刷新），
-    // 且无 publish* 发布点，故 onChanged 传空实现。跨 store 写入的字段与两个与宿主动作共享的
-    // 助手（applySelectedInfoMode / applyTimeSettings / syncNightModeFromEngine）按 「额外注入」
+    // 且无 publish* 发布点，故 onChanged 传空实现。跨 store 写入的字段与宿主动作共享的
+    // 助手（applySelectedInfoMode / applyTimeSettings）按 「额外注入」
     // 经具名 hooks 注入；applyAtmosphereResponse 已于 并回 AtmosphereStore。
     this.locationPickerStore.attachPort(hostPort, () => {})
     this.locationPickerStore.attachHooks({
@@ -1695,9 +1706,6 @@ export struct WindowNativeNode {
     // 不在 aboutToAppear 提前下发（否则早于 Qt 核心初始化，1s 超时后误弹「切换观测点失败」）。
     this.timeStore.attachPort(hostPort, () => {})
     this.timeStore.attachHooks({
-      // TimeStore 在 getNightMode 首次入队时记录该序号，回包到达时用它校验快照年龄。
-      nightModeEpoch: (): number => this.nightModeStore.nightModeEpoch(),
-      syncNightModeFromEngine: (engineNight: boolean, requestEpoch: number): void => this.nightModeStore.syncNightModeFromEngine(engineNight, requestEpoch),
       applyAtmosphereResponse: (response: StellariumBridgeResponse): void => this.atmosphereStore.applyAtmosphereResponse(response)
     })
     // 设置「配置回读」加载在 settingsCtl()：TimeSettingsStore 为纯数据，
@@ -2603,6 +2611,7 @@ export struct WindowNativeNode {
 
   // 启动期自动定位（只触发一次）。GPS 可用时更新为真实位置，不可用时回退到已保存/默认位置。
   aboutToDisappear(): void {
+    this.hostNightModeEventPort.clear()
     this.redLightCtl().dispose()
     this.dockContrastCtl().stop()
     this.quickPanelCtl().cancelPending()
@@ -11402,10 +11411,8 @@ export struct WindowNativeNode {
     if (this.timeWheelController !== undefined) { this.timeWheelController.stop() }
     if (!this.applicationInForeground) { return }
     this.refreshDockClock()
-    this.nightModeStore.refreshFromEngine()
     this.dockClockTimer = setInterval(() => {
       this.refreshDockClock()
-      this.nightModeStore.refreshFromEngine()
     }, 1000)
   }
 
@@ -11927,10 +11934,11 @@ export struct WindowNativeNode {
     }
     // The native Stellarium property is authoritative. The QAction is not
     // guaranteed to update when the time-panel uses the direct bridge command.
+    const nightRevision: number = typeof result.nightModeRevision === 'number' ? result.nightModeRevision : 0
     if (result.nightMode !== undefined) {
-      this.nightModeStore.syncNightModeFromEngine(result.nightMode === true, nightEpoch)
+      this.nightModeStore.syncNightModeFromEngine(result.nightMode === true, nightEpoch, nightRevision)
           } else if (result.actionShow_Night_Mode !== undefined) {
-      this.nightModeStore.syncNightModeFromEngine(result.actionShow_Night_Mode === true, nightEpoch)
+      this.nightModeStore.syncNightModeFromEngine(result.actionShow_Night_Mode === true, nightEpoch, nightRevision)
           }
     this.layerStore.flipHoriz = result.actionHorizontal_Flip === true
     this.layerStore.flipVert = result.actionVertical_Flip === true

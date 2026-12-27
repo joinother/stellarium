@@ -182,6 +182,7 @@ Q_LOGGING_CATEGORY(mainview, "stel.MainView")
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <vector>
 #include <clocale>
@@ -208,6 +209,35 @@ using OhosSubmitTextureFunc = bool (*)(unsigned int, int, int, void*, void*);
 using OhosSetRenderedFovFunc = void (*)(double);
 using OhosSetDockBackdropLumaFunc = void (*)(double);
 using OhosGetDockBackdropSampleRectFunc = bool (*)(double*);
+using OhosNotifyNightModeFunc = void (*)(bool, std::uint64_t);
+
+// 夜间模式引擎事件的单调修订号：随每次 updateNightModeProperty 递增。
+// 推送与 getState/getNightMode/setNightMode JSON 共用同一修订号，ArkTS 侧据此
+// 丢弃乱序到达的旧快照/旧回执（移除 1s 轮询后仍能保证最终一致）。
+std::atomic<quint64> s_ohosNightModeRevision{0};
+
+void notifyOhosNightMode(bool night)
+{
+    const quint64 revision = ++s_ohosNightModeRevision;
+    static OhosNotifyNightModeFunc notifyNightMode = nullptr;
+    if (!notifyNightMode)
+    {
+        void* entryHandle = dlopen("libentry.so", RTLD_NOW | RTLD_NOLOAD);
+        if (!entryHandle)
+            entryHandle = dlopen("libentry.so", RTLD_NOW);
+        notifyNightMode = reinterpret_cast<OhosNotifyNightModeFunc>(
+            entryHandle ? dlsym(entryHandle, "StellariumEntry_notifyNightMode")
+                        : dlsym(RTLD_DEFAULT, "StellariumEntry_notifyNightMode"));
+        if (!notifyNightMode)
+        {
+            // Do not negative-cache: libentry.so may not be loaded yet during
+            // early engine construction. Retry on the next night-mode change.
+            return;
+        }
+        qInfo() << "OpenHarmony night-mode push bridge resolved.";
+    }
+    notifyNightMode(night, static_cast<std::uint64_t>(revision));
+}
 // The CPU fallback still copies every frame GPU -> CPU -> GPU. Keep it below
 // the display refresh rate, but do not cap it at 30 FPS when recent timings
 // show a frame has enough headroom for fluid touch manipulation.
@@ -6092,6 +6122,9 @@ QJsonObject currentStateJson()
 	// The ArkUI shell is rendered separately from Stellarium's Qt scene.  Return
 	// the authoritative property here instead of inferring night mode from a UI action.
 	result["nightMode"] = StelApp::getInstance().getVisionModeNight();
+#if defined(__OHOS__)
+	result["nightModeRevision"] = static_cast<qint64>(s_ohosNightModeRevision.load());
+#endif
 	result["decimalDegreesCoords"] = StelApp::getInstance().getFlagUseDecDegreesCoords();
 	result["decimalDegreesOther"] = StelApp::getInstance().getFlagUseDecDegreesOther();
 
@@ -25693,6 +25726,9 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 		{
 			result["ok"] = true;
 			result["night"] = StelApp::getInstance().getVisionModeNight();
+#if defined(__OHOS__)
+			result["nightModeRevision"] = static_cast<qint64>(s_ohosNightModeRevision.load());
+#endif
 			return result;
 		}
 		if (commandName == "setNightMode")
@@ -25712,6 +25748,9 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				StelApp::getInstance().setVisionModeNight(on);
 			result["ok"] = true;
 			result["night"] = StelApp::getInstance().getVisionModeNight();
+#if defined(__OHOS__)
+			result["nightModeRevision"] = static_cast<qint64>(s_ohosNightModeRevision.load());
+#endif
 			return result;
 		}
 
@@ -30241,6 +30280,8 @@ void StelMainView::init()
 	StelGui* sgui = dynamic_cast<StelGui*>(stelApp->getGui());
 	if (sgui!=Q_NULLPTR)
 		setStyleSheet(sgui->getStelStyle().qtStyleSheet);
+#endif
+#if !defined(NO_GUI) || defined(__OHOS__)
 	connect(stelApp, &StelApp::visionNightModeChanged, this, &StelMainView::updateNightModeProperty);
 #endif
 
@@ -30314,6 +30355,11 @@ void StelMainView::updateNightModeProperty(bool b)
 	// So that the bottom bar tooltips get properly rendered in night mode.
 	setProperty("nightMode", b);
 	nightModeEffect->setEnabled(b);
+#if defined(__OHOS__)
+	// Engine-authoritative night mode changed (RemoteControl / script / CLI /
+	// local bridge toggle). Push it to ArkUI with a monotonic revision.
+	notifyOhosNightMode(b);
+#endif
 }
 
 void StelMainView::reloadShaders()

@@ -89,6 +89,7 @@ function hostFixture(model) {
     refreshSelectedDynamicValues() {},
     skyInputCtl: () => ({ resetSkyTapSequence() {} }),
     lastDockActionPanel: '', lastDockActionAt: 0, dockPanelMemory: new Map(),
+    setDockSelectedPanel() {},
     panelScrollOffsets: new Map(), currentPanelScrollKey: panel => panel,
     setPanel: panel => calls.panels.push(panel),
     showFullObjectInspector: () => calls.panels.push('object')

@@ -859,6 +859,7 @@ export interface StellariumBridgeResponse {
   text?: string
   night?: boolean
   nightMode?: boolean
+  nightModeRevision?: number
   decimalDegreesCoords?: boolean
   decimalDegreesOther?: boolean
   luminanceAdaptation?: boolean
