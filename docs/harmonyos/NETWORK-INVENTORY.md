@@ -1,5 +1,13 @@
 # HarmonyOS 联网功能台账
 
+## 2026-12-30 云端天象推送订阅同步（Push Kit 订阅 API）
+
+- **服务与端点：** 自有境内推送服务 `POST https://skyinstrument.cn/push/v1/subscription`（同步订阅）与 `POST https://skyinstrument.cn/push/v1/subscription/unsubscribe`（退订）；华为 Push Kit 提供匿名 Push Token 与消息路由；连接/读取超时各 6 秒。客户端见 `capability/CloudPushSubscriptionService.ets`、`capability/PushTokenFetcher.ets`，由 `NotificationController.scheduleCloudPushSync` 防抖触发。
+- **触发与默认状态：** 云端主题默认全部关闭；仅当用户主动开启至少一个云端主题（火箭发射，受功能门控；彗星/极光突发；空间站过境云端续接；或本地代理提醒权限被拒时的流星雨兜底）、系统通知已开启且当前隐私协议已同意时同步；设置/通知状态/位置变化触发同步，关闭全部主题或撤回隐私同意时退订；离线构建跳过。无云端主题且此前未注册时不发起请求。
+- **外发字段：** 匿名 Huawei Push Token、主题开关、`highlightOnly`、`timingMode`、`passLeadMinutes`、静默时段、设备 UTC 偏移、语言；开启卫星过境时另发四舍五入到 `0.05°`（约 5 km 网格）的经纬度与本机提醒覆盖截止时间 `localSatelliteCoveredUntilMs`；未开卫星但开突发主题时仅发 1° 整数纬度、经度为空；其余经纬度为 `null`。不发送 SN、UDID、账号或精确位置；完整字段与保留说明见 `docs/PRIVACY-POLICY.md`。
+- **隐私同意与回退：** 显式隐私同意与用户主动开启主题是前提；相同摘要不重复请求；云端未连上或失败仅更新云端状态，不影响本地代理提醒；全部主题关闭或撤回隐私时退订，远端消息不转换成本地代理提醒。本条取代 2026-11-11 通知复核条目中“卫星订阅不可用、不上传经纬度”的历史状态。
+- **国内镜像评估：** 复用自有境内服务 `skyinstrument.cn`（阿里云中国上海）与华为 Push Kit，不新增第三方镜像、SDK、密钥或权限。
+
 ## 2026-12-24 应用内小艺智能体入口（默认关闭，真机验证后启用）
 
 - **服务与组件：** 华为 Agent Framework Kit（`FunctionController.isAgentSupport` 与官方 `FunctionComponent`）拉起小艺开放平台托管的智能体；不自建服务器、云函数、MCP 或大模型 API，不新增 SDK 密钥或权限。
@@ -118,7 +126,7 @@
 
 - 现有 46 个卫星来源在 MatePad Mini 完成实际刷新；两份自建 GPZ CSV 为 HTTP 200 错误文本，被新版客户端拒绝，其余有效来源继续合并。最后一次实际触控刷新后目录数量 18,168，最终状态为部分成功，不宣称全来源正常。
 - 客户端按 NORAD/轨道历元防止旧数据覆盖；导入批次原子拒绝，在线坏源独立隔离。32 MiB 文件限制、解压体积限制、30 秒传输/60 秒总时限及 30 分钟自动失败重试间隔已加入。没有新增公网端点或个人信息上传。
-- 使用本机回环 HTTP 和 HDC 反向转发注入数据验证，不将坏文件发布到生产镜像。v1 镜像仍未采用签名清单；服务端加固脚本未部署，GPZ 历史错误文件与 active 源旧缓存见 [验收记录](SATELLITE-INGESTION-2026-11-12.md)。
+- 使用本机回环 HTTP 和 HDC 反向转发注入数据验证，不将坏文件发布到生产镜像。v1 镜像仍未采用签名清单；服务端加固已于同日后续上线，见上文「2026-11-12 镜像加固正式上线」，GPZ 历史错误文件与 active 源旧缓存见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md) 与 [卫星规格](specs/SATELLITE.md)。
 
 ## 2026-11-12 卫星自动更新持久化修复
 

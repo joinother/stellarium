@@ -41,6 +41,14 @@ class QMoveEvent;
 class QSettings;
 class QJsonObject;
 
+#if defined(__OHOS__)
+//! Monotonic counter of view/selection/time ownership changes made through
+//! OHOS bridge commands. Deferred script session restores compare it so a
+//! notification landing cannot be overwritten by an older snapshot.
+void ohosNoteViewSessionChange();
+quint64 ohosGetViewSessionEpoch();
+#endif
+
 //! @class StelMainView
 //! Reimplement a QGraphicsView for Stellarium.
 //! It is the class creating the singleton GL Widget, the main StelApp instance as well as the main GUI.

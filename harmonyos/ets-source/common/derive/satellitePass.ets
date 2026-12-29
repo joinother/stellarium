@@ -38,12 +38,12 @@ export function satelliteLiveRisingHint(nowMs: number, satStartMs: number | unde
   if (Number.isFinite(refMs)) {
     const mins = Math.max(1, Math.round((refMs - nowMs) / 60000))
     return chinese
-      ? `该卫星约 ${mins} 分钟后升起，当前显示实时星空（已开启轨道线并锁定）`
-      : `Satellite rises in ~${mins} min; showing live sky with orbit line locked`
+      ? `该卫星约 ${mins} 分钟后升起，当前显示实时星空（已开启轨道线并定位目标）`
+      : `Satellite rises in ~${mins} min; showing live sky with orbit line on and target centered`
   }
   return chinese
-    ? '该卫星即将升起，当前显示实时星空（已开启轨道线并锁定）'
-    : 'Satellite rising soon; showing live sky with orbit line locked'
+    ? '该卫星即将升起，当前显示实时星空（已开启轨道线并定位目标）'
+    : 'Satellite rising soon; showing live sky with orbit line on and target centered'
 }
 
 // 30 分钟窗口内最近的一颗过境；已被用户忽略的条目在非 live 状态下跳过。

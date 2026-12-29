@@ -95,6 +95,17 @@ test('host delegates sky, calendar and astro landing to the controller', () => {
   assert.match(controller, /setSatelliteHints\(\)/);
   assert.match(controller, /enableSatelliteOrbitLines\(\)/);
   assert.match(controller, /enableAurora\(\)/);
+  // 冷启动 store 的 satOrbitLines 可能只是默认 true；卫星落地必须无条件发幂等开启命令。
+  assert.doesNotMatch(controller, /satelliteOrbitLines/);
+  assert.doesNotMatch(host, /satelliteOrbitLines:/);
+  assert.doesNotMatch(host, /!this\.satelliteStore\.satOrbitLines/);
+  const satLanding = controller.match(/if \(isSatelliteLanding\) \{[\s\S]*?\} else if \(kind === 'aurora-alert'/)?.[0] ?? '';
+  assert.match(satLanding, /hooks\.setSatelliteHints\(\)[\s\S]*hooks\.enableSatelliteOrbitLines\(\)/);
+  assert.match(controller, /response\.displayed === false/);
+  assert.match(controller, /response\.found === false/);
+  // 卫星定位不再自动固定屏幕位置，提示文案不得宣称“锁定”。
+  assert.doesNotMatch(read('common/derive/satellitePass.ets'), /轨道线并锁定|orbit line locked/);
+  assert.doesNotMatch(host, /已开启轨道线并锁定目标|orbit line enabled and target locked/);
   assert.match(controller, /handleCalendar\(card/);
   assert.match(controller, /handleAstro\(card/);
   assert.match(controller, /isCalendarSatelliteTransitKind\(kind\)/);

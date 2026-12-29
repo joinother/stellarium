@@ -16,6 +16,7 @@ test('new native selections enable fixed position without taking control from sc
   assert.match(handler, /ohosCaptureSelectedZoomAnchor\(\)/);
   assert.doesNotMatch(handler, /moveToObject|zoomTo/);
   assert.match(section('QJsonObject selectedObjectJson(', 'const QString infoMode'), /result\["viewLock"\] = s_viewLock/);
+  assert.doesNotMatch(source, /s_viewLockUserInitiated/);
 });
 
 test('pinch uses the displayed FOV, cancels previous zoom and never replays the old aim', () => {

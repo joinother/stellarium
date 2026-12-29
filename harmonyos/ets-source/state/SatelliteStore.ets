@@ -23,6 +23,9 @@ export class SatelliteStore {
   activeSatGroup: string = ''
   satLabels: boolean = true
   satOrbitLines: boolean = true
+  // 是否已经用引擎 getSatellites 回包同步过显示标志。冷启动时这些字段只是
+  // 默认值，未同步前 setSatelliteFlag 不能按同值短路，否则会漏发真正的引擎命令。
+  satFlagsHydrated: boolean = false
   satMarkerLayer: boolean = true
   satStationComplexes: boolean = true
   satHints: boolean = false
@@ -307,6 +310,7 @@ export class SatelliteStore {
           this.satIconicMode = s.iconicMode
           this.satHideInvisible = s.hideInvisible
           this.satShowDebris = s.showDebris !== false
+          this.satFlagsHydrated = true
         }
         this.satCount = s.count
         this.satOffline = s.offline

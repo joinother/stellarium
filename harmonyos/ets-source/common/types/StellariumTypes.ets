@@ -786,6 +786,8 @@ export interface StellariumBridgeResponse {
   distanceReference?: string
   distanceStatus?: string
   orbitValid?: boolean
+  // 选中卫星是否处于“在星图中显示”状态；false 时无标记也无轨道。
+  displayed?: boolean
   propagationStatus?: string
   tleAgeDays?: number
   tleOutdated?: boolean

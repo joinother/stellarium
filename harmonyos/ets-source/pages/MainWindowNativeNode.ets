@@ -2407,6 +2407,11 @@ export struct WindowNativeNode {
         }
         return
       }
+      if (commandName === 'previewSatellitePassCard') {
+        this.previewSatellitePassAlertCard()
+        hilog.info(0x0000, 'StellariumArkUI', '[cli-ui] preview satellite pass card')
+        return
+      }
       if (commandName === 'setLayerTab') {
         const tabId = Number(String(event['payload'] ?? '').trim())
         if (this.activePanel === 'layers' && this.panelVisible && Number.isInteger(tabId) && tabId >= 0 && tabId <= 7) {
@@ -3389,9 +3394,7 @@ export struct WindowNativeNode {
           if (isSat) {
             this.clearMeteorShowcase()
             this.satelliteCtl().setSatelliteFlag('hints', true)
-            if (!this.satelliteStore.satOrbitLines) {
-              this.satelliteCtl().setSatelliteFlag('orbitLines', true)
-            }
+            this.satelliteCtl().setSatelliteFlag('orbitLines', true)
           } else if (isMeteor) {
             this.activateMeteorShowcase(showerCode, event.title)
           } else if (event.kind === 'aurora-alert' && !this.layerStore.auroraEnabled) {
@@ -3580,8 +3583,6 @@ export struct WindowNativeNode {
         },
         setConfigTab: (tab: number): void => { this.configTab = tab },
         setSatelliteHints: (): void => { this.satelliteCtl().setSatelliteFlag('hints', true) },
-        satelliteOrbitLines: (): boolean =>
-          this.satelliteStore !== undefined && this.satelliteStore.satOrbitLines,
         enableSatelliteOrbitLines: (): void => { this.satelliteCtl().setSatelliteFlag('orbitLines', true) },
         auroraEnabled: (): boolean => this.layerStore.auroraEnabled,
         enableAurora: (): void => {
@@ -5931,9 +5932,7 @@ export struct WindowNativeNode {
     const target = (ev.target ?? '').trim()
     const searchArg = satId.length > 0 ? `object|Satellite|${satId}` : target
     this.satelliteCtl().setSatelliteFlag('hints', true)
-    if (this.satelliteStore !== undefined && !this.satelliteStore.satOrbitLines) {
-      this.satelliteCtl().setSatelliteFlag('orbitLines', true)
-    }
+    this.satelliteCtl().setSatelliteFlag('orbitLines', true)
     if (searchArg.length === 0) return
     this.callInteractive('searchObject', searchArg, (response: StellariumBridgeResponse) => {
       this.applySelectedObject(response, false, '', true)
@@ -5941,8 +5940,8 @@ export struct WindowNativeNode {
         this.callInteractive('moveToSelected', '', () => {
           if (response.aboveHorizon === false && this.flashHint !== undefined) {
             this.flashHint(I18n.getLanguage().startsWith('zh')
-              ? '该卫星即将升起，已开启轨道线并锁定目标'
-              : 'Satellite rising soon; orbit line enabled and target locked')
+              ? '该卫星即将升起，已开启轨道线并定位目标'
+              : 'Satellite rising soon; orbit line enabled and target centered')
           }
           this.refreshState()
         })
@@ -6221,9 +6220,7 @@ export struct WindowNativeNode {
     const selectAndFrame = (): void => {
       if (request.satelliteTrajectory) {
         this.satelliteCtl().setSatelliteFlag('hints', true)
-        if (this.satelliteStore !== undefined && !this.satelliteStore.satOrbitLines) {
-          this.satelliteCtl().setSatelliteFlag('orbitLines', true)
-        }
+        this.satelliteCtl().setSatelliteFlag('orbitLines', true)
       }
       if (request.target.length === 0 &&
         (request.selectType.length === 0 || request.selectId.length === 0)) {
@@ -11193,9 +11190,7 @@ export struct WindowNativeNode {
     const endJD = typeof pass.endJD === 'number' && Number.isFinite(pass.endJD) ? pass.endJD : 0
     const targetJD = satellitePassJumpJd(startJD, peakJD, endJD)
     if (targetJD <= 0) return
-    if (!this.satelliteStore.satOrbitLines) {
-      this.satelliteCtl().setSatelliteFlag('orbitLines', true)
-    }
+    this.satelliteCtl().setSatelliteFlag('orbitLines', true)
     const nowMs = Date.now()
     const startMs = startJD > 0 ? (startJD - 2440587.5) * 86400000 : undefined
     const peakMs = (peakJD > 0 ? peakJD : targetJD - 0) > 0 ? ((peakJD > 0 ? peakJD : targetJD) - 2440587.5) * 86400000 : NaN

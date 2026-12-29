@@ -24,7 +24,6 @@ export interface CalendarLandingHostHooks {
   dismissLandingBanner(): void
   setConfigTab(tab: number): void
   setSatelliteHints(): void
-  satelliteOrbitLines(): boolean
   enableSatelliteOrbitLines(): void
   auroraEnabled(): boolean
   enableAurora(): void
@@ -124,7 +123,9 @@ export class CalendarLandingController {
 
     if (isSatelliteLanding) {
       hooks.setSatelliteHints()
-      if (!hooks.satelliteOrbitLines()) hooks.enableSatelliteOrbitLines()
+      // 不按 store 默认值门控：冷启动 store 的 satOrbitLines=true 可能只是默认值，
+      // 引擎里的轨道开关实际为关。无条件发一次幂等开启命令。
+      hooks.enableSatelliteOrbitLines()
     } else if (kind === 'aurora-alert' && !hooks.auroraEnabled()) {
       hooks.enableAurora()
     }
@@ -137,6 +138,13 @@ export class CalendarLandingController {
             typeof response.name === 'string' && response.name.trim().length > 0) {
             hooks.setLandingBannerTitle('卫星过境 · ' + response.name.trim())
           }
+          const satelliteHidden = isSatelliteLanding && response.found !== false &&
+            response.displayed === false
+          if (satelliteHidden) {
+            hooks.flashHint(I18n.getLanguage().startsWith('zh')
+              ? '该卫星当前未在星图中显示，请在卫星面板开启显示'
+              : 'This satellite is hidden in the sky; enable it in the Satellites panel')
+          }
           if (kind === 'find') {
             hooks.toggleGyroscope(true)
             hooks.refreshState()
@@ -144,7 +152,7 @@ export class CalendarLandingController {
           }
           if (!hooks.gyroscopeEnabled() && response.found !== false) {
             port.requestInteractive('moveToSelected', '', () => {
-              if (isSatelliteLanding && response.aboveHorizon === false) {
+              if (!satelliteHidden && isSatelliteLanding && response.aboveHorizon === false) {
                 hooks.flashHint(liveRisingHint.length > 0
                   ? liveRisingHint
                   : (I18n.getLanguage().startsWith('zh')
@@ -154,6 +162,11 @@ export class CalendarLandingController {
               hooks.refreshState()
             })
           } else {
+            if (isSatelliteLanding && response.found === false) {
+              hooks.flashHint(I18n.getLanguage().startsWith('zh')
+                ? '未找到该卫星或目录尚未就绪，请稍后重试'
+                : 'Satellite not found or catalogue not ready; please try again')
+            }
             if (response.found === false && landingSource === 'push') {
               hooks.calendarShowMonth()
               hooks.applyCalendarCategory('dynamic')

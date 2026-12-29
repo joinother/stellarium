@@ -202,6 +202,18 @@ Q_LOGGING_CATEGORY(mainview, "stel.MainView")
 StelMainView* StelMainView::singleton = Q_NULLPTR;
 
 #if defined(__OHOS__)
+static std::atomic<quint64> s_ohosViewSessionEpoch{0};
+
+void ohosNoteViewSessionChange()
+{
+	s_ohosViewSessionEpoch.fetch_add(1, std::memory_order_relaxed);
+}
+
+quint64 ohosGetViewSessionEpoch()
+{
+	return s_ohosViewSessionEpoch.load(std::memory_order_relaxed);
+}
+
 namespace
 {
 using OhosSubmitFrameFunc = void (*)(const unsigned char*, int, int);
@@ -5448,6 +5460,8 @@ QJsonObject selectedObjectJson(StelCore* core = nullptr, bool includeDetails = f
 			result["tleAgeDays"] = m.value("tle-age-days").toDouble();
 			result["tleOutdated"] = m.value("tle-outdated").toBool();
 			result["sgp4Error"] = m.value("sgp4-error").toInt();
+			if (const SatelliteP satellite = qSharedPointerDynamicCast<Satellite>(object))
+				result["displayed"] = satellite->getOrbitLineStatus().value(QStringLiteral("displayed")).toBool();
 		}
 		if (selectedType.compare(QStringLiteral("Satellite"), Qt::CaseInsensitive) == 0)
 			qInfo() << "[StellariumOhos][selection-info] satellite getInfoMap elapsedMs=" << infoTimer.elapsed();
@@ -10949,11 +10963,40 @@ extern "C" __attribute__((visibility("default"))) bool StellariumOhos_isInitiali
 	return StelApp::isInitialized() && s_ohosPluginsInitialized.load(std::memory_order_acquire);
 }
 
+#if defined(__OHOS__)
+// Commands that take ownership of selection, view, time or observer state from
+// the user/ArkUI side. Only these advance the view-session epoch; background
+// configuration commands (setLanguage, setActionChecked, display switches...)
+// must not cancel a script session restore that is still settling.
+static bool isOhosViewSessionCommand(const QString& commandName)
+{
+	static const QSet<QString> commands = {
+		QStringLiteral("searchObject"), QStringLiteral("selectAt"), QStringLiteral("clearSelection"),
+		QStringLiteral("moveToSelected"), QStringLiteral("moveToSelectedAt"), QStringLiteral("moveToAltAz"),
+		QStringLiteral("setTracking"), QStringLiteral("setViewLock"),
+		QStringLiteral("setJD"), QStringLiteral("setTimeToJD"), QStringLiteral("setTimeRate"),
+		QStringLiteral("advanceTime"), QStringLiteral("setTimeSetting"), QStringLiteral("triggerAction"),
+		QStringLiteral("setObserverPlanet"), QStringLiteral("setProjectionType"),
+		QStringLiteral("setFOV"), QStringLiteral("setFieldOfView"),
+		QStringLiteral("zoomBy"), QStringLiteral("zoomStep"), QStringLiteral("dragView"),
+		QStringLiteral("beginSkyGesture"), QStringLiteral("panBy"),
+		QStringLiteral("startPanInertia"), QStringLiteral("stopPanInertia"),
+		QStringLiteral("setGyroView"), QStringLiteral("setLocation"), QStringLiteral("setLocationByName"),
+		QStringLiteral("setLocationCoords"), QStringLiteral("applySessionState"), QStringLiteral("sendKey")
+	};
+	return commands.contains(commandName);
+}
+#endif
+
 extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_command(const char* command, const char* payload)
 {
 	static QByteArray response;
 	const QString commandName = QString::fromUtf8(command ? command : "");
 	const QString arg = QString::fromUtf8(payload ? payload : "");
+#if defined(__OHOS__)
+	if (isOhosViewSessionCommand(commandName))
+		ohosNoteViewSessionChange();
+#endif
 	// 高频命令（dragView/zoomBy/panBy/setTimeToJD/setSpectralLens）不打日志，避免每秒数十条 qInfo 造成 CPU/IO 开销
 	if (commandName != "dragView" && commandName != "zoomBy" && commandName != "panBy" && commandName != "setGyroView" && commandName != "getGyroGuidePosition" && commandName != "setTimeToJD" && commandName != "setSpectralLens")
 		qInfo() << "[StellariumOhos] command received:" << commandName << arg;

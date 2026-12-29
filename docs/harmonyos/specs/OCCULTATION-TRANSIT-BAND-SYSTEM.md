@@ -1,6 +1,6 @@
 # 掩星与凌日事件系统设计（当前基线 + 一期/二期计划，2026-12-22）
 
-> 本文是掩星/凌日/日月食/行星凌日/空间站凌掩事件子系统的设计基准。命令字段与回包以 `docs/harmonyos/CLI.md` 为权威；天象日历叠加与保存条件结果导入细节见 `docs/harmonyos/specs/ASTRONOMY-CALENDAR.md`（2026-12-22 节）；轨道线/卫星预览渲染约定见 `docs/harmonyos/specs/SATELLITE-PANEL-ORBIT-UX.md`；历次落地记录见 `docs/harmonyos/CHANGELOG.md`。
+> 本文是掩星/凌日/日月食/行星凌日/空间站凌掩事件子系统的设计基准。命令字段与回包以 `docs/harmonyos/CLI.md` 为权威；天象日历叠加与保存条件结果导入细节见 `docs/harmonyos/specs/ASTRONOMY-CALENDAR.md`（2026-12-22 节）；轨道线/卫星预览渲染约定见 `docs/harmonyos/specs/SATELLITE.md`；历次落地记录见 `docs/harmonyos/CHANGELOG.md`。
 
 ## 2026-12-23 补注：天象详情单条导入观测计划（主体 + 预报备注，无 C++ 改动）
 
@@ -194,7 +194,7 @@ plugins/Satellites                            数据源与星图轨道/卫星图
 - **扫描参数**：卫星 CSS 48274/ISS 25544/哈勃 20580/BlueWalker 3 53807/自定义 NORAD；目标太阳/月亮/水星/金星/火星/木星/土星；半径默认 50 km（档位 1–10 步长 1、10–130 步长 20、200/300/500 km）；天数 1/3/7/15 天；最低目标高度 0–60°；本地可见性；结果上限 60（原生允许 1–100）、跨度上限 15 天。
 - **OEM 元数据**：事件/本地/带形/状态含 `propagationSource`（`oem|tle|hybrid`）、`oemAvailable/oemActive/oemSource/oemOriginator/oemFrame/oemTimeSystem/oemValidFromUtc/oemValidUntilUtc/oemPoints/oemSegments/oemUserImported`、`confidence`（OEM `high`，hybrid `medium`，TLE 按年龄 high≤2d/medium≤7d/low≤14d/stale>14d）与 `revision`。2026-12-22 设计修订：`oemActive` 仅表示事件/本地时刻覆盖；`revision` 加入 OEM 轨道指纹与 `oemCatalogEpoch`；跨 OEM 边界不笼统显示全程 OEM（见 §10.2）。
 - **事件 ID/时间**：`occl:satellite-<solar|lunar|planet>-transit:<target>:<NORAD>:<YYYYMMDDTHHMMSSZ>`（秒级仅作稳定 ID/展示）；精确 `maxJd` 保留；2026-12-22 设计新增 `bestJd`（走廊最近点精确时刻）并明确局部量站点 `site{lat,lon,altKm}`（见 §10.2）。
-- **星图轨道预览**：`computeOrbitPoints`/`drawOrbit` 经 `gSatWrapper` 采样（OEM 优先），实线=过去/虚线=未来以卫星实时位置投影锚定；2026-12-22 设计改为单一传播源弧（OEM 窗口边界截断而非中途切 TLE）并按站点/OEM 代次失效缓存（见 `SATELLITE-PANEL-ORBIT-UX.md`、§10.2）。
+- **星图轨道预览**：`computeOrbitPoints`/`drawOrbit` 经 `gSatWrapper` 采样（OEM 优先），实线=过去/虚线=未来以卫星实时位置投影锚定；2026-12-22 设计改为单一传播源弧（OEM 窗口边界截断而非中途切 TLE）并按站点/OEM 代次失效缓存（见 `SATELLITE.md`、§10.2）。
 - **尺寸**：ISS ~109 m、CSS ~50 m 保守值、HST ~13.2 m、BlueWalker 3 ~8 m；其余按 RCS 等效直径，无尺寸不生成伪带（`skippedSatellites`/`skippedNoSizeCount`）。
 
 ### 4.5 掩星本机预报（tab 11）
@@ -491,7 +491,7 @@ plugins/Satellites                            数据源与星图轨道/卫星图
 
 ## 15. 参考资料
 
-- 项目内：`docs/harmonyos/CLI.md`、`docs/harmonyos/specs/ASTRONOMY-CALENDAR.md`、`docs/harmonyos/specs/ASTRONOMY-NOTIFICATION-SUBSCRIPTIONS.md`、`docs/harmonyos/specs/SATELLITE-PANEL-ORBIT-UX.md`、`docs/harmonyos/specs/ASTRO-CALC-MOTION.md`、`docs/harmonyos/specs/NATIVE-ASTRONOMY-CALENDAR.md`、`docs/harmonyos/CHANGELOG.md`、`docs/harmonyos/NETWORK-INVENTORY.md`、`docs/harmonyos/server/SERVER-SECURITY.md`。
+- 项目内：`docs/harmonyos/CLI.md`、`docs/harmonyos/specs/ASTRONOMY-CALENDAR.md`、`docs/harmonyos/specs/ASTRONOMY-NOTIFICATION-SUBSCRIPTIONS.md`、`docs/harmonyos/specs/SATELLITE.md`、`docs/harmonyos/specs/ASTRO-CALC-MOTION.md`、`docs/harmonyos/specs/NATIVE-ASTRONOMY-CALENDAR.md`、`docs/harmonyos/CHANGELOG.md`、`docs/harmonyos/NETWORK-INVENTORY.md`、`docs/harmonyos/server/SERVER-SECURITY.md`。
 - 算法参考：Explanatory Supplement to the Astronomical Almanac（Bessel/食相）、Occult 4（IOTA/David Herald 月掩星与小行星掩星流程）、Transit-Finder（卫星凌掩规划信息结构）、NASA Eclipse/GSFC（日食校验）、JPL Horizons/MPC（轨道校验）、Celestrak/18 SDS（TLE/SGP4）、CCSDS OEM 505.0-B（OEM 格式）、IAU 2000B 章动/岁差。
 - 数据与许可说明见 §6.4；HarmonyOS 能力以本地 DevEco 文档/SDK `.d.ts` 为准（`devecocli docs`）。
 
