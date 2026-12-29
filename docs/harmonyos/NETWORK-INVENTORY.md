@@ -1,5 +1,15 @@
 # HarmonyOS 联网功能台账
 
+## 2026-12-30 上游 Stellarium 26.4 合并：默认网络地址与卫星请求参数调整
+
+- **服务端点与触发：**
+  - HiPS 在线目录默认源新增上游迁移后的 `GET https://alasky.cds.unistra.fr/MocServer/query?*/P/*&get=record`（原 `alasky.u-strasbg.fr` 域名已被上游替换）；与既有 `hips.china-vo.org`、`skies.esac.esa.int`、`data.stellarium.org` 并列，仍只在用户同意隐私并主动展开/点击「更多在线 HiPS 巡天」或添加自定义源时请求（冷启动零请求，单节点 12 秒超时）。
+  - SIMBAD 默认服务器地址由 `https://simbad.u-strasbg.fr/` 更新为 `https://simbad.cds.unistra.fr/`；`flag_search_online` 仍默认 `false`，只有用户主动启用在线搜索才发起查询。
+  - Satellites 在线 TLE 更新请求新增标准 `User-Agent` 头（`StelUtils::getUserAgentString()`），并对 `celestrak.org`/`celestrak.com` 主机禁用 HTTP/2（`QNetworkRequest::Http2AllowedAttribute=false`，改走 HTTP/1.1 队列）；TLE 源域名、镜像路由（`skyinstrument.cn` 透明加速）、离线边界与镜像校验逻辑不变；更新间隔下限 2 小时（HarmonyOS 默认即为 2 小时）。
+- **外发字段：** 仍仅标准 GET 请求头（新增 User-Agent，不包含设备标识/账号/位置）；无新增外发字段、Cookie、SDK、权限或证书。
+- **隐私同意与回退：** 沿用各功能既有门禁（HiPS 需隐私同意 + 用户主动操作；SIMBAD 默认关闭；Satellites 受 `STELLARIUM_OHOS_OFFLINE`、镜像清单与失败回退控制）；无行为变更。
+- **国内镜像评估：** 无新增需求；HiPS 继续优先 `hips.china-vo.org`，Satellites 继续走既有 `skyinstrument.cn` 镜像与离线回退。
+
 ## 2026-12-30 云端天象推送订阅同步（Push Kit 订阅 API）
 
 - **服务与端点：** 自有境内推送服务 `POST https://skyinstrument.cn/push/v1/subscription`（同步订阅）与 `POST https://skyinstrument.cn/push/v1/subscription/unsubscribe`（退订）；华为 Push Kit 提供匿名 Push Token 与消息路由；连接/读取超时各 6 秒。客户端见 `capability/CloudPushSubscriptionService.ets`、`capability/PushTokenFetcher.ets`，由 `NotificationController.scheduleCloudPushSync` 防抖触发。
@@ -42,7 +52,7 @@
 
 - **服务端点：**
   - 默认国内节点：`GET https://hips.china-vo.org/hipslist`（中国虚拟天文台 China-VO 公开 HiPS 目录）；
-  - 用户主动切换「全部国际源」时追加：`GET https://skies.esac.esa.int/hipslist` 与 `GET https://data.stellarium.org/surveys/hipslist`；
+  - 用户主动切换「全部国际源」时追加：`GET https://skies.esac.esa.int/hipslist`、`GET https://alasky.cds.unistra.fr/MocServer/query?*/P/*&get=record` 与 `GET https://data.stellarium.org/surveys/hipslist`；
   - 用户点选某一在线巡天或手动粘贴 `http://`/`https://` 自定义 HiPS 链接后，按需拉取该节点的 `properties` 与可见视场瓦片。
 - **触发方式与冷启动边界：** 「图层 → 巡天」底部「更多在线 HiPS 巡天」默认收起；应用冷启动与平时使用零后台请求（`HipsMgr::init()` 在 HarmonyOS 下禁用启动期自动 `loadSources()`）。仅在用户已同意隐私且主动展开/点击拉取目录或手动添加自定义源时发起，单节点 12 秒超时中止。
 - **外发字段与隔离：** 仅标准 HTTP GET（`User-Agent`），不发送经纬度、SN、UDID、账号或设备标识；移动端与内置 9 波段单选互斥，避免多源重叠消耗显存。
@@ -321,7 +331,7 @@ bash scripts/set-ohos-network-mode.sh offline
 
 | 功能/插件 | 默认状态 | 触发方式 | 当前地址或来源 | 传输/返回内容 | 国内镜像或替代评估 |
 | --- | --- | --- | --- | --- | --- |
-| SIMBAD 在线搜索 | 关闭 | 用户在搜索中主动启用在线搜索 | `https://simbad.u-strasbg.fr/`；备用 `https://simbad.cfa.harvard.edu/`、`https://simbad.cds.unistra.fr/` | 用户输入的天体名称/查询词；返回天体匹配结果 | 不直接抓取镜像。需确认服务协议、限流和数据归属后，才评估国内代理或同类服务 |
+| SIMBAD 在线搜索 | 关闭 | 用户在搜索中主动启用在线搜索 | `https://simbad.cds.unistra.fr/`（2026-12-30 上游默认地址）；备用 `https://simbad.cfa.harvard.edu/`、`https://simbad.u-strasbg.fr/` | 用户输入的天体名称/查询词；返回天体匹配结果 | 不直接抓取镜像。需确认服务协议、限流和数据归属后，才评估国内代理或同类服务 |
 | OnlineQueries：系外行星 | 非默认后台任务 | 用户主动执行在线查询 | ASE：`https://ase.exopla.net/index.php/%1` | 天体名称、查询参数；返回系外行星资料 | 不建议未经授权做静态镜像；优先保留可配置服务地址 |
 | OnlineQueries：变星 | 非默认后台任务 | 用户主动执行在线查询 | AAVSO VSX：`https://www.aavso.org/vsx/` | 天体名称/坐标；返回变星资料 | 不建议抓取固定镜像；需使用有公开协议的 API 或用户配置地址 |
 | OnlineQueries：恒星目录 | 非默认后台任务 | 用户主动执行在线查询 | GCVS：`http://www.sai.msu.su/gcvs/` | 天体名称/查询词；返回恒星资料 | 未验证国内等价公开 API，暂不替换 |
@@ -334,7 +344,7 @@ bash scripts/set-ohos-network-mode.sh offline
 | Quasars | HarmonyOS 严格离线 | 运行时无更新入口；开发/构建机显式更新后重新打包 | `plugins/Quasars/resources/quasars.json`；上游 `https://stellarium.org/json/quasars.json` | HAP 内置类星体目录 JSON | 可做国内静态镜像；先核对数据许可 |
 | Satellites | HarmonyOS 运行时严格离线 | 应用内可查看/保存 TLE 来源；`importSatelliteTle` 只导入本地文件；`refreshSatelliteCatalog` 在离线包中拒绝网络；仅开发/构建机显式运行 `scripts/update-ohos-astronomy-data.mjs --update-satellites` | CelesTrak GP 3LE：`stations`、`visual`、`active`；SatNOGS TLE API 作补充；用户可保存自定义 `file/http/https` 来源 | 构建机下载公开 TLE，验证后写入下一次 HAP 内置目录；运行时不请求、不保存远程响应；远程 URL 仅作为休眠配置展示 | 构建机可后续评估合规镜像；当前保留来源、时间、校验和和失败回退，部分源失败时标记 `partial`，不把旧数据伪称最新；本地导入不需要镜像 |
 | Planes | HarmonyOS 离线包强制禁用；桌面版默认关闭 | 桌面版用户开启飞机图层且处于实时模式；默认约每 15 秒请求。HarmonyOS 离线包在编译门禁下不创建请求 | `https://opendata.adsb.fi/api/v2/lat/%1/lon/%2/dist/%3`；备用 `https://api.airplanes.live/v2/point/%1/%2/%3` | 桌面版外发当前观测纬度、经度、半径；返回实时航空器信息 | 不建议简单镜像，数据时效性决定必须访问实时服务；当前 HarmonyOS 离线包不接入；未来若备案后接入，需单独评估国内服务或受控镜像 |
-| HiPS 远程星图层（在线巡天） | 默认不显示 | 鸿蒙端“视图/巡天”页打开“HiPS 巡天”，或恢复了已保存的可见远程图层；页面提示“在线巡天需要网络连接” | 默认目录源：`http://alasky.u-strasbg.fr/MocServer/query?*/P/*&get=record`、`https://data.stellarium.org/surveys/hipslist`；每个图层还请求图层根目录下的 `properties`、不同层级的 `Norder.../Dir.../Npix...` 瓦片及可能的缩略图 | 巡天目录、图层元数据、当前视场对应的多级图像瓦片；请求路径中可能包含当前天区坐标/瓦片编号 | 适合自建合规 HiPS 镜像，但工作量大，需同步目录、元数据和多级瓦片；先确认上游数据许可、署名和更新策略；不接地图 SDK |
+| HiPS 远程星图层（在线巡天） | 默认不显示 | 鸿蒙端“视图/巡天”页打开“HiPS 巡天”，或恢复了已保存的可见远程图层；页面提示“在线巡天需要网络连接” | 默认目录源：`https://hips.china-vo.org/hipslist`、`https://skies.esac.esa.int/hipslist`、`https://alasky.cds.unistra.fr/MocServer/query?*/P/*&get=record`、`https://data.stellarium.org/surveys/hipslist`；每个图层还请求图层根目录下的 `properties`、不同层级的 `Norder.../Dir.../Npix...` 瓦片及可能的缩略图 | 巡天目录、图层元数据、当前视场对应的多级图像瓦片；请求路径中可能包含当前天区坐标/瓦片编号 | 适合自建合规 HiPS 镜像，但工作量大，需同步目录、元数据和多级瓦片；先确认上游数据许可、署名和更新策略；不接地图 SDK |
 | DSS/TOAST 数字化巡天（在线巡天） | 默认不显示 | 鸿蒙端“视图/巡天”页打开“DSS/TOAST 巡天”开关后，按当前视场加载图像 | 默认 `http://dss.stellarium.org/survey/{level}/{x}_{y}.jpg` | 当前天区对应层级、横纵坐标的 JPG 图像瓦片 | 可部署完整瓦片镜像，但需确认原始数据许可、瓦片生成方式和存储成本；目前未验证国内等价公开服务 |
 | SolarSystemEditor：MPC 小行星/彗星在线导入 | 不自动请求 | 用户在太阳系编辑器打开 MPC 导入窗口，手动选择下载列表、输入 URL 或执行在线 MPES 查询 | MPC 列表和轨道文件：`https://www.minorplanetcenter.net/iau/Ephemerides/...`、`https://www.minorplanetcenter.net/iau/MPCORB/...`、`https://www.minorplanetcenter.net/iau/ECS/MPCAT/...`；部分编号小行星列表使用 `http://dss.stellarium.org/MPC/mpn-{01..90}.txt`、`mpu-{01..62}.txt`；在线 MPES 查询：`https://www.minorplanetcenter.net/cgi-bin/mpeph2.cgi` | 用户选择的对象列表、轨道根数文件或查询参数；返回小行星/彗星轨道元素和星历数据，并可保存到本地 | 这不是巡天图像图层。优先保留手动导入和内置数据；不建议未经授权镜像 MPC 数据，国内部署前需确认 MPC/IAU 数据许可、服务条款、更新频率和查询接口合规性 |
 | 自动 IP 定位 | HarmonyOS 核心路径关闭 | 非 HarmonyOS 或配置为自动位置时触发 | `https://freegeoip.stellarium.org/json/` | 设备公网 IP 推断出的粗略位置 | HarmonyOS 使用北京兜底，不应恢复该请求；国内定位替代应优先使用用户手动位置或经过同意的系统定位 |
