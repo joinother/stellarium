@@ -92,7 +92,7 @@ ConstellationMgr::ConstellationMgr(StarMgr *_hip_stars)
 
 ConstellationMgr::~ConstellationMgr()
 {
-	for (auto* constellation : constellations)
+	for (auto* constellation : std::as_const(constellations))
 	{
 		delete constellation;
 	}
@@ -168,8 +168,6 @@ void ConstellationMgr::init()
 	addAction("actionShow_Constellation_Isolated", displayGroup, N_("Select single constellation"), "isolateSelected"); // no shortcut, sync with GUI
 	addAction("actionShow_Constellation_Deselect", displayGroup, N_("Remove selection of constellations"), this, "deselectConstellations()", "W");
 	addAction("actionShow_Constellation_Select", displayGroup, N_("Select all constellations"), this, "selectAllConstellations()", "Alt+W");
-	// Reload the current sky culture
-	addAction("actionShow_SkyCulture_Reload", displayGroup, N_("Reload the sky culture"), this, "reloadSkyCulture()", "Ctrl+Alt+I");
 }
 
 /*************************************************************************
@@ -182,6 +180,7 @@ double ConstellationMgr::getCallOrder(StelModuleActionName actionName) const
 	return 0;
 }
 
+// DEPRECATED in 26.4.
 void ConstellationMgr::reloadSkyCulture()
 {
 	StelApp::getInstance().getSkyCultureMgr().reloadSkyCulture();
@@ -227,7 +226,7 @@ void ConstellationMgr::updateSkyCulture(const StelSkyCulture& skyCulture)
 
 void ConstellationMgr::selectedObjectChange(StelModule::StelModuleSelectAction action)
 {
-	StelObjectMgr* omgr = GETSTELMODULE(StelObjectMgr);
+	static StelObjectMgr* omgr = GETSTELMODULE(StelObjectMgr);
 	Q_ASSERT(omgr);
 	const QList<StelObjectP> newSelected = omgr->getSelectedObject();
 	if (newSelected.empty())
@@ -257,9 +256,9 @@ void ConstellationMgr::selectedObjectChange(StelModule::StelModuleSelectAction a
 		else
 		{
 			// Add constellation to selected list (do not select a star, just the constellation)
-			QList<Constellation*>cList;
-			cList.append(static_cast<Constellation *>(newSelectedConst[0].data()));
-			setSelectedConst(cList);
+			QList<Constellation*>list;
+			list.append(static_cast<Constellation *>(newSelectedConst[0].data()));
+			setSelectedConst(list);
 		}
 	}
 	else
@@ -322,7 +321,7 @@ void ConstellationMgr::deselectConstellations(void)
 void ConstellationMgr::selectAllConstellations()
 {
 	// We really must select in a loop! (GH:#4415)
-	for (auto* constellation : qAsConst(constellations))
+	for (auto* constellation : std::as_const(constellations))
 	{
 		QList<Constellation *>cList;
 		cList.append(constellation);
@@ -373,6 +372,7 @@ void ConstellationMgr::deselectConstellation(const QString &englishName)
 		{
 			unsetSelectedConst(constellation);
 			found = true;
+			break;
 		}
 	}
 
@@ -481,6 +481,10 @@ void ConstellationMgr::setFontSize(const int newFontSize)
 {
 	fontSize=newFontSize;
 	StelApp::immediateSave("viewing/constellation_font_size", newFontSize);
+	if (zodiac)
+		zodiac->setFontSize(fontSize);
+	if (lunarSystem)
+		lunarSystem->setFontSize(fontSize);
 	emit fontSizeChanged(newFontSize);
 }
 
@@ -618,7 +622,7 @@ void ConstellationMgr::loadLinesNamesAndArt(const StelSkyCulture &culture)
 			texturePath.clear();
 		}
 
-		cons->artTexture = StelApp::getInstance().getTextureManager().createTextureThread(texturePath, StelTexture::StelTextureParams(true), false);
+		cons->artTexture = StelApp::getInstance().getTextureManager().createTextureThread(texturePath, StelTexture::Params().enableMipmapGen(), false);
 
 		const auto sizeData = imgData["size"].toArray();
 		if (sizeData.size() != 2)
@@ -1991,7 +1995,7 @@ void ConstellationMgr::setSelectedConst(QList<Constellation *> cList)
 					}
 				}
 			}
-			else
+			else // getFlagConstellationPick()
 			{
 				for (auto& constellation : constellations)
 				{
@@ -2189,7 +2193,7 @@ bool ConstellationMgr::loadBoundaries(const QJsonArray& boundaryData, const QStr
 		                               (edgeType == '_' && edgeDir == '_');
 		if (!edgeTypeDirValid)
 		{
-			qWarning().nospace() << "Bad edge type/direction: must be [PM_][-+_], but is " << QString("%1%2").arg(edgeType).arg(edgeDir)
+			qWarning().nospace() << "Bad edge type/direction: must be [PM_][-+_], but is " << QString("%1%2").arg(edgeType, edgeDir)
 			                     << ". Will not interpolate the edges.";
 			edgeType = '_';
 			edgeDir = '_';
@@ -2590,7 +2594,7 @@ void ConstellationMgr::starsInHullOf(const QString &englishName, const bool hipO
 
 	// Add the actual hull-defining stars, but only if they are not already included. Unfortunately, we need to test via IDs!
 	// Results are prepended, so that usually hull-defining HIP stars are in the beginning of the list.
-	Constellation* constel=reinterpret_cast<Constellation*>(constell.data());
+	Constellation* constel=static_cast<Constellation*>(constell.data());
 	foreach(auto &star, constel->constellation)
 	{
 		QString id=star->getID();

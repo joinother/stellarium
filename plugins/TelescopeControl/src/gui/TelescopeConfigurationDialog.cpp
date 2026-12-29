@@ -21,6 +21,7 @@
 #include "TelescopeConfigurationDialog.hpp"
 #include "Dialog.hpp"
 #include "StelApp.hpp"
+#include "StelMainView.hpp"
 #include "StelModuleMgr.hpp"
 #include "StelTranslator.hpp"
 #include "TelescopeControl.hpp"
@@ -35,6 +36,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFrame>
+#include <QMessageBox>
 #include <QTimer>
 #include <QRegularExpression>
 #include <QtSerialPort/QSerialPortInfo>
@@ -77,9 +79,9 @@ QStringList* TelescopeConfigurationDialog::listSerialPorts()
 #else
 		plist->append(serialPortInfo.systemLocation());
 #endif
-		qCDebug(Telescopes) << "[TelescopeControl] port name:" << serialPortInfo.portName()
-				 << "; vendor identifier:" << serialPortInfo.vendorIdentifier()
-				 << "; product identifier:" << serialPortInfo.productIdentifier();
+		qCDebug(Telescopes) << "Port name:" << serialPortInfo.portName()
+		                    << "; vendor identifier:" << serialPortInfo.vendorIdentifier()
+		                    << "; product identifier:" << serialPortInfo.productIdentifier();
 	}
 
 // on linux find some virtual ports
@@ -123,6 +125,8 @@ void TelescopeConfigurationDialog::retranslate()
 	{
 		ui->retranslateUi(dialog);
 		populateToolTips();
+		if (ui->radioButtonTelescopeAlpaca->isChecked())
+			ui->radioButtonJ2000->setText(q_("J2000")); // see toggleTypeAlpaca()
 	}
 }
 
@@ -142,6 +146,9 @@ void TelescopeConfigurationDialog::createDialogContent()
 	}
 	#endif
 
+	alpacaWidget = new TelescopeClientAlpacaWidget(ui->scrollAreaWidgetContents);
+	ui->AlpacaLayout->addWidget(alpacaWidget);
+
 	#ifdef ENABLE_INDI
 	indiWidget = new TelescopeClientINDIWidget(ui->scrollAreaWidgetContents);
 	ui->INDILayout->addWidget(indiWidget);
@@ -150,31 +157,32 @@ void TelescopeConfigurationDialog::createDialogContent()
 	#endif
 
 	// Inherited connect
-	connect(&StelApp::getInstance(), SIGNAL(languageChanged()), this, SLOT(retranslate()));
+	connect(&StelApp::getInstance(), &StelApp::languageChanged, this, &TelescopeConfigurationDialog::retranslate);
 	connect(ui->titleBar, &TitleBar::closeClicked, this, &TelescopeConfigurationDialog::buttonDiscardPressed);
-	connect(ui->titleBar, SIGNAL(movedTo(QPoint)), this, SLOT(handleMovedTo(QPoint)));
-	connect(dialog, SIGNAL(rejected()), this, SLOT(buttonDiscardPressed()));
+	connect(ui->titleBar, &TitleBar::movedTo, this, &TelescopeConfigurationDialog::handleMovedTo);
+	connect(dialog, &QDialog::rejected, this, &TelescopeConfigurationDialog::buttonDiscardPressed);
 
 	// Connect: sender, signal, receiver, member
-	connect(ui->radioButtonTelescopeLocal, SIGNAL(toggled(bool)), this, SLOT(toggleTypeLocal(bool)));
-	connect(ui->radioButtonTelescopeConnection, SIGNAL(toggled(bool)), this, SLOT(toggleTypeConnection(bool)));
-	connect(ui->radioButtonTelescopeVirtual, SIGNAL(toggled(bool)), this, SLOT(toggleTypeVirtual(bool)));
-	connect(ui->radioButtonTelescopeRTS2, SIGNAL(toggled(bool)), this, SLOT(toggleTypeRTS2(bool)));
+	connect(ui->radioButtonTelescopeLocal, &QRadioButton::toggled, this, &TelescopeConfigurationDialog::toggleTypeLocal);
+	connect(ui->radioButtonTelescopeConnection, &QRadioButton::toggled, this, &TelescopeConfigurationDialog::toggleTypeConnection);
+	connect(ui->radioButtonTelescopeVirtual, &QRadioButton::toggled, this, &TelescopeConfigurationDialog::toggleTypeVirtual);
+	connect(ui->radioButtonTelescopeRTS2, &QRadioButton::toggled, this, &TelescopeConfigurationDialog::toggleTypeRTS2);
+	connect(ui->radioButtonTelescopeAlpaca, &QRadioButton::toggled, this, &TelescopeConfigurationDialog::toggleTypeAlpaca);
 	#ifdef ENABLE_INDI
-	connect(ui->radioButtonTelescopeINDI, SIGNAL(toggled(bool)), this, SLOT(toggleTypeINDI(bool)));
+	connect(ui->radioButtonTelescopeINDI, &QRadioButton::toggled, this, &TelescopeConfigurationDialog::toggleTypeINDI);
 	#endif
 	#ifdef Q_OS_WIN
-		connect(ui->radioButtonTelescopeASCOM, SIGNAL(toggled(bool)), this, SLOT(toggleTypeASCOM(bool)));
+		connect(ui->radioButtonTelescopeASCOM, &QRadioButton::toggled, this, &TelescopeConfigurationDialog::toggleTypeASCOM);
 	#else
 		ui->radioButtonTelescopeASCOM->hide();
 	#endif
 
-	connect(ui->pushButtonSave, SIGNAL(clicked()), this, SLOT(buttonSavePressed()));
-	connect(ui->pushButtonDiscard, SIGNAL(clicked()), this, SLOT(buttonDiscardPressed()));
+	connect(ui->pushButtonSave, &QPushButton::clicked, this, &TelescopeConfigurationDialog::buttonSavePressed);
+	connect(ui->pushButtonDiscard, &QPushButton::clicked, this, &TelescopeConfigurationDialog::buttonDiscardPressed);
 
-	connect(ui->comboBoxDeviceModel, SIGNAL(currentIndexChanged(int)), this, SLOT(deviceModelSelected(int)));
+	connect(ui->comboBoxDeviceModel, qOverload<int>(&QComboBox::currentIndexChanged), this, &TelescopeConfigurationDialog::deviceModelSelected);
 
-	connect(ui->radioButtonNetworkConnection, SIGNAL(toggled(bool)), this, SLOT(toggleDeviceConnectionMedium(bool)));
+	connect(ui->radioButtonNetworkConnection, &QRadioButton::toggled, this, &TelescopeConfigurationDialog::toggleDeviceConnectionMedium);
 
 	// Setting validators
 	ui->lineEditTelescopeName->setValidator(telescopeNameValidator);
@@ -204,6 +212,7 @@ void TelescopeConfigurationDialog::initConfigurationDialog()
 	ui->groupBoxConnectionSettings->hide();
 	ui->groupBoxDeviceSettings->hide();
 	ui->groupBoxRTS2Settings->hide();
+	alpacaWidget->hide();
 	#ifdef ENABLE_INDI
 	indiWidget->hide();
 	#endif
@@ -217,7 +226,8 @@ void TelescopeConfigurationDialog::initConfigurationDialog()
 	// Name
 	ui->lineEditTelescopeName->clear();
 
-	// Equinox
+	// Equinox ("Auto" exists only for Alpaca, see toggleTypeAlpaca())
+	ui->radioButtonEquinoxAuto->hide();
 	ui->radioButtonJ2000->setChecked(true);
 
 	// Connect at startup
@@ -297,10 +307,11 @@ void TelescopeConfigurationDialog::initExistingTelescopeConfiguration(int slot)
 	int rts2Refresh;
 	QString ascomDeviceId;
 	bool ascomUseDeviceEqCoordType;
+	int alpacaDeviceNumber;
 
 	if (!telescopeManager->getTelescopeAtSlot(slot, connectionType, name, equinox, host, portTCP, delay,
 		  connectAtStartup, circles, deviceModelName, serialPortName, rts2Url, rts2Username, rts2Password,
-		  rts2Refresh, ascomDeviceId, ascomUseDeviceEqCoordType))
+		  rts2Refresh, ascomDeviceId, ascomUseDeviceEqCoordType, alpacaDeviceNumber))
 	{
 		// TODO: Add better debug
 		qCWarning(Telescopes) << "Cannot get telescope for slot" << slot;
@@ -326,7 +337,7 @@ void TelescopeConfigurationDialog::initExistingTelescopeConfiguration(int slot)
 
 		// A directly-connected device uses either a serial port or a network
 		// (TCP/IP) connection. An empty serial port with a host name stored
-		// means the LX200 protocol is spoken over TCP.
+		// means the device protocol is spoken over TCP.
 		if (serialPortName.isEmpty() && !host.isEmpty())
 		{
 			ui->radioButtonNetworkConnection->setChecked(true);
@@ -368,6 +379,13 @@ void TelescopeConfigurationDialog::initExistingTelescopeConfiguration(int slot)
 		ui->lineEditRTS2Password->setText(rts2Password);
 		ui->doubleSpinBoxRTS2Refresh->setValue(SECONDS_FROM_MICROSECONDS(rts2Refresh));
 	}
+	else if (connectionType == TelescopeControl::ConnectionAlpaca)
+	{
+		ui->radioButtonTelescopeAlpaca->setChecked(true);
+		alpacaWidget->setHost(host);
+		alpacaWidget->setPort(portTCP);
+		alpacaWidget->setDeviceNumber(alpacaDeviceNumber);
+	}
 	#ifdef ENABLE_INDI
 	else if (connectionType == TelescopeControl::ConnectionINDI)
 	{
@@ -387,7 +405,9 @@ void TelescopeConfigurationDialog::initExistingTelescopeConfiguration(int slot)
 	#endif
 
 	// Equinox
-	if (equinox == "JNow")
+	if (connectionType == TelescopeControl::ConnectionAlpaca && ascomUseDeviceEqCoordType)
+		ui->radioButtonEquinoxAuto->setChecked(true);
+	else if (equinox == "JNow")
 		ui->radioButtonJNow->setChecked(true);
 	else
 		ui->radioButtonJ2000->setChecked(true);
@@ -447,8 +467,9 @@ void TelescopeConfigurationDialog::toggleTypeLocal(bool isChecked)
 bool TelescopeConfigurationDialog::currentDeviceModelSupportsNetwork() const
 {
 	const QString deviceModelName = ui->comboBoxDeviceModel->currentText();
-	// Only the LX200 (or compatible) protocol is supported over TCP/IP so far.
-	return telescopeManager->getDeviceModels().value(deviceModelName).server == QLatin1String("TelescopeServerLx200");
+	const QString server = telescopeManager->getDeviceModels().value(deviceModelName).server;
+	return server == QLatin1String("TelescopeServerLx200") ||
+	       server == QLatin1String("TelescopeServerNexStar");
 }
 
 void TelescopeConfigurationDialog::updateDeviceConnectionMediumState()
@@ -517,6 +538,22 @@ void TelescopeConfigurationDialog::toggleTypeRTS2(bool isChecked)
 	}
 }
 
+void TelescopeConfigurationDialog::toggleTypeAlpaca(bool enabled)
+{
+	alpacaWidget->setVisible(enabled);
+	// Alpaca devices report their coordinate system, so "Auto" is offered (and the default) only for them.
+	// Loading a saved telescope sets the equinox after this, so its stored choice still wins.
+	ui->radioButtonEquinoxAuto->setVisible(enabled);
+	// "(default)" next to J2000 would be wrong for Alpaca, where Auto is the default.
+	ui->radioButtonJ2000->setText(enabled ? q_("J2000") : q_("J2000 (default)"));
+	if (enabled)
+		ui->radioButtonEquinoxAuto->setChecked(true);
+	else if (ui->radioButtonEquinoxAuto->isChecked())
+		ui->radioButtonJ2000->setChecked(true);
+	if (enabled)
+		ui->scrollArea->ensureWidgetVisible(alpacaWidget);
+}
+
 #ifdef ENABLE_INDI
 void TelescopeConfigurationDialog::toggleTypeINDI(bool enabled)
 {
@@ -581,7 +618,7 @@ void TelescopeConfigurationDialog::buttonSavePressed()
 		type = TelescopeControl::ConnectionInternal;
 		if (ui->radioButtonNetworkConnection->isChecked() && currentDeviceModelSupportsNetwork())
 		{
-			// Directly connected over TCP/IP (LX200 protocol over the network)
+			// Directly connected over TCP/IP (serial device protocol over the network)
 			QString deviceHost = ui->lineEditDeviceHost->text().trimmed();
 			if (deviceHost.isEmpty())
 				return;
@@ -621,6 +658,20 @@ void TelescopeConfigurationDialog::buttonSavePressed()
 		  connectAtStartup, circles, QString(), QString(), ui->lineEditRTS2Url->text(),
 		  ui->lineEditRTS2Username->text(), ui->lineEditRTS2Password->text(),
 		  qRound(MICROSECONDS_FROM_SECONDS(ui->doubleSpinBoxRTS2Refresh->value())));
+	}
+	else if (ui->radioButtonTelescopeAlpaca->isChecked())
+	{
+		type = TelescopeControl::ConnectionAlpaca;
+		if (alpacaWidget->host().isEmpty())
+			return;
+		if (!telescopeManager->addTelescopeAtSlot(configuredSlot, type, name, equinox, alpacaWidget->host(), alpacaWidget->port(),
+		  delay, connectAtStartup, circles, QString(), QString(), QString(), QString(), QString(), -1, QString(),
+		  ui->radioButtonEquinoxAuto->isChecked(), alpacaWidget->deviceNumber()))
+		{
+			QMessageBox::warning(&StelMainView::getInstance(), q_("Telescope Control"),
+			                     q_("Could not save the telescope \"%1\": check the host, port and device number.").arg(name));
+			return;
+		}
 	}
 	#ifdef ENABLE_INDI
 	else if (ui->radioButtonTelescopeINDI->isChecked())

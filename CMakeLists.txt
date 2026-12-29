@@ -1,4 +1,4 @@
-CMAKE_MINIMUM_REQUIRED(VERSION 3.18)
+CMAKE_MINIMUM_REQUIRED(VERSION 3.22)
 # CMake 3.20+ is required if x-compiling for Windows on ARM
 MESSAGE(STATUS "Found CMake ${CMAKE_VERSION}")
 
@@ -6,6 +6,9 @@ CMAKE_POLICY(VERSION 3.16)
 # CMake Policies introduced after version CMAKE_MINIMUM_REQUIRED
 IF(POLICY CMP0175)
      CMAKE_POLICY(SET CMP0175 OLD)
+ENDIF()
+IF(POLICY CMP0218)
+     CMAKE_POLICY(SET CMP0218 OLD)
 ENDIF()
 
 SET(ENABLE_EXPORT_COMPILE_COMMANDS 0 CACHE BOOL "Export CMake compile commands for code analysis")
@@ -55,7 +58,7 @@ ENDIF()
 # Note: Use integer versions instead of strings for easier handling if required
 SET(STELLARIUM_MAJOR 26)
 # Number of the release (0 is used before first release)
-SET(STELLARIUM_MINOR 3)
+SET(STELLARIUM_MINOR 4)
 IF(STELLARIUM_RELEASE_BUILD)
      ADD_DEFINITIONS(-DSTELLARIUM_RELEASE_BUILD)
      SET(CMAKE_BUILD_TYPE Release)
@@ -66,12 +69,6 @@ ELSE()
      MATH(EXPR STELLARIUM_PATCH_DIGIT "${CDNUMBER} + 0" OUTPUT_FORMAT DECIMAL)
      SET(STELLARIUM_PATCH ${STELLARIUM_PATCH_DIGIT})
 ENDIF()
-# Use integer versions instead of strings for easier handling if required
-ADD_DEFINITIONS(
-     -DSTELLARIUM_MAJOR=${STELLARIUM_MAJOR}
-     -DSTELLARIUM_MINOR=${STELLARIUM_MINOR}
-     -DSTELLARIUM_PATCH=${STELLARIUM_PATCH}
-)
 SET(VERSION "${STELLARIUM_MAJOR}.${STELLARIUM_MINOR}.${STELLARIUM_PATCH}")
 SET(STELLARIUM_SERIES "${STELLARIUM_MAJOR}.0")
 SET(STELLARIUM_PUBLIC_VERSION "${STELLARIUM_MAJOR}.${STELLARIUM_MINOR}")
@@ -96,10 +93,8 @@ SET(STELLARIUM_DEV_URL "https://github.com/Stellarium/stellarium")
 ADD_DEFINITIONS(-DSTELLARIUM_DEV_URL="${STELLARIUM_DEV_URL}")
 
 SET(PACKAGE_VERSION "${VERSION}")
-ADD_DEFINITIONS(-DPACKAGE_VERSION="${PACKAGE_VERSION}")
 ADD_DEFINITIONS(-DCOPYRIGHT_YEARS="${COPYRIGHT_YEARS}")
 ADD_DEFINITIONS(-DSTELLARIUM_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-ADD_DEFINITIONS(-DSTELLARIUM_PUBLIC_VERSION="${STELLARIUM_PUBLIC_VERSION}")
 ADD_DEFINITIONS(-DSTELLARIUM_SERIES="${STELLARIUM_SERIES}")
 
 # Qt 5.15+ is preferred as it provides version-less CMake functions (QT_WRAP_UI etc.)
@@ -162,6 +157,7 @@ IF(${CMAKE_BUILD_TYPE} MATCHES "Debug")
                     NAME coverage
                     EXECUTABLE ctest -j ${PROCESSOR_COUNT}
                     DEPENDENCIES buildTests
+                    LCOV_ARGS --demangle-cpp
                )
           ENDIF()
      ENDIF()
@@ -213,6 +209,7 @@ IF(${CMAKE_BUILD_TYPE} MATCHES "Fuzzer")
      ENDIF()
 ENDIF()
 
+SET(STELLARIUM_HAS_REVISION 0)
 IF(STELLARIUM_RELEASE_BUILD)
      SET(ISS_PACKAGE_VERSION "${STELLARIUM_PUBLIC_VERSION}")
      SET(STELLARIUM_BUIDING_VERSION "${STELLARIUM_PUBLIC_VERSION}")
@@ -227,23 +224,30 @@ ELSE()
           EXECUTE_PROCESS(COMMAND ${GIT_EXECUTABLE} log -1 --pretty=format:%h WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 30 OUTPUT_VARIABLE GIT_REVISION OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_VARIABLE GIT_ERROR)
           # get the name of latest annotated tag
           EXECUTE_PROCESS(COMMAND ${GIT_EXECUTABLE} describe --tags --abbrev=0 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 30 OUTPUT_VARIABLE GIT_TAGS OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_VARIABLE GIT_ERROR)
-          IF(GIT_REVISION)
-               # Let's use short hash in all cases
-               STRING(SUBSTRING ${GIT_REVISION} 0 7 REVISION)
-               ADD_DEFINITIONS(-DGIT_REVISION="${REVISION}")
-               ADD_DEFINITIONS(-DGIT_BRANCH="${GIT_BRANCH}")
-          ENDIF()
+     ENDIF()
+
+     IF(NOT GIT_REVISION AND DEFINED ENV{APPVEYOR_REPO_COMMIT})
+          SET(GIT_REVISION "$ENV{APPVEYOR_REPO_COMMIT}")
+     ENDIF()
+     IF(NOT GIT_BRANCH AND DEFINED ENV{APPVEYOR_REPO_BRANCH})
+          SET(GIT_BRANCH "$ENV{APPVEYOR_REPO_BRANCH}")
+     ENDIF()
+
+     IF(GIT_REVISION)
+          STRING(SUBSTRING ${GIT_REVISION} 0 7 REVISION)
+          SET(STELLARIUM_HAS_REVISION 1)
      ELSE()
           STRING(TIMESTAMP TODAY "%j%H%M")
           SET(REVISION "${TODAY}")
-          ADD_DEFINITIONS(-DGIT_REVISION="${TODAY}")
-          ADD_DEFINITIONS(-DGIT_BRANCH="tarball")
+          SET(GIT_BRANCH "tarball")
+          SET(STELLARIUM_HAS_REVISION 1)
      ENDIF()
      SET(ISS_PACKAGE_VERSION "${STELLARIUM_PUBLIC_VERSION}-${REVISION}")
      SET(STELLARIUM_BUIDING_VERSION "${STELLARIUM_PUBLIC_VERSION}+")
 ENDIF()
 MESSAGE(STATUS "Building ${PROJECT_NAME} ${STELLARIUM_BUIDING_VERSION} (v${PACKAGE_VERSION}; Mode: ${CMAKE_BUILD_TYPE})")
-ADD_DEFINITIONS(-DSTELLARIUM_BUIDING_VERSION="${STELLARIUM_BUIDING_VERSION}")
+
+CONFIGURE_FILE(src/core/StelVersion.cpp.in src/StelVersion.cpp @ONLY ESCAPE_QUOTES)
 
 # Write version and series of Stellarium to Stellarium User Guide
 CONFIGURE_FILE(${PROJECT_SOURCE_DIR}/cmake/version.tex.cmake ${PROJECT_SOURCE_DIR}/guide/version.tex @ONLY NEWLINE_STYLE LF)
@@ -444,18 +448,30 @@ SET(ENABLE_SPEECH 1 CACHE BOOL "Define whether speech output should be activated
 # Activate QtWebEngine support
 SET(ENABLE_QTWEBENGINE 1 CACHE BOOL "Define whether QtWebEngine module should be supported if it installed.")
 
-# Activate GPS support. Solution depends on operating system:
-# - Windows: Only directly-attached serial NMEA emitter.
-# - Other systems: libgps if possible and NMEA emitter as fallback.
-SET(ENABLE_GPS 1 CACHE BOOL "Define whether GPS queries should be supported.")
+IF(ANDROID)
+     # On Android devices a GPS receiver is normally built in, and the OS provides access to it, which we can use via
+     # QGeoPositionInfoSource. And the external USB receivers are not only useless in this case, but also require a
+     # USB OTG cable or other converters to attach, which makes this use case even rarer.
+     SET(ENABLE_GPS 0 CACHE BOOL "Define whether queries to external GPS receivers should be supported.")
 
-# Activate support for ShowMySky atmosphere
-SET(ENABLE_SHOWMYSKY 1 CACHE BOOL "Define whether to support ShowMySky atmosphere model if installed")
+     # ShowMySky requires desktop OpenGL 3.3, while Android only supports GLES
+     SET(ENABLE_SHOWMYSKY 0)
+
+     SET(ANDROID_SSL_PATH "" CACHE STRING "Path to KDAB/android_openssl clone, or NONE to disable SSL support. Empty means download using CPM.")
+ELSE()
+     # Activate GPS support. Solution depends on operating system:
+     # - Windows: Only directly-attached serial NMEA emitter.
+     # - Other systems: libgps if possible and NMEA emitter as fallback.
+     SET(ENABLE_GPS 1 CACHE BOOL "Define whether GPS queries should be supported.")
+
+     # Activate support for ShowMySky atmosphere
+     SET(ENABLE_SHOWMYSKY 1 CACHE BOOL "Define whether to support ShowMySky atmosphere model if installed")
+ENDIF()
 
 # Activate support for XLSX (Excel) files
 SET(ENABLE_XLSX 1 CACHE BOOL "Define whether to support XLSX (Excel) files")
 IF(ENABLE_XLSX)
-     ADD_DEFINITIONS(-DENABLE_XLSX)     
+     ADD_DEFINITIONS(-DENABLE_XLSX)
 ENDIF()
 
 # Activate support for INDI client in Telescope Control plugin
@@ -541,7 +557,19 @@ IF(ENABLE_SCRIPTING)
      ENDIF(ENABLE_SCRIPT_QML)
 ENDIF(ENABLE_SCRIPTING)
 
+# We can have an option dropdown!
 SET(STELLARIUM_GUI_MODE Standard CACHE STRING "Choose the type of GUI to build, options are: Standard, None")
+IF(DEFINED CACHE{STELLARIUM_GUI_MODE})
+     SET_PROPERTY(CACHE STELLARIUM_GUI_MODE PROPERTY STRINGS "Standard" "None")
+ENDIF()
+
+# Switching Standard back on overlooks the plugins. We must delete them on reconfigure.
+IF(DEFINED CACHE{_PREV_STELLARIUM_GUI_MODE} AND NOT "${_PREV_STELLARIUM_GUI_MODE}" STREQUAL "${STELLARIUM_GUI_MODE}")
+     MESSAGE(STATUS "STELLARIUM_GUI_MODE changed (${_PREV_STELLARIUM_GUI_MODE} -> ${STELLARIUM_GUI_MODE}); removing ${CMAKE_BINARY_DIR}/plugins")
+     FILE(REMOVE_RECURSE "${CMAKE_BINARY_DIR}/plugins")
+ENDIF()
+SET(_PREV_STELLARIUM_GUI_MODE "${STELLARIUM_GUI_MODE}" CACHE INTERNAL "Previous STELLARIUM_GUI_MODE")
+
 
 SET(GENERATE_PACKAGE_TARGET 1 CACHE BOOL "Set to 1 or true if you want to have make package target")
 
@@ -736,11 +764,15 @@ SET(CMAKE_INCLUDE_CURRENT_DIR ON)
 IF(ENABLE_SHOWMYSKY)
      ADD_DEFINITIONS(-DENABLE_SHOWMYSKY)
      CPMFindPackage(NAME ShowMySky-Qt${QT_VERSION_MAJOR}
-          URL https://github.com/10110111/CalcMySky/archive/refs/tags/v0.4.0.tar.gz
+          URL https://github.com/10110111/CalcMySky/archive/refs/tags/v0.4.0.tar.gz # Don't forget to remove the version workaround when updating!
           URL_HASH SHA256=1096f3c6067e05dd8c4df601b745cca5e88b843ad1328938e5dba69c1fcfb84f
           EXCLUDE_FROM_ALL yes
           OPTIONS "QT_VERSION ${QT_VERSION_MAJOR}")
      IF(ShowMySky-Qt${QT_VERSION_MAJOR}_ADDED)
+          # A workaround to https://gitlab.kitware.com/cmake/cmake/-/issues/26544
+          # Remove when updating CalcMySky to a newer release
+          SET_TARGET_PROPERTIES(version PROPERTIES AUTOMOC OFF AUTOUIC OFF)
+
           # Don't want to link to ShowMySky::ShowMySky directly, so find out its
           # include dir and lib location manually.
           GET_TARGET_PROPERTY(ShowMySky_INCLUDE_DIRECTORIES
@@ -830,27 +862,228 @@ ELSE(ENABLE_TESTING)
      MESSAGE(STATUS "Unit tests support: disabled")
 ENDIF(ENABLE_TESTING)
 
-### Zlib package
-FIND_PACKAGE(ZLIB QUIET) #quiet warnings about not found, we have our own version anyway
+########### uninstall files ###############
+# This block must come before exiv so that this does not conflict with its own uninstall target.
+CONFIGURE_FILE(
+     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/cmake_uninstall.cmake.in"
+     "${CMAKE_CURRENT_BINARY_DIR}/cmake_uninstall.cmake"
+     IMMEDIATE @ONLY)
 
-# if a system zlib is found, let the user choose if to instead use our bundled version
-IF(ZLIB_FOUND)
-     IF(WIN32) #on win, we default to "no"
-          SET(USE_SYSTEM_ZLIB 0 CACHE BOOL "Use system-provided zlib instead of the bundled version")
-     ELSE() #else, we default to "yes"
-          SET(USE_SYSTEM_ZLIB 1 CACHE BOOL "Use system-provided zlib instead of the bundled version")
-     ENDIF()
+ADD_CUSTOM_TARGET(uninstall
+     "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_BINARY_DIR}/cmake_uninstall.cmake")
+SET_TARGET_PROPERTIES(uninstall PROPERTIES FOLDER "src")
+
+### Zlib package
+IF(WIN32)
+     SET(USE_SYSTEM_ZLIB 0 CACHE BOOL "Use system-provided zlib instead of the bundled version")
 ELSE()
-     SET(USE_SYSTEM_ZLIB 0)
+     SET(USE_SYSTEM_ZLIB 1 CACHE BOOL "Use system-provided zlib instead of the bundled version")
+ENDIF()
+
+# FindZLIB creates ZLIB::ZLIB for the system library. With bundled zlib, the Exiv2 setup below uses that target name to
+# link zlib_stel. Only call find_package(ZLIB) when USE_SYSTEM_ZLIB is enabled, otherwise if the lookup finds system
+# zlib, CPM-built Exiv2 can link against it even with USE_SYSTEM_ZLIB=OFF.
+IF(USE_SYSTEM_ZLIB)
+     FIND_PACKAGE(ZLIB QUIET)
+     IF(NOT ZLIB_FOUND)
+          SET(USE_SYSTEM_ZLIB 0)
+     ENDIF()
 ENDIF()
 
 IF(NOT USE_SYSTEM_ZLIB)
-     #use our own zlib
      MESSAGE(STATUS "Using bundled zlib version at ${CMAKE_SOURCE_DIR}/src/external/zlib")
+     SET(zlib_SRCS
+          src/external/zlib/adler32.c
+          src/external/zlib/compress.c
+          src/external/zlib/crc32.c
+          src/external/zlib/crc32.h
+          src/external/zlib/deflate.c
+          src/external/zlib/deflate.h
+          src/external/zlib/gzclose.c
+          src/external/zlib/gzguts.h
+          src/external/zlib/gzlib.c
+          src/external/zlib/gzread.c
+          src/external/zlib/gzwrite.c
+          src/external/zlib/infback.c
+          src/external/zlib/inffast.c
+          src/external/zlib/inffast.h
+          src/external/zlib/inffixed.h
+          src/external/zlib/inflate.c
+          src/external/zlib/inflate.h
+          src/external/zlib/inftrees.c
+          src/external/zlib/inftrees.h
+          src/external/zlib/trees.c
+          src/external/zlib/trees.h
+          src/external/zlib/uncompr.c
+          src/external/zlib/zconf.h
+          src/external/zlib/zlib.h
+          src/external/zlib/zutil.c
+          src/external/zlib/zutil.h)
+
+     add_library(zlib_stel STATIC EXCLUDE_FROM_ALL ${zlib_SRCS})
+     target_include_directories(zlib_stel PUBLIC src/external/zlib)
+     set_target_properties(zlib_stel PROPERTIES
+          AUTOMOC 0
+          POSITION_INDEPENDENT_CODE ON
+          FOLDER "src/external")
      SET(ZLIB_LIBRARIES zlib_stel)
 ELSE()
      MESSAGE(STATUS "Using system-provided zlib at ${ZLIB_LIBRARIES}")
 ENDIF()
+
+
+# ==============================================================================
+# EXIV2 (for screenshots and plugins. Automatically inherits EXPAT::EXPAT)
+# ==============================================================================
+SET(ENABLE_EXIV2 1 CACHE BOOL "Define whether to include Exiv2 (image metadata) for screenshots and plugins")
+
+IF(ENABLE_EXIV2)
+     SET(ZLIB_INC_DIR "${CMAKE_SOURCE_DIR}/src/external/zlib")
+     IF(NOT USE_SYSTEM_ZLIB AND TARGET zlib_stel)
+          IF(NOT TARGET ZLIB::ZLIB)
+               ADD_LIBRARY(ZLIB::ZLIB INTERFACE IMPORTED GLOBAL)
+               SET_TARGET_PROPERTIES(ZLIB::ZLIB PROPERTIES
+                    INTERFACE_LINK_LIBRARIES "zlib_stel"
+                    INTERFACE_INCLUDE_DIRECTORIES "${ZLIB_INC_DIR}")
+          ENDIF()
+          # find_package(ZLIB) must succeed with the bundled zlib in both cases:
+          # - prebuilt exiv2 (e.g. AppVeyor deps cache): exiv2Config.cmake calls find_dependency(ZLIB REQUIRED)
+          # - exiv2 built from source via CPM: exiv2's own CMake calls find_package(ZLIB)
+          SET(MOCK_ZLIB_DIR "${CMAKE_BINARY_DIR}/cmake_zlib_bridge")
+          FILE(WRITE "${MOCK_ZLIB_DIR}/FindZLIB.cmake" "
+               SET(ZLIB_FOUND TRUE)
+               SET(ZLIB_INCLUDE_DIR \"${ZLIB_INC_DIR}\")
+               SET(ZLIB_INCLUDE_DIRS \"${ZLIB_INC_DIR}\")
+               SET(ZLIB_LIBRARIES ZLIB::ZLIB)
+          ")
+          LIST(INSERT CMAKE_MODULE_PATH 0 "${MOCK_ZLIB_DIR}")
+          UNSET(ZLIB_LIBRARY CACHE)
+          UNSET(ZLIB_LIBRARIES CACHE)
+          UNSET(ZLIB_INCLUDE_DIR CACHE)
+          UNSET(ZLIB_INCLUDE_DIRS CACHE)
+          UNSET(ZLIB_FOUND CACHE)
+     ENDIF()
+     FIND_PACKAGE(exiv2 NAMES exiv2 Exiv2 QUIET)
+
+     IF(NOT exiv2_FOUND AND NOT TARGET Exiv2::exiv2lib AND NOT TARGET exiv2lib)
+
+          # ==============================================================================
+          # EXPAT (for EXIV2; handled natively through CPM)
+          # ==============================================================================
+          # Disable internal expat tests and binaries to optimize compilation speeds
+          SET(EXPAT_BUILD_TOOLS OFF CACHE BOOL "Disable expat binaries" FORCE)
+          SET(EXPAT_BUILD_EXAMPLES OFF CACHE BOOL "Disable expat examples" FORCE)
+          SET(EXPAT_BUILD_TESTS OFF CACHE BOOL "Disable expat tests" FORCE)
+          SET(EXPAT_SHARED_LIBS OFF CACHE BOOL "Build expat statically" FORCE)
+          SET(EXPAT_MSVC_STATIC_CRT OFF CACHE BOOL "Use shared CRT (/MD) matching Stellarium" FORCE)
+
+          CPMFindPackage(
+               NAME EXPAT
+               #GITHUB_REPOSITORY libexpat/libexpat
+               #GIT_TAG R_2_6_2
+               #GIT_SHALLOW TRUE
+               URL https://github.com/libexpat/libexpat/archive/refs/tags/R_2_6_2.tar.gz
+               URL_HASH SHA256=fbd032683370d761ba68dba2566d3280a154f5290634172d60a79b24d366d9dc
+               SOURCE_SUBDIR expat     # CRITICAL: Routes CMake directly to the inner source folder!
+               EXCLUDE_FROM_ALL YES
+          )
+
+          # The static archives may be linked into a shared stelMain library.
+          IF(EXPAT_ADDED AND TARGET expat)
+               set_target_properties(expat PROPERTIES POSITION_INDEPENDENT_CODE ON)
+          ENDIF()
+
+          # Bridge modern target for compatibility with Exiv2 internally
+          IF(TARGET expat AND NOT TARGET EXPAT::EXPAT)
+               ADD_LIBRARY(EXPAT::EXPAT INTERFACE IMPORTED GLOBAL)
+               TARGET_LINK_LIBRARIES(EXPAT::EXPAT INTERFACE expat)
+          ENDIF()
+
+          # We set the status flag so Exiv2 skips searching, but we completely
+          # AVOID setting EXPAT_LIBRARIES or EXPAT_LIBRARY cache strings!
+          # This forces CMake to use target propagation rather than raw text replacements.
+          SET(EXPAT_FOUND TRUE CACHE BOOL "Force true for Exiv2" FORCE)
+          IF(TARGET expat)
+               GET_TARGET_PROPERTY(EXPAT_INC expat INTERFACE_INCLUDE_DIRECTORIES)
+               SET(EXPAT_INCLUDE_DIRS "${EXPAT_INC}" CACHE PATH "Expat include directories" FORCE)
+               SET(EXPAT_INCLUDE_DIR "${EXPAT_INC}" CACHE PATH "Expat include directory" FORCE)
+          ENDIF()
+
+          # Avoid appveyor failure when cross-compiling for Windows on ARM64
+          IF((CMAKE_CROSSCOMPILING OR STELLARIUM_BUILD_ARM64) AND MSVC)
+               SET(CXX_FILESYSTEM_HAVE_FS TRUE CACHE BOOL "" FORCE)
+               SET(CXX_FILESYSTEM_NO_LINK_NEEDED TRUE CACHE BOOL "" FORCE)
+               SET(CXX_FILESYSTEM_NO_LINK_NEEDED__TRYRUN_OUTPUT "" CACHE STRING "" FORCE)
+          ENDIF()
+
+          SET(EXIV2_PATCH_COMMAND "${CMAKE_COMMAND}" "-DEXIV2_SOURCE_DIR=<SOURCE_DIR>"
+               -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/Exiv2Cctype.cmake")
+          IF(WIN32)
+               LIST(APPEND EXIV2_PATCH_COMMAND COMMAND "${CMAKE_COMMAND}" "-DEXIV2_SOURCE_DIR=<SOURCE_DIR>"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/Exiv2Utf8Paths.cmake")
+          ENDIF()
+
+          CPMAddPackage(NAME exiv2
+               #GITHUB_REPOSITORY Exiv2/exiv2
+               #GIT_TAG v0.28.3
+               #GIT_SHALLOW TRUE
+               URL https://github.com/Exiv2/exiv2/archive/refs/tags/v0.28.3.tar.gz
+               URL_HASH SHA256=1315e17d454bf4da3cc0edb857b1d2c143670f3485b537d0f946d9ed31d87b70
+               FIND_PACKAGE_ARGUMENTS "NAMES exiv2 Exiv2"
+               EXCLUDE_FROM_ALL YES
+               PATCH_COMMAND ${EXIV2_PATCH_COMMAND}
+               OPTIONS
+                    "ZLIB_INCLUDE_DIR=${ZLIB_INC_DIR}"
+                    "ZLIB_INCLUDE_DIRS=${ZLIB_INC_DIR}"
+                    "BUILD_SHARED_LIBS OFF"
+                    "CMAKE_POSITION_INDEPENDENT_CODE ON"
+                    "EXIV2_ENABLE_XMP ON"           # Enabled for Adobe/GPano tags
+                    "EXIV2_ENABLE_EXTERNAL_XMP OFF" # Tells Exiv2 to use our compiled Expat
+                    "EXIV2_USE_EXPAT ON"            # Use Expat instead of building text stub engines
+                    "EXIV2_ENABLE_INIH OFF"
+                    "EXIV2_ENABLE_BMFF OFF"
+                    "EXIV2_ENABLE_BROTLI OFF"
+                    "EXIV2_BUILD_SAMPLES OFF"
+                    "EXIV2_BUILD_UNIT_TESTS OFF"
+                    "EXIV2_BUILD_EXIV2_COMMAND OFF"
+                    "EXIV2_ENABLE_VIDEO OFF"
+                    "EXIV2_ENABLE_LENSDATA OFF"
+          )
+          IF(NOT USE_SYSTEM_ZLIB AND TARGET zlib_stel)
+               FOREACH(_exiv2_tgt exiv2lib_int exiv2lib)
+                    IF(TARGET ${_exiv2_tgt})
+                         TARGET_INCLUDE_DIRECTORIES(${_exiv2_tgt} PRIVATE "${ZLIB_INC_DIR}")
+                    ENDIF()
+               ENDFOREACH()
+          ENDIF()
+     ENDIF(NOT exiv2_FOUND AND NOT TARGET Exiv2::exiv2lib AND NOT TARGET exiv2lib)
+
+     IF(exiv2_FOUND OR TARGET Exiv2::exiv2lib OR TARGET exiv2lib)
+          IF(exiv2_ADDED)
+               MESSAGE(STATUS "Built exiv2 ${CPM_PACKAGE_exiv2_VERSION} via CPM")
+          ELSEIF(DEFINED exiv2_VERSION)
+               MESSAGE(STATUS "Found exiv2 ${exiv2_VERSION}")
+          ELSE()
+               MESSAGE(STATUS "Found exiv2 ${exiv2_VERSION_MAJOR}.${exiv2_VERSION_MINOR}.${exiv2_VERSION_PATCH}")
+          ENDIF()
+
+          ADD_DEFINITIONS("-DHAVE_EXIV2")
+
+          IF(TARGET Exiv2::exiv2lib)
+               SET(EXIV2_LIBRARIES Exiv2::exiv2lib)
+          ELSE()
+               SET(EXIV2_LIBRARIES exiv2lib)
+          ENDIF()
+     #else() # activate these 3 lines for a graceful switch-off when not retrievable despite activation
+     #     set(EXIV2_LIBRARIES "")
+     #     message(STATUS "Exiv2 library not found. No EXIF data in screenshots!")
+     endif()
+
+     # We must repeat this after the exiv mock stuff
+     IF(NOT USE_SYSTEM_ZLIB)
+          SET(ZLIB_LIBRARIES zlib_stel)
+     ENDIF()
+ENDIF(ENABLE_EXIV2)
 
 IF(USE_BUNDLED_QTCOMPRESS)
      ADD_DEFINITIONS(-DUSE_BUNDLED_QTCOMPRESS)
@@ -873,6 +1106,16 @@ IF(ENABLE_XLSX)
                URL_HASH SHA256=5358ec4605e0084ab99e79c993e83364c94cf42cce079db579ac29a6e5e07d5f
                EXCLUDE_FROM_ALL ON
                SOURCE_SUBDIR QXlsx)
+          # Discovered pre 26.4: Exactly this version has a bug and redefines stdext when on MSVC. We can quickly patch it, and later update the version above.
+          if(MSVC AND QXlsxQt${QT_VERSION_MAJOR}_ADDED)
+               set(_qxglobal "${QXlsxQt${QT_VERSION_MAJOR}_SOURCE_DIR}/QXlsx/header/xlsxglobal.h")
+               file(READ "${_qxglobal}" _qxtxt)
+               string(FIND "${_qxtxt}" "define stdext ::std" _qxpos)
+               if(NOT _qxpos EQUAL -1)   # only write once, so QXlsx isn't rebuilt on every configure
+                    string(REPLACE "#    define stdext ::std" "" _qxtxt "${_qxtxt}")
+                    file(WRITE "${_qxglobal}" "${_qxtxt}")
+               endif()
+          endif(MSVC AND QXlsxQt${QT_VERSION_MAJOR}_ADDED)
      ENDIF()
 ENDIF()
 
@@ -880,7 +1123,7 @@ CPMFindPackage(NAME md4c
      URL https://github.com/mity/md4c/archive/refs/tags/release-0.5.2.tar.gz
      URL_HASH SHA256=55d0111d48fb11883aaee91465e642b8b640775a4d6993c2d0e7a8092758ef21
      EXCLUDE_FROM_ALL yes
-     OPTIONS "BUILD_MD2HTML_EXECUTABLE OFF")
+     OPTIONS "BUILD_SHARED_LIBS OFF" "BUILD_MD2HTML_EXECUTABLE OFF")
 IF(md4c_ADDED)
      SET(MD4C_STEL_LIBRARIES md4c-html)
 ELSE()
@@ -888,6 +1131,7 @@ ELSE()
      # https://github.com/cpm-cmake/CPM.cmake/issues/132).
      SET(MD4C_STEL_LIBRARIES md4c::md4c-html)
 ENDIF()
+
 
 ########### Set some global variables ###########
 IF(UNIX AND NOT WIN32)
@@ -1001,16 +1245,6 @@ ENDIF()
 
 CONFIGURE_FILE(${CMAKE_SOURCE_DIR}/cmake/default_cfg.ini.cmake ${CMAKE_SOURCE_DIR}/data/default_cfg.ini @ONLY)
 
-########### uninstall files ###############
-CONFIGURE_FILE(
-     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/cmake_uninstall.cmake.in"
-     "${CMAKE_CURRENT_BINARY_DIR}/cmake_uninstall.cmake"
-     IMMEDIATE @ONLY)
-
-ADD_CUSTOM_TARGET(uninstall
-     "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_BINARY_DIR}/cmake_uninstall.cmake")
-SET_TARGET_PROPERTIES(uninstall PROPERTIES FOLDER "src")
-
 ########### Packaging info for CPack ###########
 
 IF(GENERATE_PACKAGE_TARGET)
@@ -1076,13 +1310,8 @@ ENDIF()
 IF(WIN32)
      FIND_PACKAGE(ISCC)
      IF(ISS_COMPILER_FOUND)
-          IF(${ISS_COMPILER_VERSION_MAJOR} EQUAL 6)
-               CONFIGURE_FILE(${PROJECT_SOURCE_DIR}/cmake/stellarium.iss6.cmake ${CMAKE_CURRENT_BINARY_DIR}/stellarium.iss @ONLY)
-               CONFIGURE_FILE(${PROJECT_SOURCE_DIR}/cmake/stellarium-patch.iss6.cmake ${CMAKE_CURRENT_BINARY_DIR}/stellarium-patch.iss @ONLY)
-          ELSE()
-               CONFIGURE_FILE(${PROJECT_SOURCE_DIR}/cmake/stellarium.iss.cmake ${CMAKE_CURRENT_BINARY_DIR}/stellarium.iss @ONLY)
-               CONFIGURE_FILE(${PROJECT_SOURCE_DIR}/cmake/stellarium-patch.iss.cmake ${CMAKE_CURRENT_BINARY_DIR}/stellarium-patch.iss @ONLY)
-          ENDIF()
+          CONFIGURE_FILE(${PROJECT_SOURCE_DIR}/cmake/stellarium.iss6.cmake ${CMAKE_CURRENT_BINARY_DIR}/stellarium.iss @ONLY)
+          CONFIGURE_FILE(${PROJECT_SOURCE_DIR}/cmake/stellarium-patch.iss6.cmake ${CMAKE_CURRENT_BINARY_DIR}/stellarium-patch.iss @ONLY)
 
           # Add a full installer target
           ADD_CUSTOM_TARGET(
@@ -1098,9 +1327,9 @@ IF(WIN32)
                COMMENT "Making an installer package for Windows..."
                VERBATIM
           )
-     ELSE()
+     ELSE(ISS_COMPILER_FOUND)
           MESSAGE(STATUS "Could NOT find Inno Setup compiler. You won't be able to build setup files.")
-     ENDIF()
+     ENDIF(ISS_COMPILER_FOUND)
 ENDIF()
 
 ########### Generate doxygen doc ###############
@@ -1125,8 +1354,9 @@ IF(NOT FROM_CHARS_WORKS)
           MESSAGE(STATUS "Using system-provided FastFloat ${FastFloat_VERSION}")
      ELSE()
           CPMAddPackage(NAME FastFloat
-               GIT_REPOSITORY https://github.com/fastfloat/fast_float
                VERSION 8.2.0
+               URL https://github.com/fastfloat/fast_float/archive/refs/tags/v8.2.0.tar.gz
+               URL_HASH SHA256=1c63903701c7aadbd47386752ab4efc3d324c9a2fbe230f461ff3806fa264d84
                EXCLUDE_FROM_ALL yes)
      ENDIF()
      GET_TARGET_PROPERTY(FastFloat_INCLUDE_DIRECTORIES

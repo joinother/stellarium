@@ -27,6 +27,7 @@
 #include <QFont>
 #include <QMap>
 #include <QHash>
+#include <QSet>
 #include <QDialog>
 #include "StelDialog.hpp"
 #include "StelObjectType.hpp"
@@ -255,9 +256,6 @@ private slots:
 	//! Whether to show FOV center marker when coordinates are used or not.
 	void enableFOVCenterMarker(bool enable);
 
-	//! Set flagHasSelectedText as true, if search box has selected text
-	void setHasSelectedFlag();
-
 	//! Called when a SIMBAD server is selected in the list.
 	void selectSimbadServer(int index);
 
@@ -303,13 +301,21 @@ private:
 	class SimbadSearcher* simbadSearcher;
 	class SimbadLookupReply* simbadReply;
 	std::set<SimbadSearcher::Result> simbadResults; //! Simbad object name, type, and J2000.0 coordinates
+	//! Type and ID of the objects found in the local catalogs for the current search text.
+	//! SIMBAD results for the same objects are not listed again.
+	QSet<QString> localMatchKeys;
+	//! Stop the SIMBAD lookup in progress, if any, without reporting it.
+	void cancelSimbadLookup();
 	class StelObjectMgr* objectMgr;
 	class QSettings* conf;
 	QStringListModel* listModel;
 	QSortFilterProxyModel *proxyModel;
 
-	//! Used when substituting text with a Greek letter.
-	bool flagHasSelectedText;
+	//! Text selection last seen in the search box. Remembered when the box loses
+	//! focus (clicking a Greek letter button can clear the live selection), so
+	//! that the clicked letter still replaces the selected text.
+	int savedSelectionStart = -1;
+	int savedSelectionLength = 0;
 
 	bool useStartOfWords = false;
 	bool useLengthSorting = false;
@@ -329,8 +335,6 @@ private:
 	bool simbadGetMorpho = false; //!< get morphological description
 	bool simbadGetTypes = false;  //!< get object types
 	bool simbadGetDims = false;   //!< get dimensions
-
-	bool shiftPressed;   //!< follow Shift button status
 
 	void populateSimbadServerList();
 

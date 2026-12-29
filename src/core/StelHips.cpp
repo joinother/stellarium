@@ -24,6 +24,7 @@
 #include "RefractionExtinction.hpp"
 #include "LandscapeMgr.hpp"
 #include "StelPainter.hpp"
+#include "StelMainView.hpp"
 #include "StelSkyDrawer.hpp"
 #include "StelTextureMgr.hpp"
 #include "StelToneReproducer.hpp"
@@ -36,7 +37,7 @@
 #include <QPointer>
 #include <QTimeLine>
 
-class HipsTile
+class HipsTile : public QObject
 {
 public:
 	int order;
@@ -571,9 +572,14 @@ void HipsSurvey::draw(StelPainter* sPainter, double angle, HipsSurvey::DrawCallb
 		if (landscapeMgr)
 		{
 			const float atmLum = qMax(0.f, landscapeMgr->getAtmosphereAverageLuminance() - lightPollutionLum);
-			const float modelFactor = landscapeMgr->getAtmosphereModel() == "showmysky" ? 0.2f : 1.f;
+			const auto atmoModel = landscapeMgr->getAtmosphereModel();
+			const bool smsLikeAtmosphere = atmoModel.compare(L1S("showmysky"), Qt::CaseInsensitive) == 0 ||
+			                               atmoModel.compare(L1S("lightweight"), Qt::CaseInsensitive) == 0;
+			const float modelFactor = smsLikeAtmosphere ? 0.2f : 1.f;
 			const float atmFactor = qMax(0.35f, 50.0f * (0.02f - modelFactor * atmLum));
 			extinctionColor *= atmFactor * atmFactor;
+			if (StelMainView::getInstance().getGLInformation().isHighGraphicsMode)
+				extinctionColor *= 1.1f;
 		}
 	}
 
@@ -714,25 +720,28 @@ void HipsSurvey::updateProgressBar(int nb, int total)
 void HipsSurvey::dropUnfinishedInvisibleTiles()
 {
 	QSet<qint64> tilesToEvict;
-	for (const auto uid : cachedTiles)
+	for (auto it = cachedTiles.cbegin(); it != cachedTiles.cend(); ++it)
 	{
-		if (visibleTiles.contains(uid)) continue;
-		const auto& tile = tiles[uid];
-		if (!tile) continue;
-		if (!tile->isLoading()) continue;
-		tilesToEvict.insert(uid);
+		const auto uid = it.key();
+		const auto& tile = it.value();
+		if (!tile || (!visibleTiles.contains(uid) && tile->isLoading()))
+			tilesToEvict.insert(uid);
 	}
 	for (const auto uid : tilesToEvict)
+	{
 		tiles.remove(uid);
-	cachedTiles -= tilesToEvict;
+		cachedTiles.remove(uid);
+	}
 }
 
-HipsTile* HipsSurvey::getTile(int order, int pix)
+HipsTile* HipsSurvey::getTile(int order, int pix, bool linearColor)
 {
 	int nside = 1 << order;
 	const auto uid = pix + qint64(4) * nside * nside;
 	const bool remoteReady = remotePropertiesLoaded && hasValidProperties();
-	const StelTexture::StelTextureParams texParams(true, GL_LINEAR, GL_CLAMP_TO_EDGE, true, 1, false);
+	auto texParams = StelTexture::Params().enableMipmapGen().enableMipmapFilter().disallowHttp2();
+	if (linearColor)
+		texParams.useLinearSRGB();
 	StelTextureMgr& texMgr = StelApp::getInstance().getTextureManager();
 	HipsTile* tile = tiles[uid];
 	if (!tile)
@@ -752,8 +761,9 @@ HipsTile* HipsSurvey::getTile(int order, int pix)
 			tile->allsky = texMgr.createTexture(image, texParams);
 		}
 		int tileWidth = qMax(64, getPropertyInt("hips_tile_width", 512));
-		tiles.insert(uid, tile, static_cast<qint64>(tileWidth) * tileWidth);
-		cachedTiles.insert(uid);
+		if (!tiles.insert(uid, tile, static_cast<qint64>(tileWidth) * tileWidth))
+			return nullptr;
+		cachedTiles[uid] = tile;
 	}
 
 	if (tile && !tile->texture && remoteReady)
@@ -770,7 +780,7 @@ HipsTile* HipsSurvey::getTile(int order, int pix)
 
 	if (tile && normals && !tile->normalTexture)
 	{
-		const auto normalsTile = normals->getTile(order, pix);
+		const auto normalsTile = normals->getTile(order, pix, true);
 		if (normalsTile && (normalsTile->texture || normalsTile->allsky))
 		{
 			tile->normalTexture = normalsTile->texture;
@@ -780,7 +790,7 @@ HipsTile* HipsSurvey::getTile(int order, int pix)
 
 	if (tile && horizons && !tile->horizonTexture)
 	{
-		const auto horizonsTile = horizons->getTile(order, pix);
+		const auto horizonsTile = horizons->getTile(order, pix, true);
 		if (horizonsTile && (horizonsTile->texture || horizonsTile->allsky))
 		{
 			tile->horizonTexture = horizonsTile->texture;

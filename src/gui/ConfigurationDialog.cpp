@@ -32,6 +32,7 @@
 #include "StelLocaleMgr.hpp"
 #include "StelProjector.hpp"
 #include "StelActionMgr.hpp"
+#include "StelSkyCultureMgr.hpp"
 #include "StelProgressController.hpp"
 
 #include "StelUtils.hpp"
@@ -429,7 +430,7 @@ void ConfigurationDialog::createDialogContent()
 
 	// Toolbar corner combobox (0=BL, 1=BR, 2=TL, 3=TR)
 	populateToolbarCornerComboBox();
-	connect(ui->toolbarCornerComboBox, SIGNAL(currentIndexChanged(int)), this, SLOT(setToolbarCorner(int)));
+	connect(ui->toolbarCornerComboBox, qOverload<int>(&QComboBox::currentIndexChanged), this, &ConfigurationDialog::setToolbarCorner);
 
 	// script tab controls
 	#ifdef ENABLE_SCRIPTING
@@ -1400,8 +1401,8 @@ void ConfigurationDialog::saveAllSettings()
 	conf->setValue("landscape/temperature_C",			propMgr->getStelPropertyValue("StelSkyDrawer.atmosphereTemperature").toFloat());
 
 	// view dialog / sky culture tab
-	QObject* scmgr = reinterpret_cast<QObject*>(&StelApp::getInstance().getSkyCultureMgr());
-	scmgr->setProperty("defaultSkyCultureID", scmgr->property("currentSkyCultureID"));
+	auto& scmgr = StelApp::getInstance().getSkyCultureMgr();
+	scmgr.setProperty("defaultSkyCultureID", scmgr.property("currentSkyCultureID"));
 
 	// Save default location
 	core->setDefaultLocationID(core->getCurrentLocation().getID());
@@ -2515,8 +2516,8 @@ void ConfigurationDialog::storeFontSettings()
 
 void ConfigurationDialog::populateSpeechEngineCombo()
 {
-	static StelSpeechMgr *speechMgr=StelApp::getInstance().getStelSpeechMgr();
 #ifdef ENABLE_SPEECH
+	static StelSpeechMgr *speechMgr=StelApp::getInstance().getStelSpeechMgr();
 	if (speechMgr->enabled())
 	{
 		const QString currentEngine=speechMgr->getEngine();

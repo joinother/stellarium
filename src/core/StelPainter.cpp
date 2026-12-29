@@ -18,8 +18,10 @@
  */
 
 #include "StelPainter.hpp"
+#include "GeomMath.hpp"
 
 #include "StelApp.hpp"
+#include "StelSRGB.hpp"
 #include "StelMainView.hpp"
 #include "StelLocaleMgr.hpp"
 #include "StelProjector.hpp"
@@ -43,6 +45,11 @@
 #include <QOpenGLShader>
 #include <QOpenGLTexture>
 #include <QApplication>
+#include <QTextBoundaryFinder>
+#include <QStringView>
+#include <QVector>
+
+#include <vector>
 
 namespace
 {
@@ -55,6 +62,9 @@ static const int TEX_CACHE_LIMIT = 7000000;
 QOpenGLVertexArrayObject* vao;
 QOpenGLBuffer* verticesVBO;
 QOpenGLBuffer* indicesVBO;
+
+// CPU-side staging memory for StelOpenGL::uploadToArrayBuffer()
+std::vector<char> verticesStagingBuffer;
 }
 
 #ifndef NDEBUG
@@ -617,6 +627,18 @@ void StelPainter::sSphereMap(double radius, unsigned int slices, unsigned int st
 // @param yshift shift in pixel in the rotated y direction.
 void StelPainter::drawTextGravity180(const float x, const float y, const QString& str, const float xshift, const float yshift)
 {
+	// lambda function to convert string into grapheme clusters made of multiple Unicode points which may be perceived as "character"
+	auto getCluster = [](const QString &str)
+	{
+		QVector<QStringView> stringCluster;
+		QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, str);
+		int start = 0;
+		for(int end = finder.toNextBoundary(); end != -1; end = finder.toNextBoundary()){
+			stringCluster << QStringView(str).mid(start, end - start);
+			start = end;
+		}
+		return stringCluster;
+	};
 	const float dx = x - static_cast<float>(prj->viewportCenter[0]);
 	const float dy = y - static_cast<float>(prj->viewportCenter[1]);
 	float d = std::sqrt(dx*dx + dy*dy);
@@ -662,17 +684,19 @@ void StelPainter::drawTextGravity180(const float x, const float y, const QString
 	{
 		// rtl tracks the right-to-left status of the text in the current position.
 		const bool rtl = StelApp::getInstance().getLocaleMgr().isSkyRTL();
-		const int slen = label32.length();
+		const QVector<QStringView> cluster=getCluster(str);
+		const int slen = cluster.size();
 		const int startI = rtl ? slen - 1 : 0;
 		const int endI = rtl ? -1 : slen;
 		const int inc = rtl ? -1 : 1;
 		for (int i = startI; i != endI; i += inc)
 		{
-			const QString c = QString::fromUcs4(&label32[i], 1);
+			const QStringView c = cluster[i];
+			const QString cStr = c.toString();
 			const float x = d * std::cos(theta) + xVc;
 			const float y = d * std::sin(theta) + yVc;
-			drawText(x, y, c, 90.f + theta*M_180_PIf, 0., 0.);
-			theta += fm.horizontalAdvance(c) * anglePerUnitWidth;
+			drawText(x, y, cStr, 90.f + theta*M_180_PIf, 0., 0.);
+			theta += fm.horizontalAdvance(cStr) * anglePerUnitWidth;
 		}
 	}
 	else
@@ -696,27 +720,27 @@ void StelPainter::drawTextGravity180(const float x, const float y, const QString
 					if (ch!=LRM32)
 						cleanedIsolated.append(1, ch);
 				}
-
 				// For now, we just use QString::isRightToLeft() on the back-converted inner string.
 				// TODO: If that is not enough, we will have to manually analyze the string until the first strong character tells us its direction.
 				const QString isolatedString=QString::fromUcs4(cleanedIsolated.data(), cleanedIsolated.length());
 				const bool isoRtl=isolatedString.isRightToLeft();
-				const int isoLength=cleanedIsolated.length();
-
+				const QVector<QStringView> isoCluster = getCluster(isolatedString);
+				const int clusLength=isoCluster.size();
 				//qDebug() << "From" << posBegin << "to" << posEnd << ", length" << isoLength;
 				//qDebug() << ( subrtl ?  "RTL: " : "NOT RTL: " ) << isolatedString;
 
-				const int startI = isoRtl ? isoLength - 1 : 0;
-				const int endI = isoRtl ? -1 : isoLength;
+				const int startI = isoRtl ? clusLength - 1 : 0;
+				const int endI = isoRtl ? -1 : clusLength;
 				const int inc = isoRtl ? -1 : 1;
 				for (int i = startI; i != endI; i += inc)
 				{
-					const QString c = QString::fromUcs4(&cleanedIsolated[i], 1);
+					const QStringView c = isoCluster[i];
+					const QString cStr = c.toString();
 					//qDebug() << "inner char at pos " << i << ":" << c;
 					const float x = d * std::cos(theta) + xVc;
 					const float y = d * std::sin(theta) + yVc;
-					drawText(x, y, c, 90.f + theta*M_180_PIf, 0., 0.);
-					theta += fm.horizontalAdvance(c) * anglePerUnitWidth;
+					drawText(x, y, cStr, 90.f + theta*M_180_PIf, 0., 0.);
+					theta += fm.horizontalAdvance(cStr) * anglePerUnitWidth;
 				}
 				i+=isolatedLength+1;
 			}
@@ -970,8 +994,16 @@ StringTexture* StelPainter::getTextTexture(const QString& str, int pixelSize) co
 	painter.setFont(tmpFont);
 	painter.setPen(Qt::white);
 	painter.drawText(-strRect.x(), -strRect.y(), str);
-	StringTexture* newTex = new StringTexture(new QOpenGLTexture(strImage), QSize(w, h), QPoint(strRect.x(), -(strRect.y()+h)));
-	newTex->texture->setMinMagFilters(QOpenGLTexture::Linear, QOpenGLTexture::Linear);
+	const auto tex = new QOpenGLTexture(QOpenGLTexture::Target2D);
+	tex->create();
+	tex->bind(0);
+	tex->setSize(strImage.width(), strImage.height());
+	const_cast<StelPainter*>(this)->glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8,
+	                                             strImage.width(), strImage.height(), 0,
+	                                             GL_RGBA, GL_UNSIGNED_BYTE, strImage.bits());
+	tex->setMinMagFilters(QOpenGLTexture::Linear, QOpenGLTexture::Linear);
+	tex->release();
+	StringTexture* newTex = new StringTexture(tex, QSize(w, h), QPoint(strRect.x(), -(strRect.y()+h)));
 	texCache.insert(hash, newTex, static_cast<long>(w)*h*3);
 	// simply returning newTex is dangerous as the object is owned by the cache now. (Coverity Scan barks.)
 	return texCache.object(hash);
@@ -1046,19 +1078,16 @@ void StelPainter::drawText(float x, float y, const QString& str, float angleDeg,
 		auto& pr = *textShaderProgram;
 		pr.bind();
 
-		const auto bufferSize = vertexArray.vertexSizeInBytes()*vertexCount +
-		                        texCoordArray.vertexSizeInBytes()*vertexCount;
-		verticesVBO->allocate(bufferSize);
-		const auto vertexDataSize = vertexArray.vertexSizeInBytes()*vertexCount;
-		verticesVBO->write(0, vertexArray.pointer, vertexDataSize);
+		const GLsizeiptr vertexDataSize = vertexArray.vertexSizeInBytes()*vertexCount;
 		const auto texCoordDataOffset = vertexDataSize;
-		const auto texCoordDataSize = texCoordArray.vertexSizeInBytes()*vertexCount;
-		verticesVBO->write(texCoordDataOffset, texCoordArray.pointer, texCoordDataSize);
+		const GLsizeiptr texCoordDataSize = texCoordArray.vertexSizeInBytes()*vertexCount;
+		StelOpenGL::uploadToArrayBuffer(this, verticesStagingBuffer,
+		                                {{vertexArray.pointer, vertexDataSize}, {texCoordArray.pointer, texCoordDataSize}});
 
 		pr.setAttributeBuffer(textShaderVars.vertex, vertexArray.type, 0, vertexArray.size);
 		pr.enableAttributeArray(textShaderVars.vertex);
 		pr.setUniformValue(textShaderVars.projectionMatrix, qMat);
-		pr.setUniformValue(textShaderVars.textColor, currentColor.toQVector());
+		pr.setUniformValue(textShaderVars.textColor, colorToShader(currentColor));
 		pr.setAttributeBuffer(textShaderVars.texCoord, texCoordArray.type,
 		                      texCoordDataOffset, texCoordArray.size);
 		pr.enableAttributeArray(textShaderVars.texCoord);
@@ -1942,7 +1971,7 @@ void StelPainter::drawSphericalTriangles(const StelVertexArray& va, bool texture
 // Draw the given SphericalPolygon.
 void StelPainter::drawSphericalRegion(SphericalRegion* poly, SphericalPolygonDrawMode drawMode, const SphericalCap* clippingCap, const bool doSubDivise, const double maxSqDistortion, const Vec3d &observerVelocity)
 {
-	if (!prj->getBoundingCap().intersects(poly->getBoundingCap()))
+	if (!mayDrawSphericalRegion(prj->getBoundingCap(), *poly))
 		return;
 
 	bool oldCullFace = glState.cullFace;
@@ -2485,7 +2514,8 @@ void main()
 
 	QOpenGLShader textFShader(QOpenGLShader::Fragment);
 	const auto textFSrc =
-		StelOpenGL::globalShaderPrefix(StelOpenGL::FRAGMENT_SHADER) + R"(
+		StelOpenGL::globalShaderPrefix(StelOpenGL::FRAGMENT_SHADER) +
+		makeSRGBUtilsShader() + R"(
 VARYING highp vec2 texc;
 uniform sampler2D tex;
 uniform mediump vec4 textColor;
@@ -2943,7 +2973,8 @@ void StelPainter::drawFixedColorWideLinesAsQuads(const ArrayDesc& vertexArray, i
 	const auto lineVertData = static_cast<const float*>(vertexArray.pointer) + vertexArray.size*offset;
 	const int step = mode==Lines ? 2 : 1;
 	const bool connected = mode!=Lines;
-	Vec2f prevV1aNDC, prevV1bNDC, prevLineDirNDC;
+	const Vec2f halfWidthNDC = Vec2f(glState.lineWidth) / viewportSize;
+	Vec2f prevNormal(0.f);
 	for(int n = 0; n < count-1; n += step)
 	{
 		Vec4f in0;
@@ -2978,61 +3009,18 @@ void StelPainter::drawFixedColorWideLinesAsQuads(const ArrayDesc& vertexArray, i
 		const Vec3f ndc0 = Vec3f(clip0.v) / clip0[3];
 		const Vec3f ndc1 = Vec3f(clip1.v) / clip1[3];
 
-		const Vec2f lineDirNDC = normalize(Vec2f(ndc1.v) - Vec2f(ndc0.v));
-		const Vec2f lineDir2d = normalize(lineDirNDC * viewportSize);
-		const Vec2f perpendicularDir2d = Vec2f(-lineDir2d[1], lineDir2d[0]);
-
-		const Vec2f offset2d = (Vec2f(glState.lineWidth) / viewportSize) * perpendicularDir2d;
+		const Vec2f delta = (Vec2f(ndc1.v) - Vec2f(ndc0.v)) * viewportSize;
+		Vec2f normal(-delta[1], delta[0]);
+		// Coincident projected points form a degenerate quad. Never normalize a zero vector.
+		if(normal.normSquared() > 0.f)
+			normal.normalize();
+		const Vec2f offset2d = halfWidthNDC * normal;
 
 		// 2D NDC of the new pairs (a,b) of vertices for each input vertex (0,1)
-		      Vec2f v0aNDC = Vec2f(ndc0.v) + offset2d;
-		      Vec2f v0bNDC = Vec2f(ndc0.v) - offset2d;
+		const Vec2f v0aNDC = Vec2f(ndc0.v) + offset2d;
+		const Vec2f v0bNDC = Vec2f(ndc0.v) - offset2d;
 		const Vec2f v1aNDC = Vec2f(ndc1.v) + offset2d;
 		const Vec2f v1bNDC = Vec2f(ndc1.v) - offset2d;
-
-		if(connected && n > 0) // at n==0 we initialize prevV1{a,b}XY
-		{
-			const auto processLineSide = [lineDirNDC,prevLineDirNDC](const Vec2f& prevV1, Vec2f& currV0) -> bool
-			{
-				// Find prevT and currT for which prevV1+prevLineDirNDC*prevT==currV0+lineDirNDC*currT.
-				// This will define the intersection point of the line side.
-				const float prevT = (lineDirNDC[1]*(prevV1[0]-currV0[0]) + lineDirNDC[0]*(currV0[1]-prevV1[1]))
-				                                                               /
-				                               (lineDirNDC[0]*prevLineDirNDC[1] - lineDirNDC[1]*prevLineDirNDC[0]);
-				const float currT = (prevLineDirNDC[1]*(prevV1[0]-currV0[0]) + prevLineDirNDC[0]*(currV0[1]-prevV1[1]))
-				                                                               /
-				                               (lineDirNDC[0]*prevLineDirNDC[1] - lineDirNDC[1]*prevLineDirNDC[0]);
-				if(prevT > 0 && currT < 0)
-				{
-					// This is the outer corner of a joint. Extrapolate beginning
-					// of the current line back to the intersection.
-					currV0 += lineDirNDC*currT;
-					return true;
-				}
-				return false;
-			};
-
-			// Process one side of the line (we call it A)
-			if(processLineSide(prevV1aNDC, v0aNDC))
-			{
-				// Extrapolate the previous line end forward to the intersection
-				newVertices[6*(n-1)+2][0] = v0aNDC[0]*clip0[3];
-				newVertices[6*(n-1)+2][1] = v0aNDC[1]*clip0[3];
-				newVertices[6*(n-1)+3][0] = v0aNDC[0]*clip0[3];
-				newVertices[6*(n-1)+3][1] = v0aNDC[1]*clip0[3];
-			}
-
-			// Process the second side of the line (we call it B)
-			if(processLineSide(prevV1bNDC, v0bNDC))
-			{
-				// Extrapolate the previous line end forward to the intersection
-				newVertices[6*(n-1)+5][0] = v0bNDC[0]*clip0[3];
-				newVertices[6*(n-1)+5][1] = v0bNDC[1]*clip0[3];
-			}
-		}
-		prevV1aNDC = v1aNDC;
-		prevV1bNDC = v1bNDC;
-		prevLineDirNDC = lineDirNDC;
 
 		// 2D clip space coordinates of the new pairs (a,b) of vertices for each input vertex (0,1)
 		const Vec2f v0a_xy = v0aNDC*clip0[3];
@@ -3054,11 +3042,40 @@ void StelPainter::drawFixedColorWideLinesAsQuads(const ArrayDesc& vertexArray, i
 		newVertices[vertexOffset+3] = v1a;
 		newVertices[vertexOffset+4] = v0b;
 		newVertices[vertexOffset+5] = v1b;
+
+		// Only extend the outer side. The inner sides already overlap.
+		const float turn = prevNormal[0]*normal[1] - prevNormal[1]*normal[0];
+		if(connected && n > 0 && turn != 0.f)
+		{
+			Vec2f miter;
+			if(computeLineMiter(prevNormal, normal, miter))
+			{
+				const Vec2f offset = halfWidthNDC * miter * clip0[3];
+				if(turn < 0.f)
+				{
+					const Vec4f corner(clip0[0]+offset[0], clip0[1]+offset[1], clip0[2], clip0[3]);
+					newVertices[vertexOffset-4] = newVertices[vertexOffset-3] = newVertices[vertexOffset] = corner;
+				}
+				else
+				{
+					const Vec4f corner(clip0[0]-offset[0], clip0[1]-offset[1], clip0[2], clip0[3]);
+					newVertices[vertexOffset-1] = newVertices[vertexOffset+1] = newVertices[vertexOffset+4] = corner;
+				}
+			}
+			else
+			{
+				// Bevel a sharp turn instead of extending it into a spike (e.g. an edge-on orbit).
+				newVertices.push_back(clip0);
+				newVertices.push_back(turn < 0.f ? v0a : newVertices[vertexOffset-1]);
+				newVertices.push_back(turn < 0.f ? newVertices[vertexOffset-4] : v0b);
+			}
+		}
+		prevNormal = normal;
 	}
 	if(mode == LineLoop)
 	{
 		// Connect the ends
-		const auto lastN = newVertices.size()-1;
+		const auto lastN = 6*(count-1)-1; // Bevel triangles follow the segment quads.
 		Q_ASSERT(lastN >= 2);
 		newVertices.push_back(newVertices[lastN-2]);
 		newVertices.push_back(newVertices[lastN]);
@@ -3078,7 +3095,7 @@ void StelPainter::drawFixedColorWideLinesAsQuads(const ArrayDesc& vertexArray, i
 	pr->setAttributeBuffer(basicShaderVars.vertex, vertexArray.type, 0, 4);
 	pr->enableAttributeArray(basicShaderVars.vertex);
 	pr->setUniformValue(basicShaderVars.projectionMatrix, QMatrix4x4{});
-	pr->setUniformValue(basicShaderVars.color, currentColor.toQVector());
+	pr->setUniformValue(basicShaderVars.color, colorToShader(currentColor));
 
 #ifdef GL_MULTISAMPLE
 	const bool multisampleWasOn = multisamplingEnabled && glIsEnabled(GL_MULTISAMPLE);
@@ -3180,7 +3197,7 @@ void StelPainter::drawFromArrayImpl(DrawingMode mode, int count, int offset, boo
 			pr->setAttributeBuffer(wideLineShaderVars.vertex, projectedVertexArray.type, 0, projectedVertexArray.size);
 			pr->enableAttributeArray(wideLineShaderVars.vertex);
 			pr->setUniformValue(wideLineShaderVars.projectionMatrix, qMat);
-			pr->setUniformValue(wideLineShaderVars.color, currentColor.toQVector());
+			pr->setUniformValue(wideLineShaderVars.color, colorToShader(currentColor));
 			pr->setUniformValue(wideLineShaderVars.lineWidth, glState.lineWidth);
 			GLint viewport[4] = {};
 			glGetIntegerv(GL_VIEWPORT, viewport);
@@ -3191,7 +3208,7 @@ void StelPainter::drawFromArrayImpl(DrawingMode mode, int count, int offset, boo
 			pr->setAttributeBuffer(basicShaderVars.vertex, projectedVertexArray.type, 0, projectedVertexArray.size);
 			pr->enableAttributeArray(basicShaderVars.vertex);
 			pr->setUniformValue(basicShaderVars.projectionMatrix, qMat);
-			pr->setUniformValue(basicShaderVars.color, currentColor.toQVector());
+			pr->setUniformValue(basicShaderVars.color, colorToShader(currentColor));
 		}
 	}
 	else if (texCoordArray.enabled && !colorArray.enabled && !normalArray.enabled && !wideLineMode)
@@ -3201,19 +3218,16 @@ void StelPainter::drawFromArrayImpl(DrawingMode mode, int count, int offset, boo
 		const TexturesShaderVars& shaderVars = useAdjustedTextureShader ? adjustedTexturesShaderVars : texturesShaderVars;
 		pr->bind();
 
-		const auto bufferSize = projectedVertexArray.vertexSizeInBytes()*numberOfVerticesToCopy +
-								texCoordArray.vertexSizeInBytes()*numberOfVerticesToCopy;
-		verticesVBO->allocate(bufferSize);
-		const auto vertexDataSize = projectedVertexArray.vertexSizeInBytes()*numberOfVerticesToCopy;
-		verticesVBO->write(0, projectedVertexArray.pointer, vertexDataSize);
+		const GLsizeiptr vertexDataSize = projectedVertexArray.vertexSizeInBytes()*numberOfVerticesToCopy;
 		const auto texCoordDataOffset = vertexDataSize;
-		const auto texCoordDataSize = texCoordArray.vertexSizeInBytes()*numberOfVerticesToCopy;
-		verticesVBO->write(texCoordDataOffset, texCoordArray.pointer, texCoordDataSize);
+		const GLsizeiptr texCoordDataSize = texCoordArray.vertexSizeInBytes()*numberOfVerticesToCopy;
+		StelOpenGL::uploadToArrayBuffer(this, verticesStagingBuffer,
+		                                {{projectedVertexArray.pointer, vertexDataSize}, {texCoordArray.pointer, texCoordDataSize}});
 
 		pr->setAttributeBuffer(shaderVars.vertex, projectedVertexArray.type, 0, projectedVertexArray.size);
 		pr->enableAttributeArray(shaderVars.vertex);
 		pr->setUniformValue(shaderVars.projectionMatrix, qMat);
-		pr->setUniformValue(shaderVars.texColor, currentColor.toQVector());
+		pr->setUniformValue(shaderVars.texColor, colorToShader(currentColor));
 		pr->setUniformValue(shaderVars.circularClip, circularClip.toQVector());
 		if (useAdjustedTextureShader)
 		{
@@ -3234,18 +3248,14 @@ void StelPainter::drawFromArrayImpl(DrawingMode mode, int count, int offset, boo
 		pr = texturesColorShaderProgram;
 		pr->bind();
 
-		const auto bufferSize = projectedVertexArray.vertexSizeInBytes()*numberOfVerticesToCopy +
-								texCoordArray.vertexSizeInBytes()*numberOfVerticesToCopy +
-								colorArray.vertexSizeInBytes()*numberOfVerticesToCopy;
-		verticesVBO->allocate(bufferSize);
-		const auto vertexDataSize = projectedVertexArray.vertexSizeInBytes()*numberOfVerticesToCopy;
-		verticesVBO->write(0, projectedVertexArray.pointer, vertexDataSize);
+		const GLsizeiptr vertexDataSize = projectedVertexArray.vertexSizeInBytes()*numberOfVerticesToCopy;
 		const auto texCoordDataOffset = vertexDataSize;
-		const auto texCoordDataSize = texCoordArray.vertexSizeInBytes()*numberOfVerticesToCopy;
-		verticesVBO->write(texCoordDataOffset, texCoordArray.pointer, texCoordDataSize);
+		const GLsizeiptr texCoordDataSize = texCoordArray.vertexSizeInBytes()*numberOfVerticesToCopy;
 		const auto colorDataOffset = vertexDataSize + texCoordDataSize;
-		const auto colorDataSize = colorArray.vertexSizeInBytes()*numberOfVerticesToCopy;
-		verticesVBO->write(colorDataOffset, colorArray.pointer, colorDataSize);
+		const GLsizeiptr colorDataSize = colorArray.vertexSizeInBytes()*numberOfVerticesToCopy;
+		StelOpenGL::uploadToArrayBuffer(this, verticesStagingBuffer,
+		                                {{projectedVertexArray.pointer, vertexDataSize}, {texCoordArray.pointer, texCoordDataSize},
+		                                 {colorArray.pointer, colorDataSize}});
 
 		pr->setAttributeBuffer(texturesColorShaderVars.vertex, projectedVertexArray.type, 0, projectedVertexArray.size);
 		pr->enableAttributeArray(texturesColorShaderVars.vertex);
@@ -3270,14 +3280,11 @@ void StelPainter::drawFromArrayImpl(DrawingMode mode, int count, int offset, boo
 		pr = coreProfileWideLineMode ? colorfulWideLineShaderProgram : colorShaderProgram;
 		pr->bind();
 
-		const auto bufferSize = projectedVertexArray.vertexSizeInBytes()*numberOfVerticesToCopy +
-								colorArray.vertexSizeInBytes()*numberOfVerticesToCopy;
-		verticesVBO->allocate(bufferSize);
-		const auto vertexDataSize = projectedVertexArray.vertexSizeInBytes()*numberOfVerticesToCopy;
-		verticesVBO->write(0, projectedVertexArray.pointer, vertexDataSize);
+		const GLsizeiptr vertexDataSize = projectedVertexArray.vertexSizeInBytes()*numberOfVerticesToCopy;
 		const auto colorDataOffset = vertexDataSize;
-		const auto colorDataSize = colorArray.vertexSizeInBytes()*numberOfVerticesToCopy;
-		verticesVBO->write(colorDataOffset, colorArray.pointer, colorDataSize);
+		const GLsizeiptr colorDataSize = colorArray.vertexSizeInBytes()*numberOfVerticesToCopy;
+		StelOpenGL::uploadToArrayBuffer(this, verticesStagingBuffer,
+		                                {{projectedVertexArray.pointer, vertexDataSize}, {colorArray.pointer, colorDataSize}});
 
 		if(coreProfileWideLineMode)
 		{

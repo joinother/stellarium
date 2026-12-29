@@ -20,6 +20,7 @@
 #include "StelProjector.hpp"
 #include "StelPainter.hpp"
 #include "StelApp.hpp"
+#include "StelVersion.hpp"
 #include "StelCore.hpp"
 #include "SkyGui.hpp"
 #include "StelModuleMgr.hpp"
@@ -50,7 +51,7 @@ StelPluginInfo EquationOfTimeStelPluginInterface::getPluginInfo() const
 	info.authors = "Alexander Wolf";
 	info.contact = STELLARIUM_URL;
 	info.description = N_("This plugin shows the value of the equation of time.");
-	info.version = EQUATIONOFTIME_PLUGIN_VERSION;
+	info.version = PACKAGE_VERSION;
 	info.license = EQUATIONOFTIME_PLUGIN_LICENSE;
 	return info;
 }
@@ -104,8 +105,8 @@ void EquationOfTime::init()
 	// Initialize the message strings and make sure they are translated when
 	// the language changes.
 	updateMessageText();
-	connect(&app, SIGNAL(languageChanged()), this, SLOT(updateMessageText()));
-	connect(StelApp::getInstance().getCore(), SIGNAL(configurationDataSaved()), this, SLOT(saveSettings()));
+	connect(&app, &StelApp::languageChanged, this, &EquationOfTime::updateMessageText);
+	connect(StelApp::getInstance().getCore(), &StelCore::configurationDataSaved, this, &EquationOfTime::saveSettings);
 }
 
 void EquationOfTime::draw(StelCore *core)

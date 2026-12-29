@@ -25,9 +25,12 @@
 #include <cstdlib>
 #include <QOpenGLContext>
 #include <QThreadPool>
+#include <QCoreApplication>
+#include <QtConcurrent>
 
 StelTextureMgr::StelTextureMgr(QObject *parent)
 	: QObject(parent), glMemoryUsage(0), loaderThreadPool(new QThreadPool(this))
+	, decodesInFlight(std::make_shared<std::atomic<int>>(0))
 {
 #ifdef Q_PROCESSOR_X86_64
 	loaderThreadPool->setMaxThreadCount(QThread::idealThreadCount());
@@ -47,7 +50,7 @@ StelTextureMgr::StelTextureMgr(QObject *parent)
 
 }
 
-StelTextureSP StelTextureMgr::createTexture(const QString& afilename, const StelTexture::StelTextureParams& params)
+StelTextureSP StelTextureMgr::createTexture(const QString& afilename, const StelTexture::Params& params)
 {
 	QFileInfo file(afilename);
 	QString canPath;
@@ -139,7 +142,7 @@ StelTextureSP StelTextureMgr::createTexture(const QString& afilename, const Stel
 }
 
 
-StelTextureSP StelTextureMgr::createTextureThread(const QString& url, const StelTexture::StelTextureParams& params, bool lazyLoading)
+StelTextureSP StelTextureMgr::createTextureThread(const QString& url, const StelTexture::Params& params, bool lazyLoading)
 {
 	if (url.isEmpty())
 		return StelTextureSP();
@@ -180,6 +183,69 @@ StelTextureSP StelTextureMgr::createTextureThread(const QString& url, const Stel
 void StelTextureMgr::beginFrame()
 {
 	totalLoadTimeTaken = 0;
+	uploadScheduler.frameFinished();
+	++frameNumber;
+}
+
+void StelTextureMgr::queueDecode(const StelTextureSP& tex, std::function<StelTexture::GLData()>&& job)
+{
+	{
+		QMutexLocker locker(&decodeMutex);
+		tex->decodeJob = std::move(job);
+		tex->decodeQueued = true;
+		decodeQueue.push(tex);
+	}
+	dispatchDecodes();
+}
+
+void StelTextureMgr::dispatchDecodes()
+{
+	if (QThread::currentThread() != thread())
+	{
+		QMetaObject::invokeMethod(this, &StelTextureMgr::dispatchDecodes, Qt::QueuedConnection);
+		return;
+	}
+
+	QMutexLocker locker(&decodeMutex);
+	while (*decodesInFlight < loaderThreadPool->maxThreadCount())
+	{
+		const StelTextureSP tex = decodeQueue.takeNext();
+		if (!tex)
+			break;
+		if (!tex->decodeJob)
+			continue; // already done by StelTexture::waitForLoaded()
+
+		auto job = std::move(tex->decodeJob);
+		tex->decodeJob = nullptr;
+		++*decodesInFlight;
+		const auto inFlight = decodesInFlight;
+		tex->loader = new QFuture<StelTexture::GLData>(QtConcurrent::run(loaderThreadPool, [job, inFlight]()
+		{
+			StelTexture::GLData data = job();
+			--*inFlight;
+			// Start the next queued job without waiting for the next frame
+			QMetaObject::invokeMethod(QCoreApplication::instance(), []()
+			{
+				if (StelTexture::textureMgr)
+					StelTexture::textureMgr->dispatchDecodes();
+			}, Qt::QueuedConnection);
+			return data;
+		}));
+		tex->decodeQueued = false;
+	}
+}
+
+std::function<StelTexture::GLData()> StelTextureMgr::takeDecodeJob(StelTexture* tex)
+{
+	QMutexLocker locker(&decodeMutex);
+	auto job = std::move(tex->decodeJob);
+	tex->decodeJob = nullptr;
+	if (tex->decodeQueued)
+	{
+		tex->decodeQueued = false;
+		decodeQueue.remove(tex);
+	}
+	return job;
 }
 
 void StelTextureMgr::reportTextureLoadStart()
@@ -193,7 +259,7 @@ void StelTextureMgr::reportTextureLoadEnd()
 }
 
 //! Create a texture from a QImage.
-StelTextureSP StelTextureMgr::createTexture(const QImage &image, const StelTexture::StelTextureParams& params)
+StelTextureSP StelTextureMgr::createTexture(const QImage &image, const StelTexture::Params& params)
 {
 	StelTextureSP tex = StelTextureSP(new StelTexture);
 	tex->loadParams = params;

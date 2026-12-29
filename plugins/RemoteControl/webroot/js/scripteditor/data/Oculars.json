@@ -1,0 +1,1974 @@
+[
+    {
+        "name": "getSettings",
+        "category": "Oculars - Settings",
+        "signature": "QSettings* getSettings()",
+        "description": "Returns the plugin's own QSettings object (singleton). These settings do not include the settings from the main application.",
+        "parameters": [],
+        "returnType": "QSettings*",
+        "returnDescription": "Pointer to the plugin's QSettings object.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Returns a raw C++ pointer — opaque in Qt6 QJSEngine. Not directly usable from scripts. Overrides StelModule::getSettings()."
+        },
+        "example": "// This returns an opaque QSettings pointer — do not use its methods from scripts\nvar settings = Oculars.getSettings();\ncore.debug('Settings pointer obtained (opaque)');\n\n// Use Oculars getters/setters instead for actual settings:\ncore.debug('Ocular enabled: ' + Oculars.getEnableOcular());"
+    },
+    {
+        "name": "updateLists",
+        "category": "Oculars - Lists",
+        "signature": "void updateLists()",
+        "description": "Updates the ocular, telescope and sensor lists after the removal of a member. Necessary because of the way model/view management in the OcularDialog is implemented.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Called after removing a member from any list. Emits selected*Changed signals if the current selection is invalidated."
+        },
+        "example": "// Update lists after removing an item\nOculars.updateLists();\ncore.debug('Lists updated');"
+    },
+    {
+        "name": "ccdRotationReset",
+        "category": "Oculars - CCD",
+        "signature": "void ccdRotationReset()",
+        "description": "Resets the rotation angle of the currently selected CCD to 0. Does nothing if no CCD is selected.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Emits selectedCCDRotationAngleChanged(0.0). No-op if selectedCCDIndex < 0."
+        },
+        "example": "// Reset CCD rotation to 0\nOculars.ccdRotationReset();\ncore.debug('CCD rotation reset: ' + Oculars.getSelectedCCDRotationAngle());"
+    },
+    {
+        "name": "prismPositionAngleReset",
+        "category": "Oculars - CCD",
+        "signature": "void prismPositionAngleReset()",
+        "description": "Resets the prism/OAG position angle of the currently selected CCD to 0. Does nothing if no CCD is selected.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Emits selectedCCDPrismPositionAngleChanged(0.0). No-op if selectedCCDIndex < 0."
+        },
+        "example": "// Reset prism position angle to 0\nOculars.prismPositionAngleReset();\ncore.debug('Prism angle reset: ' + Oculars.getSelectedCCDPrismPositionAngle());"
+    },
+    {
+        "name": "decrementCCDIndex",
+        "category": "Oculars - Selection",
+        "signature": "void decrementCCDIndex()",
+        "description": "Selects the previous CCD in the list. Wraps around to the last CCD if at the beginning. Emits selectedCCDChanged.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Emits selectedCCDChanged. Wraps around. No-op if list is empty (selectedCCDIndex becomes -1)."
+        },
+        "example": "// Select previous CCD\nOculars.decrementCCDIndex();\ncore.debug('Current CCD index: ' + Oculars.getSelectedCCDIndex());"
+    },
+    {
+        "name": "decrementOcularIndex",
+        "category": "Oculars - Selection",
+        "signature": "void decrementOcularIndex()",
+        "description": "Selects the previous ocular in the list. Wraps around to the last ocular if at the beginning. If the new ocular is not binoculars and no telescope is selected, selects the first telescope. Emits selectedOcularChanged.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Emits selectedOcularChanged. If the new ocular is not binoculars and no telescope is selected, selects telescope at index 0."
+        },
+        "example": "// Select previous ocular\nOculars.decrementOcularIndex();\ncore.debug('Current ocular index: ' + Oculars.getSelectedOcularIndex());"
+    },
+    {
+        "name": "decrementTelescopeIndex",
+        "category": "Oculars - Selection",
+        "signature": "void decrementTelescopeIndex()",
+        "description": "Selects the previous telescope in the list. Wraps around to the last telescope if at the beginning. Emits selectedTelescopeChanged.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Emits selectedTelescopeChanged. Wraps around."
+        },
+        "example": "// Select previous telescope\nOculars.decrementTelescopeIndex();\ncore.debug('Current telescope index: ' + Oculars.getSelectedTelescopeIndex());"
+    },
+    {
+        "name": "decrementLensIndex",
+        "category": "Oculars - Selection",
+        "signature": "void decrementLensIndex()",
+        "description": "Selects the previous lens in the list. Wraps around: from index 0 to -1 (no lens), from -1 to last lens. Emits selectedLensChanged.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Emits selectedLensChanged. Special wrap-around: -1 means no lens selected."
+        },
+        "example": "// Select previous lens\nOculars.decrementLensIndex();\ncore.debug('Current lens index: ' + Oculars.getSelectedLensIndex());"
+    },
+    {
+        "name": "displayPopupMenu",
+        "category": "Oculars - GUI",
+        "signature": "void displayPopupMenu()",
+        "description": "Displays the Oculars popup menu at the current cursor position. The menu content depends on whether oculars, CCD, or Telrad is currently active.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Shows a context menu. Menu items vary by mode. On Windows, uses showTearOffMenu."
+        },
+        "example": "// Show the popup menu\nOculars.displayPopupMenu();"
+    },
+    {
+        "name": "enableOcular",
+        "category": "Oculars - Mode",
+        "signature": "void enableOcular(bool b)",
+        "description": "Enables or disables the ocular view. When enabling, closes CCD and Telrad if active. Requires a selected object if flagRequireSelection is true. Emits enableOcularChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to enable ocular view, false to disable.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: enableOcular. Emits enableOcularChanged. Mutually exclusive with CCD and Telrad. Requires selection if flagRequireSelection is true."
+        },
+        "example": "// Enable ocular view\nOculars.enableOcular(true);\ncore.debug('Ocular enabled: ' + Oculars.getEnableOcular());\n\n// Disable ocular view\nOculars.enableOcular(false);"
+    },
+    {
+        "name": "getEnableOcular",
+        "category": "Oculars - Mode",
+        "signature": "bool getEnableOcular() const",
+        "description": "Returns whether the ocular view is currently enabled.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if ocular view is active, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: enableOcular. Inline in .hpp: returns flagShowOculars."
+        },
+        "example": "var enabled = Oculars.getEnableOcular();\ncore.debug('Ocular enabled: ' + enabled);"
+    },
+    {
+        "name": "incrementCCDIndex",
+        "category": "Oculars - Selection",
+        "signature": "void incrementCCDIndex()",
+        "description": "Selects the next CCD in the list. Wraps around to the first CCD if at the end. Emits selectedCCDChanged.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Emits selectedCCDChanged. Wraps around."
+        },
+        "example": "// Select next CCD\nOculars.incrementCCDIndex();\ncore.debug('Current CCD index: ' + Oculars.getSelectedCCDIndex());"
+    },
+    {
+        "name": "incrementOcularIndex",
+        "category": "Oculars - Selection",
+        "signature": "void incrementOcularIndex()",
+        "description": "Selects the next ocular in the list. Wraps around to the first ocular if at the end. If the new ocular is not binoculars and no telescope is selected, selects the first telescope. Emits selectedOcularChanged.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Emits selectedOcularChanged. If the new ocular is not binoculars and no telescope is selected, selects telescope at index 0."
+        },
+        "example": "// Select next ocular\nOculars.incrementOcularIndex();\ncore.debug('Current ocular index: ' + Oculars.getSelectedOcularIndex());"
+    },
+    {
+        "name": "incrementTelescopeIndex",
+        "category": "Oculars - Selection",
+        "signature": "void incrementTelescopeIndex()",
+        "description": "Selects the next telescope in the list. Wraps around to the first telescope if at the end. Emits selectedTelescopeChanged.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Emits selectedTelescopeChanged. Wraps around."
+        },
+        "example": "// Select next telescope\nOculars.incrementTelescopeIndex();\ncore.debug('Current telescope index: ' + Oculars.getSelectedTelescopeIndex());"
+    },
+    {
+        "name": "incrementLensIndex",
+        "category": "Oculars - Selection",
+        "signature": "void incrementLensIndex()",
+        "description": "Selects the next lens in the list. Wraps around: from last lens to -1 (no lens), from -1 to first lens. Emits selectedLensChanged.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Emits selectedLensChanged. Special wrap-around: -1 means no lens selected."
+        },
+        "example": "// Select next lens\nOculars.incrementLensIndex();\ncore.debug('Current lens index: ' + Oculars.getSelectedLensIndex());"
+    },
+    {
+        "name": "disableLens",
+        "category": "Oculars - Selection",
+        "signature": "void disableLens()",
+        "description": "Deselects the current lens (sets selectedLensIndex to -1). Emits selectedLensChanged.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Emits selectedLensChanged(-1)."
+        },
+        "example": "// Disable lens\nOculars.disableLens();\ncore.debug('Lens index: ' + Oculars.getSelectedLensIndex()); // -1"
+    },
+    {
+        "name": "rotateReticleClockwise",
+        "category": "Oculars - Reticle",
+        "signature": "void rotateReticleClockwise()",
+        "description": "Rotates the reticle pattern of the eyepiece clockwise by 5 degrees. Does not emit a signal.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Step: 5 degrees. No signal emitted. Internal member reticleRotation decreases by 5."
+        },
+        "example": "// Rotate reticle clockwise\nOculars.rotateReticleClockwise();\ncore.debug('Reticle rotated clockwise by 5°');"
+    },
+    {
+        "name": "rotateReticleCounterclockwise",
+        "category": "Oculars - Reticle",
+        "signature": "void rotateReticleCounterclockwise()",
+        "description": "Rotates the reticle pattern of the eyepiece counterclockwise by 5 degrees. Does not emit a signal.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Step: 5 degrees. No signal emitted. Internal member reticleRotation increases by 5."
+        },
+        "example": "// Rotate reticle counterclockwise\nOculars.rotateReticleCounterclockwise();\ncore.debug('Reticle rotated counterclockwise by 5°');"
+    },
+    {
+        "name": "rotateCCD",
+        "category": "Oculars - CCD",
+        "signature": "void rotateCCD(int amount)",
+        "description": "Adds the specified amount (in degrees) to the current CCD rotation angle. The angle wraps around at ±360 degrees. Emits selectedCCDRotationAngleChanged.",
+        "parameters": [
+            {"name": "amount", "type": "int", "description": "Rotation amount in degrees (added to current rotation).", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Emits selectedCCDRotationAngleChanged(angle). Wraps at ±360. No-op if no CCD selected."
+        },
+        "example": "// Rotate CCD 45 degrees clockwise\nOculars.rotateCCD(45);\ncore.debug('CCD rotation: ' + Oculars.getSelectedCCDRotationAngle());\n\n// Rotate back 45 degrees\nOculars.rotateCCD(-45);"
+    },
+    {
+        "name": "getSelectedCCDRotationAngle",
+        "category": "Oculars - CCD",
+        "signature": "double getSelectedCCDRotationAngle(void) const",
+        "description": "Returns the rotation angle of the currently selected CCD in degrees. Returns 0.0 if no CCD is selected.",
+        "parameters": [],
+        "returnType": "double",
+        "returnDescription": "Rotation angle in degrees (0.0 if no CCD selected).",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: selectedCCDRotationAngle. Returns 0.0 if selectedCCDIndex < 0."
+        },
+        "example": "var angle = Oculars.getSelectedCCDRotationAngle();\ncore.debug('CCD rotation: ' + angle + '°');"
+    },
+    {
+        "name": "setSelectedCCDRotationAngle",
+        "category": "Oculars - CCD",
+        "signature": "void setSelectedCCDRotationAngle(double angle)",
+        "description": "Sets the rotation angle of the currently selected CCD to the specified angle. Does nothing if no CCD is selected. Emits selectedCCDRotationAngleChanged.",
+        "parameters": [
+            {"name": "angle", "type": "double", "description": "Rotation angle in degrees.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: selectedCCDRotationAngle. Emits selectedCCDRotationAngleChanged(angle). No-op if selectedCCDIndex < 0."
+        },
+        "example": "// Set CCD rotation to 90 degrees\nOculars.setSelectedCCDRotationAngle(90.0);\ncore.debug('CCD rotation: ' + Oculars.getSelectedCCDRotationAngle());\n\n// Reset\nOculars.setSelectedCCDRotationAngle(0.0);"
+    },
+    {
+        "name": "rotatePrism",
+        "category": "Oculars - CCD",
+        "signature": "void rotatePrism(int amount)",
+        "description": "Adds the specified amount (in degrees) to the current prism/OAG position angle. The angle wraps around at ±360 degrees. Emits selectedCCDPrismPositionAngleChanged.",
+        "parameters": [
+            {"name": "amount", "type": "int", "description": "Rotation amount in degrees (added to current angle).", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Emits selectedCCDPrismPositionAngleChanged(angle). Wraps at ±360. No-op if no CCD selected."
+        },
+        "example": "// Rotate prism 90 degrees\nOculars.rotatePrism(90);\ncore.debug('Prism angle: ' + Oculars.getSelectedCCDPrismPositionAngle());\n\n// Rotate back\nOculars.rotatePrism(-90);"
+    },
+    {
+        "name": "getSelectedCCDPrismPositionAngle",
+        "category": "Oculars - CCD",
+        "signature": "double getSelectedCCDPrismPositionAngle(void) const",
+        "description": "Returns the position angle of the prism/OAG of the currently selected CCD in degrees. Returns 0.0 if no CCD is selected.",
+        "parameters": [],
+        "returnType": "double",
+        "returnDescription": "Position angle in degrees (0.0 if no CCD selected).",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: selectedCCDPrismPositionAngle. Returns 0.0 if selectedCCDIndex < 0."
+        },
+        "example": "var angle = Oculars.getSelectedCCDPrismPositionAngle();\ncore.debug('Prism angle: ' + angle + '°');"
+    },
+    {
+        "name": "setSelectedCCDPrismPositionAngle",
+        "category": "Oculars - CCD",
+        "signature": "void setSelectedCCDPrismPositionAngle(double angle)",
+        "description": "Sets the position angle of the prism/OAG of the currently selected CCD to the specified angle. Does nothing if no CCD is selected. Emits selectedCCDPrismPositionAngleChanged.",
+        "parameters": [
+            {"name": "angle", "type": "double", "description": "Position angle in degrees.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: selectedCCDPrismPositionAngle. Emits selectedCCDPrismPositionAngleChanged(angle). No-op if selectedCCDIndex < 0."
+        },
+        "example": "// Set prism angle to 45 degrees\nOculars.setSelectedCCDPrismPositionAngle(45.0);\ncore.debug('Prism angle: ' + Oculars.getSelectedCCDPrismPositionAngle());\n\n// Reset\nOculars.setSelectedCCDPrismPositionAngle(0.0);"
+    },
+    {
+        "name": "selectCCDAtIndex",
+        "category": "Oculars - Selection",
+        "signature": "void selectCCDAtIndex(int index)",
+        "description": "Selects the CCD at the specified index. Valid range is -1 to ccds.count()-1. Out-of-range calls are ignored. Emits selectedCCDChanged.",
+        "parameters": [
+            {"name": "index", "type": "int", "description": "Index in the range -1 to ccds.count()-1. -1 means no CCD selected.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: selectedCCDIndex. Emits selectedCCDChanged(index) only if index is valid."
+        },
+        "example": "// Select the first CCD\nOculars.selectCCDAtIndex(0);\ncore.debug('CCD index: ' + Oculars.getSelectedCCDIndex());\n\n// Deselect (no CCD)\nOculars.selectCCDAtIndex(-1);"
+    },
+    {
+        "name": "getSelectedCCDIndex",
+        "category": "Oculars - Selection",
+        "signature": "int getSelectedCCDIndex() const",
+        "description": "Returns the index of the currently selected CCD. Returns -1 if no CCD is selected.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Index of selected CCD, or -1 if none.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: selectedCCDIndex. Inline in .hpp: returns selectedCCDIndex."
+        },
+        "example": "var index = Oculars.getSelectedCCDIndex();\ncore.debug('Selected CCD index: ' + index);"
+    },
+    {
+        "name": "selectOcularAtIndex",
+        "category": "Oculars - Selection",
+        "signature": "void selectOcularAtIndex(int index)",
+        "description": "Selects the ocular at the specified index. Valid range is -1 to oculars.count()-1. If no telescope is selected and the ocular is not binoculars, selects telescope at index 0. Emits selectedOcularChanged.",
+        "parameters": [
+            {"name": "index", "type": "int", "description": "Index in the range -1 to oculars.count()-1. -1 means no ocular selected.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: selectedOcularIndex. Emits selectedOcularChanged(index) only if index is valid. Auto-selects telescope 0 if needed."
+        },
+        "example": "// Select the first ocular\nOculars.selectOcularAtIndex(0);\ncore.debug('Ocular index: ' + Oculars.getSelectedOcularIndex());\n\n// Select the third ocular\nOculars.selectOcularAtIndex(2);"
+    },
+    {
+        "name": "getSelectedOcularIndex",
+        "category": "Oculars - Selection",
+        "signature": "int getSelectedOcularIndex() const",
+        "description": "Returns the index of the currently selected ocular. Returns -1 if no ocular is selected.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Index of selected ocular, or -1 if none.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: selectedOcularIndex. Inline in .hpp: returns selectedOcularIndex."
+        },
+        "example": "var index = Oculars.getSelectedOcularIndex();\ncore.debug('Selected ocular index: ' + index);"
+    },
+    {
+        "name": "selectTelescopeAtIndex",
+        "category": "Oculars - Selection",
+        "signature": "void selectTelescopeAtIndex(int index)",
+        "description": "Selects the telescope at the specified index. Valid range is -1 to telescopes.count()-1. Out-of-range calls are ignored. Emits selectedTelescopeChanged.",
+        "parameters": [
+            {"name": "index", "type": "int", "description": "Index in the range -1 to telescopes.count()-1. -1 means no telescope selected.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: selectedTelescopeIndex. Emits selectedTelescopeChanged(index) only if index is valid."
+        },
+        "example": "// Select the first telescope\nOculars.selectTelescopeAtIndex(0);\ncore.debug('Telescope index: ' + Oculars.getSelectedTelescopeIndex());\n\n// Select the second telescope\nOculars.selectTelescopeAtIndex(1);"
+    },
+    {
+        "name": "getSelectedTelescopeIndex",
+        "category": "Oculars - Selection",
+        "signature": "int getSelectedTelescopeIndex() const",
+        "description": "Returns the index of the currently selected telescope. Returns -1 if no telescope is selected.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Index of selected telescope, or -1 if none.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: selectedTelescopeIndex. Inline in .hpp: returns selectedTelescopeIndex."
+        },
+        "example": "var index = Oculars.getSelectedTelescopeIndex();\ncore.debug('Selected telescope index: ' + index);"
+    },
+    {
+        "name": "selectLensAtIndex",
+        "category": "Oculars - Selection",
+        "signature": "void selectLensAtIndex(int index)",
+        "description": "Selects the lens at the specified index. Valid range is -2 to lenses.count()-1. Index -1 means no lens selected. Emits selectedLensChanged.",
+        "parameters": [
+            {"name": "index", "type": "int", "description": "Index in the range -2 to lenses.count()-1. -1 means no lens selected.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: selectedLensIndex. Emits selectedLensChanged(index) only if index is valid. -1 disables the lens."
+        },
+        "example": "// Select the first lens\nOculars.selectLensAtIndex(0);\ncore.debug('Lens index: ' + Oculars.getSelectedLensIndex());\n\n// Disable lens\nOculars.selectLensAtIndex(-1);"
+    },
+    {
+        "name": "getSelectedLensIndex",
+        "category": "Oculars - Selection",
+        "signature": "int getSelectedLensIndex() const",
+        "description": "Returns the index of the currently selected lens. Returns -1 if no lens is selected.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Index of selected lens, or -1 if none.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: selectedLensIndex. Inline in .hpp: returns selectedLensIndex."
+        },
+        "example": "var index = Oculars.getSelectedLensIndex();\ncore.debug('Selected lens index: ' + index);"
+    },
+    {
+        "name": "toggleCCD",
+        "category": "Oculars - Mode",
+        "signature": "void toggleCCD(bool show)",
+        "description": "Toggles the sensor frame (CCD) overlay on or off. When enabling, closes ocular and Telrad if active. Emits enableCCDChanged.",
+        "parameters": [
+            {"name": "show", "type": "bool", "description": "true to show the CCD overlay, false to hide.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: enableCCD. Emits enableCCDChanged. Mutually exclusive with ocular and Telrad. Requires at least one CCD and one telescope."
+        },
+        "example": "// Show CCD overlay\nOculars.toggleCCD(true);\ncore.debug('CCD enabled: ' + Oculars.getEnableCCD());\n\n// Hide CCD overlay\nOculars.toggleCCD(false);"
+    },
+    {
+        "name": "toggleCCD",
+        "category": "Oculars - Mode",
+        "signature": "void toggleCCD()",
+        "description": "Toggles the sensor frame (CCD) overlay on or off (blind switching). Calls toggleCCD(!flagShowCCD). Emits enableCCDChanged.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: enableCCD. Overloaded version for blind switching. Emits enableCCDChanged."
+        },
+        "example": "// Toggle CCD overlay (on if off, off if on)\nOculars.toggleCCD();\ncore.debug('CCD enabled: ' + Oculars.getEnableCCD());"
+    },
+    {
+        "name": "getEnableCCD",
+        "category": "Oculars - Mode",
+        "signature": "bool getEnableCCD() const",
+        "description": "Returns whether the CCD sensor frame overlay is currently enabled.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if CCD overlay is active, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: enableCCD. Inline in .hpp: returns flagShowCCD."
+        },
+        "example": "var enabled = Oculars.getEnableCCD();\ncore.debug('CCD enabled: ' + enabled);"
+    },
+    {
+        "name": "toggleCrosshairs",
+        "category": "Oculars - Crosshairs",
+        "signature": "void toggleCrosshairs(bool show = true)",
+        "description": "Toggles the crosshairs overlay in ocular view. Default value of show is true. Emits enableCrosshairsChanged.",
+        "parameters": [
+            {"name": "show", "type": "bool", "description": "true to show crosshairs, false to hide. Default: true.", "required": false, "default": "true"}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: enableCrosshairs. Emits enableCrosshairsChanged. Only visible in ocular view."
+        },
+        "example": "// Show crosshairs\nOculars.toggleCrosshairs(true);\ncore.debug('Crosshairs: ' + Oculars.getEnableCrosshairs());\n\n// Hide crosshairs\nOculars.toggleCrosshairs(false);"
+    },
+    {
+        "name": "getEnableCrosshairs",
+        "category": "Oculars - Crosshairs",
+        "signature": "bool getEnableCrosshairs() const",
+        "description": "Returns whether the crosshairs overlay is currently enabled.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if crosshairs are active, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: enableCrosshairs. Inline in .hpp: returns flagShowCrosshairs."
+        },
+        "example": "var enabled = Oculars.getEnableCrosshairs();\ncore.debug('Crosshairs: ' + enabled);"
+    },
+    {
+        "name": "toggleTelrad",
+        "category": "Oculars - Telrad",
+        "signature": "void toggleTelrad(bool show)",
+        "description": "Toggles the Telrad sight overlay on or off. When enabling, closes ocular and CCD if active. Emits enableTelradChanged.",
+        "parameters": [
+            {"name": "show", "type": "bool", "description": "true to show the Telrad overlay, false to hide.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: enableTelrad. Emits enableTelradChanged. Mutually exclusive with ocular and CCD. May auto-zoom FOV if flagScalingFOVForTelrad is true."
+        },
+        "example": "// Show Telrad overlay\nOculars.toggleTelrad(true);\ncore.debug('Telrad enabled: ' + Oculars.getEnableTelrad());\n\n// Hide Telrad overlay\nOculars.toggleTelrad(false);"
+    },
+    {
+        "name": "getEnableTelrad",
+        "category": "Oculars - Telrad",
+        "signature": "bool getEnableTelrad() const",
+        "description": "Returns whether the Telrad sight overlay is currently enabled.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if Telrad is active, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: enableTelrad. Inline in .hpp: returns flagShowTelrad."
+        },
+        "example": "var enabled = Oculars.getEnableTelrad();\ncore.debug('Telrad enabled: ' + enabled);"
+    },
+    {
+        "name": "toggleTelrad",
+        "category": "Oculars - Telrad",
+        "signature": "void toggleTelrad()",
+        "description": "Toggles the Telrad sight overlay on or off (blind switching). Calls toggleTelrad(!flagShowTelrad). Emits enableTelradChanged.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: enableTelrad. Overloaded version for blind switching. Emits enableTelradChanged."
+        },
+        "example": "// Toggle Telrad overlay (on if off, off if on)\nOculars.toggleTelrad();\ncore.debug('Telrad enabled: ' + Oculars.getEnableTelrad());"
+    },
+    {
+        "name": "enableGuiPanel",
+        "category": "Oculars - GUI Panel",
+        "signature": "void enableGuiPanel(bool enable = true)",
+        "description": "Enables or disables the on-screen Oculars GUI control panel. Default value of enable is true. Emits flagGuiPanelEnabledChanged.",
+        "parameters": [
+            {"name": "enable", "type": "bool", "description": "true to show the GUI panel, false to hide. Default: true.", "required": false, "default": "true"}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagGuiPanelEnabled. Emits flagGuiPanelEnabledChanged. Saved to settings (enable_control_panel)."
+        },
+        "example": "// Show GUI panel\nOculars.enableGuiPanel(true);\ncore.debug('GUI panel: ' + Oculars.getFlagGuiPanelEnabled());\n\n// Hide GUI panel\nOculars.enableGuiPanel(false);"
+    },
+    {
+        "name": "getFlagGuiPanelEnabled",
+        "category": "Oculars - GUI Panel",
+        "signature": "bool getFlagGuiPanelEnabled(void) const",
+        "description": "Returns whether the on-screen Oculars GUI control panel is currently enabled.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if GUI panel is enabled, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagGuiPanelEnabled. Inline in .hpp: returns flagGuiPanelEnabled."
+        },
+        "example": "var enabled = Oculars.getFlagGuiPanelEnabled();\ncore.debug('GUI panel: ' + enabled);"
+    },
+    {
+        "name": "setGuiPanelFontSize",
+        "category": "Oculars - GUI Panel",
+        "signature": "void setGuiPanelFontSize(int size)",
+        "description": "Sets the font size for the Oculars GUI control panel. Emits guiPanelFontSizeChanged.",
+        "parameters": [
+            {"name": "size", "type": "int", "description": "Font size in pixels.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: guiPanelFontSize. Emits guiPanelFontSizeChanged."
+        },
+        "example": "Oculars.setGuiPanelFontSize(14);\ncore.debug('Panel font size: ' + Oculars.getGuiPanelFontSize());\n\nOculars.setGuiPanelFontSize(12);"
+    },
+    {
+        "name": "getGuiPanelFontSize",
+        "category": "Oculars - GUI Panel",
+        "signature": "int getGuiPanelFontSize() const",
+        "description": "Returns the current font size of the Oculars GUI control panel.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Font size in pixels.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: guiPanelFontSize. Inline in .hpp: returns guiPanelFontSize."
+        },
+        "example": "var size = Oculars.getGuiPanelFontSize();\ncore.debug('Panel font size: ' + size + ' px');"
+    },
+    {
+        "name": "setTextColor",
+        "category": "Oculars - Colors",
+        "signature": "void setTextColor(const Vec3f &color)",
+        "description": "Sets the color for text labels in the Oculars overlay. Emits textColorChanged. On Qt6, Vec3f is opaque — pass core.vec3f(...) or new Color(...).toVec3f().",
+        "parameters": [
+            {"name": "color", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: textColor. Emits textColorChanged. Inline in .hpp. Default from settings: (0.8, 0.48, 0.0). On Qt6, Vec3f is opaque."
+        },
+        "example": "// Method 1: simple literal\nOculars.setTextColor(core.vec3f(1.0, 1.0, 1.0));\n\n// Method 2: Color wrapper\nvar c = new Color(0.9, 0.9, 0.9);\nOculars.setTextColor(c.toVec3f());\n\n// Read back safely\nvar current = new Color(Oculars.getTextColor());\ncore.debug('Text color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getTextColor",
+        "category": "Oculars - Colors",
+        "signature": "Vec3f getTextColor() const",
+        "description": "Returns the current text color for Oculars overlay labels. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: textColor. Inline in .hpp: returns textColor. On Qt6, Vec3f is opaque — wrap in new Color(...)."
+        },
+        "example": "var c = new Color(Oculars.getTextColor());\ncore.debug('Text color: ' + c.toRGBString());\ncore.debug('Hex: ' + c.toHex());"
+    },
+    {
+        "name": "setLineColor",
+        "category": "Oculars - Colors",
+        "signature": "void setLineColor(const Vec3f &color)",
+        "description": "Sets the color for ocular and sensor outlines and their labels. Emits lineColorChanged. On Qt6, Vec3f is opaque — pass core.vec3f(...) or new Color(...).toVec3f().",
+        "parameters": [
+            {"name": "color", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: lineColor. Emits lineColorChanged. Inline in .hpp. Default from settings: (0.77, 0.14, 0.16). On Qt6, Vec3f is opaque."
+        },
+        "example": "Oculars.setLineColor(core.vec3f(0.0, 1.0, 0.0));\n\nvar c = new Color(0.8, 0.2, 0.2);\nOculars.setLineColor(c.toVec3f());\n\nvar current = new Color(Oculars.getLineColor());\ncore.debug('Line color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getLineColor",
+        "category": "Oculars - Colors",
+        "signature": "Vec3f getLineColor() const",
+        "description": "Returns the current color for ocular and sensor outlines. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: lineColor. Inline in .hpp: returns lineColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(Oculars.getLineColor());\ncore.debug('Line color: ' + c.toRGBString());\ncore.debug('Hex: ' + c.toHex());"
+    },
+    {
+        "name": "setReticleColor",
+        "category": "Oculars - Colors",
+        "signature": "void setReticleColor(const Vec3f &color)",
+        "description": "Sets the color for the reticle pattern. Emits reticleColorChanged. On Qt6, Vec3f is opaque — pass core.vec3f(...) or new Color(...).toVec3f().",
+        "parameters": [
+            {"name": "color", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: reticleColor. Emits reticleColorChanged. Inline in .hpp. Default from settings: (1.00, 0.00, 0.00). On Qt6, Vec3f is opaque."
+        },
+        "example": "Oculars.setReticleColor(core.vec3f(1.0, 1.0, 0.0));\n\nvar c = new Color(0.0, 1.0, 0.0);\nOculars.setReticleColor(c.toVec3f());\n\nvar current = new Color(Oculars.getReticleColor());\ncore.debug('Reticle color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getReticleColor",
+        "category": "Oculars - Colors",
+        "signature": "Vec3f getReticleColor() const",
+        "description": "Returns the current color for the reticle pattern. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: reticleColor. Inline in .hpp: returns reticleColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(Oculars.getReticleColor());\ncore.debug('Reticle color: ' + c.toRGBString());\ncore.debug('Hex: ' + c.toHex());"
+    },
+    {
+        "name": "setFocuserColor",
+        "category": "Oculars - Colors",
+        "signature": "void setFocuserColor(const Vec3f &color)",
+        "description": "Sets the color for the focuser overlay. Emits focuserColorChanged. On Qt6, Vec3f is opaque — pass core.vec3f(...) or new Color(...).toVec3f().",
+        "parameters": [
+            {"name": "color", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: focuserColor. Emits focuserColorChanged. Inline in .hpp. Default from settings: (0.0, 0.67, 1.0). On Qt6, Vec3f is opaque."
+        },
+        "example": "Oculars.setFocuserColor(core.vec3f(1.0, 0.5, 0.0));\n\nvar c = new Color(0.2, 0.8, 1.0);\nOculars.setFocuserColor(c.toVec3f());\n\nvar current = new Color(Oculars.getFocuserColor());\ncore.debug('Focuser color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getFocuserColor",
+        "category": "Oculars - Colors",
+        "signature": "Vec3f getFocuserColor() const",
+        "description": "Returns the current color for the focuser overlay. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: focuserColor. Inline in .hpp: returns focuserColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(Oculars.getFocuserColor());\ncore.debug('Focuser color: ' + c.toRGBString());\ncore.debug('Hex: ' + c.toHex());"
+    },
+    {
+        "name": "setTelradFOV",
+        "category": "Oculars - Telrad",
+        "signature": "void setTelradFOV(const Vec4f &fov)",
+        "description": "Sets the Telrad sight FOV as a 4-vector of circle radii in degrees. The fourth element is non-standard. Emits telradFOVChanged.",
+        "parameters": [
+            {"name": "fov", "type": "Vec4f", "description": "4-vector of Telrad circle radii in degrees (e.g., 0.5, 2.0, 4.0, 0.0).", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: telradFOV. Emits telradFOVChanged. Default from settings: (0.5, 2.0, 4.0, 0.0). On Qt6, Vec4f is opaque."
+        },
+        "example": "// Set Telrad FOV to default values\nOculars.setTelradFOV(core.vec4f(0.5, 2.0, 4.0, 0.0));\n\n// Read back\nvar fov = Oculars.getTelradFOV();\ncore.debug('Telrad FOV set');"
+    },
+    {
+        "name": "getTelradFOV",
+        "category": "Oculars - Telrad",
+        "signature": "Vec4f getTelradFOV() const",
+        "description": "Returns the Telrad sight FOV as a 4-vector of circle radii in degrees. On Qt6, Vec4f is opaque — wrap or inspect via toVec4f() if available.",
+        "parameters": [],
+        "returnType": "Vec4f",
+        "returnDescription": "4-vector of Telrad circle radii in degrees.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: telradFOV. On Qt6, Vec4f is opaque. Default: (0.5, 2.0, 4.0, 0.0)."
+        },
+        "example": "var fov = Oculars.getTelradFOV();\ncore.debug('Telrad FOV obtained');\n\n// On Qt6, Vec4f is opaque — consider wrapping if needed"
+    },
+    {
+        "name": "setFlagDMSDegrees",
+        "category": "Oculars - Coordinates",
+        "signature": "void setFlagDMSDegrees(const bool b)",
+        "description": "Sets whether to use DMS (degrees, minutes, seconds) format for coordinates in the CCD frame display. Emits flagDMSDegreesChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to use DMS format, false for decimal degrees.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagDMSDegrees. Emits flagDMSDegreesChanged. Note: in .ini, the setting is 'use_decimal_degrees' (inverted)."
+        },
+        "example": "// Use DMS format\nOculars.setFlagDMSDegrees(true);\ncore.debug('DMS degrees: ' + Oculars.getFlagDMSDegrees());\n\n// Use decimal degrees\nOculars.setFlagDMSDegrees(false);"
+    },
+    {
+        "name": "getFlagDMSDegrees",
+        "category": "Oculars - Coordinates",
+        "signature": "bool getFlagDMSDegrees(void) const",
+        "description": "Returns whether DMS (degrees, minutes, seconds) format is used for coordinates in the CCD frame display.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if DMS format is used, false for decimal degrees.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagDMSDegrees. Inline in .hpp: returns flagDMSDegrees."
+        },
+        "example": "var dms = Oculars.getFlagDMSDegrees();\ncore.debug('DMS degrees: ' + dms);"
+    },
+    {
+        "name": "setFlagHorizontalCoordinates",
+        "category": "Oculars - Coordinates",
+        "signature": "void setFlagHorizontalCoordinates(const bool b)",
+        "description": "Sets whether to use horizontal coordinates instead of equatorial coordinates for the center CCD cross marker. Emits flagHorizontalCoordinatesChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to use horizontal coordinates, false for equatorial.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagHorizontalCoordinates. Emits flagHorizontalCoordinatesChanged."
+        },
+        "example": "Oculars.setFlagHorizontalCoordinates(true);\ncore.debug('Horizontal coords: ' + Oculars.getFlagHorizontalCoordinates());\n\nOculars.setFlagHorizontalCoordinates(false);"
+    },
+    {
+        "name": "getFlagHorizontalCoordinates",
+        "category": "Oculars - Coordinates",
+        "signature": "bool getFlagHorizontalCoordinates(void) const",
+        "description": "Returns whether horizontal coordinates are used for the center CCD cross marker.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if horizontal coordinates are used, false for equatorial.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagHorizontalCoordinates. Inline in .hpp: returns flagHorizontalCoordinates."
+        },
+        "example": "var horiz = Oculars.getFlagHorizontalCoordinates();\ncore.debug('Horizontal coords: ' + horiz);"
+    },
+    {
+        "name": "setFlagShowCCDCenter",
+        "category": "Oculars - CCD",
+        "signature": "void setFlagShowCCDCenter(const bool b)",
+        "description": "Sets whether the marker of the CCD center (an X-char) should be shown. Emits flagShowCCDCenterChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show the CCD center marker, false to hide.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagShowCCDCenter. Emits flagShowCCDCenterChanged. Default: true."
+        },
+        "example": "Oculars.setFlagShowCCDCenter(true);\ncore.debug('CCD center marker: ' + Oculars.getFlagShowCCDCenter());\n\nOculars.setFlagShowCCDCenter(false);"
+    },
+    {
+        "name": "getFlagShowCCDCenter",
+        "category": "Oculars - CCD",
+        "signature": "bool getFlagShowCCDCenter(void) const",
+        "description": "Returns whether the marker of the CCD center (an X-char) is shown.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if CCD center marker is shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagShowCCDCenter. Default: true."
+        },
+        "example": "var shown = Oculars.getFlagShowCCDCenter();\ncore.debug('CCD center marker: ' + shown);"
+    },
+    {
+        "name": "setFlagRequireSelection",
+        "category": "Oculars - Behavior",
+        "signature": "void setFlagRequireSelection(const bool b)",
+        "description": "Sets whether an object is required to be selected before zooming into ocular view. Emits flagRequireSelectionChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to require object selection, false to allow zoom without selection.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagRequireSelection. Emits flagRequireSelectionChanged. Default: true."
+        },
+        "example": "Oculars.setFlagRequireSelection(true);\ncore.debug('Require selection: ' + Oculars.getFlagRequireSelection());\n\nOculars.setFlagRequireSelection(false);"
+    },
+    {
+        "name": "getFlagRequireSelection",
+        "category": "Oculars - Behavior",
+        "signature": "bool getFlagRequireSelection(void) const",
+        "description": "Returns whether an object is required to be selected before zooming into ocular view.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if selection is required, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagRequireSelection. Default: true."
+        },
+        "example": "var req = Oculars.getFlagRequireSelection();\ncore.debug('Require selection: ' + req);"
+    },
+    {
+        "name": "setFlagAutoLimitMagnitude",
+        "category": "Oculars - Magnitude",
+        "signature": "void setFlagAutoLimitMagnitude(const bool b)",
+        "description": "Sets whether stellar magnitudes should be auto-limited based on the telescope/ocular combination. Emits flagAutoLimitMagnitudeChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to auto-limit magnitudes, false to use manual limit.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagAutoLimitMagnitude. Emits flagAutoLimitMagnitudeChanged. Default from settings: true."
+        },
+        "example": "Oculars.setFlagAutoLimitMagnitude(true);\ncore.debug('Auto limit: ' + Oculars.getFlagAutoLimitMagnitude());\n\nOculars.setFlagAutoLimitMagnitude(false);"
+    },
+    {
+        "name": "getFlagAutoLimitMagnitude",
+        "category": "Oculars - Magnitude",
+        "signature": "bool getFlagAutoLimitMagnitude(void) const",
+        "description": "Returns whether stellar magnitudes are auto-limited based on the telescope/ocular combination.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if auto-limit is enabled, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagAutoLimitMagnitude. Default from settings: true."
+        },
+        "example": "var autoLimit = Oculars.getFlagAutoLimitMagnitude();\ncore.debug('Auto limit: ' + autoLimit);"
+    },
+    {
+        "name": "setMagLimitStarsOcularsManual",
+        "category": "Oculars - Magnitude",
+        "signature": "void setMagLimitStarsOcularsManual(double mag)",
+        "description": "Sets the manual stellar magnitude limit for ocular view when flagAutoLimitMagnitude is false. Emits flagAutoLimitMagnitudeChanged or similar.",
+        "parameters": [
+            {"name": "mag", "type": "double", "description": "Magnitude limit value.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Used when flagAutoLimitMagnitude is false. Linked to SkyDrawer.customStarMagLimit while ocular view is active."
+        },
+        "example": "// Set manual magnitude limit to 10.5\nOculars.setMagLimitStarsOcularsManual(10.5);\ncore.debug('Manual mag limit: ' + Oculars.getMagLimitStarsOcularsManual());"
+    },
+    {
+        "name": "getMagLimitStarsOcularsManual",
+        "category": "Oculars - Magnitude",
+        "signature": "double getMagLimitStarsOcularsManual() const",
+        "description": "Returns the manual stellar magnitude limit for ocular view when flagAutoLimitMagnitude is false.",
+        "parameters": [],
+        "returnType": "double",
+        "returnDescription": "Magnitude limit value.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Default from settings: 12.0."
+        },
+        "example": "var mag = Oculars.getMagLimitStarsOcularsManual();\ncore.debug('Manual mag limit: ' + mag);"
+    },
+    {
+        "name": "setFlagInitFovUsage",
+        "category": "Oculars - View State",
+        "signature": "void setFlagInitFovUsage(const bool b)",
+        "description": "Sets whether to use the initial FOV (the FOV at startup) when exiting ocular/CCD/Telrad view. Emits flagInitFOVUsageChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to restore initial FOV on exit, false to restore previous FOV.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagInitFOVUsage. Emits flagInitFOVUsageChanged. Default from settings: false."
+        },
+        "example": "Oculars.setFlagInitFovUsage(true);\ncore.debug('Init FOV usage: ' + Oculars.getFlagInitFovUsage());\n\nOculars.setFlagInitFovUsage(false);"
+    },
+    {
+        "name": "getFlagInitFovUsage",
+        "category": "Oculars - View State",
+        "signature": "bool getFlagInitFovUsage(void) const",
+        "description": "Returns whether the initial FOV (at startup) is used when exiting ocular/CCD/Telrad view.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if initial FOV is restored, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagInitFOVUsage. Default from settings: false."
+        },
+        "example": "var initFov = Oculars.getFlagInitFovUsage();\ncore.debug('Init FOV usage: ' + initFov);"
+    },
+    {
+        "name": "setFlagInitDirectionUsage",
+        "category": "Oculars - View State",
+        "signature": "void setFlagInitDirectionUsage(const bool b)",
+        "description": "Sets whether to use the initial viewing direction (at startup) when exiting ocular/CCD/Telrad view. Emits flagInitDirectionUsageChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to restore initial direction on exit, false to restore previous direction.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagInitDirectionUsage. Emits flagInitDirectionUsageChanged. Default from settings: false."
+        },
+        "example": "Oculars.setFlagInitDirectionUsage(true);\ncore.debug('Init direction usage: ' + Oculars.getFlagInitDirectionUsage());\n\nOculars.setFlagInitDirectionUsage(false);"
+    },
+    {
+        "name": "getFlagInitDirectionUsage",
+        "category": "Oculars - View State",
+        "signature": "bool getFlagInitDirectionUsage(void) const",
+        "description": "Returns whether the initial viewing direction (at startup) is used when exiting ocular/CCD/Telrad view.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if initial direction is restored, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagInitDirectionUsage. Default from settings: false."
+        },
+        "example": "var initDir = Oculars.getFlagInitDirectionUsage();\ncore.debug('Init direction usage: ' + initDir);"
+    },
+    {
+        "name": "setFlagAutosetMountForCCD",
+        "category": "Oculars - CCD",
+        "signature": "void setFlagAutosetMountForCCD(const bool b)",
+        "description": "Sets whether to automatically switch the mount type for CCD view. Emits flagAutosetMountForCCDChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to auto-set mount, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagAutosetMountForCCD. Emits flagAutosetMountForCCDChanged. Default from settings: false."
+        },
+        "example": "Oculars.setFlagAutosetMountForCCD(true);\ncore.debug('Autoset mount: ' + Oculars.getFlagAutosetMountForCCD());\n\nOculars.setFlagAutosetMountForCCD(false);"
+    },
+    {
+        "name": "getFlagAutosetMountForCCD",
+        "category": "Oculars - CCD",
+        "signature": "bool getFlagAutosetMountForCCD(void) const",
+        "description": "Returns whether the mount type is automatically switched for CCD view.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if auto-set mount is enabled, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagAutosetMountForCCD. Default from settings: false."
+        },
+        "example": "var autoMount = Oculars.getFlagAutosetMountForCCD();\ncore.debug('Autoset mount: ' + autoMount);"
+    },
+    {
+        "name": "setFlagScalingFOVForTelrad",
+        "category": "Oculars - Telrad",
+        "signature": "void setFlagScalingFOVForTelrad(const bool b)",
+        "description": "Sets whether the FOV is automatically scaled when activating Telrad view. Emits flagScalingFOVForTelradChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to auto-scale FOV for Telrad, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagScalingFOVForTelrad. Emits flagScalingFOVForTelradChanged. Default from settings: true."
+        },
+        "example": "Oculars.setFlagScalingFOVForTelrad(true);\ncore.debug('Telrad FOV scaling: ' + Oculars.getFlagScalingFOVForTelrad());\n\nOculars.setFlagScalingFOVForTelrad(false);"
+    },
+    {
+        "name": "getFlagScalingFOVForTelrad",
+        "category": "Oculars - Telrad",
+        "signature": "bool getFlagScalingFOVForTelrad(void) const",
+        "description": "Returns whether the FOV is automatically scaled when activating Telrad view.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if FOV auto-scaling is enabled for Telrad, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagScalingFOVForTelrad. Default from settings: true."
+        },
+        "example": "var scaleTelrad = Oculars.getFlagScalingFOVForTelrad();\ncore.debug('Telrad FOV scaling: ' + scaleTelrad);"
+    },
+    {
+        "name": "setFlagScalingFOVForCCD",
+        "category": "Oculars - CCD",
+        "signature": "void setFlagScalingFOVForCCD(const bool b)",
+        "description": "Sets whether the FOV is automatically scaled when activating CCD view. Emits flagScalingFOVForCCDChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to auto-scale FOV for CCD, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagScalingFOVForCCD. Emits flagScalingFOVForCCDChanged. Default from settings: true."
+        },
+        "example": "Oculars.setFlagScalingFOVForCCD(true);\ncore.debug('CCD FOV scaling: ' + Oculars.getFlagScalingFOVForCCD());\n\nOculars.setFlagScalingFOVForCCD(false);"
+    },
+    {
+        "name": "getFlagScalingFOVForCCD",
+        "category": "Oculars - CCD",
+        "signature": "bool getFlagScalingFOVForCCD(void) const",
+        "description": "Returns whether the FOV is automatically scaled when activating CCD view.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if FOV auto-scaling is enabled for CCD, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagScalingFOVForCCD. Default from settings: true."
+        },
+        "example": "var scaleCCD = Oculars.getFlagScalingFOVForCCD();\ncore.debug('CCD FOV scaling: ' + scaleCCD);"
+    },
+    {
+        "name": "setFlagMaxExposureTimeForCCD",
+        "category": "Oculars - CCD",
+        "signature": "void setFlagMaxExposureTimeForCCD(const bool b)",
+        "description": "Sets whether to show the maximum exposure time for CCD. Emits flagMaxExposureTimeForCCDChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show max exposure time, false to hide.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagMaxExposureTimeForCCD. Emits flagMaxExposureTimeForCCDChanged. Default from settings: false."
+        },
+        "example": "Oculars.setFlagMaxExposureTimeForCCD(true);\ncore.debug('Max exposure time: ' + Oculars.getFlagMaxExposureTimeForCCD());\n\nOculars.setFlagMaxExposureTimeForCCD(false);"
+    },
+    {
+        "name": "getFlagMaxExposureTimeForCCD",
+        "category": "Oculars - CCD",
+        "signature": "bool getFlagMaxExposureTimeForCCD(void) const",
+        "description": "Returns whether the maximum exposure time for CCD is shown.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if max exposure time is shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagMaxExposureTimeForCCD. Default from settings: false."
+        },
+        "example": "var maxExp = Oculars.getFlagMaxExposureTimeForCCD();\ncore.debug('Max exposure time: ' + maxExp);"
+    },
+    {
+        "name": "setFlagUseSemiTransparency",
+        "category": "Oculars - Display",
+        "signature": "void setFlagUseSemiTransparency(const bool b)",
+        "description": "Sets whether the area outside the ocular circle is drawn semi-transparently instead of black. Emits flagUseSemiTransparencyChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to use semi-transparency, false for solid black.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagSemiTransparency. Emits flagUseSemiTransparencyChanged. Default from settings: false."
+        },
+        "example": "Oculars.setFlagUseSemiTransparency(true);\ncore.debug('Semi-transparency: ' + Oculars.getFlagUseSemiTransparency());\n\nOculars.setFlagUseSemiTransparency(false);"
+    },
+    {
+        "name": "getFlagUseSemiTransparency",
+        "category": "Oculars - Display",
+        "signature": "bool getFlagUseSemiTransparency(void) const",
+        "description": "Returns whether the area outside the ocular circle is drawn semi-transparently instead of solid black.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if semi-transparency is enabled, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagSemiTransparency. Default from settings: false."
+        },
+        "example": "var semi = Oculars.getFlagUseSemiTransparency();\ncore.debug('Semi-transparency: ' + semi);"
+    },
+    {
+        "name": "setTransparencyMask",
+        "category": "Oculars - Display",
+        "signature": "void setTransparencyMask(const int v)",
+        "description": "Sets the transparency level for the semi-transparent mask outside the ocular circle. Emits transparencyMaskChanged.",
+        "parameters": [
+            {"name": "v", "type": "int", "description": "Transparency mask value (0-255).", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: transparencyMask. Emits transparencyMaskChanged. Default from settings: 85."
+        },
+        "example": "Oculars.setTransparencyMask(120);\ncore.debug('Transparency mask: ' + Oculars.getTransparencyMask());\n\nOculars.setTransparencyMask(85);"
+    },
+    {
+        "name": "getTransparencyMask",
+        "category": "Oculars - Display",
+        "signature": "int getTransparencyMask(void) const",
+        "description": "Returns the current transparency level for the semi-transparent mask.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Transparency mask value (0-255).",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: transparencyMask. Default from settings: 85."
+        },
+        "example": "var mask = Oculars.getTransparencyMask();\ncore.debug('Transparency mask: ' + mask);"
+    },
+    {
+        "name": "setFlagShowResolutionCriteria",
+        "category": "Oculars - Display",
+        "signature": "void setFlagShowResolutionCriteria(const bool b)",
+        "description": "Sets whether to show various criteria for angular resolution based on telescope/ocular combination. Emits flagShowResolutionCriteriaChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show resolution criteria, false to hide.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagShowResolutionCriteria. Emits flagShowResolutionCriteriaChanged. Default from settings: false."
+        },
+        "example": "Oculars.setFlagShowResolutionCriteria(true);\ncore.debug('Resolution criteria: ' + Oculars.getFlagShowResolutionCriteria());\n\nOculars.setFlagShowResolutionCriteria(false);"
+    },
+    {
+        "name": "getFlagShowResolutionCriteria",
+        "category": "Oculars - Display",
+        "signature": "bool getFlagShowResolutionCriteria(void) const",
+        "description": "Returns whether angular resolution criteria are shown.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if resolution criteria are shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagShowResolutionCriteria. Default from settings: false."
+        },
+        "example": "var criteria = Oculars.getFlagShowResolutionCriteria();\ncore.debug('Resolution criteria: ' + criteria);"
+    },
+    {
+        "name": "setCcdCropOverlayHSize",
+        "category": "Oculars - CCD Crop Overlay",
+        "signature": "void setCcdCropOverlayHSize(int size)",
+        "description": "Sets the horizontal size of the CCD crop overlay. Emits ccdCropOverlayHSizeChanged.",
+        "parameters": [
+            {"name": "size", "type": "int", "description": "Horizontal size of crop overlay in pixels.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: ccdCropOverlayHSize. Emits ccdCropOverlayHSizeChanged. Default: 250 (DEFAULT_CCD_CROP_OVERLAY_SIZE). Official reference confirms [citation:1]."
+        },
+        "example": "Oculars.setCcdCropOverlayHSize(300);\ncore.debug('Crop overlay H size: ' + Oculars.getCcdCropOverlayHSize());\n\nOculars.setCcdCropOverlayHSize(250);"
+    },
+    {
+        "name": "getCcdCropOverlayHSize",
+        "category": "Oculars - CCD Crop Overlay",
+        "signature": "int getCcdCropOverlayHSize() const",
+        "description": "Returns the horizontal size of the CCD crop overlay.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Horizontal size in pixels.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: ccdCropOverlayHSize. Inline in .hpp. Default: 250. Official reference confirms [citation:1]."
+        },
+        "example": "var hsize = Oculars.getCcdCropOverlayHSize();\ncore.debug('Crop overlay H size: ' + hsize + ' px');"
+    },
+    {
+        "name": "setCcdCropOverlayVSize",
+        "category": "Oculars - CCD Crop Overlay",
+        "signature": "void setCcdCropOverlayVSize(int size)",
+        "description": "Sets the vertical size of the CCD crop overlay. Emits ccdCropOverlayVSizeChanged.",
+        "parameters": [
+            {"name": "size", "type": "int", "description": "Vertical size of crop overlay in pixels.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: ccdCropOverlayVSize. Emits ccdCropOverlayVSizeChanged. Default: 250. Official reference confirms [citation:1]."
+        },
+        "example": "Oculars.setCcdCropOverlayVSize(200);\ncore.debug('Crop overlay V size: ' + Oculars.getCcdCropOverlayVSize());\n\nOculars.setCcdCropOverlayVSize(250);"
+    },
+    {
+        "name": "getCcdCropOverlayVSize",
+        "category": "Oculars - CCD Crop Overlay",
+        "signature": "int getCcdCropOverlayVSize() const",
+        "description": "Returns the vertical size of the CCD crop overlay.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Vertical size in pixels.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: ccdCropOverlayVSize. Inline in .hpp. Default: 250. Official reference confirms [citation:1]."
+        },
+        "example": "var vsize = Oculars.getCcdCropOverlayVSize();\ncore.debug('Crop overlay V size: ' + vsize + ' px');"
+    },
+    {
+        "name": "setArrowButtonScale",
+        "category": "Oculars - GUI",
+        "signature": "void setArrowButtonScale(const int val)",
+        "description": "Sets the scale factor for the GUI previous/next buttons. Emits arrowButtonScaleChanged.",
+        "parameters": [
+            {"name": "val", "type": "int", "description": "Scale value for arrow buttons.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: arrowButtonScale. Emits arrowButtonScaleChanged. Default from settings: 150."
+        },
+        "example": "Oculars.setArrowButtonScale(200);\ncore.debug('Arrow button scale: ' + Oculars.getArrowButtonScale());\n\nOculars.setArrowButtonScale(150);"
+    },
+    {
+        "name": "getArrowButtonScale",
+        "category": "Oculars - GUI",
+        "signature": "int getArrowButtonScale() const",
+        "description": "Returns the scale factor for the GUI previous/next buttons.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Scale value for arrow buttons.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: arrowButtonScale. Default from settings: 150."
+        },
+        "example": "var scale = Oculars.getArrowButtonScale();\ncore.debug('Arrow button scale: ' + scale);"
+    },
+    {
+        "name": "setFlagHideGridsLines",
+        "category": "Oculars - Display",
+        "signature": "void setFlagHideGridsLines(const bool b)",
+        "description": "Sets whether to hide all grids and lines while in ocular view. Emits flagHideGridsLinesChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to hide grids/lines, false to keep them.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagHideGridsLines. Emits flagHideGridsLinesChanged. Default from settings: true. Official reference confirms [citation:16][citation:21]."
+        },
+        "example": "Oculars.setFlagHideGridsLines(true);\ncore.debug('Hide grids/lines: ' + Oculars.getFlagHideGridsLines());\n\nOculars.setFlagHideGridsLines(false);"
+    },
+    {
+        "name": "getFlagHideGridsLines",
+        "category": "Oculars - Display",
+        "signature": "bool getFlagHideGridsLines(void) const",
+        "description": "Returns whether grids and lines are hidden while in ocular view.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if grids/lines are hidden, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagHideGridsLines. Default from settings: true. Official reference confirms [citation:16][citation:21]."
+        },
+        "example": "var hide = Oculars.getFlagHideGridsLines();\ncore.debug('Hide grids/lines: ' + hide);"
+    },
+    {
+        "name": "setFlagScaleImageCircle",
+        "category": "Oculars - Ocular View",
+        "signature": "void setFlagScaleImageCircle(bool state)",
+        "description": "Sets whether to scale the ocular mask based on the apparent FOV. Emits flagScaleImageCircleChanged. Saved to settings (use_max_exit_circle).",
+        "parameters": [
+            {"name": "state", "type": "bool", "description": "true to scale mask based on aFOV, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagScaleImageCircle. Emits flagScaleImageCircleChanged. Saved to settings (use_max_exit_circle). Calls determineMaxEyepieceAngle() when enabling."
+        },
+        "example": "Oculars.setFlagScaleImageCircle(true);\ncore.debug('Scale image circle: ' + Oculars.getFlagScaleImageCircle());\n\nOculars.setFlagScaleImageCircle(false);"
+    },
+    {
+        "name": "getFlagScaleImageCircle",
+        "category": "Oculars - Ocular View",
+        "signature": "bool getFlagScaleImageCircle(void) const",
+        "description": "Returns whether the ocular mask is scaled based on the apparent FOV.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if mask scaling is enabled, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagScaleImageCircle. Inline in .hpp: returns flagScaleImageCircle."
+        },
+        "example": "var scale = Oculars.getFlagScaleImageCircle();\ncore.debug('Scale image circle: ' + scale);"
+    },
+    {
+        "name": "setFlagShowOcularsButton",
+        "category": "Oculars - GUI",
+        "signature": "void setFlagShowOcularsButton(bool b)",
+        "description": "Sets whether the toolbar button toggling eyepieces should be visible. Emits flagShowOcularsButtonChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show the toolbar button, false to hide.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagShowOcularsButton. Emits flagShowOcularsButtonChanged. Default from settings: false. Official reference confirms [citation:13]."
+        },
+        "example": "Oculars.setFlagShowOcularsButton(true);\ncore.debug('Show oculars button: ' + Oculars.getFlagShowOcularsButton());\n\nOculars.setFlagShowOcularsButton(false);"
+    },
+    {
+        "name": "getFlagShowOcularsButton",
+        "category": "Oculars - GUI",
+        "signature": "bool getFlagShowOcularsButton(void)",
+        "description": "Returns whether the toolbar button toggling eyepieces is visible.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if toolbar button is shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagShowOcularsButton. Default from settings: false. Official reference confirms [citation:13]."
+        },
+        "example": "var shown = Oculars.getFlagShowOcularsButton();\ncore.debug('Oculars button shown: ' + shown);"
+    },
+    {
+        "name": "setFontSize",
+        "category": "Oculars - Fonts",
+        "signature": "void setFontSize(int fontSize, int guiPanelFontSize)",
+        "description": "Sets both the overlay font size and the GUI panel font size. Calls guiPanel->setFontSize() if panel exists.",
+        "parameters": [
+            {"name": "fontSize", "type": "int", "description": "Font size for overlay labels in pixels.", "required": true},
+            {"name": "guiPanelFontSize", "type": "int", "description": "Font size for GUI panel in pixels.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Sets both fontSize and guiPanelFontSize members. Official reference confirms [citation:14]."
+        },
+        "example": "Oculars.setFontSize(16, 14);\ncore.debug('Font sizes set');\n\n// Restore defaults\nOculars.setFontSizeFromApp(13);"
+    },
+    {
+        "name": "setFontSizeFromApp",
+        "category": "Oculars - Fonts",
+        "signature": "void setFontSizeFromApp(int size)",
+        "description": "Sets font sizes based on the StelApp screen font size, applying scaling factors. Connected to StelApp::screenFontSizeChanged.",
+        "parameters": [
+            {"name": "size", "type": "int", "description": "StelApp screen font size in pixels.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Applies FONT_SIZE_FACTOR (14/13) and GUI_PANEL_FONT_SIZE_FACTOR (12/13). Connected to StelApp::screenFontSizeChanged. Official reference confirms [citation:14]."
+        },
+        "example": "// This is called automatically when app font size changes\n// Manual call:\nOculars.setFontSizeFromApp(13);\ncore.debug('Font sizes updated from app');"
+    },
+    {
+        "name": "setFlagShowCcdCropOverlay",
+        "category": "Oculars - CCD Crop Overlay",
+        "signature": "void setFlagShowCcdCropOverlay(const bool b)",
+        "description": "Sets whether the CCD crop overlay is shown. Emits flagShowCcdCropOverlayChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show crop overlay, false to hide.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagShowCcdCropOverlay. Emits flagShowCcdCropOverlayChanged. Default from settings: false. Official reference confirms [citation:1]."
+        },
+        "example": "Oculars.setFlagShowCcdCropOverlay(true);\ncore.debug('Crop overlay: ' + Oculars.getFlagShowCcdCropOverlay());\n\nOculars.setFlagShowCcdCropOverlay(false);"
+    },
+    {
+        "name": "getFlagShowCcdCropOverlay",
+        "category": "Oculars - CCD Crop Overlay",
+        "signature": "bool getFlagShowCcdCropOverlay(void) const",
+        "description": "Returns whether the CCD crop overlay is shown.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if crop overlay is shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagShowCcdCropOverlay. Default from settings: false. Official reference confirms [citation:1]."
+        },
+        "example": "var shown = Oculars.getFlagShowCcdCropOverlay();\ncore.debug('Crop overlay: ' + shown);"
+    },
+    {
+        "name": "setFlagShowCcdCropOverlayPixelGrid",
+        "category": "Oculars - CCD Crop Overlay",
+        "signature": "void setFlagShowCcdCropOverlayPixelGrid(const bool b)",
+        "description": "Sets whether the CCD pixel grid is shown within the crop overlay. Emits flagShowCcdCropOverlayPixelGridChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show pixel grid, false to hide.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagShowCcdCropOverlayPixelGrid. Emits flagShowCcdCropOverlayPixelGridChanged. Default from settings: false. Official reference confirms [citation:1]."
+        },
+        "example": "Oculars.setFlagShowCcdCropOverlayPixelGrid(true);\ncore.debug('Pixel grid: ' + Oculars.getFlagShowCcdCropOverlayPixelGrid());\n\nOculars.setFlagShowCcdCropOverlayPixelGrid(false);"
+    },
+    {
+        "name": "getFlagShowCcdCropOverlayPixelGrid",
+        "category": "Oculars - CCD Crop Overlay",
+        "signature": "bool getFlagShowCcdCropOverlayPixelGrid(void) const",
+        "description": "Returns whether the CCD pixel grid is shown within the crop overlay.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if pixel grid is shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagShowCcdCropOverlayPixelGrid. Default from settings: false. Official reference confirms [citation:1]."
+        },
+        "example": "var shown = Oculars.getFlagShowCcdCropOverlayPixelGrid();\ncore.debug('Pixel grid: ' + shown);"
+    },
+    {
+        "name": "setFlagShowContour",
+        "category": "Oculars - Ocular View",
+        "signature": "void setFlagShowContour(const bool b)",
+        "description": "Sets whether the ocular contour is shown. Emits flagShowContourChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show ocular contour, false to hide.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagShowContour. Emits flagShowContourChanged. Default from settings: false."
+        },
+        "example": "Oculars.setFlagShowContour(true);\ncore.debug('Contour: ' + Oculars.getFlagShowContour());\n\nOculars.setFlagShowContour(false);"
+    },
+    {
+        "name": "getFlagShowContour",
+        "category": "Oculars - Ocular View",
+        "signature": "bool getFlagShowContour(void) const",
+        "description": "Returns whether the ocular contour is shown.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if ocular contour is shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagShowContour. Default from settings: false."
+        },
+        "example": "var shown = Oculars.getFlagShowContour();\ncore.debug('Contour: ' + shown);"
+    },
+    {
+        "name": "setFlagShowCardinals",
+        "category": "Oculars - Ocular View",
+        "signature": "void setFlagShowCardinals(const bool b)",
+        "description": "Sets whether cardinal points are shown in the ocular view. Emits flagShowCardinalsChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show cardinals, false to hide.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagShowCardinals. Emits flagShowCardinalsChanged. Default from settings: false."
+        },
+        "example": "Oculars.setFlagShowCardinals(true);\ncore.debug('Cardinals: ' + Oculars.getFlagShowCardinals());\n\nOculars.setFlagShowCardinals(false);"
+    },
+    {
+        "name": "getFlagShowCardinals",
+        "category": "Oculars - Ocular View",
+        "signature": "bool getFlagShowCardinals(void) const",
+        "description": "Returns whether cardinal points are shown in the ocular view.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if cardinals are shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagShowCardinals. Default from settings: false."
+        },
+        "example": "var shown = Oculars.getFlagShowCardinals();\ncore.debug('Cardinals: ' + shown);"
+    },
+    {
+        "name": "setFlagAlignCrosshair",
+        "category": "Oculars - Crosshairs",
+        "signature": "void setFlagAlignCrosshair(const bool b)",
+        "description": "Sets whether the crosshair is aligned with the selected object. Emits flagAlignCrosshairChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to align crosshair, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagAlignCrosshair. Emits flagAlignCrosshairChanged. Default from settings: false."
+        },
+        "example": "Oculars.setFlagAlignCrosshair(true);\ncore.debug('Align crosshair: ' + Oculars.getFlagAlignCrosshair());\n\nOculars.setFlagAlignCrosshair(false);"
+    },
+    {
+        "name": "getFlagAlignCrosshair",
+        "category": "Oculars - Crosshairs",
+        "signature": "bool getFlagAlignCrosshair(void) const",
+        "description": "Returns whether the crosshair is aligned with the selected object.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if crosshair alignment is enabled, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagAlignCrosshair. Default from settings: false."
+        },
+        "example": "var align = Oculars.getFlagAlignCrosshair();\ncore.debug('Align crosshair: ' + align);"
+    },
+    {
+        "name": "setFlagShowFocuserOverlay",
+        "category": "Oculars - Focuser Overlay",
+        "signature": "void setFlagShowFocuserOverlay(const bool b)",
+        "description": "Sets whether the focuser overlay is shown. Emits flagShowFocuserOverlayChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show focuser overlay, false to hide.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagShowFocuserOverlay. Emits flagShowFocuserOverlayChanged. Default from settings: false."
+        },
+        "example": "Oculars.setFlagShowFocuserOverlay(true);\ncore.debug('Focuser overlay: ' + Oculars.getFlagShowFocuserOverlay());\n\nOculars.setFlagShowFocuserOverlay(false);"
+    },
+    {
+        "name": "getFlagShowFocuserOverlay",
+        "category": "Oculars - Focuser Overlay",
+        "signature": "bool getFlagShowFocuserOverlay(void) const",
+        "description": "Returns whether the focuser overlay is shown.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if focuser overlay is shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagShowFocuserOverlay. Default from settings: false."
+        },
+        "example": "var shown = Oculars.getFlagShowFocuserOverlay();\ncore.debug('Focuser overlay: ' + shown);"
+    },
+    {
+        "name": "setFlagUseSmallFocuserOverlay",
+        "category": "Oculars - Focuser Overlay",
+        "signature": "void setFlagUseSmallFocuserOverlay(const bool b)",
+        "description": "Sets whether a small-sized focuser (1.25\") overlay is shown. Emits flagUseSmallFocuserOverlayChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to use small focuser overlay, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagUseSmallFocuserOverlay. Emits flagUseSmallFocuserOverlayChanged. Default from settings: false."
+        },
+        "example": "Oculars.setFlagUseSmallFocuserOverlay(true);\ncore.debug('Small focuser: ' + Oculars.getFlagUseSmallFocuserOverlay());\n\nOculars.setFlagUseSmallFocuserOverlay(false);"
+    },
+    {
+        "name": "getFlagUseSmallFocuserOverlay",
+        "category": "Oculars - Focuser Overlay",
+        "signature": "bool getFlagUseSmallFocuserOverlay(void) const",
+        "description": "Returns whether a small-sized focuser overlay is shown.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if small focuser overlay is used, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagUseSmallFocuserOverlay. Default from settings: false."
+        },
+        "example": "var small = Oculars.getFlagUseSmallFocuserOverlay();\ncore.debug('Small focuser: ' + small);"
+    },
+    {
+        "name": "setFlagUseMediumFocuserOverlay",
+        "category": "Oculars - Focuser Overlay",
+        "signature": "void setFlagUseMediumFocuserOverlay(const bool b)",
+        "description": "Sets whether a medium-sized focuser (2.0\") overlay is shown. Emits flagUseMediumFocuserOverlayChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to use medium focuser overlay, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagUseMediumFocuserOverlay. Emits flagUseMediumFocuserOverlayChanged. Default from settings: true."
+        },
+        "example": "Oculars.setFlagUseMediumFocuserOverlay(true);\ncore.debug('Medium focuser: ' + Oculars.getFlagUseMediumFocuserOverlay());\n\nOculars.setFlagUseMediumFocuserOverlay(false);"
+    },
+    {
+        "name": "getFlagUseMediumFocuserOverlay",
+        "category": "Oculars - Focuser Overlay",
+        "signature": "bool getFlagUseMediumFocuserOverlay(void) const",
+        "description": "Returns whether a medium-sized focuser overlay is shown.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if medium focuser overlay is used, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagUseMediumFocuserOverlay. Default from settings: true."
+        },
+        "example": "var medium = Oculars.getFlagUseMediumFocuserOverlay();\ncore.debug('Medium focuser: ' + medium);"
+    },
+    {
+        "name": "setFlagUseLargeFocuserOverlay",
+        "category": "Oculars - Focuser Overlay",
+        "signature": "void setFlagUseLargeFocuserOverlay(const bool b)",
+        "description": "Sets whether a large-sized focuser (3.3\") overlay is shown. Emits flagUseLargeFocuserOverlayChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to use large focuser overlay, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagUseLargeFocuserOverlay. Emits flagUseLargeFocuserOverlayChanged. Default from settings: false."
+        },
+        "example": "Oculars.setFlagUseLargeFocuserOverlay(true);\ncore.debug('Large focuser: ' + Oculars.getFlagUseLargeFocuserOverlay());\n\nOculars.setFlagUseLargeFocuserOverlay(false);"
+    },
+    {
+        "name": "getFlagUseLargeFocuserOverlay",
+        "category": "Oculars - Focuser Overlay",
+        "signature": "bool getFlagUseLargeFocuserOverlay(void) const",
+        "description": "Returns whether a large-sized focuser overlay is shown.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if large focuser overlay is used, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagUseLargeFocuserOverlay. Default from settings: false."
+        },
+        "example": "var large = Oculars.getFlagUseLargeFocuserOverlay();\ncore.debug('Large focuser: ' + large);"
+    },
+    {
+        "name": "setFlagShowOAGLimits",
+        "category": "Oculars - OAG",
+        "signature": "void setFlagShowOAGLimits(const bool b)",
+        "description": "Sets whether OAG angular limits are shown. Emits flagShowOAGLimitsChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show OAG limits, false to hide.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagShowOAGLimits. Emits flagShowOAGLimitsChanged. Default from settings: true."
+        },
+        "example": "Oculars.setFlagShowOAGLimits(true);\ncore.debug('OAG limits: ' + Oculars.getFlagShowOAGLimits());\n\nOculars.setFlagShowOAGLimits(false);"
+    },
+    {
+        "name": "getFlagShowOAGLimits",
+        "category": "Oculars - OAG",
+        "signature": "bool getFlagShowOAGLimits(void) const",
+        "description": "Returns whether OAG angular limits are shown.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if OAG limits are shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "notes": "Q_PROPERTY: flagShowOAGLimits. Default from settings: true."
+        },
+        "example": "var limits = Oculars.getFlagShowOAGLimits();\ncore.debug('OAG limits: ' + limits);"
+    }
+]

@@ -111,34 +111,72 @@ void StelSkyImageTile::draw(StelCore* core, StelPainter& sPainter, float opacity
 	// The all-sky region makes every deep-sky image eligible on every frame.
 	getTilesToDraw(result, core, prj->getViewportConvexPolygon(0, 0), limitLuminance, true);
 
-	int numToBeLoaded=0;
-	for (auto* t : std::as_const(result))
-		if (t->isReadyToDisplay()==false)
-			++numToBeLoaded;
-	updatePercent(result.size(), numToBeLoaded);
+	// The tiles are selected on the whole sky (see above), but a tile is only drawn, and so its texture
+	// only requested, if StelPainter::drawSphericalRegion() may draw one of its polygons with this painter.
+	// Otherwise the textures of all the tiles of the sky whose resolution limit is reached would be requested
+	// in every frame, delaying textures that are in view, although the painter would draw none of them.
+	const QList<StelSkyImageTile*> toDraw = selectTilesToDrawAndUpdateProgress(result, sPainter.getProjector()->getBoundingCap());
+
 	static int drawProbeFrame = 0;
 	if ((drawProbeFrame++ % 120) == 0)
-		qInfo() << "[dso-textures] viewport candidates=" << result.size()
+	{
+		int numToBeLoaded=0;
+		for (const auto* t : std::as_const(toDraw))
+			if (t->isReadyToDisplay()==false)
+				++numToBeLoaded;
+		qInfo() << "[dso-textures] viewport candidates=" << toDraw.size()
 				<< "pending=" << numToBeLoaded;
+	}
 
 	// Draw dark-dust alpha-blended tiles first (occluding Milky Way), then additive DSOs
-	auto i = result.end();
-	while (i!=result.begin())
+	for (auto* tile : std::as_const(toDraw))
 	{
-		--i;
-		if (i.value()->normalAlphaBlend)
-			i.value()->drawTile(core, sPainter, vel);
+		if (tile->normalAlphaBlend)
+			tile->drawTile(core, sPainter, vel);
 	}
 	sPainter.setBlending(true, GL_ONE, GL_ONE);
-	i = result.end();
-	while (i!=result.begin())
+	for (auto* tile : std::as_const(toDraw))
 	{
-		--i;
-		if (!i.value()->normalAlphaBlend)
-			i.value()->drawTile(core, sPainter, vel);
+		if (!tile->normalAlphaBlend)
+			tile->drawTile(core, sPainter, vel);
 	}
 
 	deleteUnusedSubTiles();
+}
+
+QList<StelSkyImageTile*> StelSkyImageTile::tilesInView(const QMultiMap<double, StelSkyImageTile*>& tiles, const SphericalCap& viewportCap)
+{
+	const auto mayBeVisible = [&viewportCap](const StelSkyImageTile* tile)
+	{
+		if (tile->skyConvexPolygons.isEmpty())
+			return true;
+		for (const auto& poly : tile->skyConvexPolygons)
+			if (StelPainter::mayDrawSphericalRegion(viewportCap, *poly))
+				return true;
+		return false;
+	};
+
+	// In drawing order
+	QList<StelSkyImageTile*> inView;
+	auto i = tiles.end();
+	while (i!=tiles.begin())
+	{
+		--i;
+		if (mayBeVisible(i.value()))
+			inView.append(i.value());
+	}
+	return inView;
+}
+
+QList<StelSkyImageTile*> StelSkyImageTile::selectTilesToDrawAndUpdateProgress(const QMultiMap<double, StelSkyImageTile*>& tiles, const SphericalCap& viewportCap)
+{
+	const QList<StelSkyImageTile*> toDraw = tilesInView(tiles, viewportCap);
+	int numToBeLoaded=0;
+	for (const auto* t : toDraw)
+		if (t->isReadyToDisplay()==false)
+			++numToBeLoaded;
+	updatePercent(static_cast<int>(toDraw.size()), numToBeLoaded);
+	return toDraw;
 }
 
 // Return the list of tiles which should be drawn.
@@ -253,7 +291,7 @@ void StelSkyImageTile::getTilesToDraw(QMultiMap<double, StelSkyImageTile*>& resu
 		{
 			// The tile has an associated texture, but it is not yet loaded: load it now
 			StelTextureMgr& texMgr=StelApp::getInstance().getTextureManager();
-			tex = texMgr.createTextureThread(absoluteImageURI, StelTexture::StelTextureParams(true, GL_LINEAR, GL_CLAMP_TO_EDGE, false, decimation));
+			tex = texMgr.createTextureThread(absoluteImageURI, StelTexture::Params().enableMipmapGen().setDecimation(decimation));
 			if (!tex)
 			{
 				qWarning() << "Can't create tile: " << absoluteImageURI;

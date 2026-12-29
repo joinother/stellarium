@@ -25,6 +25,7 @@
 #include "SolarSystemManagerWindow.hpp"
 
 #include "StelUtils.hpp"
+#include "StelVersion.hpp"
 #include "StelApp.hpp"
 #include "StelFileMgr.hpp"
 #include "StelIniParser.hpp"
@@ -64,7 +65,7 @@ StelPluginInfo SolarSystemEditorStelPluginInterface::getPluginInfo() const
 	info.authors = "Bogdan Marinov";
 	info.contact = STELLARIUM_URL;
 	info.description = N_("An interface for adding asteroids and comets to Stellarium. It can download object lists from the Minor Planet Center's website and perform searches in its online database.");
-	info.version = SOLARSYSTEMEDITOR_PLUGIN_VERSION;
+	info.version = PACKAGE_VERSION;
 	info.license = SOLARSYSTEMEDITOR_PLUGIN_LICENSE;
 	return info;
 }
@@ -144,10 +145,9 @@ void SolarSystemEditor::init()
 	        { 457175, "362P" }
 	};
 
-	initMinorPlanetData();
 	initCometCrossref();
 
-	connect(&StelApp::getInstance(), SIGNAL(languageChanged()), this, SLOT(updateI18n()));
+	connect(&StelApp::getInstance(), &StelApp::languageChanged, this, &SolarSystemEditor::updateI18n);
 	isInitialized = true;
 
 	// key bindings and other actions
@@ -591,9 +591,9 @@ void SolarSystemEditor::initCometCrossref()
 	}
 }
 
-void SolarSystemEditor::initMinorPlanetData()
+void SolarSystemEditor::initMinorPlanetData() const
 {
-	Q_ASSERT(numberedMinorPlanets.isEmpty());
+	minorPlanetDataLoaded = true;
 
 	QFile dcdata(":/SolarSystemEditor/discovery_circumstances.dat");
 	// Open file
@@ -611,32 +611,58 @@ void SolarSystemEditor::initMinorPlanetData()
 		buf.open(QIODevice::ReadOnly);
 		unsigned int numLines = 0;
 
-		// regular expression to find the comments and empty lines
-		static const QRegularExpression commentRx("^(\\s*#.*|\\s*)$");
+		// Each distinct date and discoverer is stored once
+		QHash<QByteArray, int> dateIndices, discovererIndices;
+		auto indexOf = [](QHash<QByteArray, int> &indices, QStringList &values, const QByteArray &value)
+		{
+			const auto it = indices.constFind(value);
+			if (it != indices.constEnd())
+				return it.value();
+			values.append(QString::fromUtf8(value));
+			indices.insert(value, static_cast<int>(values.size()-1));
+			return static_cast<int>(values.size()-1);
+		};
 
 		while (!buf.atEnd())
 		{
-			QString line = QString::fromUtf8(buf.readLine());
+			const QByteArray line = buf.readLine().trimmed();
 
-			// Skip comments
-			if (commentRx.match(line).hasMatch() || line.startsWith("//"))
+			// Skip comments and empty lines
+			if (line.isEmpty() || line.startsWith('#') || line.startsWith("//"))
+				continue;
+
+			const QList<QByteArray> list = line.split('\t');
+			const int number = list.at(0).trimmed().toInt();
+			if (list.size() < 3 || number <= 0)
 				continue;
 
 			numLines++;
-			QStringList list=line.split("\t");
-			int number = list.at(0).trimmed().toInt();
+			if (static_cast<size_t>(number) >= minorPlanetDiscoveries.size())
+				minorPlanetDiscoveries.resize(static_cast<size_t>(number)+1, {-1, -1});
 			// The first entry is the date of discovery, the second is the name of discoverer
-			DiscoveryCircumstances discovery(list.at(1).trimmed(), list.at(2).trimmed());
-
-			numberedMinorPlanets.insert(number, discovery);
+			minorPlanetDiscoveries[static_cast<size_t>(number)] = {indexOf(dateIndices, discoveryDates, list.at(1).trimmed()),
+									      indexOf(discovererIndices, discoverers, list.at(2).trimmed())};
 			// 协作式让出（方案 1）：89.6 万条记录同步解析约 3.6s，
 			// 周期性处理事件以重置 OHOS 业务线程判活计时。
 			if ((numLines % 100000) == 0)
 				QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
 		}
 		buf.close();
+		minorPlanetDiscoveries.shrink_to_fit();
 		qInfo().noquote() << "Loaded" << numLines << "discovery circumstances records for minor planets...";
 	}
+}
+
+DiscoveryCircumstances SolarSystemEditor::getMinorPlanetDiscoveryCircumstances(int number) const
+{
+	if (number <= 0)
+		return DiscoveryCircumstances("", "");
+	if (!minorPlanetDataLoaded)
+		initMinorPlanetData();
+	if (static_cast<size_t>(number) >= minorPlanetDiscoveries.size() || minorPlanetDiscoveries[static_cast<size_t>(number)].first < 0)
+		return DiscoveryCircumstances("", "");
+	const auto &discovery = minorPlanetDiscoveries[static_cast<size_t>(number)];
+	return DiscoveryCircumstances(discoveryDates.at(discovery.first), discoverers.at(discovery.second));
 }
 
 QHash<QString,QString> SolarSystemEditor::listAllLoadedSsoIdentifiers() const
@@ -752,7 +778,7 @@ SsoElements SolarSystemEditor::readMpcOneLineCometElements(const QString &oneLin
 						  "(\\d{2})\\s+"                                   //   20 -  21  i2     5. Month of perihelion passage
 						  "(\\d{1,2}(?:\\.\\d{1,4})?)\\s+"                 //   23 -  29  f7.4   6. Day of perihelion passage (TT)
 						  "(\\d{1,2}\\.\\d{2,6})\\s+"                      //   31 -  39  f9.6   7. Perihelion distance (AU)
-						  "(\\d\\.\\d{2,6})\\s+"                           //   42 -  49  f8.6   8. Orbital eccentricity
+						  "(\\d{1,2}\\.\\d{2,6})\\s+"                      //   42 -  49  f8.6   8. Orbital eccentricity
 						  "(\\d{1,3}(?:\\.\\d{1,4})?)\\s+"                 //   52 -  59  f8.4   9. Argument of perihelion, J2000.0 (degrees)
 						  "(\\d{1,3}(?:\\.\\d{1,4})?)\\s+"                 //   62 -  69  f8.4  10. Longitude of the ascending node, J2000.0 (degrees)
 						  "(\\d{1,3}(?:\\.\\d{1,4})?)\\s+"                 //   72 -  79  f8.4  11. Inclination in degrees, J2000.0 (degrees)
@@ -1259,7 +1285,7 @@ SsoElements SolarSystemEditor::readMpcOneLineMinorPlanetElements(const QString &
 
 	// Loader will estimate albedo and radius
 
-	DiscoveryCircumstances dc = numberedMinorPlanets.value(minorPlanetNumber, DiscoveryCircumstances("",""));
+	DiscoveryCircumstances dc = getMinorPlanetDiscoveryCircumstances(minorPlanetNumber);
 	if (!dc.first.isEmpty())
 	{
 		result.insert("discovery", dc.first);
@@ -1468,7 +1494,7 @@ bool SolarSystemEditor::appendToSolarSystemConfigurationFile(const QList<SsoElem
 			if (mpn==0)
 			{
 				// this is a minor planet
-				DiscoveryCircumstances dc = numberedMinorPlanets.value(mpn, DiscoveryCircumstances("",""));
+				DiscoveryCircumstances dc = getMinorPlanetDiscoveryCircumstances(mpn);
 				if (!dc.first.isEmpty())
 				{
 					extraData.append(DiscoveryCircumstances("discovery", dc.first));

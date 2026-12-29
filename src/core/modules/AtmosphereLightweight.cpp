@@ -22,6 +22,7 @@
 #include "AtmosphereMist.hpp"
 #include "Planet.hpp"
 #include "StelApp.hpp"
+#include "StelSRGB.hpp"
 #include "StelCore.hpp"
 #include "StelLocation.hpp"
 #include "StelPainter.hpp"
@@ -400,13 +401,14 @@ void main()
 
 	QOpenGLShader fShader(QOpenGLShader::Fragment);
 	if (!fShader.compileSourceCode(StelOpenGL::globalShaderPrefix(StelOpenGL::FRAGMENT_SHADER) +
-	                               projector.getUnProjectShader() + toneRepro.readAll() + AtmosphereVivid::shaderSource() + AtmospherePlanetary::shaderSource() + AtmosphereMist::shaderSource() + renderFragSrc))
+	                               projector.getUnProjectShader() + makeSRGBUtilsShader() +
+	                               toneRepro.readAll() + AtmosphereVivid::shaderSource() + AtmospherePlanetary::shaderSource() + AtmosphereMist::shaderSource() + renderFragSrc))
 	{
 		qFatal("Error while compiling Lightweight atmosphere fragment shader: %s", fShader.log().toUtf8().constData());
 	}
 	if (!fShader.log().isEmpty())
 	{
-		qCWarning(Atmo) << "Warnings while compiling Lightweight atmosphere fragment shader: " << vShader.log();
+		qCWarning(Atmo) << "Warnings while compiling Lightweight atmosphere fragment shader: " << fShader.log();
 	}
 
 	renderShaderProgram_.reset(new QOpenGLShaderProgram());
@@ -487,7 +489,7 @@ void main()
 	if (!lumProbeFShader.log().isEmpty())
 	{
 		qCWarning(Atmo) << "Warnings while compiling Lightweight atmosphere luminance probe fragment shader: "
-		                << vShader.log();
+		                << lumProbeFShader.log();
 	}
 
 	luminanceProbeProgram_.reset(new QOpenGLShaderProgram());

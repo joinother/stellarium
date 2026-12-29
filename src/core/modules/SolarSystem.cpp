@@ -1564,14 +1564,20 @@ bool SolarSystem::loadPlanets(const QString& filePath, bool onlyMissingSpecialCo
 
 	// special case: load earth shadow texture
 	if (!Planet::texEarthShadow)
-		Planet::texEarthShadow = StelApp::getInstance().getTextureManager().createTexture(StelFileMgr::getInstallationDir()+"/textures/earth-shadow.png");
+	{
+		auto& texMan = StelApp::getInstance().getTextureManager();
+		const auto path = StelFileMgr::getInstallationDir()+"/textures/earth-shadow.png";
+		Planet::texEarthShadow = texMan.createTexture(path, StelTexture::Params().useLinearSRGB());
+	}
 
 	// Also comets just have static textures.
 	if (!Comet::comaTexture)
-		Comet::comaTexture = StelApp::getInstance().getTextureManager().createTextureThread(StelFileMgr::getInstallationDir()+"/textures/cometComa.png", StelTexture::StelTextureParams(true, GL_LINEAR, GL_CLAMP_TO_EDGE));
+		Comet::comaTexture = StelApp::getInstance().getTextureManager().createTextureThread(StelFileMgr::getInstallationDir()+"/textures/cometComa.png",
+		                                                                                    StelTexture::Params().enableMipmapGen());
 	//tail textures. We use paraboloid tail bodies, textured like a fisheye sphere, i.e. center=head. The texture should be something like a mottled star to give some structure.
 	if (!Comet::tailTexture)
-		Comet::tailTexture = StelApp::getInstance().getTextureManager().createTextureThread(StelFileMgr::getInstallationDir()+"/textures/cometTail.png", StelTexture::StelTextureParams(true, GL_LINEAR, GL_CLAMP_TO_EDGE));
+		Comet::tailTexture = StelApp::getInstance().getTextureManager().createTextureThread(StelFileMgr::getInstallationDir()+"/textures/cometTail.png",
+		                                                                                    StelTexture::Params().enableMipmapGen());
 
 	if (readOk==0)
 		qWarning().noquote() << "No Solar System objects loaded from" << QDir::toNativeSeparators(filePath);
@@ -3463,7 +3469,7 @@ QVector<QPair<QString,StelObjectP>> SolarSystem::listAllObjects(bool inEnglish) 
 			if (!p->culturalNames.isEmpty())
 			{
 				// Objects can have more than 1 name, e.g. Venus as Morning/Evening star.
-				for (const StelObject::CulturalName &cName : qAsConst(p->culturalNames))
+				for (const StelObject::CulturalName &cName : std::as_const(p->culturalNames))
 				{
 					map[cName.translatedI18n] = StelObjectP(p);
 					map[cName.native] = StelObjectP(p);
@@ -3524,7 +3530,7 @@ QVector<QPair<QString,StelObjectP>> SolarSystem::listAllObjectsByType(const QStr
 					map[p->getIAUDesignation()] = StelObjectP(p);
 				if (!p->culturalNames.isEmpty())
 				{
-					for (const StelObject::CulturalName &cName : qAsConst(p->culturalNames))
+					for (const StelObject::CulturalName &cName : std::as_const(p->culturalNames))
 					{
 						map[cName.native] = StelObjectP(p);
 						map[cName.pronounceI18n] = StelObjectP(p);

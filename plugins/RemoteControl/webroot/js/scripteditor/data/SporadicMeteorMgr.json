@@ -1,0 +1,150 @@
+[
+    {
+        "name": "getZHR",
+        "category": "Sporadic Meteors - Core",
+        "signature": "getZHR()",
+        "description": "Returns the current Zenith Hourly Rate (ZHR) for sporadic meteors. This is the number of meteors a single observer would see per hour under ideal conditions (zenith, clear sky, no light pollution).\n\nDefault: 10.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Current ZHR value (default: 10).",
+        "type": "slot",
+        "readOnly": true,
+        "alternative": "core.getStelProperty('SporadicMeteorMgr.zhr')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.15.0",
+            "notes": "const method (readOnly). Default: 10. Also available as the property SporadicMeteorMgr.zhr."
+        },
+        "example": "var zhr = SporadicMeteorMgr.getZHR();\ncore.debug('Current ZHR: ' + zhr);\n\nif (zhr > 20) {\n    core.debug('High meteor activity');\n} else if (zhr < 5) {\n    core.debug('Low meteor activity');\n}"
+    },
+    {
+        "name": "setZHR",
+        "category": "Sporadic Meteors - Core",
+        "signature": "setZHR(int zhr)",
+        "description": "Sets the Zenith Hourly Rate (ZHR) for sporadic meteors. This is the number of meteors a single observer would see per hour under ideal conditions.\n\n- 0: no meteors\n- 10: default\n- 20+: high activity\n\nSaved to settings via immediateSave.",
+        "parameters": [
+            {
+                "name": "zhr",
+                "type": "int",
+                "description": "Zenith Hourly Rate (number of meteors per hour at zenith under ideal conditions). Default: 10.",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('SporadicMeteorMgr.zhr', 15)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.15.0",
+            "notes": "Default: 10. Saved to settings via immediateSave. If zhr is already equal to the current value, nothing happens. Also available as the property SporadicMeteorMgr.zhr."
+        },
+        "example": "// Set to default ZHR (10)\nSporadicMeteorMgr.setZHR(10);\n\n// Read back\nvar current = SporadicMeteorMgr.getZHR();\ncore.debug('Current ZHR: ' + current);\n\n// High meteor activity\nSporadicMeteorMgr.setZHR(25);\ncore.debug('High activity: ' + SporadicMeteorMgr.getZHR());\n\n// No meteors\nSporadicMeteorMgr.setZHR(0);\ncore.debug('No meteors: ' + SporadicMeteorMgr.getZHR());"
+    },
+    {
+        "name": "setFlagShow",
+        "category": "Sporadic Meteors - Display",
+        "signature": "setFlagShow(bool b)",
+        "description": "Enables or disables meteor rendering.",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to show sporadic meteors, false to hide them",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.15.0",
+            "notes": "Default: true. Not saved to settings — the flag is set in the constructor."
+        },
+        "example": "// Show sporadic meteors\nSporadicMeteorMgr.setFlagShow(true);\n\n// Read back\nvar visible = SporadicMeteorMgr.getFlagShow();\ncore.debug('Meteors visible: ' + visible);\n\n// Hide them\nSporadicMeteorMgr.setFlagShow(false);"
+    },
+    {
+        "name": "getFlagShow",
+        "category": "Sporadic Meteors - Display",
+        "signature": "getFlagShow()",
+        "description": "Returns whether meteor rendering is enabled.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if sporadic meteors are visible, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.15.0",
+            "notes": "const method (readOnly). Default: true."
+        },
+        "example": "if (SporadicMeteorMgr.getFlagShow()) {\n    core.debug('Sporadic meteors are visible');\n} else {\n    SporadicMeteorMgr.setFlagShow(true);\n}"
+    },
+    {
+        "name": "setMaxVelocity",
+        "category": "Sporadic Meteors - Appearance",
+        "signature": "setMaxVelocity(int maxv)",
+        "description": "Sets the maximum velocity of sporadic meteors in km/s.",
+        "parameters": [
+            {
+                "name": "maxv",
+                "type": "int",
+                "description": "Maximum velocity in km/s",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.15.0",
+            "notes": "Not saved to settings — the value is set in the constructor."
+        },
+        "example": "// Set maximum velocity to 50 km/s\nSporadicMeteorMgr.setMaxVelocity(50);\ncore.debug('Max velocity set to 50 km/s');\n\n// Slower meteors\nSporadicMeteorMgr.setMaxVelocity(20);\ncore.debug('Max velocity set to 20 km/s');"
+    },
+    {
+        "name": "setFlagForcedMeteorsActivity",
+        "category": "Sporadic Meteors - Display",
+        "signature": "setFlagForcedMeteorsActivity(bool b)",
+        "description": "Enables or disables forced meteor activity (meteors still active even when the atmosphere is disabled).\n\nUseful for planetarium shows where the atmosphere may be turned off but meteors should still be visible.",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to force meteor activity even without atmosphere, false to disable",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.15.0",
+            "notes": "Default: false. Not saved to settings — the flag is set in the constructor."
+        },
+        "example": "// Force meteor activity even without atmosphere\nSporadicMeteorMgr.setFlagForcedMeteorsActivity(true);\n\n// Read back\nvar forced = SporadicMeteorMgr.getFlagForcedMeteorsActivity();\ncore.debug('Forced activity: ' + forced);\n\n// Disable forced activity\nSporadicMeteorMgr.setFlagForcedMeteorsActivity(false);"
+    },
+    {
+        "name": "getFlagForcedMeteorsActivity",
+        "category": "Sporadic Meteors - Display",
+        "signature": "getFlagForcedMeteorsActivity()",
+        "description": "Returns whether forced meteor activity is enabled (meteors still active even when the atmosphere is disabled).",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if forced meteor activity is enabled, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.15.0",
+            "notes": "const method (readOnly). Default: false."
+        },
+        "example": "if (SporadicMeteorMgr.getFlagForcedMeteorsActivity()) {\n    core.debug('Forced meteor activity is enabled');\n} else {\n    core.debug('Forced meteor activity is disabled');\n}"
+    }
+]

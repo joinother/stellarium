@@ -1,0 +1,171 @@
+[
+    {
+        "name": "loadSound",
+        "category": "Audio - Loading",
+        "signature": "loadSound(QString filename, QString id)",
+        "description": "Loads a sound file to be accessed under the given ID. If an audio object with this ID already exists, the old object is dropped first.\n\nThe sound is owned by the audio manager and will be destroyed when `dropSound()` is called or when Stellarium exits.\n\nRequires the ENABLE_MEDIA build option. If the build does not support media, a warning is logged and nothing happens.",
+        "parameters": [
+            {
+                "name": "filename",
+                "type": "QString",
+                "description": "Path to the sound file (MP3, WAV, OGG, FLAC, etc.)",
+                "required": true
+            },
+            {
+                "name": "id",
+                "type": "QString",
+                "description": "Identifier for the sound (used in subsequent playSound, pauseSound, stopSound, dropSound, position, and duration calls)",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.10.0",
+            "notes": "Requires ENABLE_MEDIA. If ID already exists, the old sound is dropped first. No warning if the file does not exist — the sound is created but will fail to play."
+        },
+        "example": "// Load a sound file under an ID\nStelAudioMgr.loadSound('sound.wav', 'my_sound');\ncore.debug('Sound loaded');\n\n// Play it\nStelAudioMgr.playSound('my_sound');\n\n// Clean up later\nStelAudioMgr.dropSound('my_sound');"
+    },
+    {
+        "name": "playSound",
+        "category": "Audio - Playback",
+        "signature": "playSound(QString id)",
+        "description": "Plays a sound previously loaded with `loadSound()`. If the sound is already playing, it is stopped and restarted from the beginning. If the sound was paused, playback resumes from the paused position.\n\nPrints a warning to the logfile if the ID was not loaded. Does nothing if the audio system is disabled by configuration.\n\nRequires the ENABLE_MEDIA build option.",
+        "parameters": [
+            {
+                "name": "id",
+                "type": "QString",
+                "description": "The identifier used in loadSound()",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.10.0",
+            "notes": "Requires ENABLE_MEDIA. If the sound is already playing, it is stopped and restarted. If paused, playback resumes. Prints a warning to the logfile if the ID was not loaded."
+        },
+        "example": "// Load a sound\nStelAudioMgr.loadSound('sound.wav', 'my_sound');\n\n// Play it\nStelAudioMgr.playSound('my_sound');\ncore.debug('Sound playing');\n\n// If called again while playing, it restarts from the beginning\n// StelAudioMgr.playSound('my_sound');"
+    },
+    {
+        "name": "pauseSound",
+        "category": "Audio - Playback",
+        "signature": "pauseSound(QString id)",
+        "description": "Pauses a playing sound. Subsequent `playSound()` calls resume from the paused position.\n\nPrints a warning to the logfile if the ID was not loaded. Does nothing if the audio system is disabled by configuration.\n\nRequires the ENABLE_MEDIA build option.",
+        "parameters": [
+            {
+                "name": "id",
+                "type": "QString",
+                "description": "The identifier used in loadSound()",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.10.0",
+            "notes": "Requires ENABLE_MEDIA. Prints a warning to the logfile if the ID was not loaded."
+        },
+        "example": "// Load and play a sound\nStelAudioMgr.loadSound('sound.wav', 'my_sound');\nStelAudioMgr.playSound('my_sound');\n\n// Wait 1 second\ncore.wait(1);\n\n// Pause it\nStelAudioMgr.pauseSound('my_sound');\ncore.debug('Sound paused');\n\n// Resume from the paused position\nStelAudioMgr.playSound('my_sound');"
+    },
+    {
+        "name": "stopSound",
+        "category": "Audio - Playback",
+        "signature": "stopSound(QString id)",
+        "description": "Stops a playing sound and resets the position to the beginning. Subsequent `playSound()` calls start from the beginning.\n\nPrints a warning to the logfile if the ID was not loaded. Does nothing if the audio system is disabled by configuration.\n\nRequires the ENABLE_MEDIA build option.",
+        "parameters": [
+            {
+                "name": "id",
+                "type": "QString",
+                "description": "The identifier used in loadSound()",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.10.0",
+            "notes": "Requires ENABLE_MEDIA. Resets position to the start. Prints a warning to the logfile if the ID was not loaded."
+        },
+        "example": "// Load and play a sound\nStelAudioMgr.loadSound('sound.wav', 'my_sound');\nStelAudioMgr.playSound('my_sound');\n\n// Wait 1 second\ncore.wait(1);\n\n// Stop it\nStelAudioMgr.stopSound('my_sound');\ncore.debug('Sound stopped');\n\n// Play again — starts from the beginning\nStelAudioMgr.playSound('my_sound');"
+    },
+    {
+        "name": "dropSound",
+        "category": "Audio - Cleanup",
+        "signature": "dropSound(QString id)",
+        "description": "Drops a sound from memory. The sound object is stopped and deleted. You should do this before the end of your script to free memory.\n\nPrints a warning to the logfile if the ID was not loaded. Does nothing if the audio system is disabled by configuration.\n\nRequires the ENABLE_MEDIA build option.",
+        "parameters": [
+            {
+                "name": "id",
+                "type": "QString",
+                "description": "The identifier used in loadSound()",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.10.0",
+            "notes": "Requires ENABLE_MEDIA. Prints a warning to the logfile if the ID was not loaded."
+        },
+        "example": "// Load and play a sound\nStelAudioMgr.loadSound('sound.wav', 'my_sound');\nStelAudioMgr.playSound('my_sound');\n\n// Wait for the sound to finish\ncore.wait(5);\n\n// Drop the sound from memory\nStelAudioMgr.dropSound('my_sound');\ncore.debug('Sound dropped');\n\n// After dropSound, the ID is no longer valid\n// StelAudioMgr.playSound('my_sound'); // warning in logfile"
+    },
+    {
+        "name": "position",
+        "category": "Audio - Information",
+        "signature": "position(QString id)",
+        "description": "Returns the current position (in milliseconds) in a running audio track. Returns -1 if this is not possible (e.g., audio system disabled, ID not loaded, or no playback).\n\nRequires the ENABLE_MEDIA build option.",
+        "parameters": [
+            {
+                "name": "id",
+                "type": "QString",
+                "description": "The identifier used in loadSound()",
+                "required": true
+            }
+        ],
+        "returnType": "qint64",
+        "returnDescription": "Position in milliseconds, or -1 if not available.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.10.0",
+            "notes": "Requires ENABLE_MEDIA. Returns -1 if the audio system is disabled, the ID is not loaded, or no playback is in progress. Prints a warning to the logfile if the ID was not loaded."
+        },
+        "example": "// Load and play a sound\nStelAudioMgr.loadSound('sound.wav', 'my_sound');\nStelAudioMgr.playSound('my_sound');\n\n// Wait 2 seconds\ncore.wait(2);\n\n// Get current position\nvar pos = StelAudioMgr.position('my_sound');\ncore.debug('Sound position: ' + pos + ' ms');\n\n// Stop and drop\nStelAudioMgr.stopSound('my_sound');\nStelAudioMgr.dropSound('my_sound');"
+    },
+    {
+        "name": "duration",
+        "category": "Audio - Information",
+        "signature": "duration(QString id)",
+        "description": "Returns the duration (in milliseconds) of a loaded audio track. Returns 0 if unknown (before playback starts), or -1 if this is not possible (e.g., audio system disabled or ID not loaded).\n\n**Note:** Duration may only be detected after playback has started — call it a second after `playSound()`.",
+        "parameters": [
+            {
+                "name": "id",
+                "type": "QString",
+                "description": "The identifier used in loadSound()",
+                "required": true
+            }
+        ],
+        "returnType": "qint64",
+        "returnDescription": "Duration in milliseconds (0 if unknown before playback, -1 if not available).",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.10.0",
+            "notes": "Requires ENABLE_MEDIA. Returns 0 if the duration is not yet known (before playback starts), or -1 if the audio system is disabled or the ID is not loaded. Call it a second after playSound() for accurate results."
+        },
+        "example": "// Load and play a sound\nStelAudioMgr.loadSound('sound.wav', 'my_sound');\nStelAudioMgr.playSound('my_sound');\n\n// Wait 1 second for the duration to be known\ncore.wait(1);\n\n// Get duration\nvar dur = StelAudioMgr.duration('my_sound');\ncore.debug('Sound duration: ' + dur + ' ms');\n\n// Stop and drop\nStelAudioMgr.stopSound('my_sound');\nStelAudioMgr.dropSound('my_sound');"
+    }
+]

@@ -323,6 +323,7 @@ void HipsMgr::loadSources()
 	{
 		sources << "https://hips.china-vo.org/hipslist"
 			<< "https://skies.esac.esa.int/hipslist"
+			<< "https://alasky.cds.unistra.fr/MocServer/query?*/P/*&get=record"
 			<< "https://data.stellarium.org/surveys/hipslist";
 	}
 
@@ -556,7 +557,7 @@ StelTextureSP HipsMgr::getSpectralPanoramaTexture(const QString& datasetId)
 		return StelTextureSP();
 
 	// No mipmaps -> zero dFdx/dFdy wrap seam at RA=0h and 33% less VRAM.
-	const StelTexture::StelTextureParams params(false, GL_LINEAR, GL_CLAMP_TO_EDGE);
+	const StelTexture::Params params;
 	StelTextureSP tex = StelApp::getInstance().getTextureManager().createTexture(fullPath, params);
 	if (!tex)
 		return StelTextureSP();

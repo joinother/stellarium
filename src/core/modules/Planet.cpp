@@ -42,6 +42,7 @@
 #include "StelObjectMgr.hpp"
 #include "StelMovementMgr.hpp"
 #include "StelPainter.hpp"
+#include "StelVertexArray.hpp"
 #include "StelTranslator.hpp"
 #include "StelLocaleMgr.hpp"
 #include "StelUtils.hpp"
@@ -54,6 +55,7 @@
 #include "StelSkyCultureMgr.hpp"
 
 #include <limits>
+#include <vector>
 #include <QByteArray>
 #include <QFile>
 #include <QTextStream>
@@ -75,6 +77,12 @@
 #include <QOpenGLShader>
 #include <QtConcurrent/QtConcurrentRun>
 #include <QElapsedTimer>
+
+namespace
+{
+// CPU-side staging memory for StelOpenGL::uploadToArrayBuffer()
+std::vector<char> vertexStagingBuffer;
+}
 
 const QString Planet::PLANET_TYPE = QStringLiteral("Planet");
 
@@ -296,7 +304,7 @@ Planet::Planet(const QString& englishName,
 		QString texMapFile = StelFileMgr::findFile("textures/"+texMapName, StelFileMgr::File);
 		if (!texMapFile.isEmpty())
 		{
-			texMap = texMan.createTextureThread(texMapFile, StelTexture::StelTextureParams(true, GL_LINEAR, GL_REPEAT), false);
+			texMap = texMan.createTextureThread(texMapFile, StelTexture::Params().enableMipmapGen().setWrapMode(GL_REPEAT), false);
 			texMapFileOrig = texMapFile;
 		}
 		else
@@ -310,7 +318,8 @@ Planet::Planet(const QString& englishName,
 		QString normalMapFile = StelFileMgr::findFile("textures/"+normalMapName, StelFileMgr::File);
 		if (!normalMapFile.isEmpty())
 		{
-			normalMap = texMan.createTextureThread(normalMapFile, StelTexture::StelTextureParams(true, GL_LINEAR, GL_REPEAT), false);
+			const auto params = StelTexture::Params().enableMipmapGen().setWrapMode(GL_REPEAT).useLinearSRGB();
+			normalMap = texMan.createTextureThread(normalMapFile, params, false);
 			normalMapFileOrig = normalMapFile;
 		}
 	}
@@ -320,7 +329,8 @@ Planet::Planet(const QString& englishName,
 		QString horizonMapFile = StelFileMgr::findFile("textures/"+horizonMapName, StelFileMgr::File);
 		if (!horizonMapFile.isEmpty())
 		{
-			horizonMap = texMan.createTextureThread(horizonMapFile, StelTexture::StelTextureParams(true, GL_LINEAR, GL_REPEAT), false);
+			const auto params = StelTexture::Params().enableMipmapGen().setWrapMode(GL_REPEAT).useLinearSRGB();
+			horizonMap = texMan.createTextureThread(horizonMapFile, params, false);
 			horizonMapFileOrig = horizonMapFile;
 		}
 	}
@@ -352,6 +362,8 @@ void Planet::init()
 	RotationElements::updatePlanetCorrections(J2000, RotationElements::Saturn);
 	RotationElements::updatePlanetCorrections(J2000, RotationElements::Uranus);
 	RotationElements::updatePlanetCorrections(J2000, RotationElements::Neptune);
+
+	initShader();
 }
 
 Planet::~Planet()
@@ -386,14 +398,14 @@ void Planet::resetTextures()
 	auto& texMan = StelApp::getInstance().getTextureManager();
 	// restore texture
 	if (!texMapFileOrig.isEmpty())
-		texMap = texMan.createTextureThread(texMapFileOrig, StelTexture::StelTextureParams(true, GL_LINEAR, GL_REPEAT));
+		texMap = texMan.createTextureThread(texMapFileOrig, StelTexture::Params().enableMipmapGen().setWrapMode(GL_REPEAT));
 
 	// restore normal map
 	if (!normalMapFileOrig.isEmpty())
-		normalMap = texMan.createTextureThread(normalMapFileOrig, StelTexture::StelTextureParams(true, GL_LINEAR, GL_REPEAT));
+		normalMap = texMan.createTextureThread(normalMapFileOrig, StelTexture::Params().enableMipmapGen().setWrapMode(GL_REPEAT).useLinearSRGB());
 
 	if (!horizonMapFileOrig.isEmpty())
-		horizonMap = texMan.createTextureThread(horizonMapFileOrig, StelTexture::StelTextureParams(true, GL_LINEAR, GL_REPEAT));
+		horizonMap = texMan.createTextureThread(horizonMapFileOrig, StelTexture::Params().enableMipmapGen().setWrapMode(GL_REPEAT).useLinearSRGB());
 }
 
 void Planet::replaceTexture(const QString &texName)
@@ -403,7 +415,7 @@ void Planet::replaceTexture(const QString &texName)
 		auto& texMan = StelApp::getInstance().getTextureManager();
 		QString texMapFile = StelFileMgr::findFile("scripts/" + texName, StelFileMgr::File);
 		if (!texMapFile.isEmpty())
-			texMap = texMan.createTextureThread(texMapFile, StelTexture::StelTextureParams(true, GL_LINEAR, GL_REPEAT));
+			texMap = texMan.createTextureThread(texMapFile, StelTexture::Params().enableMipmapGen().setWrapMode(GL_REPEAT));
 		else
 			qWarning()<<"Cannot resolve path to texture file"<<texName<<"of object"<<englishName;
 	}
@@ -3607,7 +3619,7 @@ float Planet::getVMagnitude(const StelCore* core, double eclipseFactor) const
 						return static_cast<float>(-9.395 + d + (6.16e-4*phaseDeg -3.7e-4)*phaseDeg);
 					else {
 						const double p= phaseDeg/180.;
-						const double bracket= 1.0 - (((((-1.876*p + 2.809)*p - 0.062)*p -0.363)*p -1.507)*p);
+						const double bracket= 1.0 + (((((-1.876*p + 2.809)*p - 0.062)*p -0.363)*p -1.507)*p);
 						return static_cast<float>(-9.428 + d - 2.5*log10(bracket));
 					}
 				}
@@ -5404,8 +5416,6 @@ void Planet::drawSphere(const StelPainterLight& light, StelPainter* painter, flo
 	//check if shaders are loaded
 	if(!shader)
 	{
-		Planet::initShader();
-
 		if(shaderError)
 		{
 			qCritical()<<"Can't use planet drawing, shaders invalid!";
@@ -5506,11 +5516,9 @@ void Planet::drawSphere(const StelPainterLight& light, StelPainter* painter, flo
 	const auto indicesOffset = texCoordsOffset + texCoordsSize;
 	const auto indicesSize = model.indiceArr.size() * GLsizeiptr(sizeof model.indiceArr[0]);
 
-	gl->glBufferData(GL_ARRAY_BUFFER, projectedVertArrSize+modelVertArrSize+texCoordsSize+indicesSize, nullptr, GL_STREAM_DRAW);
-	gl->glBufferSubData(GL_ARRAY_BUFFER, 0, projectedVertArrSize, projectedVertexArr.constData());
-	gl->glBufferSubData(GL_ARRAY_BUFFER, modelVertArrOffset, modelVertArrSize, model.vertexArr.constData());
-	gl->glBufferSubData(GL_ARRAY_BUFFER, texCoordsOffset, texCoordsSize, model.texCoordArr.constData());
-	gl->glBufferSubData(GL_ARRAY_BUFFER, indicesOffset, indicesSize, model.indiceArr.constData());
+	StelOpenGL::uploadToArrayBuffer(gl, vertexStagingBuffer,
+	                                {{projectedVertexArr.constData(), projectedVertArrSize}, {model.vertexArr.constData(), modelVertArrSize},
+	                                 {model.texCoordArr.constData(), texCoordsSize}, {model.indiceArr.constData(), indicesSize}});
 
 	GL(shader->setAttributeBuffer(shaderVars->vertex, GL_FLOAT, 0, 3));
 	GL(shader->enableAttributeArray(shaderVars->vertex));
@@ -5557,14 +5565,27 @@ void Planet::drawSphere(const StelPainterLight& light, StelPainter* painter, flo
 		GL(ringPlanetShaderProgram->setUniformValue(ringPlanetShaderVars.shadowCount, 1));
 		GL(ringPlanetShaderProgram->setUniformValue(ringPlanetShaderVars.shadowData, shadowCandidatesData));
 		
+		// Seen from the planet itself, the rings surround the observer. A triangle
+		// crossing the projection seam would draw a band across the entire view.
+		StelVertexArray ringMesh;
+		if (drawOnlyRing)
+			ringMesh.vertex.reserve(ringModel.vertexArr.size()/3);
+
 		projectedVertexArr.resize(ringModel.vertexArr.size());
 		for (int i=0;i<ringModel.vertexArr.size()/3;++i)
 		{
 			Vec3f p = *(reinterpret_cast<const Vec3f*>(ringModel.vertexArr.constData()+i*3));
 			p *= sphereScaleF;
+			if (drawOnlyRing)
+				ringMesh.vertex << p.toVec3d();
 			painter->getProjector()->project(p, *(reinterpret_cast<Vec3f*>(projectedVertexArr.data()+i*3)));
 		}
-		
+		if (drawOnlyRing)
+		{
+			ringMesh.indices = ringModel.indiceArr;
+			ringModel.indiceArr = ringMesh.removeDiscontinuousTriangles(painter->getProjector().data()).indices;
+		}
+
 		if(!ringsVAO)
 		{
 			ringsVAO.reset(new QOpenGLVertexArrayObject);
@@ -5587,11 +5608,9 @@ void Planet::drawSphere(const StelPainterLight& light, StelPainter* painter, flo
 		const auto indicesOffset = texCoordsOffset + texCoordsSize;
 		const auto indicesSize = ringModel.indiceArr.size() * GLsizeiptr(sizeof ringModel.indiceArr[0]);
 
-		gl->glBufferData(GL_ARRAY_BUFFER, projectedVertArrSize+modelVertArrSize+texCoordsSize+indicesSize, nullptr, GL_STREAM_DRAW);
-		gl->glBufferSubData(GL_ARRAY_BUFFER, 0, projectedVertArrSize, projectedVertexArr.constData());
-		gl->glBufferSubData(GL_ARRAY_BUFFER, modelVertArrOffset, modelVertArrSize, ringModel.vertexArr.constData());
-		gl->glBufferSubData(GL_ARRAY_BUFFER, texCoordsOffset, texCoordsSize, ringModel.texCoordArr.constData());
-		gl->glBufferSubData(GL_ARRAY_BUFFER, indicesOffset, indicesSize, ringModel.indiceArr.constData());
+		StelOpenGL::uploadToArrayBuffer(gl, vertexStagingBuffer,
+		                                {{projectedVertexArr.constData(), projectedVertArrSize}, {ringModel.vertexArr.constData(), modelVertArrSize},
+		                                 {ringModel.texCoordArr.constData(), texCoordsSize}, {ringModel.indiceArr.constData(), indicesSize}});
 
 		GL(shader->setAttributeBuffer(shaderVars->vertex, GL_FLOAT, 0, 3));
 		GL(shader->enableAttributeArray(shaderVars->vertex));
@@ -5630,7 +5649,7 @@ void Planet::drawSphere(const StelPainterLight& light, StelPainter* painter, flo
 // Draw the Hips survey.
 void Planet::drawSurvey(const StelPainterLight& light, StelCore* core, StelPainter* painter)
 {
-	if (!Planet::initShader()) return;
+	if (shaderError) return;
 	static SolarSystem* ssm = GETSTELMODULE(SolarSystem);
 
 	painter->setDepthMask(true);
@@ -5731,11 +5750,9 @@ void Planet::drawSurvey(const StelPainterLight& light, StelCore* core, StelPaint
 		const auto indicesOffset = texCoordsOffset + texCoordsSize;
 		const auto indicesSize = indices.size() * GLsizeiptr(sizeof indices[0]);
 
-		gl->glBufferData(GL_ARRAY_BUFFER, projectedVertArrSize+modelVertArrSize+texCoordsSize+indicesSize, nullptr, GL_STREAM_DRAW);
-		gl->glBufferSubData(GL_ARRAY_BUFFER, 0, projectedVertArrSize, projectedVertsArray.constData());
-		gl->glBufferSubData(GL_ARRAY_BUFFER, modelVertArrOffset, modelVertArrSize, vertsArray.constData());
-		gl->glBufferSubData(GL_ARRAY_BUFFER, texCoordsOffset, texCoordsSize, tex.constData());
-		gl->glBufferSubData(GL_ARRAY_BUFFER, indicesOffset, indicesSize, indices.constData());
+		StelOpenGL::uploadToArrayBuffer(gl, vertexStagingBuffer,
+		                                {{projectedVertsArray.constData(), projectedVertArrSize}, {vertsArray.constData(), modelVertArrSize},
+		                                 {tex.constData(), texCoordsSize}, {indices.constData(), indicesSize}});
 
 		GL(shader->setAttributeBuffer(shaderVars->vertex, GL_FLOAT, 0, 3));
 		GL(shader->enableAttributeArray(shaderVars->vertex));
@@ -5783,7 +5800,7 @@ Planet::PlanetOBJModel* Planet::loadObjModel() const
 	{
 		auto& texMan = StelApp::getInstance().getTextureManager();
 		//this call starts loading the tex in background
-		mdl->texture = texMan.createTextureThread(mat.map_Kd,StelTexture::StelTextureParams(true,GL_LINEAR,GL_REPEAT,true),false);
+		mdl->texture = texMan.createTextureThread(mat.map_Kd,StelTexture::Params().enableMipmapGen().enableMipmapFilter().setWrapMode(GL_REPEAT),false);
 	}
 
 	//extract the pos array into separate vector, it is the only one we need on CPU side for drawing
@@ -6157,7 +6174,7 @@ Ring::Ring(float radiusMin, float radiusMax, const QString &texname)
 {
 	auto& texMan = StelApp::getInstance().getTextureManager();
 	tex = texMan.createTexture(StelFileMgr::getInstallationDir()+"/textures/"+texname,
-	                           StelTexture::StelTextureParams(true, GL_LINEAR, GL_CLAMP_TO_EDGE, true));
+	                           StelTexture::Params().enableMipmapGen().enableMipmapFilter());
 }
 
 Vec3f Planet::getCurrentOrbitColor() const

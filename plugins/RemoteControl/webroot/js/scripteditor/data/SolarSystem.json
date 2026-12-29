@@ -1,0 +1,2323 @@
+[
+    {
+        "name": "setFlagPlanets",
+        "category": "SolarSystem - Display Flags",
+        "signature": "void setFlagPlanets(bool b)",
+        "description": "Sets whether planets are drawn or hidden. Emits flagPlanetsDisplayedChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show planets, false to hide.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: planetsDisplayed. Emits flagPlanetsDisplayedChanged. Default from config: astro/flag_planets."
+        },
+        "example": "// Hide planets\nSolarSystem.setFlagPlanets(false);\ncore.debug('Planets: ' + SolarSystem.getFlagPlanets());\n\n// Show again\nSolarSystem.setFlagPlanets(true);"
+    },
+    {
+        "name": "getFlagPlanets",
+        "category": "SolarSystem - Display Flags",
+        "signature": "bool getFlagPlanets() const",
+        "description": "Returns whether planets are currently drawn.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if planets are shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: planetsDisplayed."},
+        "example": "var shown = SolarSystem.getFlagPlanets();\ncore.debug('Planets shown: ' + shown);"
+    },
+    {
+        "name": "setFlagTrails",
+        "category": "SolarSystem - Trails",
+        "signature": "void setFlagTrails(bool b)",
+        "description": "Sets whether planet trails are drawn or hidden. Emits trailsDisplayedChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show trails, false to hide.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: trailsDisplayed. Emits trailsDisplayedChanged. Default from config: astro/flag_object_trails."
+        },
+        "example": "SolarSystem.setFlagTrails(true);\ncore.debug('Trails: ' + SolarSystem.getFlagTrails());\n\nSolarSystem.setFlagTrails(false);"
+    },
+    {
+        "name": "getFlagTrails",
+        "category": "SolarSystem - Trails",
+        "signature": "bool getFlagTrails() const",
+        "description": "Returns whether planet trails are currently drawn.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if trails are shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: trailsDisplayed."},
+        "example": "var shown = SolarSystem.getFlagTrails();\ncore.debug('Trails shown: ' + shown);"
+    },
+    {
+        "name": "setTrailsThickness",
+        "category": "SolarSystem - Trails",
+        "signature": "void setTrailsThickness(int v)",
+        "description": "Sets the thickness of planet trail lines. Emits trailsThicknessChanged.",
+        "parameters": [
+            {"name": "v", "type": "int", "description": "Trail thickness in pixels.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: trailsThickness. Emits trailsThicknessChanged. Default from config: astro/object_trails_thickness."
+        },
+        "example": "SolarSystem.setTrailsThickness(2);\ncore.debug('Trail thickness: ' + SolarSystem.getTrailsThickness());\n\nSolarSystem.setTrailsThickness(1);"
+    },
+    {
+        "name": "getTrailsThickness",
+        "category": "SolarSystem - Trails",
+        "signature": "int getTrailsThickness() const",
+        "description": "Returns the current thickness of planet trail lines.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Trail thickness in pixels.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: trailsThickness. Inline in .hpp: returns trailsThickness."},
+        "example": "var thickness = SolarSystem.getTrailsThickness();\ncore.debug('Trail thickness: ' + thickness + ' px');"
+    },
+    {
+        "name": "setMaxTrailPoints",
+        "category": "SolarSystem - Trails",
+        "signature": "void setMaxTrailPoints(int max)",
+        "description": "Sets the maximum number of trail points. Too many points may slow down the application. 5000 seems to be a good balance. Trails are drawn for a maximum of 365 days and then fade out. Emits maxTrailPointsChanged.",
+        "parameters": [
+            {"name": "max", "type": "int", "description": "Maximum number of trail points.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: maxTrailPoints. Emits maxTrailPointsChanged. Default from config: viewing/max_trail_points (5000)."
+        },
+        "example": "SolarSystem.setMaxTrailPoints(3000);\ncore.debug('Max trail points: ' + SolarSystem.getMaxTrailPoints());\n\nSolarSystem.setMaxTrailPoints(5000);"
+    },
+    {
+        "name": "getMaxTrailPoints",
+        "category": "SolarSystem - Trails",
+        "signature": "int getMaxTrailPoints() const",
+        "description": "Returns the maximum number of trail points.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Maximum number of trail points.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: maxTrailPoints. Inline in .hpp: returns maxTrailPoints."},
+        "example": "var max = SolarSystem.getMaxTrailPoints();\ncore.debug('Max trail points: ' + max);"
+    },
+    {
+        "name": "setMaxTrailTimeExtent",
+        "category": "SolarSystem - Trails",
+        "signature": "void setMaxTrailTimeExtent(int max)",
+        "description": "Sets the maximum trail time extent in years. One year (365 days) seems to be a good balance. Emits maxTrailTimeExtentChanged.",
+        "parameters": [
+            {"name": "max", "type": "int", "description": "Maximum trail time extent in years.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: maxTrailTimeExtent. Emits maxTrailTimeExtentChanged. Default from config: viewing/max_trail_time_extent (1)."
+        },
+        "example": "SolarSystem.setMaxTrailTimeExtent(2);\ncore.debug('Max trail time extent: ' + SolarSystem.getMaxTrailTimeExtent() + ' years');\n\nSolarSystem.setMaxTrailTimeExtent(1);"
+    },
+    {
+        "name": "getMaxTrailTimeExtent",
+        "category": "SolarSystem - Trails",
+        "signature": "int getMaxTrailTimeExtent() const",
+        "description": "Returns the maximum trail time extent in years.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Maximum trail time extent in years.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: maxTrailTimeExtent. Inline in .hpp: returns maxTrailTimeExtent."},
+        "example": "var extent = SolarSystem.getMaxTrailTimeExtent();\ncore.debug('Max trail time extent: ' + extent + ' years');"
+    },
+    {
+        "name": "setFlagHints",
+        "category": "SolarSystem - Display Flags",
+        "signature": "void setFlagHints(bool b)",
+        "description": "Sets whether planet hints (markers) are drawn along labels. Emits flagHintsChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show hints, false to hide.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagHints. Emits flagHintsChanged. Default from config: astro/flag_planets_hints."
+        },
+        "example": "SolarSystem.setFlagHints(true);\ncore.debug('Hints: ' + SolarSystem.getFlagHints());\n\nSolarSystem.setFlagHints(false);"
+    },
+    {
+        "name": "getFlagHints",
+        "category": "SolarSystem - Display Flags",
+        "signature": "bool getFlagHints() const",
+        "description": "Returns whether planet hints are currently drawn.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if hints are shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: flagHints."},
+        "example": "var hints = SolarSystem.getFlagHints();\ncore.debug('Hints shown: ' + hints);"
+    },
+    {
+        "name": "setFlagMarkers",
+        "category": "SolarSystem - Display Flags",
+        "signature": "void setFlagMarkers(bool b)",
+        "description": "Sets whether planet markers are drawn for minor bodies. Emits markersDisplayedChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show markers for minor bodies, false to hide.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagMarkers. Emits markersDisplayedChanged. Default from config: astro/flag_planets_markers (false)."
+        },
+        "example": "SolarSystem.setFlagMarkers(true);\ncore.debug('Markers: ' + SolarSystem.getFlagMarkers());\n\nSolarSystem.setFlagMarkers(false);"
+    },
+    {
+        "name": "getFlagMarkers",
+        "category": "SolarSystem - Display Flags",
+        "signature": "bool getFlagMarkers() const",
+        "description": "Returns whether planet markers are currently drawn for minor bodies.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if markers are shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: flagMarkers."},
+        "example": "var markers = SolarSystem.getFlagMarkers();\ncore.debug('Markers shown: ' + markers);"
+    },
+    {
+        "name": "setFlagLabels",
+        "category": "SolarSystem - Display Flags",
+        "signature": "void setFlagLabels(bool b)",
+        "description": "Sets whether planet labels are drawn or hidden. Emits labelsDisplayedChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show labels, false to hide.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: labelsDisplayed. Emits labelsDisplayedChanged. Default from config: astro/flag_planets_labels (true)."
+        },
+        "example": "SolarSystem.setFlagLabels(false);\ncore.debug('Labels: ' + SolarSystem.getFlagLabels());\n\nSolarSystem.setFlagLabels(true);"
+    },
+    {
+        "name": "getFlagLabels",
+        "category": "SolarSystem - Display Flags",
+        "signature": "bool getFlagLabels() const",
+        "description": "Returns whether planet labels are currently drawn.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if labels are shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: labelsDisplayed."},
+        "example": "var labels = SolarSystem.getFlagLabels();\ncore.debug('Labels shown: ' + labels);"
+    },
+    {
+        "name": "setLabelsAmount",
+        "category": "SolarSystem - Labels",
+        "signature": "void setLabelsAmount(double a)",
+        "description": "Sets the amount of planet labels. The real amount is also proportional with FOV. The limit is set in function of the planets magnitude. Range: 0 to 10 (0 = no labels, 10 = maximum). Saved to settings immediately and emits labelsAmountChanged.",
+        "parameters": [
+            {"name": "a", "type": "double", "description": "Amount between 0 and 10 (0 = no labels, 10 = maximum).", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: labelsAmount. Inline in .hpp: if(!fuzzyEquals(a, labelsAmount)) { labelsAmount=a; StelApp::immediateSave(\"astro/labels_amount\", a); emit labelsAmountChanged(a); }. Saved to settings immediately."
+        },
+        "example": "SolarSystem.setLabelsAmount(5.0);\ncore.debug('Labels amount: ' + SolarSystem.getLabelsAmount());\n\nSolarSystem.setLabelsAmount(3.0);"
+    },
+    {
+        "name": "getLabelsAmount",
+        "category": "SolarSystem - Labels",
+        "signature": "double getLabelsAmount(void) const",
+        "description": "Returns the amount of planet labels (0 to 10). The real amount is also proportional with FOV.",
+        "parameters": [],
+        "returnType": "double",
+        "returnDescription": "Amount between 0 and 10.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: labelsAmount. Inline in .hpp: returns labelsAmount."},
+        "example": "var amount = SolarSystem.getLabelsAmount();\ncore.debug('Labels amount: ' + amount);"
+    },
+    {
+        "name": "setFlagOrbits",
+        "category": "SolarSystem - Orbits",
+        "signature": "void setFlagOrbits(bool b)",
+        "description": "Sets whether planet orbits are drawn or hidden. Emits flagOrbitsChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show orbits, false to hide.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagOrbits. Emits flagOrbitsChanged. Default from config: astro/flag_planets_orbits."
+        },
+        "example": "SolarSystem.setFlagOrbits(true);\ncore.debug('Orbits: ' + SolarSystem.getFlagOrbits());\n\nSolarSystem.setFlagOrbits(false);"
+    },
+    {
+        "name": "getFlagOrbits",
+        "category": "SolarSystem - Orbits",
+        "signature": "bool getFlagOrbits() const",
+        "description": "Returns whether planet orbits are currently drawn.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if orbits are shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: flagOrbits. Inline in .hpp: returns flagOrbits."},
+        "example": "var orbits = SolarSystem.getFlagOrbits();\ncore.debug('Orbits shown: ' + orbits);"
+    },
+    {
+        "name": "setFlagPointer",
+        "category": "SolarSystem - Display Flags",
+        "signature": "void setFlagPointer(bool b)",
+        "description": "Sets whether the planet pointer (red cross) is drawn on a selected planet. Saved to settings immediately and emits flagPointerChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show pointer, false to hide.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagPointer. Inline in .hpp: if (b!=flagPointer) { flagPointer=b; StelApp::immediateSave(\"astro/flag_planets_pointers\", b); emit flagPointerChanged(b); }. Saved to settings immediately."
+        },
+        "example": "SolarSystem.setFlagPointer(true);\ncore.debug('Pointer: ' + SolarSystem.getFlagPointer());\n\nSolarSystem.setFlagPointer(false);"
+    },
+    {
+        "name": "getFlagPointer",
+        "category": "SolarSystem - Display Flags",
+        "signature": "bool getFlagPointer() const",
+        "description": "Returns whether the planet pointer (red cross) is currently drawn on a selected planet.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if pointer is shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: flagPointer. Inline in .hpp: returns flagPointer."},
+        "example": "var pointer = SolarSystem.getFlagPointer();\ncore.debug('Pointer shown: ' + pointer);"
+    },
+    {
+        "name": "setFlagLightTravelTime",
+        "category": "SolarSystem - Calculation",
+        "signature": "void setFlagLightTravelTime(bool b)",
+        "description": "Sets whether light travel time calculation is used. Emits flagLightTravelTimeChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to use light travel time, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagLightTravelTime. Emits flagLightTravelTimeChanged. Default from config: astro/flag_light_travel_time (true)."
+        },
+        "example": "SolarSystem.setFlagLightTravelTime(true);\ncore.debug('Light travel time: ' + SolarSystem.getFlagLightTravelTime());\n\nSolarSystem.setFlagLightTravelTime(false);"
+    },
+    {
+        "name": "getFlagLightTravelTime",
+        "category": "SolarSystem - Calculation",
+        "signature": "bool getFlagLightTravelTime(void) const",
+        "description": "Returns whether light travel time calculation is used.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if light travel time is used, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: flagLightTravelTime. Inline in .hpp: returns flagLightTravelTime."},
+        "example": "var ltt = SolarSystem.getFlagLightTravelTime();\ncore.debug('Light travel time: ' + ltt);"
+    },
+    {
+        "name": "setFlagUseObjModels",
+        "category": "SolarSystem - Rendering",
+        "signature": "void setFlagUseObjModels(bool b)",
+        "description": "Sets whether to use OBJ models for rendering, where available. Saved to settings immediately and emits flagUseObjModelsChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to use OBJ models, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagUseObjModels. Inline in .hpp: if(b!=flagUseObjModels) { flagUseObjModels = b; StelApp::immediateSave(\"astro/flag_use_obj_models\", b); emit flagUseObjModelsChanged(b); }. Saved to settings immediately."
+        },
+        "example": "SolarSystem.setFlagUseObjModels(true);\ncore.debug('OBJ models: ' + SolarSystem.getFlagUseObjModels());\n\nSolarSystem.setFlagUseObjModels(false);"
+    },
+    {
+        "name": "getFlagUseObjModels",
+        "category": "SolarSystem - Rendering",
+        "signature": "bool getFlagUseObjModels(void) const",
+        "description": "Returns whether OBJ models are used for rendering, where available.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if OBJ models are used, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: flagUseObjModels. Inline in .hpp: returns flagUseObjModels."},
+        "example": "var useObj = SolarSystem.getFlagUseObjModels();\ncore.debug('OBJ models: ' + useObj);"
+    },
+    {
+        "name": "setFlagShowObjSelfShadows",
+        "category": "SolarSystem - Rendering",
+        "signature": "void setFlagShowObjSelfShadows(bool b)",
+        "description": "Sets whether OBJ models should render self-shadowing (using a shadow map). Emits flagShowObjSelfShadowsChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to render self-shadows, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagShowObjSelfShadows. Emits flagShowObjSelfShadowsChanged. Default from config: astro/flag_show_obj_self_shadows (true)."
+        },
+        "example": "SolarSystem.setFlagShowObjSelfShadows(true);\ncore.debug('Self-shadows: ' + SolarSystem.getFlagShowObjSelfShadows());\n\nSolarSystem.setFlagShowObjSelfShadows(false);"
+    },
+    {
+        "name": "getFlagShowObjSelfShadows",
+        "category": "SolarSystem - Rendering",
+        "signature": "bool getFlagShowObjSelfShadows(void) const",
+        "description": "Returns whether OBJ models render self-shadowing.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if self-shadows are rendered, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: flagShowObjSelfShadows. Inline in .hpp: returns flagShowObjSelfShadows."},
+        "example": "var shadows = SolarSystem.getFlagShowObjSelfShadows();\ncore.debug('Self-shadows: ' + shadows);"
+    },
+    {
+        "name": "setFontSize",
+        "category": "SolarSystem - Labels",
+        "signature": "void setFontSize(int newFontSize)",
+        "description": "Sets the planet names font size.",
+        "parameters": [
+            {"name": "newFontSize", "type": "int", "description": "Font size in pixels.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Connected to StelApp::screenFontSizeChanged. No signal emitted."
+        },
+        "example": "SolarSystem.setFontSize(16);\ncore.debug('Font size set to 16');\n\n// Restore\nSolarSystem.setFontSize(13);"
+    },
+    {
+        "name": "setLabelsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setLabelsColor(const Vec3f& c)",
+        "description": "Sets the color used to draw planet labels. Emits labelsColorChanged. On Qt6, Vec3f is opaque — pass core.vec3f(...) or new Color(...).toVec3f().",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: labelsColor. Emits labelsColorChanged. Default from config: color/planet_names_color. On Qt6, Vec3f is opaque."
+        },
+        "example": "// Method 1: simple literal\nSolarSystem.setLabelsColor(core.vec3f(1.0, 1.0, 0.0));\n\n// Method 2: Color wrapper\nvar c = new Color(0.9, 0.9, 0.5);\nSolarSystem.setLabelsColor(c.toVec3f());\n\n// Read back safely\nvar current = new Color(SolarSystem.getLabelsColor());\ncore.debug('Labels color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getLabelsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getLabelsColor(void) const",
+        "description": "Returns the current color used to draw planet labels. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: labelsColor. On Qt6, Vec3f is opaque — wrap in new Color(...)."
+        },
+        "example": "var c = new Color(SolarSystem.getLabelsColor());\ncore.debug('Labels color: ' + c.toRGBString());\ncore.debug('Hex: ' + c.toHex());"
+    },
+    {
+        "name": "setOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setOrbitsColor(const Vec3f& c)",
+        "description": "Sets the color used to draw solar system object orbit lines. Emits orbitsColorChanged. On Qt6, Vec3f is opaque — pass core.vec3f(...) or new Color(...).toVec3f().",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: orbitsColor. Emits orbitsColorChanged. Default from config: color/sso_orbits_color. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setOrbitsColor(core.vec3f(0.5, 0.5, 0.5));\n\nvar c = new Color(0.7, 0.7, 0.7);\nSolarSystem.setOrbitsColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getOrbitsColor());\ncore.debug('Orbits color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getOrbitsColor(void) const",
+        "description": "Returns the current color used to draw solar system object orbit lines. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: orbitsColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getOrbitsColor());\ncore.debug('Orbits color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setMajorPlanetsOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setMajorPlanetsOrbitsColor(const Vec3f& c)",
+        "description": "Sets the color used to draw orbits lines of the major planets. Emits majorPlanetsOrbitsColorChanged. On Qt6, Vec3f is opaque.",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: majorPlanetsOrbitsColor. Emits majorPlanetsOrbitsColorChanged. Default: 0.7,0.2,0.2. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setMajorPlanetsOrbitsColor(core.vec3f(1.0, 0.0, 0.0));\n\nvar c = new Color(0.8, 0.3, 0.3);\nSolarSystem.setMajorPlanetsOrbitsColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getMajorPlanetsOrbitsColor());\ncore.debug('Major planets orbits color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getMajorPlanetsOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getMajorPlanetsOrbitsColor(void) const",
+        "description": "Returns the current color used to draw orbits lines of the major planets. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: majorPlanetsOrbitsColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getMajorPlanetsOrbitsColor());\ncore.debug('Major planets orbits color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setMoonsOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setMoonsOrbitsColor(const Vec3f& c)",
+        "description": "Sets the color used to draw orbits lines of moons of planets. Emits moonsOrbitsColorChanged. On Qt6, Vec3f is opaque.",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: moonsOrbitsColor. Emits moonsOrbitsColorChanged. Default: 0.7,0.2,0.2. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setMoonsOrbitsColor(core.vec3f(0.5, 0.5, 0.5));\n\nvar c = new Color(0.6, 0.3, 0.3);\nSolarSystem.setMoonsOrbitsColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getMoonsOrbitsColor());\ncore.debug('Moons orbits color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getMoonsOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getMoonsOrbitsColor(void) const",
+        "description": "Returns the current color used to draw orbits lines of moons of planets. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: moonsOrbitsColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getMoonsOrbitsColor());\ncore.debug('Moons orbits color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setMinorPlanetsOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setMinorPlanetsOrbitsColor(const Vec3f& c)",
+        "description": "Sets the color used to draw orbits lines of the minor planets. Emits minorPlanetsOrbitsColorChanged. On Qt6, Vec3f is opaque.",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: minorPlanetsOrbitsColor. Emits minorPlanetsOrbitsColorChanged. Default: 0.7,0.5,0.5. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setMinorPlanetsOrbitsColor(core.vec3f(0.6, 0.6, 0.6));\n\nvar c = new Color(0.5, 0.4, 0.4);\nSolarSystem.setMinorPlanetsOrbitsColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getMinorPlanetsOrbitsColor());\ncore.debug('Minor planets orbits color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getMinorPlanetsOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getMinorPlanetsOrbitsColor(void) const",
+        "description": "Returns the current color used to draw orbits lines of the minor planets. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: minorPlanetsOrbitsColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getMinorPlanetsOrbitsColor());\ncore.debug('Minor planets orbits color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setDwarfPlanetsOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setDwarfPlanetsOrbitsColor(const Vec3f& c)",
+        "description": "Sets the color used to draw orbits lines of the dwarf planets. Emits dwarfPlanetsOrbitsColorChanged. On Qt6, Vec3f is opaque — pass core.vec3f(...) or new Color(...).toVec3f().",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: dwarfPlanetsOrbitsColor. Emits dwarfPlanetsOrbitsColorChanged. Default: 0.7,0.5,0.5. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setDwarfPlanetsOrbitsColor(core.vec3f(0.5, 0.5, 0.7));\n\nvar c = new Color(0.6, 0.5, 0.6);\nSolarSystem.setDwarfPlanetsOrbitsColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getDwarfPlanetsOrbitsColor());\ncore.debug('Dwarf planets orbits color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getDwarfPlanetsOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getDwarfPlanetsOrbitsColor(void) const",
+        "description": "Returns the current color used to draw orbits lines of the dwarf planets. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: dwarfPlanetsOrbitsColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getDwarfPlanetsOrbitsColor());\ncore.debug('Dwarf planets orbits color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setCubewanosOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setCubewanosOrbitsColor(const Vec3f& c)",
+        "description": "Sets the color used to draw orbits lines of cubewanos. Emits cubewanosOrbitsColorChanged. On Qt6, Vec3f is opaque.",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: cubewanosOrbitsColor. Emits cubewanosOrbitsColorChanged. Default: 0.7,0.5,0.5. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setCubewanosOrbitsColor(core.vec3f(0.6, 0.4, 0.6));\n\nvar c = new Color(0.5, 0.5, 0.7);\nSolarSystem.setCubewanosOrbitsColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getCubewanosOrbitsColor());\ncore.debug('Cubewanos orbits color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getCubewanosOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getCubewanosOrbitsColor(void) const",
+        "description": "Returns the current color used to draw orbits lines of cubewanos. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: cubewanosOrbitsColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getCubewanosOrbitsColor());\ncore.debug('Cubewanos orbits color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setPlutinosOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setPlutinosOrbitsColor(const Vec3f& c)",
+        "description": "Sets the color used to draw orbits lines of plutinos. Emits plutinosOrbitsColorChanged. On Qt6, Vec3f is opaque.",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: plutinosOrbitsColor. Emits plutinosOrbitsColorChanged. Default: 0.7,0.5,0.5. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setPlutinosOrbitsColor(core.vec3f(0.6, 0.5, 0.4));\n\nvar c = new Color(0.7, 0.6, 0.3);\nSolarSystem.setPlutinosOrbitsColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getPlutinosOrbitsColor());\ncore.debug('Plutinos orbits color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getPlutinosOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getPlutinosOrbitsColor(void) const",
+        "description": "Returns the current color used to draw orbits lines of plutinos. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: plutinosOrbitsColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getPlutinosOrbitsColor());\ncore.debug('Plutinos orbits color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setScatteredDiskObjectsOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setScatteredDiskObjectsOrbitsColor(const Vec3f& c)",
+        "description": "Sets the color used to draw orbits lines of scattered disk objects. Emits scatteredDiskObjectsOrbitsColorChanged. On Qt6, Vec3f is opaque.",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: scatteredDiskObjectsOrbitsColor. Emits scatteredDiskObjectsOrbitsColorChanged. Default: 0.7,0.5,0.5. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setScatteredDiskObjectsOrbitsColor(core.vec3f(0.6, 0.5, 0.5));\n\nvar c = new Color(0.7, 0.6, 0.4);\nSolarSystem.setScatteredDiskObjectsOrbitsColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getScatteredDiskObjectsOrbitsColor());\ncore.debug('SDO orbits color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getScatteredDiskObjectsOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getScatteredDiskObjectsOrbitsColor(void) const",
+        "description": "Returns the current color used to draw orbits lines of scattered disk objects. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: scatteredDiskObjectsOrbitsColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getScatteredDiskObjectsOrbitsColor());\ncore.debug('SDO orbits color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setOortCloudObjectsOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setOortCloudObjectsOrbitsColor(const Vec3f& c)",
+        "description": "Sets the color used to draw orbits lines of Oort cloud objects. Emits oortCloudObjectsOrbitsColorChanged. On Qt6, Vec3f is opaque.",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: oortCloudObjectsOrbitsColor. Emits oortCloudObjectsOrbitsColorChanged. Default: 0.7,0.5,0.5. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setOortCloudObjectsOrbitsColor(core.vec3f(0.5, 0.5, 0.6));\n\nvar c = new Color(0.6, 0.6, 0.7);\nSolarSystem.setOortCloudObjectsOrbitsColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getOortCloudObjectsOrbitsColor());\ncore.debug('OCO orbits color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getOortCloudObjectsOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getOortCloudObjectsOrbitsColor(void) const",
+        "description": "Returns the current color used to draw orbits lines of Oort cloud objects. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: oortCloudObjectsOrbitsColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getOortCloudObjectsOrbitsColor());\ncore.debug('OCO orbits color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setCometsOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setCometsOrbitsColor(const Vec3f& c)",
+        "description": "Sets the color used to draw comet orbit lines. Emits cometsOrbitsColorChanged. On Qt6, Vec3f is opaque.",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: cometsOrbitsColor. Emits cometsOrbitsColorChanged. Default: 0.7,0.8,0.8. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setCometsOrbitsColor(core.vec3f(0.8, 0.8, 0.9));\n\nvar c = new Color(0.7, 0.7, 0.8);\nSolarSystem.setCometsOrbitsColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getCometsOrbitsColor());\ncore.debug('Comets orbits color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getCometsOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getCometsOrbitsColor(void) const",
+        "description": "Returns the current color used to draw comet orbit lines. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: cometsOrbitsColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getCometsOrbitsColor());\ncore.debug('Comets orbits color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setSednoidsOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setSednoidsOrbitsColor(const Vec3f& c)",
+        "description": "Sets the color used to draw sednoid orbit lines. Emits sednoidsOrbitsColorChanged. On Qt6, Vec3f is opaque.",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: sednoidsOrbitsColor. Emits sednoidsOrbitsColorChanged. Default: 0.7,0.5,0.5. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setSednoidsOrbitsColor(core.vec3f(0.6, 0.4, 0.5));\n\nvar c = new Color(0.7, 0.5, 0.6);\nSolarSystem.setSednoidsOrbitsColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getSednoidsOrbitsColor());\ncore.debug('Sednoids orbits color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getSednoidsOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getSednoidsOrbitsColor(void) const",
+        "description": "Returns the current color used to draw sednoid orbit lines. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: sednoidsOrbitsColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getSednoidsOrbitsColor());\ncore.debug('Sednoids orbits color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setInterstellarOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setInterstellarOrbitsColor(const Vec3f& c)",
+        "description": "Sets the color used to draw interstellar orbit (hyperbolic trajectory) lines. Emits interstellarOrbitsColorChanged. On Qt6, Vec3f is opaque.",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: interstellarOrbitsColor. Emits interstellarOrbitsColorChanged. Default: 1.0,0.6,1.0. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setInterstellarOrbitsColor(core.vec3f(1.0, 0.7, 1.0));\n\nvar c = new Color(0.9, 0.5, 1.0);\nSolarSystem.setInterstellarOrbitsColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getInterstellarOrbitsColor());\ncore.debug('Interstellar orbits color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getInterstellarOrbitsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getInterstellarOrbitsColor(void) const",
+        "description": "Returns the current color used to draw interstellar orbit lines. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: interstellarOrbitsColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getInterstellarOrbitsColor());\ncore.debug('Interstellar orbits color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setMercuryOrbitColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setMercuryOrbitColor(const Vec3f& c)",
+        "description": "Sets the color used to draw Mercury orbit line. Emits mercuryOrbitColorChanged. On Qt6, Vec3f is opaque.",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: mercuryOrbitColor. Emits mercuryOrbitColorChanged. Default: 0.5,0.5,0.5. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setMercuryOrbitColor(core.vec3f(0.6, 0.6, 0.6));\n\nvar c = new Color(0.5, 0.5, 0.5);\nSolarSystem.setMercuryOrbitColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getMercuryOrbitColor());\ncore.debug('Mercury orbit color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getMercuryOrbitColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getMercuryOrbitColor(void) const",
+        "description": "Returns the current color used to draw Mercury orbit line. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: mercuryOrbitColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getMercuryOrbitColor());\ncore.debug('Mercury orbit color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setVenusOrbitColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setVenusOrbitColor(const Vec3f& c)",
+        "description": "Sets the color used to draw Venus orbit line. Emits venusOrbitColorChanged. On Qt6, Vec3f is opaque.",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: venusOrbitColor. Emits venusOrbitColorChanged. Default: 0.9,0.9,0.7. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setVenusOrbitColor(core.vec3f(0.9, 0.8, 0.6));\n\nvar c = new Color(0.95, 0.9, 0.7);\nSolarSystem.setVenusOrbitColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getVenusOrbitColor());\ncore.debug('Venus orbit color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getVenusOrbitColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getVenusOrbitColor(void) const",
+        "description": "Returns the current color used to draw Venus orbit line. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: venusOrbitColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getVenusOrbitColor());\ncore.debug('Venus orbit color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setEarthOrbitColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setEarthOrbitColor(const Vec3f& c)",
+        "description": "Sets the color used to draw Earth orbit line. Emits earthOrbitColorChanged. On Qt6, Vec3f is opaque.",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: earthOrbitColor. Emits earthOrbitColorChanged. Default: 0.0,0.0,1.0. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setEarthOrbitColor(core.vec3f(0.0, 0.5, 1.0));\n\nvar c = new Color(0.2, 0.2, 1.0);\nSolarSystem.setEarthOrbitColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getEarthOrbitColor());\ncore.debug('Earth orbit color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getEarthOrbitColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getEarthOrbitColor(void) const",
+        "description": "Returns the current color used to draw Earth orbit line. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: earthOrbitColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getEarthOrbitColor());\ncore.debug('Earth orbit color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setMarsOrbitColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setMarsOrbitColor(const Vec3f& c)",
+        "description": "Sets the color used to draw Mars orbit line. Emits marsOrbitColorChanged. On Qt6, Vec3f is opaque.",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: marsOrbitColor. Emits marsOrbitColorChanged. Default: 0.8,0.4,0.1. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setMarsOrbitColor(core.vec3f(0.9, 0.5, 0.2));\n\nvar c = new Color(0.85, 0.45, 0.15);\nSolarSystem.setMarsOrbitColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getMarsOrbitColor());\ncore.debug('Mars orbit color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getMarsOrbitColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getMarsOrbitColor(void) const",
+        "description": "Returns the current color used to draw Mars orbit line. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: marsOrbitColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getMarsOrbitColor());\ncore.debug('Mars orbit color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setJupiterOrbitColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setJupiterOrbitColor(const Vec3f& c)",
+        "description": "Sets the color used to draw Jupiter orbit line. Emits jupiterOrbitColorChanged. On Qt6, Vec3f is opaque.",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: jupiterOrbitColor. Emits jupiterOrbitColorChanged. Default: 1.0,0.6,0.0. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setJupiterOrbitColor(core.vec3f(1.0, 0.7, 0.1));\n\nvar c = new Color(1.0, 0.65, 0.05);\nSolarSystem.setJupiterOrbitColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getJupiterOrbitColor());\ncore.debug('Jupiter orbit color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getJupiterOrbitColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getJupiterOrbitColor(void) const",
+        "description": "Returns the current color used to draw Jupiter orbit line. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: jupiterOrbitColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getJupiterOrbitColor());\ncore.debug('Jupiter orbit color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setSaturnOrbitColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setSaturnOrbitColor(const Vec3f& c)",
+        "description": "Sets the color used to draw Saturn orbit line. Emits saturnOrbitColorChanged. On Qt6, Vec3f is opaque.",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: saturnOrbitColor. Emits saturnOrbitColorChanged. Default: 1.0,0.8,0.0. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setSaturnOrbitColor(core.vec3f(1.0, 0.85, 0.1));\n\nvar c = new Color(1.0, 0.8, 0.0);\nSolarSystem.setSaturnOrbitColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getSaturnOrbitColor());\ncore.debug('Saturn orbit color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getSaturnOrbitColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getSaturnOrbitColor(void) const",
+        "description": "Returns the current color used to draw Saturn orbit line. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: saturnOrbitColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getSaturnOrbitColor());\ncore.debug('Saturn orbit color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setUranusOrbitColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setUranusOrbitColor(const Vec3f& c)",
+        "description": "Sets the color used to draw Uranus orbit line. Emits uranusOrbitColorChanged. On Qt6, Vec3f is opaque.",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: uranusOrbitColor. Emits uranusOrbitColorChanged. Default: 0.0,0.7,1.0. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setUranusOrbitColor(core.vec3f(0.2, 0.8, 1.0));\n\nvar c = new Color(0.1, 0.75, 1.0);\nSolarSystem.setUranusOrbitColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getUranusOrbitColor());\ncore.debug('Uranus orbit color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getUranusOrbitColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getUranusOrbitColor(void) const",
+        "description": "Returns the current color used to draw Uranus orbit line. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: uranusOrbitColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getUranusOrbitColor());\ncore.debug('Uranus orbit color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setNeptuneOrbitColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setNeptuneOrbitColor(const Vec3f& c)",
+        "description": "Sets the color used to draw Neptune orbit line. Emits neptuneOrbitColorChanged. On Qt6, Vec3f is opaque.",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: neptuneOrbitColor. Emits neptuneOrbitColorChanged. Default: 0.0,0.3,1.0. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setNeptuneOrbitColor(core.vec3f(0.0, 0.4, 1.0));\n\nvar c = new Color(0.1, 0.35, 1.0);\nSolarSystem.setNeptuneOrbitColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getNeptuneOrbitColor());\ncore.debug('Neptune orbit color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getNeptuneOrbitColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getNeptuneOrbitColor(void) const",
+        "description": "Returns the current color used to draw Neptune orbit line. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: neptuneOrbitColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getNeptuneOrbitColor());\ncore.debug('Neptune orbit color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setTrailsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setTrailsColor(const Vec3f& c)",
+        "description": "Sets the color used to draw planet trails lines. Emits trailsColorChanged. On Qt6, Vec3f is opaque.",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: trailsColor. Inline in .hpp: if (c!=trailsColor) { trailsColor=c; emit trailsColorChanged(c); }. Emits trailsColorChanged. Default from config: color/object_trails_color. On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setTrailsColor(core.vec3f(1.0, 0.5, 0.0));\n\nvar c = new Color(0.8, 0.4, 0.2);\nSolarSystem.setTrailsColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getTrailsColor());\ncore.debug('Trails color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getTrailsColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getTrailsColor() const",
+        "description": "Returns the current color used to draw planet trails lines. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: trailsColor. Inline in .hpp: returns trailsColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getTrailsColor());\ncore.debug('Trails color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setPointerColor",
+        "category": "SolarSystem - Colors",
+        "signature": "void setPointerColor(const Vec3f& c)",
+        "description": "Sets the color used to draw planet pointers. Emits pointerColorChanged. On Qt6, Vec3f is opaque.",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color as Vec3f. Pass core.vec3f(...) or new Color(...).toVec3f().", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: pointerColor. Inline in .hpp: if (c!=pointerColor) { pointerColor=c; emit pointerColorChanged(c); }. Emits pointerColorChanged. Default from config: color/planet_pointers_color (1.0,0.3,0.3). On Qt6, Vec3f is opaque."
+        },
+        "example": "SolarSystem.setPointerColor(core.vec3f(1.0, 0.0, 0.0));\n\nvar c = new Color(1.0, 0.2, 0.2);\nSolarSystem.setPointerColor(c.toVec3f());\n\nvar current = new Color(SolarSystem.getPointerColor());\ncore.debug('Pointer color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getPointerColor",
+        "category": "SolarSystem - Colors",
+        "signature": "Vec3f getPointerColor() const",
+        "description": "Returns the current color used to draw planet pointers. On Qt6, wrap in new Color(...) before reading components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as Vec3f. Wrap in new Color(...) to inspect on Qt6.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: pointerColor. Inline in .hpp: returns pointerColor. On Qt6, Vec3f is opaque."
+        },
+        "example": "var c = new Color(SolarSystem.getPointerColor());\ncore.debug('Pointer color: ' + c.toRGBString());"
+    },
+    {
+        "name": "setFlagMoonScale",
+        "category": "SolarSystem - Scaling",
+        "signature": "void setFlagMoonScale(bool b)",
+        "description": "Sets whether Earth's moon is scaled or not. Emits flagMoonScaleChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to scale the Moon, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagMoonScale. Emits flagMoonScaleChanged. Default from config: viewing/flag_moon_scaled (false)."
+        },
+        "example": "SolarSystem.setFlagMoonScale(true);\ncore.debug('Moon scale: ' + SolarSystem.getFlagMoonScale());\n\nSolarSystem.setFlagMoonScale(false);"
+    },
+    {
+        "name": "getFlagMoonScale",
+        "category": "SolarSystem - Scaling",
+        "signature": "bool getFlagMoonScale(void) const",
+        "description": "Returns whether Earth's moon is scaled.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if the Moon is scaled, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: flagMoonScale. Inline in .hpp: returns flagMoonScale."},
+        "example": "var scaled = SolarSystem.getFlagMoonScale();\ncore.debug('Moon scale: ' + scaled);"
+    },
+    {
+        "name": "setMoonScale",
+        "category": "SolarSystem - Scaling",
+        "signature": "void setMoonScale(double f)",
+        "description": "Sets the display scaling factor for Earth's moon. Emits moonScaleChanged.",
+        "parameters": [
+            {"name": "f", "type": "double", "description": "Scaling factor for the Moon.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: moonScale. Emits moonScaleChanged. Default from config: viewing/moon_scale (4.0)."
+        },
+        "example": "SolarSystem.setMoonScale(4.0);\ncore.debug('Moon scale: ' + SolarSystem.getMoonScale());\n\nSolarSystem.setMoonScale(2.0);"
+    },
+    {
+        "name": "getMoonScale",
+        "category": "SolarSystem - Scaling",
+        "signature": "double getMoonScale(void) const",
+        "description": "Returns the display scaling factor for Earth's moon.",
+        "parameters": [],
+        "returnType": "double",
+        "returnDescription": "Scaling factor for the Moon.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: moonScale. Inline in .hpp: returns moonScale."},
+        "example": "var scale = SolarSystem.getMoonScale();\ncore.debug('Moon scale: ' + scale);"
+    },
+    {
+        "name": "setFlagDynamicMoonScale",
+        "category": "SolarSystem - Scaling",
+        "signature": "void setFlagDynamicMoonScale(bool b)",
+        "description": "Sets whether dynamic FOV-based Moon scaling is active. Emits flagDynamicMoonScaleChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to enable dynamic Moon scaling, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagDynamicMoonScale. Emits flagDynamicMoonScaleChanged. Default from config: viewing/flag_dynamic_moon_scale (false)."
+        },
+        "example": "SolarSystem.setFlagDynamicMoonScale(true);\ncore.debug('Dynamic Moon scale: ' + SolarSystem.getFlagDynamicMoonScale());\n\nSolarSystem.setFlagDynamicMoonScale(false);"
+    },
+    {
+        "name": "getFlagDynamicMoonScale",
+        "category": "SolarSystem - Scaling",
+        "signature": "bool getFlagDynamicMoonScale(void) const",
+        "description": "Returns whether dynamic FOV-based Moon scaling is active.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if dynamic Moon scaling is active, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: flagDynamicMoonScale. Inline in .hpp: returns flagDynamicMoonScale."},
+        "example": "var dyn = SolarSystem.getFlagDynamicMoonScale();\ncore.debug('Dynamic Moon scale: ' + dyn);"
+    },
+    {
+        "name": "setMoonScaleMinFov",
+        "category": "SolarSystem - Scaling",
+        "signature": "void setMoonScaleMinFov(double deg)",
+        "description": "Sets the FOV (degrees) below which the Moon is drawn at 1× (natural) size. Emits moonScaleMinFovChanged.",
+        "parameters": [
+            {"name": "deg", "type": "double", "description": "Minimum FOV in degrees.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: moonScaleMinFov. Emits moonScaleMinFovChanged. Default from config: viewing/moon_scale_min_fov (10.0)."
+        },
+        "example": "SolarSystem.setMoonScaleMinFov(10.0);\ncore.debug('Min FOV: ' + SolarSystem.getMoonScaleMinFov() + '°');\n\nSolarSystem.setMoonScaleMinFov(15.0);"
+    },
+    {
+        "name": "getMoonScaleMinFov",
+        "category": "SolarSystem - Scaling",
+        "signature": "double getMoonScaleMinFov(void) const",
+        "description": "Returns the minimum FOV for dynamic Moon scaling (scale = 1× here and below).",
+        "parameters": [],
+        "returnType": "double",
+        "returnDescription": "Minimum FOV in degrees.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: moonScaleMinFov. Inline in .hpp: returns moonScaleMinFov."},
+        "example": "var minFov = SolarSystem.getMoonScaleMinFov();\ncore.debug('Min FOV: ' + minFov + '°');"
+    },
+    {
+        "name": "setMoonScaleMaxFov",
+        "category": "SolarSystem - Scaling",
+        "signature": "void setMoonScaleMaxFov(double deg)",
+        "description": "Sets the FOV (degrees) at which the Moon reaches the configured moonScale value. Emits moonScaleMaxFovChanged.",
+        "parameters": [
+            {"name": "deg", "type": "double", "description": "Maximum FOV in degrees.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: moonScaleMaxFov. Emits moonScaleMaxFovChanged. Default from config: viewing/moon_scale_max_fov (90.0)."
+        },
+        "example": "SolarSystem.setMoonScaleMaxFov(90.0);\ncore.debug('Max FOV: ' + SolarSystem.getMoonScaleMaxFov() + '°');\n\nSolarSystem.setMoonScaleMaxFov(80.0);"
+    },
+    {
+        "name": "getMoonScaleMaxFov",
+        "category": "SolarSystem - Scaling",
+        "signature": "double getMoonScaleMaxFov(void) const",
+        "description": "Returns the maximum FOV for dynamic Moon scaling (scale = moonScale here and above).",
+        "parameters": [],
+        "returnType": "double",
+        "returnDescription": "Maximum FOV in degrees.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: moonScaleMaxFov. Inline in .hpp: returns moonScaleMaxFov."},
+        "example": "var maxFov = SolarSystem.getMoonScaleMaxFov();\ncore.debug('Max FOV: ' + maxFov + '°');"
+    },
+    {
+        "name": "setFlagMinorBodyScale",
+        "category": "SolarSystem - Scaling",
+        "signature": "void setFlagMinorBodyScale(bool b)",
+        "description": "Sets whether minor bodies (everything except the 8 planets) are drawn scaled or not. Emits flagMinorBodyScaleChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to scale minor bodies, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagMinorBodyScale. Emits flagMinorBodyScaleChanged. Default from config: viewing/flag_minorbodies_scaled (false)."
+        },
+        "example": "SolarSystem.setFlagMinorBodyScale(true);\ncore.debug('Minor body scale: ' + SolarSystem.getFlagMinorBodyScale());\n\nSolarSystem.setFlagMinorBodyScale(false);"
+    },
+    {
+        "name": "getFlagMinorBodyScale",
+        "category": "SolarSystem - Scaling",
+        "signature": "bool getFlagMinorBodyScale(void) const",
+        "description": "Returns whether minor bodies (everything except the 8 planets) are drawn scaled.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if minor bodies are scaled, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: flagMinorBodyScale. Inline in .hpp: returns flagMinorBodyScale."},
+        "example": "var scaled = SolarSystem.getFlagMinorBodyScale();\ncore.debug('Minor body scale: ' + scaled);"
+    },
+    {
+        "name": "setMinorBodyScale",
+        "category": "SolarSystem - Scaling",
+        "signature": "void setMinorBodyScale(double f)",
+        "description": "Sets the display scaling factor for minor bodies. Emits minorBodyScaleChanged.",
+        "parameters": [
+            {"name": "f", "type": "double", "description": "Scaling factor for minor bodies.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: minorBodyScale. Emits minorBodyScaleChanged. Default from config: viewing/minorbodies_scale (10.0)."
+        },
+        "example": "SolarSystem.setMinorBodyScale(10.0);\ncore.debug('Minor body scale: ' + SolarSystem.getMinorBodyScale());\n\nSolarSystem.setMinorBodyScale(5.0);"
+    },
+    {
+        "name": "getMinorBodyScale",
+        "category": "SolarSystem - Scaling",
+        "signature": "double getMinorBodyScale(void) const",
+        "description": "Returns the display scaling factor for minor bodies.",
+        "parameters": [],
+        "returnType": "double",
+        "returnDescription": "Scaling factor for minor bodies.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: minorBodyScale. Inline in .hpp: returns minorBodyScale."},
+        "example": "var scale = SolarSystem.getMinorBodyScale();\ncore.debug('Minor body scale: ' + scale);"
+    },
+    {
+        "name": "setFlagPlanetScale",
+        "category": "SolarSystem - Scaling",
+        "signature": "void setFlagPlanetScale(bool b)",
+        "description": "Sets whether planets are displayed scaled or not. Emits flagPlanetScaleChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to scale planets, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagPlanetScale. Emits flagPlanetScaleChanged. Default from config: viewing/flag_planets_scaled (false)."
+        },
+        "example": "SolarSystem.setFlagPlanetScale(true);\ncore.debug('Planet scale: ' + SolarSystem.getFlagPlanetScale());\n\nSolarSystem.setFlagPlanetScale(false);"
+    },
+    {
+        "name": "getFlagPlanetScale",
+        "category": "SolarSystem - Scaling",
+        "signature": "bool getFlagPlanetScale(void) const",
+        "description": "Returns whether planets are displayed scaled.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if planets are scaled, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: flagPlanetScale. Inline in .hpp: returns flagPlanetScale."},
+        "example": "var scaled = SolarSystem.getFlagPlanetScale();\ncore.debug('Planet scale: ' + scaled);"
+    },
+    {
+        "name": "setPlanetScale",
+        "category": "SolarSystem - Scaling",
+        "signature": "void setPlanetScale(double f)",
+        "description": "Sets the display scaling factor for planets. Emits planetScaleChanged.",
+        "parameters": [
+            {"name": "f", "type": "double", "description": "Scaling factor for planets.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: planetScale. Emits planetScaleChanged. Default from config: viewing/planets_scale (150.0)."
+        },
+        "example": "SolarSystem.setPlanetScale(150.0);\ncore.debug('Planet scale: ' + SolarSystem.getPlanetScale());\n\nSolarSystem.setPlanetScale(100.0);"
+    },
+    {
+        "name": "getPlanetScale",
+        "category": "SolarSystem - Scaling",
+        "signature": "double getPlanetScale(void) const",
+        "description": "Returns the display scaling factor for planets.",
+        "parameters": [],
+        "returnType": "double",
+        "returnDescription": "Scaling factor for planets.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: planetScale. Inline in .hpp: returns planetScale."},
+        "example": "var scale = SolarSystem.getPlanetScale();\ncore.debug('Planet scale: ' + scale);"
+    },
+    {
+        "name": "setFlagSunScale",
+        "category": "SolarSystem - Scaling",
+        "signature": "void setFlagSunScale(bool b)",
+        "description": "Sets whether the Sun is scaled or not. Emits flagSunScaleChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to scale the Sun, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagSunScale. Emits flagSunScaleChanged. Default from config: viewing/flag_sun_scaled (false)."
+        },
+        "example": "SolarSystem.setFlagSunScale(true);\ncore.debug('Sun scale: ' + SolarSystem.getFlagSunScale());\n\nSolarSystem.setFlagSunScale(false);"
+    },
+    {
+        "name": "getFlagSunScale",
+        "category": "SolarSystem - Scaling",
+        "signature": "bool getFlagSunScale(void) const",
+        "description": "Returns whether the Sun is scaled.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if the Sun is scaled, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: flagSunScale. Inline in .hpp: returns flagSunScale."},
+        "example": "var scaled = SolarSystem.getFlagSunScale();\ncore.debug('Sun scale: ' + scaled);"
+    },
+    {
+        "name": "setSunScale",
+        "category": "SolarSystem - Scaling",
+        "signature": "void setSunScale(double f)",
+        "description": "Sets the display scaling factor for the Sun. Emits sunScaleChanged.",
+        "parameters": [
+            {"name": "f", "type": "double", "description": "Scaling factor for the Sun.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: sunScale. Emits sunScaleChanged. Default from config: viewing/sun_scale (4.0)."
+        },
+        "example": "SolarSystem.setSunScale(4.0);\ncore.debug('Sun scale: ' + SolarSystem.getSunScale());\n\nSolarSystem.setSunScale(2.0);"
+    },
+    {
+        "name": "getSunScale",
+        "category": "SolarSystem - Scaling",
+        "signature": "double getSunScale(void) const",
+        "description": "Returns the display scaling factor for the Sun.",
+        "parameters": [],
+        "returnType": "double",
+        "returnDescription": "Scaling factor for the Sun.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {"qt5": true, "qt6": true, "notes": "Q_PROPERTY: sunScale. Inline in .hpp: returns sunScale."},
+        "example": "var scale = SolarSystem.getSunScale();\ncore.debug('Sun scale: ' + scale);"
+    },
+    {
+        "name": "updateI18n",
+        "category": "SolarSystem - Localization",
+        "signature": "void updateI18n()",
+        "description": "Translates planet names. Public so that SolarSystemEditor can call it. Connected to StelApp::languageChanged.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Called on language change. Also connected to StelSkyCultureMgr::currentSkyCultureChanged. No signal emitted."
+        },
+        "example": "// Called automatically on language change\n// Manual call (e.g. after modifying planet names):\nSolarSystem.updateI18n();\ncore.debug('Planet names updated');"
+    },
+    {
+        "name": "getPlanetVMagnitude",
+        "category": "SolarSystem - Queries",
+        "signature": "float getPlanetVMagnitude(const QString &planetName, bool withExtinction=false) const",
+        "description": "Returns the V magnitude for a Solar System body. The planet name is case-insensitive English. If withExtinction is true, the extinction effect is applied.",
+        "parameters": [
+            {"name": "planetName", "type": "QString", "description": "Case-insensitive English planet name.", "required": true},
+            {"name": "withExtinction", "type": "bool", "description": "true to apply extinction effect. Default: false.", "required": false, "default": "false"}
+        ],
+        "returnType": "float",
+        "returnDescription": "V magnitude of the body.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Case-insensitive English name. Returns 0 if planet not found. Official reference confirms ."
+        },
+        "example": "// Get magnitude of Mars without extinction\nvar mag = SolarSystem.getPlanetVMagnitude('Mars');\ncore.debug('Mars magnitude: ' + mag);\n\n// With extinction\nvar magExt = SolarSystem.getPlanetVMagnitude('Mars', true);\ncore.debug('Mars magnitude (with extinction): ' + magExt);"
+    },
+    {
+        "name": "getPlanetType",
+        "category": "SolarSystem - Queries",
+        "signature": "QString getPlanetType(const QString &planetName) const",
+        "description": "Returns the type of a Solar System body. Possible types: star, planet, moon, observer, artificial, asteroid, plutino, comet, dwarf planet, cubewano, scattered disc object, Oort cloud object, sednoid, interstellar object.",
+        "parameters": [
+            {"name": "planetName", "type": "QString", "description": "Case-insensitive English planet name.", "required": true}
+        ],
+        "returnType": "QString",
+        "returnDescription": "Type of the planet (star, planet, moon, observer, artificial, asteroid, plutino, comet, dwarf planet, cubewano, scattered disc object, Oort cloud object, sednoid, interstellar object).",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Case-insensitive English name. Returns empty string if planet not found. Official reference confirms ."
+        },
+        "example": "var type = SolarSystem.getPlanetType('Mars');\ncore.debug('Mars type: ' + type); // 'planet'\n\nvar type2 = SolarSystem.getPlanetType('Moon');\ncore.debug('Moon type: ' + type2); // 'moon'\n\nvar type3 = SolarSystem.getPlanetType('Ceres');\ncore.debug('Ceres type: ' + type3); // 'dwarf planet'"
+    },
+    {
+        "name": "getDistanceToPlanet",
+        "category": "SolarSystem - Queries",
+        "signature": "double getDistanceToPlanet(const QString &planetName) const",
+        "description": "Returns the distance to a Solar System body in astronomical units (AU).",
+        "parameters": [
+            {"name": "planetName", "type": "QString", "description": "Case-insensitive English planet name.", "required": true}
+        ],
+        "returnType": "double",
+        "returnDescription": "Distance to the body in AU.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Case-insensitive English name. Returns 0 if planet not found. Official reference confirms ."
+        },
+        "example": "var dist = SolarSystem.getDistanceToPlanet('Mars');\ncore.debug('Distance to Mars: ' + dist.toFixed(4) + ' AU');\n\nvar distSun = SolarSystem.getDistanceToPlanet('Sun');\ncore.debug('Distance to Sun: ' + distSun.toFixed(4) + ' AU');"
+    },
+    {
+        "name": "getElongationForPlanet",
+        "category": "SolarSystem - Queries",
+        "signature": "double getElongationForPlanet(const QString &planetName) const",
+        "description": "Returns the elongation for a Solar System body in radians.",
+        "parameters": [
+            {"name": "planetName", "type": "QString", "description": "Case-insensitive English planet name.", "required": true}
+        ],
+        "returnType": "double",
+        "returnDescription": "Elongation in radians.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Case-insensitive English name. Returns 0 if planet not found. Official reference confirms ."
+        },
+        "example": "var elong = SolarSystem.getElongationForPlanet('Venus');\ncore.debug('Venus elongation: ' + (elong * 180 / Math.PI).toFixed(2) + '°');\n\n// Convert to degrees\nvar elongDeg = SolarSystem.getElongationForPlanet('Mercury') * 180 / Math.PI;\ncore.debug('Mercury elongation: ' + elongDeg.toFixed(2) + '°');"
+    },
+    {
+        "name": "getPhaseAngleForPlanet",
+        "category": "SolarSystem - Queries",
+        "signature": "double getPhaseAngleForPlanet(const QString &planetName) const",
+        "description": "Returns the phase angle for a Solar System body in radians.",
+        "parameters": [
+            {"name": "planetName", "type": "QString", "description": "Case-insensitive English planet name.", "required": true}
+        ],
+        "returnType": "double",
+        "returnDescription": "Phase angle in radians.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Case-insensitive English name. Returns 0 if planet not found. Official reference confirms ."
+        },
+        "example": "var phaseAngle = SolarSystem.getPhaseAngleForPlanet('Venus');\ncore.debug('Venus phase angle: ' + (phaseAngle * 180 / Math.PI).toFixed(2) + '°');\n\nvar phaseAngleMars = SolarSystem.getPhaseAngleForPlanet('Mars');\ncore.debug('Mars phase angle: ' + (phaseAngleMars * 180 / Math.PI).toFixed(2) + '°');"
+    },
+    {
+        "name": "getPhaseForPlanet",
+        "category": "SolarSystem - Queries",
+        "signature": "float getPhaseForPlanet(const QString &planetName) const",
+        "description": "Returns the phase (illuminated fraction) for a Solar System body in [0..1]. 1 = fully illuminated, 0 = fully dark.",
+        "parameters": [
+            {"name": "planetName", "type": "QString", "description": "Case-insensitive English planet name.", "required": true}
+        ],
+        "returnType": "float",
+        "returnDescription": "Phase (illuminated fraction) in [0..1].",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Case-insensitive English name. Returns 0 if planet not found. Official reference confirms ."
+        },
+        "example": "var phase = SolarSystem.getPhaseForPlanet('Venus');\ncore.debug('Venus phase: ' + phase);\n\nif (phase > 0.5) {\n    core.debug('Venus is gibbous');\n} else {\n    core.debug('Venus is crescent');\n}"
+    },
+    {
+        "name": "setApparentMagnitudeAlgorithmOnEarth",
+        "category": "SolarSystem - Calculation",
+        "signature": "void setApparentMagnitudeAlgorithmOnEarth(const QString &algorithm)",
+        "description": "Sets the algorithm for computation of apparent magnitudes for planets when observer is on Earth. Possible values: 'Mueller1893', 'AstrAlm1984', 'ExpSup1992', 'ExpSup2013', 'Generic'. Default in config.ini: 'ExpSup2013'. Emits apparentMagnitudeAlgorithmOnEarthChanged.",
+        "parameters": [
+            {"name": "algorithm", "type": "QString", "description": "Case-insensitive algorithm name: Mueller1893, AstrAlm1984, ExpSup1992, ExpSup2013, Generic.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: apparentMagnitudeAlgorithmOnEarth. Emits apparentMagnitudeAlgorithmOnEarthChanged. Default: ExpSup2013. Official reference confirms ."
+        },
+        "example": "// Switch to Mueller's algorithm (simulates eye's impression)\nSolarSystem.setApparentMagnitudeAlgorithmOnEarth('Mueller1893');\ncore.debug('Algorithm: ' + SolarSystem.getApparentMagnitudeAlgorithmOnEarth());\n\n// Back to default\nSolarSystem.setApparentMagnitudeAlgorithmOnEarth('ExpSup2013');"
+    },
+    {
+        "name": "setApparentMagnitudeAlgorithmOnEarth",
+        "category": "SolarSystem - Calculation",
+        "signature": "void setApparentMagnitudeAlgorithmOnEarth(const Planet::ApparentMagnitudeAlgorithm id)",
+        "description": "Overload with numeric ID for setting the apparent magnitude algorithm. Emits apparentMagnitudeAlgorithmOnEarthChanged.",
+        "parameters": [
+            {"name": "id", "type": "Planet::ApparentMagnitudeAlgorithm", "description": "Numeric ID of the algorithm.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: apparentMagnitudeAlgorithmOnEarth. Overload with numeric ID. Emits apparentMagnitudeAlgorithmOnEarthChanged. Official reference confirms ."
+        },
+        "example": "// Using numeric ID (e.g. 0 = Mueller1893)\n// Note: numeric IDs are defined in Planet::ApparentMagnitudeAlgorithm\n// SolarSystem.setApparentMagnitudeAlgorithmOnEarth(someId);\ncore.debug('Use string overload for clarity');"
+    },
+    {
+        "name": "getApparentMagnitudeAlgorithmOnEarth",
+        "category": "SolarSystem - Calculation",
+        "signature": "QString getApparentMagnitudeAlgorithmOnEarth() const",
+        "description": "Returns the algorithm used for computation of apparent magnitudes for planets when observer is on Earth.",
+        "parameters": [],
+        "returnType": "QString",
+        "returnDescription": "Algorithm name: Mueller1893, AstrAlm1984, ExpSup1992, ExpSup2013, Generic.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: apparentMagnitudeAlgorithmOnEarth. Official reference confirms ."
+        },
+        "example": "var algo = SolarSystem.getApparentMagnitudeAlgorithmOnEarth();\ncore.debug('Algorithm: ' + algo);"
+    },
+    {
+        "name": "setFlagIsolatedTrails",
+        "category": "SolarSystem - Trails",
+        "signature": "void setFlagIsolatedTrails(bool b)",
+        "description": "Sets whether isolated trails are shown for selected objects only. Emits flagIsolatedTrailsChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show isolated trails, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagIsolatedTrails. Emits flagIsolatedTrailsChanged. Default from config: viewing/flag_isolated_trails (true). Official reference confirms ."
+        },
+        "example": "SolarSystem.setFlagIsolatedTrails(true);\ncore.debug('Isolated trails: ' + SolarSystem.getFlagIsolatedTrails());\n\nSolarSystem.setFlagIsolatedTrails(false);"
+    },
+    {
+        "name": "getFlagIsolatedTrails",
+        "category": "SolarSystem - Trails",
+        "signature": "bool getFlagIsolatedTrails(void) const",
+        "description": "Returns whether isolated trails are shown for selected objects only.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if isolated trails are enabled, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagIsolatedTrails. Official reference confirms ."
+        },
+        "example": "var isolated = SolarSystem.getFlagIsolatedTrails();\ncore.debug('Isolated trails: ' + isolated);"
+    },
+    {
+        "name": "setNumberIsolatedTrails",
+        "category": "SolarSystem - Trails",
+        "signature": "void setNumberIsolatedTrails(int n)",
+        "description": "Sets the number of displayed isolated trails for the latest selected objects. Emits numberIsolatedTrailsChanged.",
+        "parameters": [
+            {"name": "n", "type": "int", "description": "Number of isolated trails to display.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: numberIsolatedTrails. Emits numberIsolatedTrailsChanged. Default from config: viewing/number_isolated_trails (1). Official reference confirms ."
+        },
+        "example": "SolarSystem.setNumberIsolatedTrails(2);\ncore.debug('Isolated trails count: ' + SolarSystem.getNumberIsolatedTrails());\n\nSolarSystem.setNumberIsolatedTrails(1);"
+    },
+    {
+        "name": "getNumberIsolatedTrails",
+        "category": "SolarSystem - Trails",
+        "signature": "int getNumberIsolatedTrails(void) const",
+        "description": "Returns the number of displayed isolated trails for the latest selected objects.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Number of isolated trails displayed.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: numberIsolatedTrails. Official reference confirms ."
+        },
+        "example": "var count = SolarSystem.getNumberIsolatedTrails();\ncore.debug('Isolated trails count: ' + count);"
+    },
+    {
+        "name": "setFlagIsolatedOrbits",
+        "category": "SolarSystem - Orbits",
+        "signature": "void setFlagIsolatedOrbits(bool b)",
+        "description": "Sets whether isolated orbits are shown for selected objects only. Emits flagIsolatedOrbitsChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show isolated orbits, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagIsolatedOrbits. Emits flagIsolatedOrbitsChanged. Default from config: viewing/flag_isolated_orbits (true). Official reference confirms ."
+        },
+        "example": "SolarSystem.setFlagIsolatedOrbits(true);\ncore.debug('Isolated orbits: ' + SolarSystem.getFlagIsolatedOrbits());\n\nSolarSystem.setFlagIsolatedOrbits(false);"
+    },
+    {
+        "name": "getFlagIsolatedOrbits",
+        "category": "SolarSystem - Orbits",
+        "signature": "bool getFlagIsolatedOrbits(void) const",
+        "description": "Returns whether isolated orbits are shown for selected objects only.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if isolated orbits are enabled, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagIsolatedOrbits. Official reference confirms ."
+        },
+        "example": "var isolated = SolarSystem.getFlagIsolatedOrbits();\ncore.debug('Isolated orbits: ' + isolated);"
+    },
+    {
+        "name": "setFlagPlanetsOrbits",
+        "category": "SolarSystem - Orbits",
+        "signature": "void setFlagPlanetsOrbits(bool b)",
+        "description": "Sets whether planets orbits are shown, regardless of other orbit settings. Emits flagPlanetsOrbitsChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show planets orbits, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagPlanetsOrbits. Emits flagPlanetsOrbitsChanged. Default from config: viewing/flag_planets_orbits (false). Official reference confirms ."
+        },
+        "example": "SolarSystem.setFlagPlanetsOrbits(true);\ncore.debug('Planets orbits: ' + SolarSystem.getFlagPlanetsOrbits());\n\nSolarSystem.setFlagPlanetsOrbits(false);"
+    },
+    {
+        "name": "getFlagPlanetsOrbits",
+        "category": "SolarSystem - Orbits",
+        "signature": "bool getFlagPlanetsOrbits(void) const",
+        "description": "Returns whether planets orbits are shown regardless of other orbit settings.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if planets orbits are shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagPlanetsOrbits. Official reference confirms ."
+        },
+        "example": "var shown = SolarSystem.getFlagPlanetsOrbits();\ncore.debug('Planets orbits: ' + shown);"
+    },
+    {
+        "name": "setFlagPlanetsOrbitsOnly",
+        "category": "SolarSystem - Orbits",
+        "signature": "void setFlagPlanetsOrbitsOnly(bool b)",
+        "description": "Sets whether only planets orbits are shown (no other orbits). Emits flagPlanetsOrbitsOnlyChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show only planets orbits, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagPlanetsOrbitsOnly. Emits flagPlanetsOrbitsOnlyChanged. Default from config: viewing/flag_planets_orbits_only (false). Official reference confirms ."
+        },
+        "example": "SolarSystem.setFlagPlanetsOrbitsOnly(true);\ncore.debug('Planets orbits only: ' + SolarSystem.getFlagPlanetsOrbitsOnly());\n\nSolarSystem.setFlagPlanetsOrbitsOnly(false);"
+    },
+    {
+        "name": "getFlagPlanetsOrbitsOnly",
+        "category": "SolarSystem - Orbits",
+        "signature": "bool getFlagPlanetsOrbitsOnly(void) const",
+        "description": "Returns whether only planets orbits are shown.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if only planets orbits are shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagPlanetsOrbitsOnly. Official reference confirms ."
+        },
+        "example": "var only = SolarSystem.getFlagPlanetsOrbitsOnly();\ncore.debug('Planets orbits only: ' + only);"
+    },
+    {
+        "name": "setFlagOrbitsWithMoons",
+        "category": "SolarSystem - Orbits",
+        "signature": "void setFlagOrbitsWithMoons(bool b)",
+        "description": "Sets whether planets orbits are shown together with orbits of their moons. Emits flagOrbitsWithMoonsChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show orbits with moons, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagOrbitsWithMoons. Emits flagOrbitsWithMoonsChanged. Default from config: viewing/flag_orbits_with_moons (false). Official reference confirms ."
+        },
+        "example": "SolarSystem.setFlagOrbitsWithMoons(true);\ncore.debug('Orbits with moons: ' + SolarSystem.getFlagOrbitsWithMoons());\n\nSolarSystem.setFlagOrbitsWithMoons(false);"
+    },
+    {
+        "name": "getFlagOrbitsWithMoons",
+        "category": "SolarSystem - Orbits",
+        "signature": "bool getFlagOrbitsWithMoons(void) const",
+        "description": "Returns whether planets orbits are shown together with orbits of their moons.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if orbits with moons are shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagOrbitsWithMoons. Official reference confirms ."
+        },
+        "example": "var withMoons = SolarSystem.getFlagOrbitsWithMoons();\ncore.debug('Orbits with moons: ' + withMoons);"
+    },
+    {
+        "name": "setFlagPermanentSolarCorona",
+        "category": "SolarSystem - Corona",
+        "signature": "void setFlagPermanentSolarCorona(bool b)",
+        "description": "Sets whether the solar corona is shown when atmosphere is disabled (true) or only during total solar eclipses (false). Saved to settings immediately and emits flagPermanentSolarCoronaChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to always show corona when atmosphere is off, false to show only during total eclipses.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagPermanentSolarCorona. Inline in .hpp: if (flagPermanentSolarCorona!=b){ flagPermanentSolarCorona = b; StelApp::immediateSave(\"viewing/flag_draw_sun_corona\", b); emit flagPermanentSolarCoronaChanged(b); }. Saved to settings immediately. Official reference confirms ."
+        },
+        "example": "SolarSystem.setFlagPermanentSolarCorona(true);\ncore.debug('Permanent solar corona: ' + SolarSystem.getFlagPermanentSolarCorona());\n\nSolarSystem.setFlagPermanentSolarCorona(false);"
+    },
+    {
+        "name": "getFlagPermanentSolarCorona",
+        "category": "SolarSystem - Corona",
+        "signature": "bool getFlagPermanentSolarCorona(void) const",
+        "description": "Returns whether the solar corona is shown when atmosphere is disabled.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if permanent solar corona is shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagPermanentSolarCorona. Inline in .hpp: returns flagPermanentSolarCorona. Official reference confirms ."
+        },
+        "example": "var corona = SolarSystem.getFlagPermanentSolarCorona();\ncore.debug('Permanent solar corona: ' + corona);"
+    },
+    {
+        "name": "setGrsLongitude",
+        "category": "SolarSystem - Great Red Spot",
+        "signature": "void setGrsLongitude(int longitude)",
+        "description": "Sets longitude of Great Red Spot (System II is used). Emits grsLongitudeChanged.",
+        "parameters": [
+            {"name": "longitude", "type": "int", "description": "Longitude in degrees (System II).", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: grsLongitude. Emits grsLongitudeChanged. Default from config: astro/grs_longitude (46). Official reference confirms ."
+        },
+        "example": "SolarSystem.setGrsLongitude(50);\ncore.debug('GRS longitude: ' + SolarSystem.getGrsLongitude());\n\nSolarSystem.setGrsLongitude(46);"
+    },
+    {
+        "name": "getGrsLongitude",
+        "category": "SolarSystem - Great Red Spot",
+        "signature": "int getGrsLongitude() const",
+        "description": "Returns longitude of Great Red Spot (System II is used).",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Longitude in degrees (System II).",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: grsLongitude. Official reference confirms ."
+        },
+        "example": "var longitude = SolarSystem.getGrsLongitude();\ncore.debug('GRS longitude: ' + longitude + '°');"
+    },
+    {
+        "name": "setGrsDrift",
+        "category": "SolarSystem - Great Red Spot",
+        "signature": "void setGrsDrift(double drift)",
+        "description": "Sets the speed of annual drift for Great Red Spot (System II is used). Emits grsDriftChanged.",
+        "parameters": [
+            {"name": "drift", "type": "double", "description": "Annual drift in degrees.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: grsDrift. Emits grsDriftChanged. Default from config: astro/grs_drift (15.0). Official reference confirms ."
+        },
+        "example": "SolarSystem.setGrsDrift(15.0);\ncore.debug('GRS drift: ' + SolarSystem.getGrsDrift());\n\nSolarSystem.setGrsDrift(10.0);"
+    },
+    {
+        "name": "getGrsDrift",
+        "category": "SolarSystem - Great Red Spot",
+        "signature": "double getGrsDrift() const",
+        "description": "Returns the speed of annual drift for Great Red Spot (System II is used).",
+        "parameters": [],
+        "returnType": "double",
+        "returnDescription": "Annual drift in degrees.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: grsDrift. Official reference confirms ."
+        },
+        "example": "var drift = SolarSystem.getGrsDrift();\ncore.debug('GRS drift: ' + drift + '°/year');"
+    },
+    {
+        "name": "setGrsJD",
+        "category": "SolarSystem - Great Red Spot",
+        "signature": "void setGrsJD(double JD)",
+        "description": "Sets the initial JD for calculation of position of Great Red Spot. Emits grsJDChanged.",
+        "parameters": [
+            {"name": "JD", "type": "double", "description": "Julian Day.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: grsJD. Emits grsJDChanged. Default from config: astro/grs_jd (2460218.5). Official reference confirms ."
+        },
+        "example": "SolarSystem.setGrsJD(2460218.5);\ncore.debug('GRS JD: ' + SolarSystem.getGrsJD());\n\n// Read current value\nvar jd = SolarSystem.getGrsJD();\ncore.debug('Current GRS JD: ' + jd);"
+    },
+    {
+        "name": "getGrsJD",
+        "category": "SolarSystem - Great Red Spot",
+        "signature": "double getGrsJD()",
+        "description": "Returns the initial JD for calculation of position of Great Red Spot.",
+        "parameters": [],
+        "returnType": "double",
+        "returnDescription": "Julian Day.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: grsJD. Official reference confirms ."
+        },
+        "example": "var jd = SolarSystem.getGrsJD();\ncore.debug('GRS JD: ' + jd);"
+    },
+    {
+        "name": "setFlagEarthShadowEnlargementDanjon",
+        "category": "SolarSystem - Eclipse",
+        "signature": "void setFlagEarthShadowEnlargementDanjon(bool b)",
+        "description": "Sets whether Earth's shadow should be enlarged following Danjon's method. Emits earthShadowEnlargementDanjonChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to use Danjon's method, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: earthShadowEnlargementDanjon. Emits earthShadowEnlargementDanjonChanged. Default from config: astro/shadow_enlargement_danjon (false). Official reference confirms ."
+        },
+        "example": "SolarSystem.setFlagEarthShadowEnlargementDanjon(true);\ncore.debug('Danjon shadow: ' + SolarSystem.getFlagEarthShadowEnlargementDanjon());\n\nSolarSystem.setFlagEarthShadowEnlargementDanjon(false);"
+    },
+    {
+        "name": "getFlagEarthShadowEnlargementDanjon",
+        "category": "SolarSystem - Eclipse",
+        "signature": "bool getFlagEarthShadowEnlargementDanjon() const",
+        "description": "Returns whether Earth's shadow is enlarged following Danjon's method.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if Danjon's method is used, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: earthShadowEnlargementDanjon. Official reference confirms ."
+        },
+        "example": "var danjon = SolarSystem.getFlagEarthShadowEnlargementDanjon();\ncore.debug('Danjon shadow: ' + danjon);"
+    },
+    {
+        "name": "setOrbitColorStyle",
+        "category": "SolarSystem - Orbits",
+        "signature": "void setOrbitColorStyle(const QString &style)",
+        "description": "Sets the style of colors of orbits for Solar System bodies. Emits orbitColorStyleChanged. Possible values: 'one_color', 'groups', 'major_planets', 'major_planets_minor_types'.",
+        "parameters": [
+            {"name": "style", "type": "QString", "description": "Color style: one_color | groups | major_planets | major_planets_minor_types.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: orbitColorStyle. Emits orbitColorStyleChanged. Default from config: astro/planets_orbits_color_style (one_color). Official reference confirms ."
+        },
+        "example": "SolarSystem.setOrbitColorStyle('groups');\ncore.debug('Orbit color style: ' + SolarSystem.getOrbitColorStyle());\n\nSolarSystem.setOrbitColorStyle('one_color');\n\n// Available styles:\n// 'one_color' - all orbits same color\n// 'groups' - by groups (planets, moons, etc.)\n// 'major_planets' - distinct colors for major planets\n// 'major_planets_minor_types' - major planets + minor types"
+    },
+    {
+        "name": "getOrbitColorStyle",
+        "category": "SolarSystem - Orbits",
+        "signature": "QString getOrbitColorStyle() const",
+        "description": "Returns the style of colors of orbits for Solar System bodies.",
+        "parameters": [],
+        "returnType": "QString",
+        "returnDescription": "One of: one_color | groups | major_planets | major_planets_minor_types.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: orbitColorStyle. Official reference confirms ."
+        },
+        "example": "var style = SolarSystem.getOrbitColorStyle();\ncore.debug('Orbit color style: ' + style);"
+    },
+    {
+        "name": "getObjectsList",
+        "category": "SolarSystem - Queries",
+        "signature": "QStringList getObjectsList(QString objType=\"all\") const",
+        "description": "Returns a list of objects filtered by type. Use 'all' for all objects, or a specific type (planet, moon, asteroid, comet, etc.).",
+        "parameters": [
+            {"name": "objType", "type": "QString", "description": "Object type filter. Default: 'all'. Examples: 'planet', 'moon', 'asteroid', 'comet', 'dwarf planet'.", "required": false, "default": "\"all\""}
+        ],
+        "returnType": "QStringList",
+        "returnDescription": "List of object names matching the type.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Official reference confirms . Default: 'all'. Returns object names (English)."
+        },
+        "example": "// Get all objects\nvar all = SolarSystem.getObjectsList();\ncore.debug('Total objects: ' + all.length);\n\n// Get only planets\nvar planets = SolarSystem.getObjectsList('planet');\ncore.debug('Planets: ' + planets.length);\nfor (var i = 0; i < planets.length; i++) {\n    core.debug('  ' + planets[i]);\n}\n\n// Get only moons\nvar moons = SolarSystem.getObjectsList('moon');\ncore.debug('Moons: ' + moons.length);\n\n// Get comets\nvar comets = SolarSystem.getObjectsList('comet');\ncore.debug('Comets: ' + comets.length);"
+    },
+    {
+        "name": "setFlagPermanentOrbits",
+        "category": "SolarSystem - Orbits",
+        "signature": "void setFlagPermanentOrbits(bool b)",
+        "description": "Sets whether orbits for planets are displayed even if they are off screen. Emits flagPermanentOrbitsChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show orbits permanently, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagPermanentOrbits. Emits flagPermanentOrbitsChanged. Default from config: astro/flag_permanent_orbits (false). Official reference confirms ."
+        },
+        "example": "SolarSystem.setFlagPermanentOrbits(true);\ncore.debug('Permanent orbits: ' + SolarSystem.getFlagPermanentOrbits());\n\nSolarSystem.setFlagPermanentOrbits(false);"
+    },
+    {
+        "name": "getFlagPermanentOrbits",
+        "category": "SolarSystem - Orbits",
+        "signature": "bool getFlagPermanentOrbits() const",
+        "description": "Returns whether orbits for planets are displayed even if they are off screen.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if permanent orbits are shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagPermanentOrbits. Official reference confirms ."
+        },
+        "example": "var permanent = SolarSystem.getFlagPermanentOrbits();\ncore.debug('Permanent orbits: ' + permanent);"
+    },
+    {
+        "name": "setOrbitsThickness",
+        "category": "SolarSystem - Orbits",
+        "signature": "void setOrbitsThickness(int v)",
+        "description": "Sets the thickness of orbit lines. Emits orbitsThicknessChanged.",
+        "parameters": [
+            {"name": "v", "type": "int", "description": "Orbit thickness in pixels.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: orbitsThickness. Emits orbitsThicknessChanged. Default from config: astro/object_orbits_thickness (1). Official reference confirms ."
+        },
+        "example": "SolarSystem.setOrbitsThickness(2);\ncore.debug('Orbit thickness: ' + SolarSystem.getOrbitsThickness());\n\nSolarSystem.setOrbitsThickness(1);"
+    },
+    {
+        "name": "getOrbitsThickness",
+        "category": "SolarSystem - Orbits",
+        "signature": "int getOrbitsThickness() const",
+        "description": "Returns the thickness of orbit lines.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Orbit thickness in pixels.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: orbitsThickness. Official reference confirms ."
+        },
+        "example": "var thickness = SolarSystem.getOrbitsThickness();\ncore.debug('Orbit thickness: ' + thickness + ' px');"
+    },
+    {
+        "name": "setFlagDrawMoonHalo",
+        "category": "SolarSystem - Halos",
+        "signature": "void setFlagDrawMoonHalo(bool b)",
+        "description": "Sets whether to draw the Moon's halo. Emits flagDrawMoonHaloChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to draw Moon halo, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagDrawMoonHalo. Emits flagDrawMoonHaloChanged. Default from config: viewing/flag_draw_moon_halo (true). Official reference confirms ."
+        },
+        "example": "SolarSystem.setFlagDrawMoonHalo(true);\ncore.debug('Moon halo: ' + SolarSystem.getFlagDrawMoonHalo());\n\nSolarSystem.setFlagDrawMoonHalo(false);"
+    },
+    {
+        "name": "getFlagDrawMoonHalo",
+        "category": "SolarSystem - Halos",
+        "signature": "bool getFlagDrawMoonHalo() const",
+        "description": "Returns whether to draw the Moon's halo.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if Moon halo is drawn, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagDrawMoonHalo. Official reference confirms ."
+        },
+        "example": "var halo = SolarSystem.getFlagDrawMoonHalo();\ncore.debug('Moon halo: ' + halo);"
+    },
+    {
+        "name": "setFlagDrawSunHalo",
+        "category": "SolarSystem - Halos",
+        "signature": "void setFlagDrawSunHalo(bool b)",
+        "description": "Sets whether to draw the Sun's halo. Emits flagDrawSunHaloChanged.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to draw Sun halo, false otherwise.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagDrawSunHalo. Emits flagDrawSunHaloChanged. Default from config: viewing/flag_draw_sun_halo (true). Official reference confirms ."
+        },
+        "example": "SolarSystem.setFlagDrawSunHalo(true);\ncore.debug('Sun halo: ' + SolarSystem.getFlagDrawSunHalo());\n\nSolarSystem.setFlagDrawSunHalo(false);"
+    },
+    {
+        "name": "getFlagDrawSunHalo",
+        "category": "SolarSystem - Halos",
+        "signature": "bool getFlagDrawSunHalo() const",
+        "description": "Returns whether to draw the Sun's halo.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if Sun halo is drawn, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: flagDrawSunHalo. Official reference confirms ."
+        },
+        "example": "var halo = SolarSystem.getFlagDrawSunHalo();\ncore.debug('Sun halo: ' + halo);"
+    },
+    {
+        "name": "reloadPlanets",
+        "category": "SolarSystem - Data Management",
+        "signature": "void reloadPlanets()",
+        "description": "Reloads the planets. Useful as a scripting command when editing planet details, e.g. comet tails or magnitude parameters. Emits solarSystemDataReloaded.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Official reference confirms . Emits solarSystemDataReloaded. Useful after editing ssystem_minor.ini."
+        },
+        "example": "// Reload planets after editing ssystem_minor.ini\nSolarSystem.reloadPlanets();\ncore.debug('Planets reloaded');"
+    },
+    {
+        "name": "recreateTrails",
+        "category": "SolarSystem - Trails",
+        "signature": "void recreateTrails()",
+        "description": "Resets and recreates the trails. Connected to StelCore::locationChanged and StelCore::dateChangedForTrails.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Official reference confirms . Connected to StelCore signals. No signal emitted."
+        },
+        "example": "// Recreate trails (e.g. after changing settings)\nSolarSystem.recreateTrails();\ncore.debug('Trails recreated');"
+    },
+    {
+        "name": "resetTextures",
+        "category": "SolarSystem - Textures",
+        "signature": "void resetTextures(const QString& planetName)",
+        "description": "Resets textures for the specified planet. If planetName is empty, resets all Solar System objects.",
+        "parameters": [
+            {"name": "planetName", "type": "QString", "description": "English name of the planet. Empty string = reset all.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Official reference confirms . Empty string = reset all objects. No signal emitted."
+        },
+        "example": "// Reset textures for Mars\nSolarSystem.resetTextures('Mars');\ncore.debug('Mars textures reset');\n\n// Reset all textures\nSolarSystem.resetTextures('');\ncore.debug('All textures reset');"
+    },
+    {
+        "name": "setTextureForPlanet",
+        "category": "SolarSystem - Textures",
+        "signature": "void setTextureForPlanet(const QString &planetName, const QString &texName)",
+        "description": "Replaces the texture for the specified planet. The texture path starts in the scripts directory.",
+        "parameters": [
+            {"name": "planetName", "type": "QString", "description": "English name of the planet.", "required": true},
+            {"name": "texName", "type": "QString", "description": "File path for the texture (relative to scripts directory).", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Official reference confirms . Texture path starts in scripts directory. No signal emitted."
+        },
+        "example": "// Set a custom texture for Mars\nSolarSystem.setTextureForPlanet('Mars', 'my_mars_texture.png');\ncore.debug('Mars texture replaced');\n\n// Reset later\nSolarSystem.resetTextures('Mars');"
+    },
+    {
+        "name": "getExtraThreads",
+        "category": "SolarSystem - Performance",
+        "signature": "int getExtraThreads() const",
+        "description": "Returns the number of additional threads (in addition to the main thread) configured to compute planet positions.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Number of additional threads.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: extraThreads. Inline in .hpp: returns extraThreads. Official reference confirms ."
+        },
+        "example": "var threads = SolarSystem.getExtraThreads();\ncore.debug('Extra threads: ' + threads);"
+    },
+    {
+        "name": "setExtraThreads",
+        "category": "SolarSystem - Performance",
+        "signature": "void setExtraThreads(int n)",
+        "description": "Configures the number of additional threads (in addition to the main thread) to compute planet positions. The argument is bounded by 0 and QThreadPool::globalInstance()->maxThreadCount()-1. Emits extraThreadsChanged.",
+        "parameters": [
+            {"name": "n", "type": "int", "description": "Number of additional threads.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: extraThreads. Emits extraThreadsChanged. Bounded by 0 and maxThreadCount()-1. Default from config: astro/solar_system_threads (0). Official reference confirms ."
+        },
+        "example": "SolarSystem.setExtraThreads(2);\ncore.debug('Extra threads: ' + SolarSystem.getExtraThreads());\n\nSolarSystem.setExtraThreads(0);"
+    },
+    {
+        "name": "getMarkerMagThreshold",
+        "category": "SolarSystem - Minor Bodies",
+        "signature": "double getMarkerMagThreshold() const",
+        "description": "Returns the limiting absolute magnitude configured for plotting minor bodies. (min. mag. 37 includes de facto 'all'.)",
+        "parameters": [],
+        "returnType": "double",
+        "returnDescription": "Limiting absolute magnitude.",
+        "type": "slot",
+        "readOnly": true,
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: markerMagThreshold. Inline in .hpp: returns markerMagThreshold. Official reference confirms ."
+        },
+        "example": "var threshold = SolarSystem.getMarkerMagThreshold();\ncore.debug('Marker mag threshold: ' + threshold);"
+    },
+    {
+        "name": "setMarkerMagThreshold",
+        "category": "SolarSystem - Minor Bodies",
+        "signature": "void setMarkerMagThreshold(double m)",
+        "description": "Configures the limiting absolute magnitude for plotting minor bodies. Configured value is clamped to -2..37 (practical limit). Emits markerMagThresholdChanged.",
+        "parameters": [
+            {"name": "m", "type": "double", "description": "Limiting absolute magnitude (-2 to 37).", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Q_PROPERTY: markerMagThreshold. Emits markerMagThresholdChanged. Clamped to -2..37. Default from config: astro/planet_markers_mag_threshold (15.0). Official reference confirms ."
+        },
+        "example": "SolarSystem.setMarkerMagThreshold(15.0);\ncore.debug('Marker mag threshold: ' + SolarSystem.getMarkerMagThreshold());\n\nSolarSystem.setMarkerMagThreshold(20.0);"
+    },
+    {
+        "name": "enableSurvey",
+        "category": "SolarSystem - HIPS",
+        "signature": "void enableSurvey(const HipsSurveyP& colors, const HipsSurveyP& normals, const HipsSurveyP& horizons)",
+        "description": "Enables a HIPS survey for use on the planet it describes. Takes three HIPS survey pointers: colors, normals, and horizons.",
+        "parameters": [
+            {"name": "colors", "type": "HipsSurveyP", "description": "HIPS survey for colors.", "required": true},
+            {"name": "normals", "type": "HipsSurveyP", "description": "HIPS survey for normals.", "required": true},
+            {"name": "horizons", "type": "HipsSurveyP", "description": "HIPS survey for horizons.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true, "qt6": true,
+            "notes": "Official reference confirms . HipsSurveyP is a shared pointer to HipsSurvey — opaque in Qt6 QJSEngine. Not typically called from scripts."
+        },
+        "example": "// This function takes HIPS survey pointers which are not easily\n// constructible from scripts. Typically used internally by Stellarium.\ncore.debug('enableSurvey is typically called internally');"
+    }
+]

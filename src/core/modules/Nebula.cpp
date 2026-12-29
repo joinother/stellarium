@@ -774,6 +774,12 @@ float Nebula::getVisibilityLevelByMagnitude(void) const
 	return lim;
 }
 
+float Nebula::getOutlineVisibilityLevelByMagnitude() const
+{
+	// tune limits for outlines: they show up 3 magnitudes before the hint
+	return getVisibilityLevelByMagnitude() - 3.f;
+}
+
 namespace
 {
 // Two-pass spherical Chaikin corner-cutting turns raw hand-traced outlines.dat

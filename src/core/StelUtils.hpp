@@ -22,11 +22,13 @@
 
 #include <set>
 #include <cmath>
+#include <functional>
 #include "VecMath.hpp"
 
 #include <QVariantMap>
 #include <QDateTime>
 #include <QString>
+#include <QStringList>
 
 // astronomical unit (km)
 #define AU 149597870.691
@@ -112,6 +114,9 @@ namespace StelUtils
 	//! Return the version of stellarium, i.e. "23.1.0"
 	QString getApplicationVersion();
 
+	//! Return whether the version of stellarium contains a revision id
+	bool isApplicationVersionDetailed();
+
 	//! Return the public version of stellarium, i.e. "23.1"
 	QString getApplicationPublicVersion();
 
@@ -185,7 +190,10 @@ namespace StelUtils
 	//! @param d degree component
 	//! @param m minute component
 	//! @param s second component
-	void radToDms(double rad, bool& sign, unsigned int& d, unsigned int& m, double& s);
+	//! @param precision when 0 or more, the angle is rounded to this many decimals of a second
+	//! before it is split, so the seconds never round up to 60 when shown with that precision.
+	//! When negative (the default), seconds above 59.9 are carried into the minutes.
+	void radToDms(double rad, bool& sign, unsigned int& d, unsigned int& m, double& s, int precision = -1);
 
 	//! Convert an angle in radian to decimal degree.
 	//! @param rad input angle in radian
@@ -255,7 +263,10 @@ namespace StelUtils
 	//! @param d degree component
 	//! @param m minute component
 	//! @param s second component
-	void decDegToDms(double angle, bool& sign, unsigned int& d, unsigned int& m, double& s);
+	//! @param precision when 0 or more, the angle is rounded to this many decimals of a second
+	//! before it is split, so the seconds match what is shown with that precision.
+	//! When negative (the default), seconds above 59.9 are carried into the minutes.
+	void decDegToDms(double angle, bool& sign, unsigned int& d, unsigned int& m, double& s, int precision = -1);
 
 	//! Convert an angle in decimal degrees to a dms formatted string.
 	//! @param angle input angle in decimal degrees
@@ -542,6 +553,10 @@ namespace StelUtils
 	//! Also handles negative and distant years.
 	QString julianDayToISO8601String(const double jd, bool addMS = false);
 
+	//! Format the given Julian Day in (UTC) EXIF date string (for screenshots).
+	//! Also handles negative and distant years.
+	QString julianDayToExifString(const double jd);
+
 	//! Return the Julian Date matching the ISO8601 date string.
 	//! Also handles negative and distant years.
 	double getJulianDayFromISO8601String(const QString& iso8601Date, bool* ok);
@@ -699,7 +714,13 @@ namespace StelUtils
 	//! Convert days (float) to a time string ready for speech output
 	QString daysFloatToDHMSnarration(float days);
 
-	//! The method to splitting the text by substrings by some limit of string length
+	//! Insert explicit line breaks into a text which is displayed in the info panel.
+	//! Breaking is done at spaces. Tokens of scripts written without spaces (CJK) which are
+	//! longer than @p limit are additionally split between characters, while HTML markup is
+	//! never split.
+	//! @param s the text, may contain simple HTML markup like @c &lt;em&gt; or @c &lt;br/&gt;
+	//! @param limit approximate line length in columns of half an em, i.e. CJK characters
+	//!        count as two columns
 	QString wrapText(const QString& s, const int limit = 52);
 
 	//! Get Delta-T estimation for a given date.
@@ -1051,6 +1072,8 @@ namespace StelUtils
 	int getFixedFromGregorian(const int year, const int month, const int day);
 
 	//! Comparison two string versions and return a result in range -1,0,1
+	//! The versions are compared part by part as numbers, with any number of parts.
+	//! A missing part counts as 0, so "26.3" is equal to "26.3.0".
 	//! @param v1 string for version 1
 	//! @param v2 string for version 2
 	//! @return result (-1: v1<v2; 0: v1==v2; 1: v1>v2)
@@ -1205,6 +1228,61 @@ namespace StelUtils
 	QString substituteGreek(const QString& keyString);
 	//! Returns the Greek unicode character for the specified letter string (i.e. "alpha", "beta", ...)
 	QString getGreekLetterByName(const QString& potentialGreekLetterName);
+	//! Returns the Greek unicode character for a Latin or abbreviated Bayer letter name
+	//! (i.e. "alpha", "alf", "alf1" -> "α", "α1").
+	QString getGreekCharByName(const QString& potentialLatinLetterName);
+	//! Replaces the leading Latin or abbreviated Bayer letter token with the actual
+	//! Greek character (e.g. "alf Lup" -> "α Lup").
+	QString substituteGreekReverse(const QString& keyString);
+	//! Removes zero padding from the leading designation index (e.g. "alf01 And" -> "alf1 And",
+	//! "b04 Hya" -> "b4 Hya"), so that zero-padded catalog spellings can be matched.
+	QString unpadDesignationIndex(const QString& keyString);
+
+	//! Returns true for Greek letters (upper and lower case) as used in Bayer designations.
+	bool isGreekLetterChar(QChar c);
+
+	//! A parsed stellar designation query such as "α CMa", "alf Lup" or "22 And".
+	//! Built once per search so that matching many designations does not repeat
+	//! the tokenization and Greek-letter conversion for every entry.
+	struct DesignationQuery
+	{
+		explicit DesignationQuery(const QString& query);
+		bool hasDesignationAndConstellation() const { return tokens.size() >= 2; }
+		QString queryText;      //!< the query as typed, trimmed
+		QStringList tokens;     //!< whitespace-separated query tokens
+		QStringList greekForms; //!< tokens with Greek-letter names converted to Greek characters
+	};
+
+	//! Decide whether a scientific designation (name.fab or GCVS Bayer style)
+	//! matches the query. The designation and constellation are separate tokens:
+	//! a query only matches once it provides the complete designation token(s),
+	//! a whitespace separator and at least the start of the constellation
+	//! abbreviation ("α CMa", "alp Ori", "22 And", "82G Eri", "82 G. Eri").
+	//! Queries such as "α", "alp", "22" or "82 G" do not match designations.
+	bool designationMatchesQuery(const QString& name, const DesignationQuery& query);
+
+	//! Like designationMatchesQuery(), but returns a relevance score instead of
+	//! a boolean: -1 for no match, higher is better. A complete designation with
+	//! the full constellation scores far above a constellation-prefix match, and
+	//! exact letter case (Latin Bayer letters are case sensitive: "a Car" and
+	//! "A Car" are different stars) and an explicitly given index add bonuses.
+	//! Use it to order matches deterministically before truncating a result list.
+	int designationMatchScore(const QString& name, const DesignationQuery& query);
+
+	//! Score for an exact designation lookup: like designationMatchScore(), but
+	//! the query must be complete, including the full constellation abbreviation
+	//! and the component suffix if the designation has one. An omitted Bayer
+	//! index still matches the indexed variants ("α Cen" matches "α1 Cen"), so
+	//! callers resolving a single object should pick the highest score and break
+	//! ties by name. Returns -1 if the designation does not match exactly.
+	int designationExactMatchScore(const QString& name, const DesignationQuery& query);
+
+	//! The constellation abbreviation of a designation or of a query, case folded
+	//! ("α1 Cen" and "alf_cen" give "cen", "γ And B" gives "and"), or an empty string
+	//! if the text has none. A designation and a query which match in
+	//! designationExactMatchScore() have the same key, so a caller can score only
+	//! the designations which have the key of the query.
+	QString designationConstellationKey(const QString& text);
 
 	//! @brief Computes the area of intersection of two circles with given parameters
 	//!
@@ -1218,6 +1296,35 @@ namespace StelUtils
 
 	//! @brief Compute percentage of the Sun visible taking into account eclipsing by the (assumed spherical) Moon
 	double sunVisibilityDueToMoon(double sunAngularRadius, double moonAngularRadius, double angleBetweenSunAndMoon);
+
+	//! @brief Find the moments when an object returns to a given direction in the observer's sky.
+	//!
+	//! The search works in the observer's hour angle/declination frame. This frame is a fixed rotation of the
+	//! horizontal frame, so the same direction there means the same azimuth and altitude.
+	//! The hour angle changes steadily with time, so in each diurnal cycle there is exactly one moment
+	//! when the object's hour angle equals that of the target. This moment is solved for, and kept
+	//! if the object is then within @p tolerance of the target direction.
+	//! @param directionAt function returning the object's direction at a JD as a unit vector in the hour angle/declination
+	//!        frame (see StelObject::getSiderealPosApparent())
+	//! @param target the target direction, as a unit vector in the same frame
+	//! @param startJD start of the search interval (JD)
+	//! @param endJD end of the search interval (JD)
+	//! @param tolerance largest accepted angular distance from the target direction (radians)
+	//! @return the matching JDs, in increasing order
+	//! @note The length of the object's diurnal cycle is measured at @p startJD, so this works for any
+	//!       observer's planet, including those with retrograde rotation.
+	QList<double> findSameSkyPosition(const std::function<Vec3d(double)>& directionAt, const Vec3d& target,
+					  double startJD, double endJD, double tolerance);
+
+	//! Scan a function for its local minima, as the first stage of locating them precisely.
+	//! The function is sampled at a constant @p step, and each sample at which it stops decreasing is returned:
+	//! the local minimum then lies within the two steps before that sample.
+	//! @param f the function to scan, e.g. the angular distance between two objects at a JD
+	//! @param startJD start of the scan (JD)
+	//! @param stopJD end of the scan (JD)
+	//! @param step time between samples (days). Minima less than about two steps apart can be missed.
+	//! @return the JDs of the samples that follow each local minimum, in increasing order
+	QList<double> findSamplesAfterLocalMinima(const std::function<double(double)>& f, double startJD, double stopJD, double step);
 }
 
 #endif // STELUTILS_HPP

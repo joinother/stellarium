@@ -18,6 +18,7 @@
  */
 
 #include "StelApp.hpp"
+#include "StelVersion.hpp"
 #include "StelCore.hpp"
 #include "StelFileMgr.hpp"
 #include "StelModuleMgr.hpp"
@@ -58,7 +59,7 @@ StelPluginInfo RemoteControlStelPluginInterface::getPluginInfo() const
 	info.contact = "https://homepage.univie.ac.at/Georg.Zotti";
 	info.description = N_("Provides remote control functionality using a webserver interface. See manual for detailed description.");
 	info.acknowledgements += N_("This plugin was created in the 2015 campaign of the ESA Summer of Code in Space programme.");
-	info.version = REMOTECONTROL_PLUGIN_VERSION;
+	info.version = PACKAGE_VERSION;
 	info.license = REMOTECONTROL_PLUGIN_LICENSE;
 	return info;
 }
@@ -154,7 +155,7 @@ void RemoteControl::init()
 	requestHandler = new RequestHandler(settings, this);
 
 	StelApp& app = StelApp::getInstance();
-	connect(StelApp::getInstance().getCore(), SIGNAL(configurationDataSaved()), this, SLOT(saveSettings()));
+	connect(StelApp::getInstance().getCore(), &StelCore::configurationDataSaved, this, &RemoteControl::saveSettings);
 
 	// Create action for enable/disable & hook up signals	
 	addAction("actionShow_Remote_Control",        N_("Remote Control"), N_("Remote control"), "enabled");

@@ -153,7 +153,7 @@ float StelObject::getVMagnitude(const StelCore* core) const
 Vec4d StelObject::getRTSTime(const StelCore *core, const double altitude) const
 {
 	const StelLocation loc=core->getCurrentLocation();
-	if (loc.name.contains("->")) // a spaceship
+	if (core->getCurrentObserver()->isObserverLifeOver()) // a spaceship
 		return Vec4d(0., 0., 0., -1000.);
 
 	//StelObjectMgr* omgr=GETSTELMODULE(StelObjectMgr);
@@ -1731,6 +1731,7 @@ void StelObject::postProcessInfoString(QString& str, const InfoStringGroup& flag
 		static const QRegularExpression tableRe2("<table\\s*>");
 		static const QRegularExpression tableRe3("<table style='[^']*'>");
 		static const QRegularExpression tableRe5("<table class='[^']*'>");
+		static const QRegularExpression spanRe("<span\\s*.*?>(.*?)</span>");
 		str.replace("<b>", "");
 		str.replace("</b>", "");
 		str.replace(h2Re, "");
@@ -1746,6 +1747,7 @@ void StelObject::postProcessInfoString(QString& str, const InfoStringGroup& flag
 		str.replace(tableRe3, "");
 		str.replace(tableRe5, "");
 		str.replace("</table>", "");
+		str.replace(spanRe, "\\1");
 	}
 }
 
@@ -2022,7 +2024,8 @@ void StelObject::removeExtraInfoStrings(const InfoStringGroup& flags)
 	}
 }
 
-// Add horizontal coordinates of Sun and Moon where useful
+// Add horizontal coordinates of Sun and Moon where useful.
+// Other modules or plugins may have placed extra strings of interest to StelObjectMgr.
 QString StelObject::getSolarLunarInfoString(const StelCore *core, const InfoStringGroup& flags) const
 {
 	QString str;
@@ -2033,11 +2036,13 @@ QString StelObject::getSolarLunarInfoString(const StelCore *core, const InfoStri
 	{
 		const bool withTables = StelApp::getInstance().getFlagUseFormattingOutput();
 		const bool withDecimalDegree = StelApp::getInstance().getFlagUseDecDegreesCoords();
+		const bool useSouthAzimuth = StelApp::getInstance().getFlagSouthAzimuthUsage();
+		const bool withDesignations = StelApp::getInstance().getFlagUseCCSDesignation();
+		static StelObjectMgr* omgr=GETSTELMODULE(StelObjectMgr);
+		const QStringList extraStrings=omgr->getExtraInfoStrings(SolarLunarPosition);
 
 		if (withTables)
 			oss << "<table class='info-string'>";
-		const bool useSouthAzimuth = StelApp::getInstance().getFlagSouthAzimuthUsage();
-		const bool withDesignations = StelApp::getInstance().getFlagUseCCSDesignation();
 		double az, alt;
 		QString azStr, altStr;
 
@@ -2077,6 +2082,8 @@ QString StelObject::getSolarLunarInfoString(const StelCore *core, const InfoStri
 			else
 				oss << QString("%1: %2/%3<br/>").arg(LunarAzAlt, azStr, altStr);
 		}
+		for (const QString &s : extraStrings)
+			oss << s;
 		if (withTables)
 			oss << "</table>";
 	}

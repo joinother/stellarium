@@ -1,0 +1,183 @@
+[
+    {
+        "name": "enableEquationOfTime",
+        "category": "Equation of Time - Core",
+        "signature": "enableEquationOfTime(bool b)",
+        "description": "Shows or hides the Equation of Time display on screen.\n\nShortcut: Ctrl+Alt+T (can be reassigned in the keyboard settings).",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to show the equation, false to hide",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('EquationOfTime.showEOT', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: false. Shortcut: Ctrl+Alt+T. Also available as the property EquationOfTime.showEOT."
+        },
+        "example": "// Show the Equation of Time display\nEquationOfTime.enableEquationOfTime(true);\n\n// Hide it\nEquationOfTime.enableEquationOfTime(false);\n\n// Toggle pattern (read via Q_PROPERTY since isEnabled() is not a slot)\nvar current = core.getStelProperty('EquationOfTime.showEOT');\nEquationOfTime.enableEquationOfTime(!current);"
+    },
+    {
+        "name": "setFlagInvertedValue",
+        "category": "Equation of Time - Sign Convention",
+        "signature": "setFlagInvertedValue(bool b)",
+        "description": "Sets whether the sign of the Equation of Time should be inverted. When true, the displayed value is negated.",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to invert the sign, false to use standard sign",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: false."
+        },
+        "example": "// Invert the sign\nEquationOfTime.setFlagInvertedValue(true);\n\n// Use standard sign\nEquationOfTime.setFlagInvertedValue(false);"
+    },
+    {
+        "name": "setFlagMsFormat",
+        "category": "Equation of Time - Format",
+        "signature": "setFlagMsFormat(bool b)",
+        "description": "Sets whether the Equation of Time should be displayed in minutes:seconds format.\n\n- true: minutes:seconds format (e.g., '2m 30s')\n- false: decimal minutes (e.g., '2.50m')",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to use minutes:seconds format, false to use decimal minutes",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: true (minutes:seconds format)."
+        },
+        "example": "// Use minutes:seconds format\nEquationOfTime.setFlagMsFormat(true);\n\n// Use decimal minutes\nEquationOfTime.setFlagMsFormat(false);"
+    },
+    {
+        "name": "setFlagEnableAtStartup",
+        "category": "Equation of Time - Configuration",
+        "signature": "setFlagEnableAtStartup(bool b)",
+        "description": "Sets whether the Equation of Time plugin should be enabled automatically when Stellarium starts.",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to enable at startup, false to disable",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: false."
+        },
+        "example": "// Enable at startup\nEquationOfTime.setFlagEnableAtStartup(true);\n\n// Disable at startup\nEquationOfTime.setFlagEnableAtStartup(false);"
+    },
+    {
+        "name": "setFontSize",
+        "category": "Equation of Time - Appearance",
+        "signature": "setFontSize(int size)",
+        "description": "Sets the font size for the Equation of Time display in pixels.",
+        "parameters": [
+            {
+                "name": "size",
+                "type": "int",
+                "description": "Font size in pixels (default: 20)",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: 20."
+        },
+        "example": "// Set font size to 24 pixels\nEquationOfTime.setFontSize(24);\n\n// Set font size to 16 pixels\nEquationOfTime.setFontSize(16);\n\n// Reset to default\nEquationOfTime.setFontSize(20);"
+    },
+    {
+        "name": "setFlagShowEOTButton",
+        "category": "Equation of Time - GUI",
+        "signature": "setFlagShowEOTButton(bool b)",
+        "description": "Shows or hides the Equation of Time button on the toolbar.",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to show the button, false to hide it",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Only works when Stellarium is built with GUI support. Default: true."
+        },
+        "example": "// Show the Equation of Time button on the toolbar\nEquationOfTime.setFlagShowEOTButton(true);\n\n// Hide the button\nEquationOfTime.setFlagShowEOTButton(false);"
+    },
+    {
+        "name": "getTextColor",
+        "category": "Equation of Time - Colors",
+        "signature": "getTextColor()",
+        "description": "Returns the current text color for the Equation of Time display as a color object. Wrap the result in new Color(...) before reading its components.\n\nDefault: blue (0.0, 0.5, 1.0).",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as a color object. Wrap in new Color(...) to read components.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('EquationOfTime.textColor')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: '0.0,0.5,1.0' (blue). Wrap the result in new Color(...) before reading components on Qt6."
+        },
+        "example": "// Correct: wrap the returned color in a Color object\nvar color = new Color(EquationOfTime.getTextColor());\ncore.debug('Text color: ' + color.toRGBString());\ncore.debug('Hex: ' + color.toHex());\n\nvar r = color.getR();\nvar g = color.getG();\nvar b = color.getB();\ncore.debug('R=' + r + ' G=' + g + ' B=' + b);"
+    },
+    {
+        "name": "setTextColor",
+        "category": "Equation of Time - Colors",
+        "signature": "setTextColor(Vec3f color)",
+        "description": "Sets the text color for the Equation of Time display.\n\nPass a color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f().\n\nDefault: blue (0.0, 0.5, 1.0).",
+        "parameters": [
+            {
+                "name": "color",
+                "type": "Vec3f",
+                "description": "RGB color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f(), where r,g,b range 0.0-1.0.",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('EquationOfTime.textColor', core.vec3f(1.0, 1.0, 1.0))",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: '0.0,0.5,1.0' (blue). Also available as the property EquationOfTime.textColor."
+        },
+        "example": "// Method 1: simple color with core.vec3f\nEquationOfTime.setTextColor(core.vec3f(0.2, 0.9, 0.2));\ncore.debug('Text color changed to green');\n\n// Method 2: Color object (recommended when computing/modifying)\nvar c = new Color(1.0, 1.0, 1.0);\nEquationOfTime.setTextColor(c.toVec3f());\ncore.debug('Text color changed to white');\n\n// Read back the current color\nvar current = new Color(EquationOfTime.getTextColor());\ncore.debug('Current text color: ' + current.toRGBString());"
+    }
+]

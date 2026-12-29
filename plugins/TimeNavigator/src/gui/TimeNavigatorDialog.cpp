@@ -31,6 +31,7 @@
 #include "StelPropertyMgr.hpp"
 #include "StelTranslator.hpp"
 #include "StelUtils.hpp"
+#include "StelVersion.hpp"
 #include "SpecificTimeMgr.hpp"
 #include "StelLocation.hpp"
 #include "StelMovementMgr.hpp"
@@ -92,19 +93,18 @@ void TimeNavigatorDialog::createDialogContent()
 	ui->mainVBox->insertWidget(1, notOnEarthLabel);
 	notOnEarthLabel->hide();
 
-	connect(core, SIGNAL(locationChanged(StelLocation)),
-	        this, SLOT(updateEarthOnlyState()));
+	connect(core, &StelCore::locationChanged, this, &TimeNavigatorDialog::updateEarthOnlyState);
 	updateEarthOnlyState();   // apply correct initial state
 
 	// Kinetic scrolling
 	kineticScrollingList << ui->aboutTextBrowser;
 	StelGui* gui = static_cast<StelGui*>(StelApp::getInstance().getGui());
 	enableKineticScrolling(gui->getFlagUseKineticScrolling());
-	connect(gui, SIGNAL(flagUseKineticScrollingChanged(bool)), this, SLOT(enableKineticScrolling(bool)));
+	connect(gui, &StelGui::flagUseKineticScrollingChanged, this, &TimeNavigatorDialog::enableKineticScrolling);
 
-	connect(&StelApp::getInstance(), SIGNAL(languageChanged()), this, SLOT(retranslate()));
+	connect(&StelApp::getInstance(), &StelApp::languageChanged, this, &TimeNavigatorDialog::retranslate);
 	connect(ui->titleBar, &TitleBar::closeClicked, this, &StelDialog::close);
-	connect(ui->titleBar, SIGNAL(movedTo(QPoint)), this, SLOT(handleMovedTo(QPoint)));
+	connect(ui->titleBar, &TitleBar::movedTo, this, &StelDialog::handleMovedTo);
 
 	// ── Tab: Time Steps ──────────────────────────────────────────────────
 
@@ -266,7 +266,7 @@ void TimeNavigatorDialog::setAboutHtml()
 	QString html = "<html><head></head><body>";
 	html += "<h2>" + q_("Time Navigator Plug-in") + "</h2>";
 	html += "<table class='layout' width=\"90%\">";
-	html += "<tr width=\"30%\"><td><strong>" + q_("Version") + ":</strong></td><td>" + TIMENAVIGATOR_PLUGIN_VERSION + "</td></tr>";
+	html += "<tr width=\"30%\"><td><strong>" + q_("Version") + ":</strong></td><td>" + PACKAGE_VERSION + "</td></tr>";
 	html += "<tr><td><strong>" + q_("License") + ":</strong></td><td>" + TIMENAVIGATOR_PLUGIN_LICENSE + "</td></tr>";
 	html += "<tr><td><strong>" + q_("Authors") + ":</strong></td><td>Atque</td></tr>";
 	html += "</table>";

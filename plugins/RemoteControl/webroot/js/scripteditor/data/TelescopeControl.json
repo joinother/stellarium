@@ -1,0 +1,357 @@
+[
+    {
+        "name": "setFlagTelescopeReticles",
+        "category": "Telescope Control - Display",
+        "signature": "setFlagTelescopeReticles(bool b)",
+        "description": "Shows or hides the telescope reticles (crosshair markers drawn at the telescope's current pointing position).\n\nDefault: true.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show telescope reticles, false to hide", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('TelescopeControl.flagTelescopeReticles', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: true. Uses LinearFader — transition is animated. Saved to settings via saveConfiguration(). If b already equals current state, nothing happens. Also available as the property TelescopeControl.flagTelescopeReticles."
+        },
+        "example": "// Show telescope reticles\nTelescopeControl.setFlagTelescopeReticles(true);\n\n// Read back\nvar visible = TelescopeControl.getFlagTelescopeReticles();\ncore.debug('Reticles visible: ' + visible);\n\n// Hide them\nTelescopeControl.setFlagTelescopeReticles(false);"
+    },
+    {
+        "name": "getFlagTelescopeReticles",
+        "category": "Telescope Control - Display",
+        "signature": "getFlagTelescopeReticles()",
+        "description": "Returns whether telescope reticles are currently shown.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if telescope reticles are visible, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "alternative": "core.getStelProperty('TelescopeControl.flagTelescopeReticles')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "const method (readOnly). Default: true."
+        },
+        "example": "if (TelescopeControl.getFlagTelescopeReticles()) {\n    core.debug('Telescope reticles are visible');\n} else {\n    TelescopeControl.setFlagTelescopeReticles(true);\n}"
+    },
+    {
+        "name": "setFlagTelescopeLabels",
+        "category": "Telescope Control - Display",
+        "signature": "setFlagTelescopeLabels(bool b)",
+        "description": "Shows or hides the telescope name labels (text labels showing the name of each telescope near its reticle).\n\nDefault: true.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show telescope labels, false to hide", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('TelescopeControl.flagTelescopeLabels', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: true. Uses LinearFader — transition is animated. Saved to settings via saveConfiguration(). If b already equals current state, nothing happens. Also available as the property TelescopeControl.flagTelescopeLabels."
+        },
+        "example": "// Show telescope labels\nTelescopeControl.setFlagTelescopeLabels(true);\n\n// Read back\nvar visible = TelescopeControl.getFlagTelescopeLabels();\ncore.debug('Labels visible: ' + visible);\n\n// Hide them\nTelescopeControl.setFlagTelescopeLabels(false);"
+    },
+    {
+        "name": "getFlagTelescopeLabels",
+        "category": "Telescope Control - Display",
+        "signature": "getFlagTelescopeLabels()",
+        "description": "Returns whether telescope name labels are currently shown.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if telescope labels are visible, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "alternative": "core.getStelProperty('TelescopeControl.flagTelescopeLabels')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "const method (readOnly). Default: true."
+        },
+        "example": "if (TelescopeControl.getFlagTelescopeLabels()) {\n    core.debug('Telescope labels are visible');\n} else {\n    TelescopeControl.setFlagTelescopeLabels(true);\n}"
+    },
+    {
+        "name": "setFlagTelescopeCircles",
+        "category": "Telescope Control - Display",
+        "signature": "setFlagTelescopeCircles(bool b)",
+        "description": "Shows or hides the telescope field of view (FOV) circles (circles drawn around the telescope reticle representing the telescope's field of view).\n\nDefault: true.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show telescope FOV circles, false to hide", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('TelescopeControl.flagTelescopeCircles', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: true. Uses LinearFader — transition is animated. Saved to settings via saveConfiguration(). If b already equals current state, nothing happens. Also available as the property TelescopeControl.flagTelescopeCircles."
+        },
+        "example": "// Show telescope FOV circles\nTelescopeControl.setFlagTelescopeCircles(true);\n\n// Read back\nvar visible = TelescopeControl.getFlagTelescopeCircles();\ncore.debug('Circles visible: ' + visible);\n\n// Hide them\nTelescopeControl.setFlagTelescopeCircles(false);"
+    },
+    {
+        "name": "getFlagTelescopeCircles",
+        "category": "Telescope Control - Display",
+        "signature": "getFlagTelescopeCircles()",
+        "description": "Returns whether telescope field of view circles are currently shown.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if telescope FOV circles are visible, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "alternative": "core.getStelProperty('TelescopeControl.flagTelescopeCircles')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "const method (readOnly). Default: true."
+        },
+        "example": "if (TelescopeControl.getFlagTelescopeCircles()) {\n    core.debug('Telescope circles are visible');\n} else {\n    TelescopeControl.setFlagTelescopeCircles(true);\n}"
+    },
+    {
+        "name": "setReticleColor",
+        "category": "Telescope Control - Colors",
+        "signature": "setReticleColor(Vec3f c)",
+        "description": "Sets the color of the telescope reticles.\n\nPass a color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f().\n\nDefault: yellow-brown (0.6, 0.4, 0).",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f(), where r,g,b range 0.0-1.0.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('TelescopeControl.reticleColor', core.vec3f(1.0, 0.0, 0.0))",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: '0.6,0.4,0' (yellow-brown). Saved to settings via saveConfiguration(). Also available as the property TelescopeControl.reticleColor."
+        },
+        "example": "// Method 1: simple color with core.vec3f\nTelescopeControl.setReticleColor(core.vec3f(1.0, 0.0, 0.0));\ncore.debug('Reticle color set to red');\n\n// Method 2: Color object (recommended when computing/modifying)\nvar c = new Color(1.0, 0.0, 0.0);\nTelescopeControl.setReticleColor(c.toVec3f());\n\n// Read back the current color\nvar current = new Color(TelescopeControl.getReticleColor());\ncore.debug('Current reticle color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getReticleColor",
+        "category": "Telescope Control - Colors",
+        "signature": "getReticleColor()",
+        "description": "Returns the current color of the telescope reticles as a color object. Wrap the result in new Color(...) before reading its components.\n\nDefault: yellow-brown (0.6, 0.4, 0).",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as a color object. Wrap in new Color(...) to read components.",
+        "type": "slot",
+        "readOnly": true,
+        "alternative": "core.getStelProperty('TelescopeControl.reticleColor')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "const method (readOnly). Default: '0.6,0.4,0' (yellow-brown). Wrap the result in new Color(...) before reading components on Qt6."
+        },
+        "example": "// Correct: wrap the returned color in a Color object\nvar color = new Color(TelescopeControl.getReticleColor());\ncore.debug('Reticle color: ' + color.toRGBString());\ncore.debug('Hex: ' + color.toHex());\n\nvar r = color.getR();\nvar g = color.getG();\nvar b = color.getB();\ncore.debug('R=' + r + ' G=' + g + ' B=' + b);"
+    },
+    {
+        "name": "getLabelColor",
+        "category": "Telescope Control - Colors",
+        "signature": "getLabelColor()",
+        "description": "Returns the current color of the telescope name labels as a color object. Wrap the result in new Color(...) before reading its components.\n\nDefault: yellow-brown (0.6, 0.4, 0).",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as a color object. Wrap in new Color(...) to read components.",
+        "type": "slot",
+        "readOnly": true,
+        "alternative": "core.getStelProperty('TelescopeControl.labelColor')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "const method (readOnly). Default: '0.6,0.4,0' (yellow-brown). Wrap the result in new Color(...) before reading components on Qt6."
+        },
+        "example": "// Correct: wrap the returned color in a Color object\nvar color = new Color(TelescopeControl.getLabelColor());\ncore.debug('Label color: ' + color.toRGBString());\ncore.debug('Hex: ' + color.toHex());\n\nvar r = color.getR();\nvar g = color.getG();\nvar b = color.getB();\ncore.debug('R=' + r + ' G=' + g + ' B=' + b);"
+    },
+    {
+        "name": "setLabelColor",
+        "category": "Telescope Control - Colors",
+        "signature": "setLabelColor(Vec3f c)",
+        "description": "Sets the color of the telescope name labels.\n\nPass a color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f().\n\nDefault: yellow-brown (0.6, 0.4, 0).",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f(), where r,g,b range 0.0-1.0.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('TelescopeControl.labelColor', core.vec3f(1.0, 0.0, 0.0))",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: '0.6,0.4,0' (yellow-brown). Saved to settings via saveConfiguration(). Also available as the property TelescopeControl.labelColor."
+        },
+        "example": "// Method 1: simple color with core.vec3f\nTelescopeControl.setLabelColor(core.vec3f(1.0, 0.0, 0.0));\ncore.debug('Label color set to red');\n\n// Method 2: Color object (recommended when computing/modifying)\nvar c = new Color(1.0, 0.0, 0.0);\nTelescopeControl.setLabelColor(c.toVec3f());\n\n// Read back the current color\nvar current = new Color(TelescopeControl.getLabelColor());\ncore.debug('Current label color: ' + current.toRGBString());"
+    },
+    {
+        "name": "setCircleColor",
+        "category": "Telescope Control - Colors",
+        "signature": "setCircleColor(Vec3f c)",
+        "description": "Sets the color of the telescope field of view (FOV) circles.\n\nPass a color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f().\n\nDefault: yellow-brown (0.6, 0.4, 0).",
+        "parameters": [
+            {"name": "c", "type": "Vec3f", "description": "RGB color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f(), where r,g,b range 0.0-1.0.", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('TelescopeControl.circleColor', core.vec3f(1.0, 0.0, 0.0))",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: '0.6,0.4,0' (yellow-brown). Saved to settings via saveConfiguration(). Also available as the property TelescopeControl.circleColor."
+        },
+        "example": "// Method 1: simple color with core.vec3f\nTelescopeControl.setCircleColor(core.vec3f(1.0, 0.0, 0.0));\ncore.debug('Circle color set to red');\n\n// Method 2: Color object (recommended when computing/modifying)\nvar c = new Color(1.0, 0.0, 0.0);\nTelescopeControl.setCircleColor(c.toVec3f());\n\n// Read back the current color\nvar current = new Color(TelescopeControl.getCircleColor());\ncore.debug('Current circle color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getCircleColor",
+        "category": "Telescope Control - Colors",
+        "signature": "getCircleColor()",
+        "description": "Returns the current color of the telescope field of view (FOV) circles as a color object. Wrap the result in new Color(...) before reading its components.\n\nDefault: yellow-brown (0.6, 0.4, 0).",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as a color object. Wrap in new Color(...) to read components.",
+        "type": "slot",
+        "readOnly": true,
+        "alternative": "core.getStelProperty('TelescopeControl.circleColor')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "const method (readOnly). Default: '0.6,0.4,0' (yellow-brown). Wrap the result in new Color(...) before reading components on Qt6."
+        },
+        "example": "// Correct: wrap the returned color in a Color object\nvar color = new Color(TelescopeControl.getCircleColor());\ncore.debug('Circle color: ' + color.toRGBString());\ncore.debug('Hex: ' + color.toHex());\n\nvar r = color.getR();\nvar g = color.getG();\nvar b = color.getB();\ncore.debug('R=' + r + ' G=' + g + ' B=' + b);"
+    },
+    {
+        "name": "setFontSize",
+        "category": "Telescope Control - Appearance",
+        "signature": "setFontSize(int fontSize)",
+        "description": "Sets the font size used for telescope name labels in pixels.\n\nDefault: 12 (Linux/macOS) or 13 (Windows).",
+        "parameters": [
+            {"name": "fontSize", "type": "int", "description": "Font size in pixels (default: 12 on Linux/macOS, 13 on Windows)", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: 12 (Linux/macOS) or 13 (Windows). Saved to settings via saveConfiguration()."
+        },
+        "example": "// Set font size to 15 pixels\nTelescopeControl.setFontSize(15);\ncore.debug('Telescope label font size set to 15');\n\n// Set font size to 10 pixels\nTelescopeControl.setFontSize(10);\ncore.debug('Telescope label font size set to 10');"
+    },
+    {
+        "name": "slewTelescopeToSelectedObject",
+        "category": "Telescope Control - Actions",
+        "signature": "slewTelescopeToSelectedObject(int idx)",
+        "description": "Slews the telescope at slot idx to the currently selected object.\n\nIf no object is selected, nothing happens. The telescope must be connected at the given slot.\n\nShortcut: Ctrl+N (where N is the slot number, 1-9).",
+        "parameters": [
+            {"name": "idx", "type": "int", "description": "Slot number of the telescope (1-9)", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "If no object is selected, nothing happens. The telescope must be connected at the given slot. Shortcut: Ctrl+N (where N is the slot number, 1-9)."
+        },
+        "example": "// Select an object first\ncore.selectObjectByName('Mars', true);\n\n// Slew telescope #1 to Mars\nTelescopeControl.slewTelescopeToSelectedObject(1);\ncore.debug('Telescope 1 slewing to Mars');\n\n// Slew telescope #2 to Mars\nTelescopeControl.slewTelescopeToSelectedObject(2);"
+    },
+    {
+        "name": "syncTelescopeWithSelectedObject",
+        "category": "Telescope Control - Actions",
+        "signature": "syncTelescopeWithSelectedObject(int idx)",
+        "description": "Syncs the telescope at slot idx with the currently selected object. The telescope client can decide what syncing means, but it is usually used to update the internal pointing model.\n\nIf no object is selected, nothing happens. The telescope must be connected at the given slot.\n\nShortcut: Ctrl+Shift+N (where N is the slot number, 1-9).",
+        "parameters": [
+            {"name": "idx", "type": "int", "description": "Slot number of the telescope (1-9)", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "If no object is selected, nothing happens. The telescope must be connected at the given slot. Shortcut: Ctrl+Shift+N (where N is the slot number, 1-9)."
+        },
+        "example": "// Select an object first\ncore.selectObjectByName('Polaris', true);\n\n// Sync telescope #1 with Polaris\nTelescopeControl.syncTelescopeWithSelectedObject(1);\ncore.debug('Telescope 1 synced with Polaris');"
+    },
+    {
+        "name": "slewTelescopeToViewDirection",
+        "category": "Telescope Control - Actions",
+        "signature": "slewTelescopeToViewDirection(int idx)",
+        "description": "Slews the telescope at slot idx to the point of the celestial sphere currently in the center of the screen.\n\nThe telescope must be connected at the given slot.\n\nShortcut: Alt+N (where N is the slot number, 1-9).",
+        "parameters": [
+            {"name": "idx", "type": "int", "description": "Slot number of the telescope (1-9)", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "The telescope must be connected at the given slot. Shortcut: Alt+N (where N is the slot number, 1-9)."
+        },
+        "example": "// Move the view to a specific point (e.g., RA 5h35m, Dec -5°23')\ncore.moveToRaDec('5h 35m 17.3s', '-5° 23′ 28″', 2);\n\n// Slew telescope #1 to the center of the screen\nTelescopeControl.slewTelescopeToViewDirection(1);\ncore.debug('Telescope 1 slewing to view direction');"
+    },
+    {
+        "name": "abortTelescopeSlew",
+        "category": "Telescope Control - Actions",
+        "signature": "abortTelescopeSlew(int idx)",
+        "description": "Aborts the current slew command of the telescope at slot idx.\n\n**ATTENTION!** Not all telescopes support this call! A warning panel may be shown instead. Then it's jump and run to prevent damage.\n\nShortcut: Ctrl+Shift+Alt+N (where N is the slot number, 1-9).",
+        "parameters": [
+            {"name": "idx", "type": "int", "description": "Slot number of the telescope (1-9)", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "ATTENTION! Not all telescopes support this call! A warning panel may be shown instead. Shortcut: Ctrl+Shift+Alt+N (where N is the slot number, 1-9)."
+        },
+        "example": "// Abort the slew of telescope #1\nTelescopeControl.abortTelescopeSlew(1);\ncore.debug('Telescope 1 slew aborted');\n\n// Note: not all telescopes support this command\n// A warning panel may be shown for unsupported telescopes"
+    },
+    {
+        "name": "centeringScreenByTelescope",
+        "category": "Telescope Control - Actions",
+        "signature": "centeringScreenByTelescope(int idx)",
+        "description": "Centers the screen on the coordinates of the telescope at slot idx. This selects the telescope and moves the view to it, with tracking enabled.\n\nThe telescope must be connected at the given slot.",
+        "parameters": [
+            {"name": "idx", "type": "int", "description": "Slot number of the telescope (1-9)", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "The telescope must be connected at the given slot. Selects the telescope and moves the view to it, with tracking enabled. No default shortcut."
+        },
+        "example": "// Center the screen on telescope #1's position\nTelescopeControl.centeringScreenByTelescope(1);\ncore.debug('Screen centered on telescope 1');\n\n// Center the screen on telescope #2's position\nTelescopeControl.centeringScreenByTelescope(2);"
+    },
+    {
+        "name": "setFlagUseTelescopeServerLogs",
+        "category": "Telescope Control - Configuration",
+        "signature": "setFlagUseTelescopeServerLogs(bool b)",
+        "description": "Sets whether external telescope servers receive a log file path. Internal logs use the stel.Telescopes logging category.\n\nDefault: false.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to enable telescope server logs, false to disable", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('TelescopeControl.useTelescopeServerLogs', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: false. Used in the GUI. Saved to settings via saveConfiguration(). Also available as the property TelescopeControl.useTelescopeServerLogs."
+        },
+        "example": "// Enable telescope server logs\nTelescopeControl.setFlagUseTelescopeServerLogs(true);\n\n// Disable telescope server logs\nTelescopeControl.setFlagUseTelescopeServerLogs(false);"
+    }
+]

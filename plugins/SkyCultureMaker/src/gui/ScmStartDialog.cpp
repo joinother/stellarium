@@ -28,10 +28,6 @@
 #include <cassert>
 #include <QDebug>
 
-#ifdef SCM_CONVERTER_ENABLED_CPP
-# include "ScmConvertDialog.hpp"
-#endif // SCM_CONVERTER_ENABLED_CPP
-
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -69,7 +65,7 @@ void ScmStartDialog::createDialogContent()
 	ui->setupUi(dialog);
 	ui->welcomeLabel->setText(q_("Welcome to the Sky Culture Maker!"));
 
-	connect(&StelApp::getInstance(), SIGNAL(languageChanged()), this, SLOT(retranslate()));
+	connect(&StelApp::getInstance(), &StelApp::languageChanged, this, &ScmStartDialog::retranslate);
 	connect(&StelApp::getInstance(), &StelApp::fontChanged, this, &ScmStartDialog::handleFontChanged);
 	connect(&StelApp::getInstance(), &StelApp::guiFontSizeChanged, this, &ScmStartDialog::handleFontChanged);
 
@@ -81,29 +77,9 @@ void ScmStartDialog::createDialogContent()
 	        &ScmStartDialog::startScmEditingProcess); // Edit
 
 	connect(ui->titleBar, &TitleBar::closeClicked, this, &ScmStartDialog::close);
-	connect(ui->titleBar, SIGNAL(movedTo(QPoint)), this, SLOT(handleMovedTo(QPoint)));
+	connect(ui->titleBar, &TitleBar::movedTo, this, &ScmStartDialog::handleMovedTo);
 	// Init the correct font
 	handleFontChanged();
-
-/* =============================================== SkyCultureConverter ============================================== */
-#ifdef SCM_CONVERTER_ENABLED_CPP
-	ui->scmStartConvertpushButton->setToolTip(
-	        q_("Convert sky cultures from the legacy (fab) format to the new (json) format"));
-	connect(ui->scmStartConvertpushButton, &QPushButton::clicked, this,
-	        [this]()
-	        {
-			if (!converterDialog)
-			{
-				converterDialog = new ScmConvertDialog(maker);
-			}
-			maker->stopScm(); // Stop SCM if running
-			converterDialog->setVisible(true);
-		});
-#else   // SCM_CONVERTER_ENABLED_CPP is not defined
-	// Converter is disabled, so hide the button
-	ui->scmStartConvertpushButton->setVisible(false);
-#endif  // SCM_CONVERTER_ENABLED_CPP
-	/* ================================================================================================================== */
 }
 
 void ScmStartDialog::handleFontChanged()
@@ -166,40 +142,4 @@ void ScmStartDialog::startScmEditingProcess()
 void ScmStartDialog::close()
 {
 	maker->stopScm();
-}
-
-bool ScmStartDialog::isConverterDialogVisible()
-{
-#ifdef SCM_CONVERTER_ENABLED_CPP
-	if (converterDialog != nullptr)
-	{
-		return converterDialog->visible();
-	}
-	else
-	{
-		return false;
-	}
-#else
-	return false; // Converter dialog is not available
-#endif
-}
-
-void ScmStartDialog::setConverterDialogVisibility(bool b)
-{
-#ifdef SCM_CONVERTER_ENABLED_CPP
-	if (converterDialog != nullptr)
-	{
-		if (b != converterDialog->visible())
-		{
-			converterDialog->setVisible(b);
-		}
-	}
-	else
-	{
-		qWarning() << "SkyCultureMaker: Converter dialog is not initialized!";
-	}
-#else
-	Q_UNUSED(b);
-	qWarning() << "SkyCultureMaker: Converter dialog is not available in this build!";
-#endif // SCM_CONVERTER_ENABLED_CPP
 }

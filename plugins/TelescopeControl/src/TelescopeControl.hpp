@@ -35,8 +35,9 @@
 #include "StelTextureTypes.hpp"
 #include "VecMath.hpp"
 
+#include "common/TelescopeLogging.hpp"
+
 #include <memory>
-#include <QLoggingCategory>
 #include <QFile>
 #include <QHash>
 #include <QMap>
@@ -44,7 +45,6 @@
 #include <QSettings>
 #include <QString>
 #include <QStringList>
-#include <QTextStream>
 #include <QVariant>
 
 class StelObject;
@@ -76,14 +76,6 @@ setting up the connection.
 //! No esoteric features like motor focus, electric heating and such.
 //! The actual controlling of a telescope is left to the implementation
 //! of the abstract base class TelescopeClient.
-
-
-//! @note You can finetune the amount of TelescopeControl related messages in the logfile by configuring the logging category stel.Telescopes.
-//! For this, e.g. set environment variable QT_LOGGING_RULES="*.debug=false;stel.Telescopes.debug=true;".
-//! By default, only Info and more severe messages are displayed.
-Q_DECLARE_LOGGING_CATEGORY(Telescopes)
-
-
 class TelescopeControl : public StelObjectModule
 {
 	Q_OBJECT
@@ -107,6 +99,7 @@ public:
 		ConnectionRTS2,
 		ConnectionINDI,
 		ConnectionASCOM,
+		ConnectionAlpaca,
 		ConnectionTypeCount
 	};
 	Q_ENUM(ConnectionType)
@@ -197,13 +190,14 @@ public:
 				bool connectAtStartup = false, QList<double> circles = QList<double>(), QString serverName = QString(),
 				QString portSerial = QString(), QString rts2Url = QString(), QString rts2Username = QString(),
 				QString rts2Password = QString(), int rts2Refresh = -1, QString ascomDeviceId = QString(""),
-				bool ascomUseDeviceEqCoordType = true);
+				bool ascomUseDeviceEqCoordType = true, int alpacaDeviceNumber = 0);
 	//! Retrieves a telescope description. Returns false if the slot is empty. Returns empty serverName and
 	//! portSerial if the description contains no server.
 	bool getTelescopeAtSlot(int slot, ConnectionType& connectionType, QString& name, QString& equinox,
 				QString& host, int& portTCP, int& delay, bool& connectAtStartup, QList<double>& circles,
 				QString& serverName, QString& portSerial, QString& rts2Url, QString& rts2Username,
-				QString& rts2Password, int& rts2Refresh, QString& ascomDeviceId, bool& ascomUseDeviceEqCoordType);
+				QString& rts2Password, int& rts2Refresh, QString& ascomDeviceId, bool& ascomUseDeviceEqCoordType,
+				int& alpacaDeviceNumber);
 	//! Removes info from the tree. Should it include stopTelescopeAtSlot()?
 	bool removeTelescopeAtSlot(int slot);
 
@@ -232,6 +226,7 @@ public:
 	//! Forces a call of loadDeviceModels(). Stops all active telescopes.
 	bool setServerExecutablesDirectoryPath(const QString& newPath);
 
+	//! Whether external telescope servers receive a log file path. Internal logs use stel.Telescopes.
 	bool getFlagUseTelescopeServerLogs() const { return useTelescopeServerLogs; }
 
 	static constexpr int MIN_SLOT_NUMBER = 1;
@@ -461,8 +456,6 @@ private:
 	QHash<ConnectionType, QString> connectionTypeNames;
 
 	bool useTelescopeServerLogs = false;
-	QHash<int, QFile*> telescopeServerLogFiles;
-	QHash<int, QTextStream*> telescopeServerLogStreams;
 
 	bool useServerExecutables = false;
 	QString serverExecutablesDirectoryPath;
@@ -474,6 +467,8 @@ private:
 	//! Used internally. Checks if the argument is a valid slot number.
 	static bool isValidSlotNumber(int slot);
 	static bool isValidPort(uint port);
+	//! isValidPort(), except that Alpaca clients may connect to any port (e.g. 80).
+	static bool isValidPortFor(ConnectionType connectionType, int port);
 	static bool isValidDelay(int delay);
 
 	//! Start the telescope server defined for a given slot in a new QProcess
@@ -490,7 +485,7 @@ private:
 			       QString host, int portTCP, int delay, QList<double> circles, QString serverName = QString(),
 			       QString portSerial = QString(), QString rts2Url = QString(), QString rts2Username = QString(),
 			       QString rts2Password = QString(), int rts2Refresh = -1, QString ascomDeviceId = QString(""),
-			       bool ascomUseDeviceEqCoordType = true);
+			       bool ascomUseDeviceEqCoordType = true, int alpacaDeviceNumber = 0);
 
 	//! Returns true if the TelescopeClient at this slot has been stopped successfully or doesn't exist
 	bool stopClientAtSlot(int slot);
@@ -504,10 +499,6 @@ private:
 	//! Copies the default device_models.json to the given destination
 	//! @returns true if the file has been copied successfully
 	bool restoreDeviceModelsListTo(QString deviceModelsListPath);
-
-	void addLogAtSlot(int slot);
-	void logAtSlot(int slot);
-	void removeLogAtSlot(int slot);
 
 	static void translations();
 

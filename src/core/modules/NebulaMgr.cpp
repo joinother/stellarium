@@ -40,6 +40,8 @@
 #include "StelCore.hpp"
 #include "StelPainter.hpp"
 
+#include <cmath>
+#include <limits>
 #include <vector>
 #include <limits>
 #include <QDebug>
@@ -494,7 +496,7 @@ void NebulaMgr::init()
 	connect(&app->getSkyCultureMgr(), &StelSkyCultureMgr::currentSkyCultureChanged, this, &NebulaMgr::updateSkyCulture);
 	GETSTELMODULE(StelObjectMgr)->registerStelObjectMgr(this);
 
-	addAction("actionShow_Nebulas", N_("Display Options"), N_("Deep-sky objects"), "flagHintDisplayed", "D", "N");
+	addAction("actionShow_Nebulas", N_("Display Options"), N_("Deep-sky objects"), "flagHintDisplayed", "N");
 	addAction("actionSet_Nebula_TypeFilterUsage", N_("Display Options"), N_("Toggle DSO type filter"), "flagTypeFiltersUsage");
 }
 
@@ -633,6 +635,26 @@ void NebulaMgr::storeCatalogFilters()
 	conf->setValue("flag_show_vdbha",	static_cast<bool>(cflags & Nebula::CatVdBHa));
 	conf->setValue("flag_show_other",		static_cast<bool>(cflags & Nebula::CatOther));
 	conf->endGroup();
+}
+
+void NebulaMgr::updateDrawLevels()
+{
+	// The draw level of a DSO is the lowest (brightest) hints/labels magnitude limit at which it can
+	// produce any output in DrawNebulaFuncObject: drawLabel() and drawHints() need
+	// getVisibilityLevelByMagnitude() to be within their limit, drawOutlines() needs
+	// getOutlineVisibilityLevelByMagnitude() to be within the hints limit.
+	// It is used as the threshold of nebGrid, so that draw() does not even visit the DSOs which
+	// cannot be drawn with the current settings (GH #4437).
+	auto drawLevel = [](const StelRegionObject* obj) -> float
+	{
+		const Nebula* n = static_cast<const Nebula*>(obj);
+		float level = n->getVisibilityLevelByMagnitude();
+		if (!n->outlineSegments.empty())
+			level = qMin(level, n->getOutlineVisibilityLevelByMagnitude());
+		// Never skip a DSO with an undefined level, the magnitude tests would not reject it either.
+		return std::isnan(level) ? std::numeric_limits<float>::lowest() : level;
+	};
+	nebGrid.updateThresholds(drawLevel);
 }
 
 struct DrawNebulaFuncObject
@@ -940,6 +962,7 @@ void NebulaMgr::setFlagSurfaceBrightnessUsage(const bool usage)
 	if (usage!=Nebula::surfaceBrightnessUsage)
 	{
 		Nebula::surfaceBrightnessUsage=usage;
+		updateDrawLevels();
 		StelApp::immediateSave("astro/flag_surface_brightness_usage", Nebula::surfaceBrightnessUsage);
 		emit flagSurfaceBrightnessUsageChanged(usage);
 	}
@@ -1153,7 +1176,12 @@ void NebulaMgr::draw(StelCore* core)
 		QElapsedTimer timing;
 		timing.start();
 #endif
-		const float magCutoff = std::max(maxMagHints, maxMagLabels);
+		// DSOs with a draw level above this limit can draw neither a hint, a label nor an outline:
+		// skip them in the grid traversal instead of rejecting them one by one (GH #4437).
+		float maxDrawLevel = qMax(maxMagHints, maxMagLabels);
+		if (skyDrawer->getFlagNebulaMagnitudeLimit())
+			maxDrawLevel = qMin(maxDrawLevel, static_cast<float>(skyDrawer->getCustomNebulaMagnitudeLimit()));
+		const float magCutoff = maxDrawLevel;
 		if (!Nebula::surfaceBrightnessUsage && !dsoDrawIndex.empty() && magCutoff < 12.5f)
 		{
 			// At medium/wide FOV the viewport covers tens of thousands of faint DSOs
@@ -1169,7 +1197,7 @@ void NebulaMgr::draw(StelCore* core)
 		}
 		else
 		{
-			nebGrid.processIntersectingPointInRegions(p.data(), func);
+			nebGrid.processIntersectingPointInRegions(p.data(), maxDrawLevel, func);
 		}
 #if defined(__OHOS__)
 		const qint64 collectionNs = timing.nsecsElapsed();
@@ -1296,6 +1324,8 @@ void NebulaMgr::loadNebulaSet(const QString& setName)
 
 	markBuiltInTexturedDSOs(setName);
 	rebuildDrawIndex();
+	// Outlines are known now: compute the draw levels used to cull the grid in draw()
+	updateDrawLevels();
 }
 
 void NebulaMgr::markBuiltInTexturedDSOs(const QString& setName)

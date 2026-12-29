@@ -50,6 +50,7 @@ public:
     UpdateState updateState = CompleteNoUpdates;
     QDateTime nextAutomaticUpdateAttempt;
     bool scheduledUpdate = false, autoAddEnabled = true;
+    bool showDownloadErrorWarningBox = true, weHadAnErrorDuringLastUpdate = false;
     QStringList updateUrls;
     TleSourceList updateSources;
     int numberDownloadsComplete = 0, parseCalls = 0;
@@ -60,18 +61,21 @@ public:
     QStringList satellites{"preserved-user-satellite"};
     QList<UpdateState> emitted;
     void updateStateChanged(UpdateState state) { emitted.append(state); }
-    void tleUpdateComplete(int, int, int, int) {}
+    void tleUpdateComplete(int, int, int, int, int) {}
+    static void disableHttp2ForCelestrak(QNetworkRequest&) {}
+    void handleErrorReply(QNetworkReply*) {}
     void updateFromOnlineSources();
     void startSourceDownloads();
     void saveMirrorSummary();
     void saveDownloadedUpdate(QNetworkReply*);
     void finishDownloadBatch();
-    void parseDataFile(QFile& file, TleDataHash& data, bool, const QString& url) {
+    bool parseDataFile(QFile& file, TleDataHash& data, bool, const QString& url) {
         ++parseCalls;
         const QByteArray payload = file.readAll();
         const bool valid = payload == "valid tle";
         file.setProperty("tleParseComplete", valid);
         if (valid) data[url] = payload;
+        return valid;
     }
     void updateSatellites(TleDataHash&, bool complete) {
         updateState = complete ? CompleteUpdates : CompletePartial;

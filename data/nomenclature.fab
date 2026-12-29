@@ -22,10 +22,10 @@ Amalthea	2053	_("Gaea","crater")	AA	-80.000000	270.000000	80	_("Greek mother ear
 Amalthea	2646	_("Ida Facula","facula")	FA	20.000000	185.000000	50	_("Greek; mountain where Zeus played as a child.","origin")
 # TRANSLATORS: (Amalthea); Greek; area in Crete where Zeus was raised.
 Amalthea	3528	_("Lyctos Facula","facula")	FA	-20.000000	190.000000	25	_("Greek; area in Crete where Zeus was raised.","origin")
-# TRANSLATORS: (Ariel); Spirit in Spenser's "Fairy Queene."
-Ariel	80	_("Agape","crater")	AA	-46.900000	336.500000	34	_("Spirit in Spenser's “Fairy Queene.”","origin")
-# TRANSLATORS: (Ariel); Good spirit in Maeterlinck's "The Bluebird."
-Ariel	715	_("Berylune","crater")	AA	-22.500000	327.900000	29	_("Good spirit in Maeterlinck's “The Bluebird.”","origin")
+# TRANSLATORS: (Ariel); Spirit in Spenser's "The Faerie Queene."
+Ariel	80	_("Agape","crater")	AA	-46.900000	336.500000	34	_("Spirit in Spenser's “The Faerie Queene.”","origin")
+# TRANSLATORS: (Ariel); Good spirit in Maeterlinck's "The Blue Bird."
+Ariel	715	_("Berylune","crater")	AA	-22.500000	327.900000	29	_("Good spirit in Maeterlinck's “The Blue Bird.”","origin")
 # TRANSLATORS: (Ariel); Spirit of the iron mines.
 Ariel	7	_("Abans","crater")	AA	-15.500000	251.300000	20	_("Spirit of the iron mines.","origin")
 # TRANSLATORS: (Ariel); Eskimo benevolent spirit.
@@ -140,8 +140,8 @@ Bennu	15888	_("Aetos Saxum","saxum")	SA	3.460000	150.360000	0.0091	_("Greek, chi
 Bennu	15910	_("Kongamato Saxum","saxum")	SA	5.030000	66.310000	0.019	_("Giant flying creature looking like bird or bat in myths of Kaonde, a Bantu-speaking people of NW Zambia and the adjacent areas of the Democratic Republic of Congo (Zaire).","origin")
 # TRANSLATORS: (Bennu); King of the Eagles in the Middle-earth, the fictional setting in fantasy novels by English author J.R.R. Tolkien, the greatest of all eagles, with a wingspan of 55 m (approximately as this boulder).
 Bennu	15905	_("Thorondor Saxum","saxum")	SA	-47.940000	45.100000	0.061	_("King of the Eagles in the Middle-earth, the fictional setting in fantasy novels by English author J.R.R. Tolkien, the greatest of all eagles, with a wingspan of 55 m (approximately as this boulder).","origin")
-# TRANSLATORS: (Bennu); Non-flying bird, rounded and gray, a fictional character in the book Alice's Adventure in Wonderland (1865) by English writer Lewis Carroll.
-Bennu	15906	_("Dodo Saxum","saxum")	SA	-32.680000	64.420000	0.027	_("Non-flying bird, rounded and gray, a fictional character in the book Alice's Adventure in Wonderland (1865) by English writer Lewis Carroll.","origin")
+# TRANSLATORS: (Bennu); Non-flying bird, rounded and gray, a fictional character in the book Alice's Adventures in Wonderland (1865) by English writer Lewis Carroll.
+Bennu	15906	_("Dodo Saxum","saxum")	SA	-32.680000	64.420000	0.027	_("Non-flying bird, rounded and gray, a fictional character in the book Alice's Adventures in Wonderland (1865) by English writer Lewis Carroll.","origin")
 # TRANSLATORS: (Bennu); Princess turned into White Swan in the ballet Swan Lake (1877) by Russian composer Pyotr Tchaikovsky. This character, which name derives from French, is opposite to Odile, the Black Swan maiden.
 Bennu	15907	_("Odette Saxum","saxum")	SA	-44.860000	291.080000	0.019	_("Princess turned into White Swan in the ballet Swan Lake (1877) by Russian composer Pyotr Tchaikovsky. This character, which name derives from French, is opposite to Odile, the Black Swan maiden.","origin")
 # TRANSLATORS: (Bennu); Thunder-beings of Algonquian mythology (in particular Oklahoma Miami Nation) that live in the sky and cause thunder and lightning. They look like giant eagles, or as birds with a human head.
@@ -156,10 +156,6 @@ Bennu	15908	_("Odile Saxum","saxum")	SA	-42.740000	294.080000	0.025	_("Black Swa
 Bennu	15909	_("Camulatz Saxum","saxum")	SA	-10.260000	259.650000	0.022	_("One of four birds which destructed the first race of people carved out of wood in Kʼicheʼ Maya (Guatemala) creation myth.","origin")
 # TRANSLATORS: (Bennu); Greek, one of the harpies (together with Aellopus and Ocypete), half-maiden and half-bird personification of darkness and storm winds, that would snatch and carry things away from Earth.
 Bennu	15914	_("Celaeno Saxum","saxum")	SA	18.420000	335.230000	0.008	_("Greek, one of the harpies (together with Aellopus and Ocypete), half-maiden and half-bird personification of darkness and storm winds, that would snatch and carry things away from Earth.","origin")
-# TRANSLATORS: (Callisto); Norse dwarf.
-Callisto	1672	_("Durinn","crater")	AA	67.000000	270.900000	51.6	_("Norse dwarf.","origin")
-# TRANSLATORS: (Callisto); Greek; Callisto's sister.
-Callisto	1520	_("Dia","crater")	AA	73.000000	309.500000	34.4	_("Greek; Callisto's sister.","origin")
 # TRANSLATORS: (Callisto); Ottar's ancestor.
 Callisto	2169	_("Ginandi","crater")	AA	-85.300000	307.900000	44.4	_("Ottar's ancestor.","origin")
 # TRANSLATORS: (Callisto); Norse dwarf.
@@ -168,8 +164,6 @@ Callisto	2192	_("Gloi","crater")	AA	49.000000	115.000000	115.3	_("Norse dwarf.",
 Callisto	2285	_("Gunnr","crater")	AA	64.600000	255.300000	61.1	_("Norse; a Valkyrie.","origin")
 # TRANSLATORS: (Callisto); Norse; another name for the sea-god, Legir.
 Callisto	2301	_("Gymir","crater")	AA	63.700000	311.200000	40.6	_("Norse; another name for the sea-god, Legir.","origin")
-# TRANSLATORS: (Callisto); Norse; maid to Frigg, queen of the gods.
-Callisto	2038	_("Fulla","crater")	AA	74.000000	251.900000	58.9	_("Norse; maid to Frigg, queen of the gods.","origin")
 # TRANSLATORS: (Callisto); Norse dwarf.
 Callisto	2088	_("Gandalfr","crater")	AA	-80.500000	296.400000	17	_("Norse dwarf.","origin")
 # TRANSLATORS: (Callisto); Norse; wolf's name meaning "greedy."
@@ -192,10 +186,6 @@ Callisto	2500	_("Hijsi","crater")	AA	63.100000	188.500000	54.1	_("Karelian deity
 Callisto	2531	_("Hoenir","crater")	AA	-33.700000	99.100000	81.1	_("Norse; god who gave souls to first humans.","origin")
 # TRANSLATORS: (Callisto); Norse; a hawk.
 Callisto	2618	_("Hábrok","crater")	AA	76.200000	228.100000	37.2	_("Norse; a hawk.","origin")
-# TRANSLATORS: (Callisto); Norse; Hledis' father.
-Callisto	2029	_("Frodi","crater")	AA	68.400000	220.100000	45.9	_("Norse; Hledis' father.","origin")
-# TRANSLATORS: (Callisto); Norse; wolf's name meaning "insatiable."
-Callisto	2020	_("Freki","crater")	AA	79.800000	8.300000	55	_("Norse; wolf's name meaning “insatiable.”","origin")
 # TRANSLATORS: (Callisto); Norse; Baldr's blind brother who shot Baldr unknowingly.
 Callisto	2622	_("Hödr","crater")	AA	69.100000	270.800000	76.5	_("Norse; Baldr's blind brother who shot Baldr unknowingly.","origin")
 # TRANSLATORS: (Callisto); Alaskan name of the Moon.
@@ -204,8 +194,8 @@ Callisto	2655	_("Igaluk","crater")	AA	5.600000	44.000000	111.7	_("Alaskan name o
 Callisto	2667	_("Ilma","crater")	AA	-29.900000	192.800000	102	_("A celestial divinity of air.","origin")
 # TRANSLATORS: (Callisto); Norse; Ottar's ancestor.
 Callisto	2760	_("Ivarr","crater")	AA	-5.800000	38.600000	73.1	_("Norse; Ottar's ancestor.","origin")
-# TRANSLATORS: (Callisto); Another name for Odinn.
-Callisto	2789	_("Jalkr","crater")	AA	-38.600000	277.300000	93.5	_("Another name for Odinn.","origin")
+# TRANSLATORS: (Callisto); Another name for Odin.
+Callisto	2789	_("Jalkr","crater")	AA	-38.600000	277.300000	93.5	_("Another name for Odin.","origin")
 # TRANSLATORS: (Callisto); Norse dwarf.
 Callisto	4978	_("Reginn","crater")	AA	39.800000	269.900000	57	_("Norse dwarf.","origin")
 # TRANSLATORS: (Callisto); Finno-Ugric evil spirit.
@@ -218,10 +208,6 @@ Callisto	4636	_("Pekko","crater")	AA	18.300000	354.600000	62	_("Finno-Ugric god 
 Callisto	4524	_("Ottar","crater")	AA	61.500000	256.100000	59.8	_("Innsteinn's son and Freyja's favorite.","origin")
 # TRANSLATORS: (Callisto); Ottar's ancestor.
 Callisto	4945	_("Randver","crater")	AA	-71.900000	306.100000	28	_("Ottar's ancestor.","origin")
-# TRANSLATORS: (Callisto); Norse dwarf.
-Callisto	1957	_("Finnr","crater")	AA	15.500000	355.700000	80	_("Norse dwarf.","origin")
-# TRANSLATORS: (Callisto); Norse dwarf.
-Callisto	1953	_("Fili","crater")	AA	64.200000	10.300000	31.7	_("Norse dwarf.","origin")
 # TRANSLATORS: (Callisto); Finnish god of grass, roots of trees.
 Callisto	3431	_("Ljekio","crater")	AA	49.100000	197.700000	23.8	_("Finnish god of grass, roots of trees.","origin")
 # TRANSLATORS: (Callisto); Norse; god who gave first humans goodly color.
@@ -240,8 +226,6 @@ Callisto	3940	_("Modi","crater")	AA	66.400000	240.700000	37.8	_("Norse; son of T
 Callisto	4255	_("Nidi","crater")	AA	66.400000	265.100000	49.3	_("Norse dwarf.","origin")
 # TRANSLATORS: (Callisto); Karelian patron of squirrel hunting.
 Callisto	4308	_("Nirkes","crater")	AA	31.400000	195.700000	58.5	_("Karelian patron of squirrel hunting.","origin")
-# TRANSLATORS: (Callisto); Karelian deity of the harvest of beans.
-Callisto	1732	_("Egres","crater")	AA	42.500000	183.400000	45.5	_("Karelian deity of the harvest of beans.","origin")
 # TRANSLATORS: (Callisto); Servant of the gods.
 Callisto	4977	_("Reginleif","crater")	AA	-66.000000	263.500000	54.8	_("Servant of the gods.","origin")
 # TRANSLATORS: (Callisto); Mansi creator god.
@@ -358,8 +342,8 @@ Callisto	523	_("Aziren","crater")	AA	35.400000	181.800000	55.6	_("Estonian spiri
 Callisto	615	_("Barri","crater")	AA	-31.500000	289.500000	69	_("Ottar's ancestor.","origin")
 # TRANSLATORS: (Callisto); Celtic; father of Caswallawn.
 Callisto	669	_("Beli","crater")	AA	62.600000	279.800000	55.6	_("Celtic; father of Caswallawn.","origin")
-# TRANSLATORS: (Callisto); Another name for Odinn.
-Callisto	740	_("Biflindi","crater")	AA	-53.600000	285.900000	58	_("Another name for Odinn.","origin")
+# TRANSLATORS: (Callisto); Another name for Odin.
+Callisto	740	_("Biflindi","crater")	AA	-53.600000	285.900000	58	_("Another name for Odin.","origin")
 # TRANSLATORS: (Callisto); Celtic; omnipotent god who watched over people.
 Callisto	862	_("Bran","crater")	AA	-24.200000	154.400000	78	_("Celtic; omnipotent god who watched over people.","origin")
 # TRANSLATORS: (Callisto); Tungu heaven god.
@@ -372,6 +356,12 @@ Callisto	927	_("Burr","crater")	AA	42.700000	225.500000	75.4	_("Norse giant; his
 Callisto	1386	_("Dag","crater")	AA	58.500000	286.700000	46.6	_("Norse; Ottar's ancestor.","origin")
 # TRANSLATORS: (Callisto); Norse; king against whom Konr marched.
 Callisto	1404	_("Danr","crater")	AA	62.500000	283.100000	45.2	_("Norse; king against whom Konr marched.","origin")
+# TRANSLATORS: (Callisto); Greek; Callisto's sister.
+Callisto	1520	_("Dia","crater")	AA	73.000000	309.500000	34.4	_("Greek; Callisto's sister.","origin")
+# TRANSLATORS: (Callisto); Norse dwarf.
+Callisto	1672	_("Durinn","crater")	AA	67.000000	270.900000	51.6	_("Norse dwarf.","origin")
+# TRANSLATORS: (Callisto); Karelian deity of the harvest of beans.
+Callisto	1732	_("Egres","crater")	AA	42.500000	183.400000	45.5	_("Karelian deity of the harvest of beans.","origin")
 # TRANSLATORS: (Callisto); Finnish deity of the wood who sends game to the hunter.
 Callisto	5863	_("Tapio","crater")	AA	30.100000	251.400000	52.2	_("Finnish deity of the wood who sends game to the hunter.","origin")
 # TRANSLATORS: (Callisto); Estonian spirit of water.
@@ -394,10 +384,20 @@ Callisto	14134	_("Debegey","crater")	AA	10.200000	193.800000	125	_("Yukagir (NE 
 Callisto	6381	_("Vidarr","crater")	AA	12.100000	166.600000	78	_("Norse god.","origin")
 # TRANSLATORS: (Callisto); Norse dwarf.
 Callisto	3466	_("Loni","crater")	AA	-3.600000	145.700000	85	_("Norse dwarf.","origin")
-# TRANSLATORS: (Callisto); Norse; Ottar's ancestor.
-Callisto	6015	_("Tindr","crater")	AA	-2.300000	4.500000	75.8	_("Norse; Ottar's ancestor.","origin")
+# TRANSLATORS: (Callisto); Norse dwarf.
+Callisto	1953	_("Fili","crater")	AA	64.200000	10.300000	31.7	_("Norse dwarf.","origin")
 # TRANSLATORS: (Callisto); Norse; a name for Odin.
 Callisto	2619	_("Hár","crater")	AA	-3.500000	2.000000	52.2	_("Norse; a name for Odin.","origin")
+# TRANSLATORS: (Callisto); Norse dwarf.
+Callisto	1957	_("Finnr","crater")	AA	15.500000	355.700000	80	_("Norse dwarf.","origin")
+# TRANSLATORS: (Callisto); Norse; wolf's name meaning "insatiable."
+Callisto	2020	_("Freki","crater")	AA	79.800000	8.300000	55	_("Norse; wolf's name meaning “insatiable.”","origin")
+# TRANSLATORS: (Callisto); Norse; Hledis' father.
+Callisto	2029	_("Frodi","crater")	AA	68.400000	220.100000	45.9	_("Norse; Hledis' father.","origin")
+# TRANSLATORS: (Callisto); Norse; maid to Frigg, queen of the gods.
+Callisto	2038	_("Fulla","crater")	AA	74.000000	251.900000	58.9	_("Norse; maid to Frigg, queen of the gods.","origin")
+# TRANSLATORS: (Callisto); Norse; Ottar's ancestor.
+Callisto	6015	_("Tindr","crater")	AA	-2.300000	4.500000	75.8	_("Norse; Ottar's ancestor.","origin")
 # TRANSLATORS: (Callisto); Scandinavian goddess, wife of Odin.
 Callisto	5274	_("Saga","crater")	AA	0.600000	34.100000	11.1	_("Scandinavian goddess, wife of Odin.","origin")
 # TRANSLATORS: (Callisto); Finno-Ugric goddess of childbirth.
@@ -445,9 +445,9 @@ Callisto	2286	_("Gunntro Catena","catena")	CA	-19.500000	16.900000	149	_("Norse 
 # TRANSLATORS: (Callisto); Norse river.
 Callisto	2135	_("Geirvimul Catena","catena")	CA	48.900000	12.800000	113.1	_("Norse river.","origin")
 # TRANSLATORS: (Callisto); Norse river.
-Callisto	1738	_("Eikin Catena","catena")	CA	-8.900000	344.500000	223.1	_("Norse river.","origin")
-# TRANSLATORS: (Callisto); Norse river.
 Callisto	5517	_("Sid Catena","catena")	CA	49.200000	256.100000	81.4	_("Norse river.","origin")
+# TRANSLATORS: (Callisto); Norse river.
+Callisto	1738	_("Eikin Catena","catena")	CA	-8.900000	344.500000	223.1	_("Norse river.","origin")
 # TRANSLATORS: (Callisto); Norse river.
 Callisto	5784	_("Svol Catena","catena")	CA	10.600000	322.800000	161	_("Norse river.","origin")
 # TRANSLATORS: (Callisto); Norse river.
@@ -774,8 +774,8 @@ Charon	15743	_("Nemo","crater")	AA	-15.700000	314.100000	44	_("Captain of the Na
 Charon	15738	_("Dorothy","crater")	AA	58.530000	40.580000	261	_("American fictional character, protagonist of “The Wonderful Wizard of Oz” and other children’s novels, small girl who visited the magical Land of Oz.","origin")
 # TRANSLATORS: (Charon); Russian merchant in the medieval epic tale (Bylina), who traveled to the bottom of the sea.
 Charon	15742	_("Sadko","crater")	AA	-16.100000	331.200000	28	_("Russian merchant in the medieval epic tale (Bylina), who traveled to the bottom of the sea.","origin")
-# TRANSLATORS: (Charon); Protagonist in the fiction novel The Underground Railroad, by US author Colson Whitehead (2016). She was a slave who undertook a long journey to freedom in the North through the network of routes and safe houses for fugitive southern slaves, depicted as
-Charon	15927	_("Cora","crater")	AA	17.090000	351.720000	9	_("Protagonist in the fiction novel The Underground Railroad, by US author Colson Whitehead (2016). She was a slave who undertook a long journey to freedom in the North through the network of routes and safe houses for fugitive southern slaves, depicted as","origin")
+# TRANSLATORS: (Charon); Protagonist in the fiction novel The Underground Railroad, by US author Colson Whitehead (2016). She was a slave who undertook a long journey to freedom in the North through the network of routes and safe houses for fugitive southern slaves, depicted as an actual railroad.
+Charon	15927	_("Cora","crater")	AA	17.090000	351.720000	9	_("Protagonist in the fiction novel The Underground Railroad, by US author Colson Whitehead (2016). She was a slave who undertook a long journey to freedom in the North through the network of routes and safe houses for fugitive southern slaves, depicted as an actual railroad.","origin")
 # TRANSLATORS: (Charon); Greek mythological ship sailed by Jason and his crew, the Argonauts, from Iolcos to Colchis to retrieve the Golden Fleece, described in the "Argonautica" epic poem by Apollonius Rhodius (3rd cen. BC).
 Charon	15734	_("Argo Chasma","chasma")	CM	27.800000	80.400000	355	_("Greek mythological ship sailed by Jason and his crew, the Argonauts, from Iolcos to Colchis to retrieve the Golden Fleece, described in the “Argonautica” epic poem by Apollonius Rhodius (3rd cen. BC).","origin")
 # TRANSLATORS: (Charon); Egyptian boat that carries the sun god Ra across the sky in the daytime.
@@ -784,20 +784,20 @@ Charon	15733	_("Mandjet Chasma","chasma")	CM	4.800000	294.400000	385	_("Egyptian
 Charon	15732	_("Caleuche Chasma","chasma")	CM	72.500000	241.800000	400	_("Chilote (southern Chile) legendary, sentient ghost ship, which could suddenly appear and then quickly disappears again, leaving no evidence of its presence.","origin")
 # TRANSLATORS: (Charon); Anne; US-Irish author of science fiction novels, including the Dragonriders of Pern series, which recounts the human colonization of the fictional planet Pern (1926-2011).
 Charon	15928	_("McCaffrey Dorsum","dorsum")	DO	74.280000	294.890000	420	_("Anne; US-Irish author of science fiction novels, including the Dragonriders of Pern series, which recounts the human colonization of the fictional planet Pern (1926-2011).","origin")
-# TRANSLATORS: (Charon); Stanley, American-British film director and screenwriter (1928-1999). His film "2001: A Space Odyssey" (1968) after the screenplay co-wrote with Arthur Clarke tells the story of humanity’s evolution from tool-using hominids to space explorers and beyon
-Charon	15736	_("Kubrick Mons","mons")	MO	3.600000	30.800000	40	_("Stanley, American-British film director and screenwriter (1928-1999). His film “2001: A Space Odyssey” (1968) after the screenplay co-wrote with Arthur Clarke tells the story of humanity’s evolution from tool-using hominids to space explorers and beyon","origin")
+# TRANSLATORS: (Charon); Stanley, American-British film director and screenwriter (1928-1999). His film "2001: A Space Odyssey" (1968) after the screenplay co-wrote with Arthur Clarke tells the story of humanity’s evolution from tool-using hominids to space explorers and beyond.
+Charon	15736	_("Kubrick Mons","mons")	MO	3.600000	30.800000	40	_("Stanley, American-British film director and screenwriter (1928-1999). His film “2001: A Space Odyssey” (1968) after the screenplay co-wrote with Arthur Clarke tells the story of humanity’s evolution from tool-using hominids to space explorers and beyond.","origin")
 # TRANSLATORS: (Charon); Octavia E., American author (1947-2006). Her "Xenogenesis" trilogy describes humankind’s departure from Earth and subsequent return.
 Charon	15735	_("Butler Mons","mons")	MO	-9.480000	38.740000	90.6	_("Octavia E., American author (1947-2006). Her “Xenogenesis” trilogy describes humankind’s departure from Earth and subsequent return.","origin")
-# TRANSLATORS: (Charon); Sir Arthur C., British author (1917-2008). Many of his novels depict space explorations, among which the most notable is "2001: A Space Odyssey", describing a voyage to Jupiter. This novel was adapted from the screenplay he co-wrote with Stanley Kubrick
-Charon	15737	_("Clarke Montes","mons")	MO	-5.120000	7.050000	74.6	_("Sir Arthur C., British author (1917-2008). Many of his novels depict space explorations, among which the most notable is “2001: A Space Odyssey”, describing a voyage to Jupiter. This novel was adapted from the screenplay he co-wrote with Stanley Kubrick","origin")
+# TRANSLATORS: (Charon); Sir Arthur C., British author (1917-2008). Many of his novels depict space explorations, among which the most notable is "2001: A Space Odyssey", describing a voyage to Jupiter. This novel was adapted from the screenplay he co-wrote with Stanley Kubrick for the 1968 film.
+Charon	15737	_("Clarke Montes","mons")	MO	-5.120000	7.050000	74.6	_("Sir Arthur C., British author (1917-2008). Many of his novels depict space explorations, among which the most notable is “2001: A Space Odyssey”, describing a voyage to Jupiter. This novel was adapted from the screenplay he co-wrote with Stanley Kubrick for the 1968 film.","origin")
 # TRANSLATORS: (Charon); Neverland, a fictional island, the destination of Peter Pan and the Darling children in the 1904 play “Peter Pan; or, The Boy Who Wouldn't Grow Up” and the 1911 novel “Peter and Wendy” by Scottish novelist and dramatist J. M. Barrie (1860-1937).
 Charon	16443	_("Neverland Regio","regio")	RE	85.000000	60.000000	465	_("Neverland, a fictional island, the destination of Peter Pan and the Darling children in the 1904 play “Peter Pan; or, The Boy Who Wouldn't Grow Up” and the 1911 novel “Peter and Wendy” by Scottish novelist and dramatist J. M. Barrie (1860-1937).","origin")
 # TRANSLATORS: (Dactyl); One of the original three Dactyls.
 Dactyl	39	_("Acmon","crater")	AA	-39.000000	138.000000	0.3	_("One of the original three Dactyls.","origin")
 # TRANSLATORS: (Dactyl); One of the original three Dactyls.
 Dactyl	1097	_("Celmis","crater")	AA	-46.000000	220.000000	0.2	_("One of the original three Dactyls.","origin")
-# TRANSLATORS: (Deimos); Francios-Marie Arouet; French writer (1694-1778).
-Deimos	6431	_("Voltaire","crater")	AA	22.000000	356.500000	1.9	_("Francios-Marie Arouet; French writer (1694-1778).","origin")
+# TRANSLATORS: (Deimos); Francois-Marie Arouet; French writer (1694-1778).
+Deimos	6431	_("Voltaire","crater")	AA	22.000000	356.500000	1.9	_("Francois-Marie Arouet; French writer (1694-1778).","origin")
 # TRANSLATORS: (Deimos); Jonathan; British writer (1667-1745).
 Deimos	5789	_("Swift","crater")	AA	12.500000	1.800000	1	_("Jonathan; British writer (1667-1745).","origin")
 # TRANSLATORS: (Didymos); Indonesian name of a percussion musical instrument popular in East and South East Asia, a circular metal disk with a definite or indefinite pitch, which is hung vertically and hit in the center by a soft beater; originated in Ancient China.
@@ -808,8 +808,8 @@ Didymos	16265	_("Carillon Saxum","saxum")	SA	-59.000000	311.700000	0.085	_("Belg
 Dimorphos	16259	_("Bala","crater")	AA	-24.700000	263.700000	0.0056	_("West African gourd-resonated xylophone (Guinea, Senegal, Mali).","origin")
 # TRANSLATORS: (Dimorphos); Afro-Cuban; a pair of open bottomed drums played with both hands.
 Dimorphos	16261	_("Bongo","crater")	AA	8.800000	254.200000	0.0011	_("Afro-Cuban; a pair of open bottomed drums played with both hands.","origin")
-# TRANSLATORS: (Dimorphos); Percussion musical instrument popular in Guatemala and other Central and NW South American countries; wooden bars with pipe or gourd resonators, struck by yarn wrapped or rubber mallets. Originally developed in Africa.  Marimba was proclaimed the nationa
-Dimorphos	16260	_("Marimba","crater")	AA	-12.000000	271.200000	0.0029	_("Percussion musical instrument popular in Guatemala and other Central and NW South American countries; wooden bars with pipe or gourd resonators, struck by yarn wrapped or rubber mallets. Originally developed in Africa.  Marimba was proclaimed the nationa","origin")
+# TRANSLATORS: (Dimorphos); Percussion musical instrument popular in Guatemala and other Central and NW South American countries; wooden bars with pipe or gourd resonators, struck by yarn wrapped or rubber mallets. Originally developed in Africa. Marimba was proclaimed the national instrument of Guatemala in its independence proclamation.
+Dimorphos	16260	_("Marimba","crater")	AA	-12.000000	271.200000	0.0029	_("Percussion musical instrument popular in Guatemala and other Central and NW South American countries; wooden bars with pipe or gourd resonators, struck by yarn wrapped or rubber mallets. Originally developed in Africa. Marimba was proclaimed the national instrument of Guatemala in its independence proclamation.","origin")
 # TRANSLATORS: (Dimorphos); Tanzania; tall cylindrically shaped drum for important rituals, which “drives” the dance.
 Dimorphos	16262	_("Msondo","crater")	AA	-17.200000	275.100000	0.0052	_("Tanzania; tall cylindrically shaped drum for important rituals, which “drives” the dance.","origin")
 # TRANSLATORS: (Dimorphos); Drum of the Near and Middle East (Iraq, Iran, Turkey), and India; pair of clay or metal kettle drums of various sizes played with curved beaters.
@@ -1040,6 +1040,8 @@ Donaldjohanson	16425	_("Mungo","crater")	AA	10.780000	342.450000	0.0085	_("Lake 
 Donaldjohanson	16429	_("Windover Collum","collum")	CL	20.000000	220.000000	0	_("Windover Pond, a site in Florida, USA, yielding remains of 168 individuals (including soft tissue) dating from ~7300 years BP.","origin")
 # TRANSLATORS: (Donaldjohanson); Luzia Woman, a 11,500 year-old female skeleton found at Lapa Vermelha in Brazil; named as an homage to the Lucy fossil.
 Donaldjohanson	16423	_("Luzia Dorsum","dorsum")	DO	15.000000	225.000000	2	_("Luzia Woman, a 11,500 year-old female skeleton found at Lapa Vermelha in Brazil; named as an homage to the Lucy fossil.","origin")
+# TRANSLATORS: (Donaldjohanson); Natunuku, village and archeological site Natunuku VL1/1 on Viti Levu Island (Fiji), where the earliest known human skeleton from the Lapita culture was excavated.
+Donaldjohanson	16507	_("Natunuku Dorsum","dorsum")	DO	8.440000	216.680000	1.2	_("Natunuku, village and archeological site Natunuku VL1/1 on Viti Levu Island (Fiji), where the earliest known human skeleton from the Lapita culture was excavated.","origin")
 # TRANSLATORS: (Donaldjohanson); Afar Triangle (Ethiopia), site of many important fossil finds.
 Donaldjohanson	16419	_("Afar Lobus","lobus")	LO	0.000000	360.000000	3.4	_("Afar Triangle (Ethiopia), site of many important fossil finds.","origin")
 # TRANSLATORS: (Donaldjohanson); Olduvai Gorge (Tanzania), a major paleoanthropological site.
@@ -1222,10 +1224,10 @@ Enceladus	14250	_("Camphor Sulcus","sulcus")	SU	-70.780000	210.600000	77	_("Isla
 Enceladus	14251	_("Cashmere Sulci","sulcus")	SU	-52.070000	63.940000	260	_("City in “The Goldsmith and the Cashmere Singing Girl.”","origin")
 # TRANSLATORS: (Enceladus); Place in the tale "The Lovers of Al-Medinah."
 Enceladus	14631	_("Al-Medinah Sulci","sulcus")	SU	-50.700000	1.400000	117.5	_("Place in the tale “The Lovers of Al-Medinah.”","origin")
-# TRANSLATORS: (Enceladus); The river near Baghdad which was crossed by Caliph Harun al-Rashid and his Wazir in the tale "The Caliph's Night Adventure.”
-Enceladus	16503	_("Euphrates Sulcus","sulcus")	SU	-68.000000	83.930000	155	_("The river near Baghdad which was crossed by Caliph Harun al-Rashid and his Wazir in the tale “The Caliph's Night Adventure.”","origin")
 # TRANSLATORS: (Enceladus); Persian city where fictional King Yunan reigned in the tale "The Tale of the Wizier and the Sage Duban."
 Enceladus	16504	_("Fars Sulcus","sulcus")	SU	-64.060000	69.860000	112	_("Persian city where fictional King Yunan reigned in the tale “The Tale of the Wizier and the Sage Duban.”","origin")
+# TRANSLATORS: (Enceladus); The river near Baghdad which was crossed by Caliph Harun al-Rashid and his Wazir in the tale "The Caliph's Night Adventure.”
+Enceladus	16503	_("Euphrates Sulcus","sulcus")	SU	-68.000000	83.930000	155	_("The river near Baghdad which was crossed by Caliph Harun al-Rashid and his Wazir in the tale “The Caliph's Night Adventure.”","origin")
 # TRANSLATORS: (Enceladus); Place in the tale "Story of the Chief of the Bulak Police."
 Enceladus	14634	_("Bulak Sulcus","sulcus")	SU	16.667000	250.683500	49.421	_("Place in the tale “Story of the Chief of the Bulak Police.”","origin")
 # TRANSLATORS: (Epimetheus); Greek; sister of Phoibe, daughter of Leukippos.
@@ -2268,6 +2270,8 @@ Io	16188	_("Upulevo Fluctus","fluctus")	FL	-79.880000	45.080000	113	_("Timor Isl
 Io	16213	_("Pillan Fluctus","fluctus")	FL	-10.580000	116.640000	95	_("Araucanian (Chile/Argentina) thunder, fire, and volcano god.","origin")
 # TRANSLATORS: (Io); Guarani (Brazil) sun god.
 Io	16372	_("Guaraci Fluctus","fluctus")	FL	-17.570000	337.360000	92	_("Guarani (Brazil) sun god.","origin")
+# TRANSLATORS: (Io); Yoruba sun deity.
+Io	16518	_("Aganjú Fluctus","fluctus")	FL	-14.190000	174.940000	126	_("Yoruba sun deity.","origin")
 # TRANSLATORS: (Io); Hittite sun goddess.
 Io	379	_("Arinna Fluctus","fluctus")	FL	31.632600	210.808800	121.65945	_("Hittite sun goddess.","origin")
 # TRANSLATORS: (Io); Sumerian sun god.
@@ -2964,8 +2968,8 @@ Mars	14620	_("Horowitz","crater")	AA	-32.059900	140.753200	64.90219	_("Norman H.
 Mars	14622	_("Kandi","crater")	AA	-32.745800	122.097100	8.2384	_("Town in Benin.","origin")
 # TRANSLATORS: (Mars); Town in Dominica.
 Mars	14624	_("Roseau","crater")	AA	-41.687200	150.569700	6.48632	_("Town in Dominica.","origin")
-# TRANSLATORS: (Mars); Town in Nauru.
-Mars	14625	_("Yaren","crater")	AA	-43.883100	222.551300	9.19357	_("Town in Nauru.","origin")
+# TRANSLATORS: (Mars); Town in Naoero.
+Mars	14625	_("Yaren","crater")	AA	-43.883100	222.551300	9.19357	_("Town in Naoero.","origin")
 # TRANSLATORS: (Mars); Port of Panama.
 Mars	1275	_("Colón","crater")	AA	22.749200	312.934000	1.3621	_("Port of Panama.","origin")
 # TRANSLATORS: (Mars); Town in Sri Lanka.
@@ -4927,7 +4931,7 @@ Mars	16255	_("Ruwais","crater")	AA	22.860000	175.890000	28	_("Town in United Ara
 # TRANSLATORS: (Mars); Town in Thailand.
 Mars	16498	_("Satun","crater")	AA	-11.440000	292.550000	3.7	_("Town in Thailand.","origin")
 # TRANSLATORS: (Mars); Town in Malaysia.
-Mars	16499	_(" Kangar","crater")	AA	-11.500000	292.570000	3.5	_("Town in Malaysia.","origin")
+Mars	16499	_("Kangar","crater")	AA	-11.500000	292.570000	3.5	_("Town in Malaysia.","origin")
 # TRANSLATORS: (Mars); Town in Spain.
 Mars	16502	_("Pals","crater")	AA	43.810000	301.530000	1.5	_("Town in Spain.","origin")
 # TRANSLATORS: (Mars); Town in Tanzania.
@@ -5012,6 +5016,12 @@ Mars	16384	_("Blount","crater")	AA	-43.160000	17.690000	77	_("Katherine “Kit�
 Mars	16385	_("Tupã","crater")	AA	-42.680000	38.090000	45	_("Town in São Paulo state, Brazil.","origin")
 # TRANSLATORS: (Mars); Town in Argentina.
 Mars	16448	_("Belén","crater")	AA	-0.630000	341.930000	11	_("Town in Argentina.","origin")
+# TRANSLATORS: (Mars); Alice Ilgenfritz Jones; coauthor with Ella Robinson Merchant of the 1893 novel “Unveiling a Parallel: A Romance,” under the pseudonym “Two Women of the West”; one of the earliest works of speculative science fiction, describing a utopian society on Mars (1846-1906).
+Mars	16516	_("Ilgenfritz","crater")	AA	-44.500000	137.450000	55	_("Alice Ilgenfritz Jones; coauthor with Ella Robinson Merchant of the 1893 novel “Unveiling a Parallel: A Romance,” under the pseudonym “Two Women of the West”; one of the earliest works of speculative science fiction, describing a utopian society on Mars (1846-1906).","origin")
+# TRANSLATORS: (Mars); Ella Robinson; coauthor with Alice Ilgenfritz Jones of the 1893 novel “Unveiling a Parallel: A Romance,” under the pseudonym “Two Women of the West”; one of the earliest works of speculative science fiction, describing a utopian society on Mars (1857-1916).
+Mars	16515	_("Merchant","crater")	AA	-45.180000	138.160000	51	_("Ella Robinson; coauthor with Alice Ilgenfritz Jones of the 1893 novel “Unveiling a Parallel: A Romance,” under the pseudonym “Two Women of the West”; one of the earliest works of speculative science fiction, describing a utopian society on Mars (1857-1916).","origin")
+# TRANSLATORS: (Mars); Village in Norway.
+Mars	16517	_("Reine","crater")	AA	-40.440000	4.110000	28	_("Village in Norway.","origin")
 # TRANSLATORS: (Mars); Margherita; Italian astrophysicist (1922-2013).
 Mars	16398	_("Hack","crater")	AA	27.860000	11.480000	69	_("Margherita; Italian astrophysicist (1922-2013).","origin")
 # TRANSLATORS: (Mars); Town in Pakistan.
@@ -5234,8 +5244,8 @@ Mars	15169	_("Sitrah","crater")	AA	-59.091300	217.715200	33.091	_("Village in Ba
 Mars	15170	_("Betio","crater")	AA	-23.134500	281.350800	32.441	_("Village in Kiribati.","origin")
 # TRANSLATORS: (Mars); Town in Lebanon.
 Mars	15172	_("Halba","crater")	AA	-26.011500	303.864700	31.411	_("Town in Lebanon.","origin")
-# TRANSLATORS: (Mars); Alexander; Soviet engineer of Armenian descent, founder of the Soviet scientific school of space transport engineering, designer of the first planetary rovers, including lunar Lunokhod 1 and 2, and martian PrOP-M mini-rover onboard Mars 2 and 3 landers (
-Mars	15957	_("Kemurdzhian","crater")	AA	-43.220000	188.610000	61	_("Alexander; Soviet engineer of Armenian descent, founder of the Soviet scientific school of space transport engineering, designer of the first planetary rovers, including lunar Lunokhod 1 and 2, and martian PrOP-M mini-rover onboard Mars 2 and 3 landers (","origin")
+# TRANSLATORS: (Mars); Alexander; Soviet engineer of Armenian descent, founder of the Soviet scientific school of space transport engineering, designer of the first planetary rovers, including lunar Lunokhod 1 and 2, and martian PrOP-M mini-rover onboard Mars 2 and 3 landers (1921-2003).
+Mars	15957	_("Kemurdzhian","crater")	AA	-43.220000	188.610000	61	_("Alexander; Soviet engineer of Armenian descent, founder of the Soviet scientific school of space transport engineering, designer of the first planetary rovers, including lunar Lunokhod 1 and 2, and martian PrOP-M mini-rover onboard Mars 2 and 3 landers (1921-2003).","origin")
 # TRANSLATORS: (Mars); Tobias, American planetary scientist (1936-2017).
 Mars	15917	_("Owen","crater")	AA	-13.481700	83.843200	79.329	_("Tobias, American planetary scientist (1936-2017).","origin")
 # TRANSLATORS: (Mars); Town in Uganda.
@@ -7060,6 +7070,20 @@ Mercury	16351	_("Asawa","crater")	AA	27.260000	44.720000	130	_("Ruth Aiko; Japan
 Mercury	16352	_("Halim","crater")	AA	48.870000	259.060000	44	_("Tahia; Egyptian painter (1919-2003).","origin")
 # TRANSLATORS: (Mercury); Ursula Kroeber; American author (1929-2018).
 Mercury	16354	_("Le Guin","crater")	AA	-18.760000	257.260000	61	_("Ursula Kroeber; American author (1929-2018).","origin")
+# TRANSLATORS: (Mercury); Lata; Indian playback singer and composer (1929-2022).
+Mercury	16508	_("Mangeshkar","crater")	AA	60.120000	141.440000	45	_("Lata; Indian playback singer and composer (1929-2022).","origin")
+# TRANSLATORS: (Mercury); Kenojuak; Canadian Inuk artist (1927-2013).
+Mercury	16509	_("Ashevak","crater")	AA	-29.910000	310.750000	21	_("Kenojuak; Canadian Inuk artist (1927-2013).","origin")
+# TRANSLATORS: (Mercury); Flora (Florence Nwanzuruahu Nkiru); Nigerian author, known as the ‘Mother of Modern African Literature’ (1931-1993).
+Mercury	16510	_("Nwapa","crater")	AA	-10.800000	142.240000	30	_("Flora (Florence Nwanzuruahu Nkiru); Nigerian author, known as the ‘Mother of Modern African Literature’ (1931-1993).","origin")
+# TRANSLATORS: (Mercury); Lucy Maud; Canadian author (1874-1942).
+Mercury	16511	_("Montgomery","crater")	AA	23.270000	108.150000	34	_("Lucy Maud; Canadian author (1874-1942).","origin")
+# TRANSLATORS: (Mercury); Na Hye-sŏk (art name Jeongwol); Korean poet, painter, writer and journalist (1896-1948).
+Mercury	16512	_("Na Hye-sŏk","crater")	AA	58.360000	132.940000	42	_("Na Hye-sŏk (art name Jeongwol); Korean poet, painter, writer and journalist (1896-1948).","origin")
+# TRANSLATORS: (Mercury); Oodgeroo; Aboriginal Australian poet (1920-1993).
+Mercury	16513	_("Noonuccal","crater")	AA	17.050000	25.990000	32	_("Oodgeroo; Aboriginal Australian poet (1920-1993).","origin")
+# TRANSLATORS: (Mercury); Olga Albizu Rosaly; Puerto Rican abstract expressionist painter (1924-2005).
+Mercury	16514	_("Albizu","crater")	AA	27.410000	69.100000	43	_("Olga Albizu Rosaly; Puerto Rican abstract expressionist painter (1924-2005).","origin")
 # TRANSLATORS: (Mercury); Mahsati Ganjavi; medieval Persian poet (c. 1089-1159).
 Mercury	16387	_("Mahsati","crater")	AA	39.570000	109.710000	79	_("Mahsati Ganjavi; medieval Persian poet (c. 1089-1159).","origin")
 # TRANSLATORS: (Mercury); Zuni (SW USA) potter, textile artist and fiber weaver (c. 1849-1896).
@@ -8122,8 +8146,8 @@ Mercury	15130	_("Carnegie Rupes","rupes")	RU	58.524300	306.753700	267	_("America
 Mercury	1798	_("Endeavour Rupes","rupes")	RU	38.359700	328.619200	61	_("English; Cook's ship to explore Tahiti, New Zealand, Australia, 1768-71.","origin")
 # TRANSLATORS: (Mercury); French; d'Urville's ship to explore Antarctica, 1838-40.
 Mercury	442	_("Astrolabe Rupes","rupes")	RU	-42.553700	289.102500	251	_("French; d'Urville's ship to explore Antarctica, 1838-40.","origin")
-# TRANSLATORS: (Mercury); Norwegian; ship used in Arctic by Nansen, 1892-96, and by Sverdrup and Amundsen in Antarctica, 1909.
-Mercury	2009	_("Fram Rupes","rupes")	RU	-57.682600	266.796700	156	_("Norwegian; ship used in Arctic by Nansen, 1892-96, and by Sverdrup and Amundsen in Antarctica, 1909.","origin")
+# TRANSLATORS: (Mercury); Norwegian; ship used in Arctic by Nansen (1893–96), and by Sverdrup (1898–1902) and Amundsen (1910–12) in Antarctica.
+Mercury	2009	_("Fram Rupes","rupes")	RU	-57.682600	266.796700	156	_("Norwegian; ship used in Arctic by Nansen (1893–96), and by Sverdrup (1898–1902) and Amundsen (1910–12) in Antarctica.","origin")
 # TRANSLATORS: (Mercury); Norwegian; Amundsen's ship through Northwest passage, 1903-06.
 Mercury	2181	_("Gjöa Rupes","rupes")	RU	-66.891100	201.498100	237.902	_("Norwegian; Amundsen's ship through Northwest passage, 1903-06.","origin")
 # TRANSLATORS: (Mercury); Dutch; one of Tasman's ships to explore Australia, New Zealand, 1642-43.
@@ -8176,8 +8200,8 @@ Mercury	15776	_("Meteor Rupēs","rupes")	RU	-47.700000	14.300000	990	_("German; 
 Mercury	15847	_("Grifo Rupes","rupes")	RU	7.900000	5.380000	783	_("Portugese; ship used by D. João de Castro to make a survey of magnetic declination in the Atlantic and Indian Oceans in 1538.","origin")
 # TRANSLATORS: (Mercury); Japanese; Japan’s first dedicated Antarctic research vessel (polar voyages in 1956-1962).
 Mercury	15848	_("Soya Rupes","rupes")	RU	-6.470000	66.630000	372	_("Japanese; Japan’s first dedicated Antarctic research vessel (polar voyages in 1956-1962).","origin")
-# TRANSLATORS: (Mercury); English vessel which took Edmond Halley to Saint Helena in 1676 to conduct a survey of the stars in the southern hemisphere. While there, Halley observed the 1677 transit of Mercury which enabled him to make one of the earliest calculations to estimate t
-Mercury	15471	_("Unity Rupes","rupes")	RU	27.160300	84.801100	350	_("English vessel which took Edmond Halley to Saint Helena in 1676 to conduct a survey of the stars in the southern hemisphere. While there, Halley observed the 1677 transit of Mercury which enabled him to make one of the earliest calculations to estimate t","origin")
+# TRANSLATORS: (Mercury); English vessel which took Edmond Halley to Saint Helena in 1676 to conduct a survey of the stars in the southern hemisphere. While there, Halley observed the 1677 transit of Mercury which enabled him to make one of the earliest calculations to estimate the size of the solar system.
+Mercury	15471	_("Unity Rupes","rupes")	RU	27.160300	84.801100	350	_("English vessel which took Edmond Halley to Saint Helena in 1676 to conduct a survey of the stars in the southern hemisphere. While there, Halley observed the 1677 transit of Mercury which enabled him to make one of the earliest calculations to estimate the size of the solar system.","origin")
 # TRANSLATORS: (Mercury); English; Cook's ship on last voyage to Pacific, 1776-80.
 Mercury	1548	_("Discovery Rupes","rupes")	RU	-54.700000	322.758500	412	_("English; Cook's ship on last voyage to Pacific, 1776-80.","origin")
 # TRANSLATORS: (Mercury); Chilean; a steam-powered cutter that rescued the crew of the Endurance in the Antarctic in 1916.
@@ -8226,8 +8250,8 @@ Mercury	16108	_("Astrea Rupes","rupes")	RU	-20.310000	115.850000	178	_("Italian;
 Mercury	16109	_("Legend Rupes","rupes")	RU	-17.620000	14.470000	209	_("Taiwanese; a research vessel used since 2018 for oceanographic observations, seafloor topographic mapping, seismic survey and sediment coring in the Pacific Ocean area adjacent to East Asia.","origin")
 # TRANSLATORS: (Mercury); Turkish; research vessel used mainly in Sea of Marmara since 2010 for high resolution geophysical exploration in shallow waters.
 Mercury	16153	_("Selen Rupēs","rupes")	RU	-8.110000	181.080000	246	_("Turkish; research vessel used mainly in Sea of Marmara since 2010 for high resolution geophysical exploration in shallow waters.","origin")
-# TRANSLATORS: (Mercury); Indian; a hydrographic survey vessel that carries out hydrographic, geophysical, and oceanographic surveys in the Indian Ocean since 2001; has been used to investigate historically significant shipwrecks and the submerged remains of the lost city of Poom
-Mercury	16152	_("Darshak Rupēs","rupes")	RU	-14.500000	312.580000	560	_("Indian; a hydrographic survey vessel that carries out hydrographic, geophysical, and oceanographic surveys in the Indian Ocean since 2001; has been used to investigate historically significant shipwrecks and the submerged remains of the lost city of Poom","origin")
+# TRANSLATORS: (Mercury); Indian; a hydrographic survey vessel that carries out hydrographic, geophysical, and oceanographic surveys in the Indian Ocean since 2001; has been used to investigate historically significant shipwrecks and the submerged remains of the lost city of Poompuhar.
+Mercury	16152	_("Darshak Rupēs","rupes")	RU	-14.500000	312.580000	560	_("Indian; a hydrographic survey vessel that carries out hydrographic, geophysical, and oceanographic surveys in the Indian Ocean since 2001; has been used to investigate historically significant shipwrecks and the submerged remains of the lost city of Poompuhar.","origin")
 # TRANSLATORS: (Mercury); Colombian; a research vessel used for biological, meteorological, chemistry, physics, geology, and oceanographic studies in the Caribbean Sea and Pacific Ocean since 1981.
 Mercury	16154	_("Providencia Rupes","rupes")	RU	1.940000	126.430000	310	_("Colombian; a research vessel used for biological, meteorological, chemistry, physics, geology, and oceanographic studies in the Caribbean Sea and Pacific Ocean since 1981.","origin")
 # TRANSLATORS: (Mercury); Spanish; a global research vessel, used since 1991 for studies of geology, geophysics, hydrography, physical and chemical oceanography, marine biology as well as for logistical support to the Spanish Antarctic bases.
@@ -8256,14 +8280,14 @@ Mimas	29	_("Accolon","crater")	AA	-70.560000	175.590000	48	_("Companion of Arthu
 Mimas	403	_("Arthur","crater")	AA	-35.400000	163.960000	64	_("King of the Round Table Assemblage.","origin")
 # TRANSLATORS: (Mimas); Knight of "matchless courage and virtue."
 Mimas	577	_("Balin","crater")	AA	14.710000	277.490000	35	_("Knight of “matchless courage and virtue.”","origin")
-# TRANSLATORS: (Mimas); King of Benwick; father of Sir Launcelot, ally of Arthur in the battle of Bedgrayne.
-Mimas	590	_("Ban","crater")	AA	43.930000	199.250000	37	_("King of Benwick; father of Sir Launcelot, ally of Arthur in the battle of Bedgrayne.","origin")
+# TRANSLATORS: (Mimas); King of Benwick; father of Sir Lancelot, ally of Arthur in the battle of Bedgrayne.
+Mimas	590	_("Ban","crater")	AA	43.930000	199.250000	37	_("King of Benwick; father of Sir Lancelot, ally of Arthur in the battle of Bedgrayne.","origin")
 # TRANSLATORS: (Mimas); Very pure knight; accomplished quest of Holy Grail.
 Mimas	4653	_("Percivale","crater")	AA	-3.010000	181.140000	20	_("Very pure knight; accomplished quest of Holy Grail.","origin")
 # TRANSLATORS: (Mimas); King of Gaul; father of Sir Ector de Marys, Sir Bors, Sir Lyonel.
 Mimas	829	_("Bors","crater")	AA	41.820000	187.700000	34	_("King of Gaul; father of Sir Ector de Marys, Sir Bors, Sir Lyonel.","origin")
-# TRANSLATORS: (Mimas); Bastard son of Launcelot and Elaine. He went on the quest to find the Holy Grail.
-Mimas	2062	_("Galahad","crater")	AA	-45.320000	214.690000	34	_("Bastard son of Launcelot and Elaine. He went on the quest to find the Holy Grail.","origin")
+# TRANSLATORS: (Mimas); Bastard son of Lancelot and Elaine. He went on the quest to find the Holy Grail.
+Mimas	2062	_("Galahad","crater")	AA	-45.320000	214.690000	34	_("Bastard son of Lancelot and Elaine. He went on the quest to find the Holy Grail.","origin")
 # TRANSLATORS: (Mimas); Fool at King Arthur's court.
 Mimas	14442	_("Dagonet","crater")	AA	47.840000	98.380000	28	_("Fool at King Arthur's court.","origin")
 # TRANSLATORS: (Mimas); Butler at King Arthur's court.
@@ -8276,22 +8300,22 @@ Mimas	14445	_("Melyodas","crater")	AA	-74.930000	282.810000	40	_("King of Lyones
 Mimas	14446	_("Nero","crater")	AA	-0.360000	52.700000	22	_("King of the West, principal enemy of Arthur.","origin")
 # TRANSLATORS: (Mimas); King of the West, principal enemy of Arthur.
 Mimas	14447	_("Royns","crater")	AA	32.460000	12.510000	22.1	_("King of the West, principal enemy of Arthur.","origin")
-# TRANSLATORS: (Mimas); Daughter of King Pelles, lover of Sir Launcelot and mother, by him, of Sir Galahad.
-Mimas	1754	_("Elaine","crater")	AA	46.330000	253.000000	21	_("Daughter of King Pelles, lover of Sir Launcelot and mother, by him, of Sir Galahad.","origin")
+# TRANSLATORS: (Mimas); Daughter of King Pelles, lover of Sir Lancelot and mother, by him, of Sir Galahad.
+Mimas	1754	_("Elaine","crater")	AA	46.330000	253.000000	21	_("Daughter of King Pelles, lover of Sir Lancelot and mother, by him, of Sir Galahad.","origin")
 # TRANSLATORS: (Mimas); William; German-British astronomer; discovered Mimas and Enceladus (1738-1822).
 Mimas	2478	_("Herschel","crater")	AA	-1.380000	248.240000	139	_("William; German-British astronomer; discovered Mimas and Enceladus (1738-1822).","origin")
 # TRANSLATORS: (Mimas); A knight of the Round Table.
 Mimas	1684	_("Dynas","crater")	AA	2.350000	279.290000	35	_("A knight of the Round Table.","origin")
-# TRANSLATORS: (Mimas); Older son of King Lot; killed by Sir Launcelot in his rescue of Gwynevere from burning.
-Mimas	2058	_("Gaheris","crater")	AA	-44.570000	61.810000	23	_("Older son of King Lot; killed by Sir Launcelot in his rescue of Gwynevere from burning.","origin")
-# TRANSLATORS: (Mimas); Youngest son of King Lot; killed by Sir Launcelot in his rescue of Gwynevere from burning.
-Mimas	2106	_("Gareth","crater")	AA	-43.060000	72.220000	23	_("Youngest son of King Lot; killed by Sir Launcelot in his rescue of Gwynevere from burning.","origin")
+# TRANSLATORS: (Mimas); Older son of King Lot; killed by Sir Lancelot in his rescue of Gwynevere from burning.
+Mimas	2058	_("Gaheris","crater")	AA	-44.570000	61.810000	23	_("Older son of King Lot; killed by Sir Lancelot in his rescue of Gwynevere from burning.","origin")
+# TRANSLATORS: (Mimas); Youngest son of King Lot; killed by Sir Lancelot in his rescue of Gwynevere from burning.
+Mimas	2106	_("Gareth","crater")	AA	-43.060000	72.220000	23	_("Youngest son of King Lot; killed by Sir Lancelot in his rescue of Gwynevere from burning.","origin")
 # TRANSLATORS: (Mimas); Wife of Uther; mother of Arthur.
 Mimas	2656	_("Igraine","crater")	AA	-41.990000	128.790000	38	_("Wife of Uther; mother of Arthur.","origin")
 # TRANSLATORS: (Mimas); King Arthur's favorite; champion and lover of Queen Gwynevere.
 Mimas	3300	_("Launcelot","crater")	AA	-9.460000	31.510000	30	_("King Arthur's favorite; champion and lover of Queen Gwynevere.","origin")
-# TRANSLATORS: (Mimas); Queen; wife of Arthur; lover of Launcelot.
-Mimas	2298	_("Gwynevere","crater")	AA	-17.600000	36.300000	42	_("Queen; wife of Arthur; lover of Launcelot.","origin")
+# TRANSLATORS: (Mimas); Queen; wife of Arthur; lover of Lancelot.
+Mimas	2298	_("Gwynevere","crater")	AA	-17.600000	36.300000	42	_("Queen; wife of Arthur; lover of Lancelot.","origin")
 # TRANSLATORS: (Mimas); Royal seneschal at Arthur's court.
 Mimas	2969	_("Kay","crater")	AA	44.610000	239.460000	24	_("Royal seneschal at Arthur's court.","origin")
 # TRANSLATORS: (Mimas); Loved by Tristram.
@@ -8634,8 +8658,8 @@ Moon	252	_("Anaxagoras","crater")	AA	73.481000	349.828800	51.89587	_("Greek astr
 Moon	269	_("Ango","crater")	AA	20.477500	327.662000	0.8707719	_("African male name.","origin")
 # TRANSLATORS: (Moon); Greek astronomer (585-528 B.C.).
 Moon	255	_("Anaximenes","crater")	AA	72.485000	315.017500	81.1167	_("Greek astronomer (585-528 B.C.).","origin")
-# TRANSLATORS: (Moon); William Alison; American astronaut (1933-Live).
-Moon	259	_("Anders","crater")	AA	-41.314600	216.699000	41.32646	_("William Alison; American astronaut (1933-Live).","origin")
+# TRANSLATORS: (Moon); William Alison; American astronaut (1933–2024).
+Moon	259	_("Anders","crater")	AA	-41.314600	216.699000	41.32646	_("William Alison; American astronaut (1933–2024).","origin")
 # TRANSLATORS: (Moon); John August; American astronomer (1876-1959).
 Moon	260	_("Anderson","crater")	AA	15.499300	170.794200	105.32801	_("John August; American astronomer (1876-1959).","origin")
 # TRANSLATORS: (Moon); Leif Erland; American astronomer (1943-1979).
@@ -8738,8 +8762,8 @@ Moon	818	_("Boole","crater")	AA	63.788500	272.714600	61.33674	_("George; British
 Moon	820	_("Borda","crater")	AA	-25.195200	46.522600	45.402073	_("Jean Charles de; French astronomer (1733-1799).","origin")
 # TRANSLATORS: (Moon); Irvine Clifton; American physicist (1889-1972).
 Moon	2104	_("Gardner","crater")	AA	17.747400	33.813300	17.616533	_("Irvine Clifton; American physicist (1889-1972).","origin")
-# TRANSLATORS: (Moon); Frank; American astronaut, engineer (1928-Live).
-Moon	827	_("Borman","crater")	AA	-39.062700	211.748400	50.72291	_("Frank; American astronaut, engineer (1928-Live).","origin")
+# TRANSLATORS: (Moon); Frank; American astronaut, engineer (1928–2023).
+Moon	827	_("Borman","crater")	AA	-39.062700	211.748400	50.72291	_("Frank; American astronaut, engineer (1928–2023).","origin")
 # TRANSLATORS: (Moon); Johann Rudolph; German chemist (c. 1603-1670).
 Moon	2184	_("Glauber","crater")	AA	11.317200	142.666000	15.244108	_("Johann Rudolph; German chemist (c. 1603-1670).","origin")
 # TRANSLATORS: (Moon); Boris Borisovich; Russian physicist (1862-1916).
@@ -9112,8 +9136,8 @@ Moon	1173	_("Chernyshev","crater")	AA	47.011500	174.407800	59.31066	_("Nikolaj G
 Moon	1176	_("Chevallier","crater")	AA	45.009300	51.572600	51.832134	_("Temple; British astronomer (1794-1873).","origin")
 # TRANSLATORS: (Moon); Ernst Florens Friedrich; German physicist (1756-1827).
 Moon	1190	_("Chladni","crater")	AA	3.986900	1.117200	13.072288	_("Ernst Florens Friedrich; German physicist (1756-1827).","origin")
-# TRANSLATORS: (Moon); Michael; American astronaut (1930-Live).
-Moon	1271	_("Collins","crater")	AA	1.298100	23.708900	2.5767527	_("Michael; American astronaut (1930-Live).","origin")
+# TRANSLATORS: (Moon); Michael; American astronaut (1930–2021).
+Moon	1271	_("Collins","crater")	AA	1.298100	23.708900	2.5767527	_("Michael; American astronaut (1930–2021).","origin")
 # TRANSLATORS: (Moon); Heber Doust; American astronomer (1872-1942).
 Moon	1352	_("Curtis","crater")	AA	14.574100	56.792100	2.87835	_("Heber Doust; American astronomer (1872-1942).","origin")
 # TRANSLATORS: (Moon); Columbus, Christopher; Spanish explorer (1451-1506).
@@ -9524,8 +9548,8 @@ Moon	16325	_("Li Shizhen","crater")	AA	-41.690000	205.920000	0.4	_("Chinese phar
 Moon	2007	_("Fra Mauro","crater")	AA	-6.061000	343.026200	96.759224	_("Italian geographer (unkn-1459).","origin")
 # TRANSLATORS: (Moon); Fracastoro, Girolamo; Italian doctor, astronomer (1483-1553).
 Moon	2008	_("Fracastorius","crater")	AA	-21.358700	33.070300	120.57527	_("Fracastoro, Girolamo; Italian doctor, astronomer (1483-1553).","origin")
-# TRANSLATORS: (Moon); Marguerite Catherine; French nuclear physicist who discovered the element francium and first woman to be elected to the French Académie des Sciences (1909-1975)).
-Moon	16326	_("Perey","crater")	AA	-42.460000	206.310000	1.6	_("Marguerite Catherine; French nuclear physicist who discovered the element francium and first woman to be elected to the French Académie des Sciences (1909-1975)).","origin")
+# TRANSLATORS: (Moon); Marguerite Catherine; French nuclear physicist who discovered the element francium and first woman to be elected to the French Académie des Sciences (1909-1975).
+Moon	16326	_("Perey","crater")	AA	-42.460000	206.310000	1.6	_("Marguerite Catherine; French nuclear physicist who discovered the element francium and first woman to be elected to the French Académie des Sciences (1909-1975).","origin")
 # TRANSLATORS: (Moon); James; German physicist; Nobel laureate (1882-1964).
 Moon	2012	_("Franck","crater")	AA	22.587000	35.559400	11.909257	_("James; German physicist; Nobel laureate (1882-1964).","origin")
 # TRANSLATORS: (Moon); Julius Heinrich; German astronomer (1847-1913).
@@ -10226,8 +10250,8 @@ Moon	3498	_("Lubbock","crater")	AA	-3.985900	41.788600	14.09377	_("Sir John Will
 Moon	3597	_("Mairan","crater")	AA	41.596500	316.502100	39.49226	_("Jean Jacques D'Ortous De; French geophysicist (1678-1771).","origin")
 # TRANSLATORS: (Moon); William Randolph, II; American doctor, space scientist (1907-1965).
 Moon	3488	_("Lovelace","crater")	AA	82.080400	250.490400	57.062977	_("William Randolph, II; American doctor, space scientist (1907-1965).","origin")
-# TRANSLATORS: (Moon); James A., Jr.; American astronaut (1928-Live).
-Moon	3489	_("Lovell","crater")	AA	-36.741900	217.527700	35.09567	_("James A., Jr.; American astronaut (1928-Live).","origin")
+# TRANSLATORS: (Moon); James A., Jr.; American astronaut (1928–2025).
+Moon	3489	_("Lovell","crater")	AA	-36.741900	217.527700	35.09567	_("James A., Jr.; American astronaut (1928–2025).","origin")
 # TRANSLATORS: (Moon); Percival; American astronomer (1855-1916).
 Moon	3493	_("Lowell","crater")	AA	-12.965500	256.582100	62.64837	_("Percival; American astronomer (1855-1916).","origin")
 # TRANSLATORS: (Moon); Stanislaus; Polish astronomer (1623-1675).
@@ -10404,8 +10428,8 @@ Moon	3911	_("Mineur","crater")	AA	24.665600	198.270200	72.283554	_("Henri; Frenc
 Moon	3913	_("Minkowski","crater")	AA	-56.129100	214.198900	107.51274	_("Hermann; German mathematician (1864-1909); Rudolph Leo Bernhard; American astronomer (1895-1976).","origin")
 # TRANSLATORS: (Moon); Maria; American astronomer (1818-1889).
 Moon	3932	_("Mitchell","crater")	AA	49.769600	20.171000	32.149837	_("Maria; American astronomer (1818-1889).","origin")
-# TRANSLATORS: (Moon); Vincente Mut, or Muth; Spanish astronomer (unkn-1673).
-Moon	4083	_("Mutus","crater")	AA	-63.647900	29.925400	76.3348	_("Vincente Mut, or Muth; Spanish astronomer (unkn-1673).","origin")
+# TRANSLATORS: (Moon); Vincente Mut, or Muth; Spanish astronomer (1614–1687).
+Moon	4083	_("Mutus","crater")	AA	-63.647900	29.925400	76.3348	_("Vincente Mut, or Muth; Spanish astronomer (1614–1687).","origin")
 # TRANSLATORS: (Moon); Arabic female name.
 Moon	3968	_("Monira","crater")	AA	-12.543200	358.267300	1.0729676	_("Arabic female name.","origin")
 # TRANSLATORS: (Moon); Sisir Kumar; Indian physicist (1890-1963).
@@ -10952,8 +10976,8 @@ Moon	5407	_("Segner","crater")	AA	-58.959700	311.324800	67.84053	_("Johann Andre
 Moon	5451	_("Shahinaz","crater")	AA	7.580300	122.423400	15.994887	_("Turkish female name.","origin")
 # TRANSLATORS: (Moon); Philipp Ludwig von; German astronomer, mathematician (1821-1896).
 Moon	5410	_("Seidel","crater")	AA	-32.654300	152.470300	55.39026	_("Philipp Ludwig von; German astronomer, mathematician (1821-1896).","origin")
-# TRANSLATORS: (Moon); Vladimir Alexandrovich; Soviet cosmonaut (1927-Live).
-Moon	5476	_("Shatalov","crater")	AA	24.260900	140.477500	24.046232	_("Vladimir Alexandrovich; Soviet cosmonaut (1927-Live).","origin")
+# TRANSLATORS: (Moon); Vladimir Alexandrovich; Soviet cosmonaut (1927–2021).
+Moon	5476	_("Shatalov","crater")	AA	24.260900	140.477500	24.046232	_("Vladimir Alexandrovich; Soviet cosmonaut (1927–2021).","origin")
 # TRANSLATORS: (Moon); Babylonian astronomer (unkn-fl. c. 150 B.C.).
 Moon	5418	_("Seleucus","crater")	AA	21.090800	293.339200	45.014275	_("Babylonian astronomer (unkn-fl. c. 150 B.C.).","origin")
 # TRANSLATORS: (Moon); Sir Charles Scott; British neurophysiologist; Nobel laureate (1856-1952).
@@ -11763,6 +11787,8 @@ Moon	6524	_("Wessex Cleft","astronaut-named features")	LF	20.343000	30.891500	3.
 # TRANSLATORS: (Moon); Astronaut-named feature, Apollo 14 site.
 Moon	1287	_("Cone","astronaut-named features")	LF	-3.624800	342.566400	0.333	_("Astronaut-named feature, Apollo 14 site.","origin")
 # TRANSLATORS: (Moon); Astronaut-named feature, Apollo 12 site.
+Moon	5472	_("Sharp-Apollo","astronaut-named features")	LF	-3.020000	336.570000	0.014	_("Astronaut-named feature, Apollo 12 site.","origin")
+# TRANSLATORS: (Moon); Astronaut-named feature, Apollo 12 site.
 Moon	3885	_("Middle Crescent","astronaut-named features")	LF	-3.000000	336.560000	0.363	_("Astronaut-named feature, Apollo 12 site.","origin")
 # TRANSLATORS: (Moon); Astronaut-named feature, Apollo 12 site.
 Moon	5773	_("Surveyor","astronaut-named features")	LF	-3.020000	336.580000	0.205	_("Astronaut-named feature, Apollo 12 site.","origin")
@@ -11778,8 +11804,6 @@ Moon	779	_("Block","astronaut-named features")	LF	-3.010000	336.580000	0.0113	_(
 Moon	6514	_("Weird","astronaut-named features")	LF	-3.640000	342.540000	0.0489	_("Astronaut-named feature, Apollo 14 site.","origin")
 # TRANSLATORS: (Moon); Astronaut-named feature, Apollo 12 site.
 Moon	2396	_("Head","astronaut-named features")	LF	-3.010000	336.570000	0.115	_("Astronaut-named feature, Apollo 12 site.","origin")
-# TRANSLATORS: (Moon); Astronaut-named feature, Apollo 12 site.
-Moon	5472	_("Sharp-Apollo","astronaut-named features")	LF	-3.020000	336.570000	0.014	_("Astronaut-named feature, Apollo 12 site.","origin")
 # TRANSLATORS: (Moon); Astronaut-named feature, Apollo 12 site.
 Moon	2333	_("Halo","astronaut-named features")	LF	-3.020000	336.580000	0.006	_("Astronaut-named feature, Apollo 12 site.","origin")
 # TRANSLATORS: (Moon); Astronaut-named feature, Apollo 14 site.
@@ -26778,12 +26802,12 @@ Pluto	16341	_("Sharaf Regio","regio")	RE	-11.380000	238.670000	360	_("Shafika Gi
 Pluto	15838	_("Lowell Regio","regio")	RE	86.000000	338.000000	1215	_("Percival; American astronomer who in 1906-1916 undertook extensive searches of transneptunian planets (1855-1916).","origin")
 # TRANSLATORS: (Pluto); Clyde William; American astronomer, discoverer of Pluto (1906–1997).
 Pluto	15668	_("Tombaugh Regio","regio")	RE	7.620000	183.220000	2300	_("Clyde William; American astronomer, discoverer of Pluto (1906–1997).","origin")
-# TRANSLATORS: (Pluto); Ahmed Muhiddin, also known as Piri Reis, Ottoman navigator and cartographer (c. 1470–1553). Author of one of the earliest existing world maps in 1513. His “Book of the Sea” (1521), containing 290 maps, was one of the most famous cartographical work
-Pluto	15839	_("Piri Rupes","rupes")	RU	27.130000	108.900000	549	_("Ahmed Muhiddin, also known as Piri Reis, Ottoman navigator and cartographer (c. 1470–1553). Author of one of the earliest existing world maps in 1513. His “Book of the Sea” (1521), containing 290 maps, was one of the most famous cartographical work","origin")
+# TRANSLATORS: (Pluto); Ahmed Muhiddin, also known as Piri Reis, Ottoman navigator and cartographer (c. 1470–1553). Author of one of the earliest existing world maps in 1513. His “Book of the Sea” (1521), containing 290 maps, was one of the most famous cartographical works of that period.
+Pluto	15839	_("Piri Rupes","rupes")	RU	27.130000	108.900000	549	_("Ahmed Muhiddin, also known as Piri Reis, Ottoman navigator and cartographer (c. 1470–1553). Author of one of the earliest existing world maps in 1513. His “Book of the Sea” (1521), containing 290 maps, was one of the most famous cartographical works of that period.","origin")
 # TRANSLATORS: (Pluto); Sally; American physicist, astronaut, and first American woman in space (1951-2012).
 Pluto	16035	_("Ride Rupes","rupes")	RU	-19.660000	163.190000	235	_("Sally; American physicist, astronaut, and first American woman in space (1951-2012).","origin")
-# TRANSLATORS: (Pluto); Series of the Soviet Union’s 16 spacecraft sent to Venus in 1961–1983. The missions accomplished a number of firsts, including the first human made device to enter the atmosphere of another planet (Venera 3, 1966), to measure in situ atmosphere compo
-Pluto	15840	_("Venera Terra","terra")	TA	56.890000	117.620000	742	_("Series of the Soviet Union’s 16 spacecraft sent to Venus in 1961–1983. The missions accomplished a number of firsts, including the first human made device to enter the atmosphere of another planet (Venera 3, 1966), to measure in situ atmosphere compo","origin")
+# TRANSLATORS: (Pluto); Series of the Soviet Union’s 16 spacecraft sent to Venus in 1961–1983. The missions accomplished a number of firsts, including the first human made device to enter the atmosphere of another planet (Venera 3, 1966), to measure in situ atmosphere composition of another planet (Venera 4, 1967), to make a soft landing on another planet (Venera 7, 1970), and to return images from another planetary surface (Venera 9, 1975).
+Pluto	15840	_("Venera Terra","terra")	TA	56.890000	117.620000	742	_("Series of the Soviet Union’s 16 spacecraft sent to Venus in 1961–1983. The missions accomplished a number of firsts, including the first human made device to enter the atmosphere of another planet (Venera 3, 1966), to measure in situ atmosphere composition of another planet (Venera 4, 1967), to make a soft landing on another planet (Venera 7, 1970), and to return images from another planetary surface (Venera 9, 1975).","origin")
 # TRANSLATORS: (Pluto); A pair of the Soviet Union’s Vega 1 and Vega 2 spacecraft launched in 1984 that were the first ones to fly balloons on another planet (Venus, 1985) and then the first ones to image the nucleus of a comet (1P/Halley, 1986).
 Pluto	15841	_("Vega Terra","terra")	TA	33.960000	85.490000	1614	_("A pair of the Soviet Union’s Vega 1 and Vega 2 spacecraft launched in 1984 that were the first ones to fly balloons on another planet (Venus, 1985) and then the first ones to image the nucleus of a comet (1P/Halley, 1986).","origin")
 # TRANSLATORS: (Pluto); Early US lunar, planetary, and heliospheric missions including the first to Jupiter and Saturn, 1958-1997.
@@ -27034,8 +27058,8 @@ Rhea	5810	_("Taaroa","crater")	AA	16.500000	264.500000	0	_("Tahitian god imminen
 Rhea	5986	_("Thunupa","crater")	AA	45.600000	338.700000	0	_("Inca creator of all things.","origin")
 # TRANSLATORS: (Rhea); Great spirit of Pawnee Tribe (USA), created first men; his messengers were the planets, stars, lightning and thunder.
 Rhea	6026	_("Tirawa","crater")	AA	34.200000	208.300000	0	_("Great spirit of Pawnee Tribe (USA), created first men; his messengers were the planets, stars, lightning and thunder.","origin")
-# TRANSLATORS: (Rhea); Ostyak (western Siberia) sky god.
-Rhea	6064	_("Torom","crater")	AA	-72.500000	17.000000	0	_("Ostyak (western Siberia) sky god.","origin")
+# TRANSLATORS: (Rhea); Ostyak (Western Siberia) sky god.
+Rhea	6064	_("Torom","crater")	AA	-72.500000	17.000000	0	_("Ostyak (Western Siberia) sky god.","origin")
 # TRANSLATORS: (Rhea); Bushman creator.
 Rhea	6618	_("Xu","crater")	AA	55.000000	288.100000	0	_("Bushman creator.","origin")
 # TRANSLATORS: (Rhea); Bushman supreme being, creator of all things.
@@ -27640,8 +27664,8 @@ Titan	15578	_("Ypoa Lacus","lacus")	LC	73.400000	227.800000	39.2	_("Lake in Para
 Titan	15580	_("Rukwa Lacus","lacus")	LC	74.800000	225.200000	36	_("Lake in Tanzania.","origin")
 # TRANSLATORS: (Titan); Lake in Cameroon.
 Titan	15590	_("Lagdo Lacus","lacus")	LC	75.500000	234.300000	37.8	_("Lake in Cameroon.","origin")
-# TRANSLATORS: (Titan); Lake in Nauru.
-Titan	15591	_("Buada Lacus","lacus")	LC	76.400000	230.400000	10.3	_("Lake in Nauru.","origin")
+# TRANSLATORS: (Titan); Lake in Naoero.
+Titan	15591	_("Buada Lacus","lacus")	LC	76.400000	230.400000	10.3	_("Lake in Naoero.","origin")
 # TRANSLATORS: (Titan); Lake in France.
 Titan	15592	_("Annecy Lacus","lacus")	LC	76.800000	231.100000	20	_("Lake in France.","origin")
 # TRANSLATORS: (Titan); Lake in Indonesia.
@@ -27758,8 +27782,8 @@ Titan	7006	_("Omacatl Macula","macula")	MA	17.600000	322.800000	225	_("Aztec god
 Titan	6957	_("Ganesa Macula","macula")	MA	50.000000	272.700000	160	_("Hindu god of good fortune and wisdom.","origin")
 # TRANSLATORS: (Titan); Peace Queen of the Iroquois.
 Titan	15355	_("Genetaska Macula","macula")	MA	23.500000	163.700000	24	_("Peace Queen of the Iroquois.","origin")
-# TRANSLATORS: (Titan); Fabulous sea monster in the Norwegian seas, said to be a mile  and a half in circumference and to cause a whirlpool when it dives.
-Titan	14399	_("Kraken Mare","mare")	ME	68.000000	50.000000	1170	_("Fabulous sea monster in the Norwegian seas, said to be a mile  and a half in circumference and to cause a whirlpool when it dives.","origin")
+# TRANSLATORS: (Titan); Fabulous sea monster in the Norwegian seas, said to be a mile and a half in circumference and to cause a whirlpool when it dives.
+Titan	14399	_("Kraken Mare","mare")	ME	68.000000	50.000000	1170	_("Fabulous sea monster in the Norwegian seas, said to be a mile and a half in circumference and to cause a whirlpool when it dives.","origin")
 # TRANSLATORS: (Titan); Māori (New Zealand) supernatural being, the father of sharks and lizards. Son of the sea god Tangaroa.
 Titan	14505	_("Punga Mare","mare")	ME	85.100000	20.300000	380	_("Māori (New Zealand) supernatural being, the father of sharks and lizards. Son of the sea god Tangaroa.","origin")
 # TRANSLATORS: (Titan); One of the sirens in Greek mythology.
@@ -29224,8 +29248,8 @@ Venus	4609	_("Patimat","crater")	AA	-1.300000	156.500000	5.1	_("Avarian (Daghest
 Venus	4615	_("Pavlinka","crater")	AA	-25.500000	158.700000	7.5	_("Belorussian first name.","origin")
 # TRANSLATORS: (Venus); Annie; American mountaineer, educator (1850-1935).
 Venus	4629	_("Peck","crater")	AA	-28.900000	294.300000	30.4	_("Annie; American mountaineer, educator (1850-1935).","origin")
-# TRANSLATORS: (Venus); Božena; Czech novelist, poet (1820-1882).
-Venus	4381	_("Němcová","crater")	AA	5.900000	125.100000	22.9	_("Božena; Czech novelist, poet (1820-1882).","origin")
+# TRANSLATORS: (Venus); Božena; Czech novelist, poet (1820–1862).
+Venus	4381	_("Němcová","crater")	AA	5.900000	125.100000	22.9	_("Božena; Czech novelist, poet (1820–1862).","origin")
 # TRANSLATORS: (Venus); Annie; American sharpshooter, entertainer (1860-1926).
 Venus	4382	_("Oakley","crater")	AA	-29.300000	310.500000	18.4	_("Annie; American sharpshooter, entertainer (1860-1926).","origin")
 # TRANSLATORS: (Venus); Turkman first name.
@@ -29378,8 +29402,8 @@ Venus	4944	_("Rand","crater")	AA	-63.800000	59.500000	24.3	_("Ayn; American writ
 Venus	5174	_("Romanskaya","crater")	AA	23.200000	178.400000	30.4	_("Sofia; Soviet astronomer (1886-1969).","origin")
 # TRANSLATORS: (Venus); Mari first name.
 Venus	5283	_("Salika","crater")	AA	-5.000000	97.700000	12.5	_("Mari first name.","origin")
-# TRANSLATORS: (Venus); Harriet; American aviatrix (1884-1912).
-Venus	4902	_("Quimby","crater")	AA	-5.700000	76.700000	23.2	_("Harriet; American aviatrix (1884-1912).","origin")
+# TRANSLATORS: (Venus); Harriet; American aviatrix (1875–1912).
+Venus	4902	_("Quimby","crater")	AA	-5.700000	76.700000	23.2	_("Harriet; American aviatrix (1875–1912).","origin")
 # TRANSLATORS: (Venus); Kazakh first name.
 Venus	4904	_("Qulzhan","crater")	AA	23.500000	165.400000	7.9	_("Kazakh first name.","origin")
 # TRANSLATORS: (Venus); Kazakh first name.
@@ -29416,8 +29440,8 @@ Venus	5334	_("Saskia","crater")	AA	-28.600000	337.100000	37.1	_("Artist's model,
 Venus	5349	_("Sayers","crater")	AA	-67.500000	229.800000	98	_("Dorothy L.; English novelist, playwright (1893-1957).","origin")
 # TRANSLATORS: (Venus); Tartar first name.
 Venus	6239	_("Urazbike","crater")	AA	-9.000000	202.500000	7	_("Tartar first name.","origin")
-# TRANSLATORS: (Venus); Harriet; American abolitionist (1820-1913).
-Venus	6122	_("Tubman","crater")	AA	23.600000	204.600000	42.9	_("Harriet; American abolitionist (1820-1913).","origin")
+# TRANSLATORS: (Venus); Harriet; American abolitionist (c. 1822–1913).
+Venus	6122	_("Tubman","crater")	AA	23.600000	204.600000	42.9	_("Harriet; American abolitionist (c. 1822–1913).","origin")
 # TRANSLATORS: (Venus); Italian first name.
 Venus	5154	_("Rita","crater")	AA	71.000000	334.800000	8.3	_("Italian first name.","origin")
 # TRANSLATORS: (Venus); Celtic first name.
@@ -29444,8 +29468,8 @@ Venus	5278	_("Saida","crater")	AA	28.200000	302.000000	9.5	_("Arabic first name.
 Venus	5997	_("Tiffany","crater")	AA	-8.700000	22.900000	7	_("Greek first name.","origin")
 # TRANSLATORS: (Venus); Tartar first name.
 Venus	5304	_("Sandugach","crater")	AA	59.900000	143.500000	10	_("Tartar first name.","origin")
-# TRANSLATORS: (Venus); Margaret; American medical researcher (1883-1966).
-Venus	5307	_("Sanger","crater")	AA	33.800000	288.600000	83.6	_("Margaret; American medical researcher (1883-1966).","origin")
+# TRANSLATORS: (Venus); Margaret; American medical researcher (1879–1966).
+Venus	5307	_("Sanger","crater")	AA	33.800000	288.600000	83.6	_("Margaret; American medical researcher (1879–1966).","origin")
 # TRANSLATORS: (Venus); Tatar first name.
 Venus	5308	_("Sanija","crater")	AA	33.100000	251.000000	18	_("Tatar first name.","origin")
 # TRANSLATORS: (Venus); Uzbek first name.
@@ -29514,8 +29538,8 @@ Venus	5649	_("Sophia","crater")	AA	-28.600000	18.800000	17.6	_("First name from 
 Venus	5660	_("Sovadi","crater")	AA	-44.800000	225.500000	12.4	_("Khmer (Cambodia) first name.","origin")
 # TRANSLATORS: (Venus); Uzbek first name.
 Venus	6148	_("Tursunoy","crater")	AA	80.900000	229.300000	4.7	_("Uzbek first name.","origin")
-# TRANSLATORS: (Venus); Marie; Swiss wax artist (1760-1850).
-Venus	6153	_("Tussaud","crater")	AA	21.700000	221.000000	16	_("Marie; Swiss wax artist (1760-1850).","origin")
+# TRANSLATORS: (Venus); Marie; Swiss wax artist (1761–1850).
+Venus	6153	_("Tussaud","crater")	AA	21.700000	221.000000	16	_("Marie; Swiss wax artist (1761–1850).","origin")
 # TRANSLATORS: (Venus); Yakut first name.
 Venus	6157	_("Tuyara","crater")	AA	-62.900000	15.500000	13.2	_("Yakut first name.","origin")
 # TRANSLATORS: (Venus); Alfonsina; Argentine poet (1892-1938).
@@ -29822,8 +29846,8 @@ Venus	706	_("Bernhardt","crater")	AA	31.600000	84.400000	25.3	_("Sarah; French a
 Venus	891	_("Brooke","crater")	AA	48.400000	296.600000	22.9	_("Frances; Canadian novelist (1724-1789).","origin")
 # TRANSLATORS: (Venus); Willa; American novelist (1876-1947).
 Venus	1077	_("Cather","crater")	AA	47.100000	107.000000	24.6	_("Willa; American novelist (1876-1947).","origin")
-# TRANSLATORS: (Venus); Agatha; British novelist (1891-1976).
-Venus	1201	_("Christie","crater")	AA	28.300000	72.700000	23.3	_("Agatha; British novelist (1891-1976).","origin")
+# TRANSLATORS: (Venus); Agatha; British novelist (1890–1976).
+Venus	1201	_("Christie","crater")	AA	28.300000	72.700000	23.3	_("Agatha; British novelist (1890–1976).","origin")
 # TRANSLATORS: (Venus); Jacqueline; American aviator (c. 1906-1980).
 Venus	1260	_("Cochran","crater")	AA	51.900000	143.400000	100	_("Jacqueline; American aviator (c. 1906-1980).","origin")
 # TRANSLATORS: (Venus); Emily; American poet (1830-1886).
@@ -31084,8 +31108,8 @@ Venus	870	_("Breksta Linea","linea")	LI	35.900000	304.000000	700	_("Lithuanian n
 Venus	1547	_("Discordia Linea","linea")	LI	-58.000000	246.500000	800	_("Roman war goddess, close to Bellona.","origin")
 # TRANSLATORS: (Venus); Amazon queen.
 Venus	2519	_("Hippolyta Linea","linea")	LI	-42.000000	345.000000	0	_("Amazon queen.","origin")
-# TRANSLATORS: (Venus); Icelandic Valkryie.
-Venus	2925	_("Kara Linea","linea")	LI	-44.000000	306.000000	0	_("Icelandic Valkryie.","origin")
+# TRANSLATORS: (Venus); Icelandic Valkyrie.
+Venus	2925	_("Kara Linea","linea")	LI	-44.000000	306.000000	0	_("Icelandic Valkyrie.","origin")
 # TRANSLATORS: (Venus); Japanese "Royal Lady of the West" who waged war with demons and giants, then set the world in order.
 Venus	2838	_("Jokwa Linea","linea")	LI	-17.000000	210.000000	2200	_("Japanese “Royal Lady of the West” who waged war with demons and giants, then set the world in order.","origin")
 # TRANSLATORS: (Venus); Hawaiian war goddess.
@@ -31346,8 +31370,8 @@ Venus	1812	_("Eostre Mons","mons")	MO	45.100000	329.100000	26	_("Teutonic goddes
 Venus	16200	_("Arasy Mons","mons")	MO	-40.260000	209.740000	69	_("Guarani (Paraguay) moon goddess.","origin")
 # TRANSLATORS: (Venus); Hungarian diminished goddess, queen of the good fairies.
 Venus	16199	_("Firtos Mons","mons")	MO	-47.350000	220.090000	143	_("Hungarian diminished goddess, queen of the good fairies.","origin")
-# TRANSLATORS: (Venus); Marie; English paleontologist (1880-1959).
-Venus	5718	_("Stopes Patera","patera")	PE	42.600000	46.500000	169	_("Marie; English paleontologist (1880-1959).","origin")
+# TRANSLATORS: (Venus); Marie; English paleontologist (1880–1958).
+Venus	5718	_("Stopes Patera","patera")	PE	42.600000	46.500000	169	_("Marie; English paleontologist (1880–1958).","origin")
 # TRANSLATORS: (Venus); Ema (pseudonym of Emilia Kittlova); Bohemian/Czech singer, also known as Emmy Destinn (1878-1930).
 Venus	1505	_("Destinnová Patera","patera")	PE	-31.500000	250.200000	15	_("Ema (pseudonym of Emilia Kittlova); Bohemian/Czech singer, also known as Emmy Destinn (1878-1930).","origin")
 # TRANSLATORS: (Venus); Sofya Andreyevna (Tolstaya); wife and copyist for Leo Tolstoy (1844-1919).
@@ -31442,8 +31466,8 @@ Venus	5482	_("Shelikhova Patera","patera")	PE	-75.700000	162.500000	60	_("Natali
 Venus	4970	_("Razia Patera","patera")	PE	46.200000	197.800000	157	_("Queen of Delhi Sultanate (India) (fl. 1236-1240).","origin")
 # TRANSLATORS: (Venus); Gorislava; E. Slavic princess, wife of Vladimir 'The Red Sun', duke of Kiev, mother of Yaroslav 'The Wise', grand duke of Kiev (c. 950-1000).
 Venus	5170	_("Rogneda Patera","patera")	PE	-2.800000	220.500000	120	_("Gorislava; E. Slavic princess, wife of Vladimir 'The Red Sun', duke of Kiev, mother of Yaroslav 'The Wise', grand duke of Kiev (c. 950-1000).","origin")
-# TRANSLATORS: (Venus); Shoshoni Indian woman who served as an interpreter for the Lewis & Clark expedition to the Pacific Northwest (1786-1812).
-Venus	5264	_("Sacajawea Patera","patera")	PE	64.300000	335.400000	233	_("Shoshoni Indian woman who served as an interpreter for the Lewis & Clark expedition to the Pacific Northwest (1786-1812).","origin")
+# TRANSLATORS: (Venus); Shoshoni Indian woman who served as an interpreter for the Lewis & Clark expedition to the Pacific Northwest (c. 1788-1812).
+Venus	5264	_("Sacajawea Patera","patera")	PE	64.300000	335.400000	233	_("Shoshoni Indian woman who served as an interpreter for the Lewis & Clark expedition to the Pacific Northwest (c. 1788-1812).","origin")
 # TRANSLATORS: (Venus); Nelly; German-born Swedish playwright, poet (1891-1970).
 Venus	5265	_("Sachs Patera","patera")	PE	49.100000	334.200000	65	_("Nelly; German-born Swedish playwright, poet (1891-1970).","origin")
 # TRANSLATORS: (Venus); Lyric poetess, Lesbos, Asia Minor (fl. between 580-160 B.C.).
@@ -31666,8 +31690,8 @@ Venus	635	_("Bathkol Tessera","tessera")	TE	61.000000	200.000000	1485	_("Israeli
 Venus	2131	_("Gegute Tessera","tessera")	TE	17.000000	121.000000	1600	_("Lithuanian goddess of time.","origin")
 # TRANSLATORS: (Venus); E. Slavic good fate goddess.
 Venus	1568	_("Dolya Tessera","tessera")	TE	-8.000000	296.000000	1100	_("E. Slavic good fate goddess.","origin")
-# TRANSLATORS: (Venus); Hopi (SW USA) goddess of insane.
-Venus	1182	_("Chimon-mana Tessera","tessera")	TE	-3.000000	270.000000	1500	_("Hopi (SW USA) goddess of insane.","origin")
+# TRANSLATORS: (Venus); Hopi (SW USA) goddess of the insane.
+Venus	1182	_("Chimon-mana Tessera","tessera")	TE	-3.000000	270.000000	1500	_("Hopi (SW USA) goddess of the insane.","origin")
 # TRANSLATORS: (Venus); Greek; one of three Fates.
 Venus	1250	_("Clotho Tessera","tessera")	TE	56.400000	334.900000	289	_("Greek; one of three Fates.","origin")
 # TRANSLATORS: (Venus); Quechua (Peru) happiness goddess.

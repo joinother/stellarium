@@ -1,0 +1,266 @@
+[
+    {
+        "name": "updateJSON",
+        "category": "Quasars - Updates",
+        "signature": "updateJSON()",
+        "description": "Updates the quasar catalog from the internet. Requires an internet connection. If an update is already running, nothing happens. The catalog reloads automatically when the download finishes.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Requires internet connection. Does nothing if an update is already in progress."
+        },
+        "example": "// Update the quasar catalog\nQuasars.updateJSON();\ncore.debug('Quasar catalog update started...');\n\n// The catalog reloads automatically when the download completes"
+    },
+    {
+        "name": "setFlagShowQuasars",
+        "category": "Quasars - Core",
+        "signature": "setFlagShowQuasars(bool b)",
+        "description": "Shows or hides quasars on the sky.\n\nShortcut: Ctrl+Alt+Q (can be reassigned in the keyboard settings).",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to show quasars, false to hide",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('Quasars.quasarsVisible', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false. Shortcut: Ctrl+Alt+Q. Also available as the property Quasars.quasarsVisible."
+        },
+        "example": "// Show quasars\nQuasars.setFlagShowQuasars(true);\n\n// Check current state\nvar visible = Quasars.getFlagShowQuasars();\ncore.debug('Quasars visible: ' + visible);\n\n// Hide quasars\nQuasars.setFlagShowQuasars(false);"
+    },
+    {
+        "name": "getFlagShowQuasars",
+        "category": "Quasars - Core",
+        "signature": "getFlagShowQuasars()",
+        "description": "Returns whether quasars are currently shown on the sky.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if quasars are visible, false if hidden.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('Quasars.quasarsVisible')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false."
+        },
+        "example": "if (Quasars.getFlagShowQuasars()) {\n    core.debug('Quasars are visible');\n} else {\n    Quasars.setFlagShowQuasars(true);\n}"
+    },
+    {
+        "name": "setFlagUseQuasarMarkers",
+        "category": "Quasars - Display Mode",
+        "signature": "setFlagUseQuasarMarkers(bool b)",
+        "description": "Sets whether quasars are displayed as markers (icons) or as simple points.\n\n- true: quasar markers (icons)\n- false: simple points",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to use markers (icons), false to use simple points",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('Quasars.flagMarkersMode', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false (simple points). Also available as the property Quasars.flagMarkersMode."
+        },
+        "example": "// Use marker icons for quasars\nQuasars.setFlagUseQuasarMarkers(true);\n\n// Check current state\nvar useMarkers = Quasars.getFlagUseQuasarMarkers();\ncore.debug('Using markers: ' + useMarkers);\n\n// Use simple points\nQuasars.setFlagUseQuasarMarkers(false);"
+    },
+    {
+        "name": "getFlagUseQuasarMarkers",
+        "category": "Quasars - Display Mode",
+        "signature": "getFlagUseQuasarMarkers()",
+        "description": "Returns whether quasars are displayed as markers (icons) or as simple points.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if markers (icons) are used, false if simple points are used.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('Quasars.flagMarkersMode')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false."
+        },
+        "example": "if (Quasars.getFlagUseQuasarMarkers()) {\n    core.debug('Quasars shown with markers');\n} else {\n    core.debug('Quasars shown as simple points');\n}"
+    },
+    {
+        "name": "setFlagShowQuasarsButton",
+        "category": "Quasars - GUI",
+        "signature": "setFlagShowQuasarsButton(bool b)",
+        "description": "Shows or hides the Quasars button on the toolbar.",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to show the button, false to hide it",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Only works when Stellarium is built with GUI support. Default: true."
+        },
+        "example": "// Show the Quasars button on the toolbar\nQuasars.setFlagShowQuasarsButton(true);\n\n// Check current state\nvar visible = Quasars.getFlagShowQuasarsButton();\ncore.debug('Button visible: ' + visible);\n\n// Hide the button\nQuasars.setFlagShowQuasarsButton(false);"
+    },
+    {
+        "name": "getFlagShowQuasarsButton",
+        "category": "Quasars - GUI",
+        "signature": "getFlagShowQuasarsButton()",
+        "description": "Returns whether the Quasars button is visible on the toolbar.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if the button is visible, false if hidden.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: true."
+        },
+        "example": "if (Quasars.getFlagShowQuasarsButton()) {\n    core.debug('Quasars button is visible on the toolbar');\n}"
+    },
+    {
+        "name": "getCountQuasars",
+        "category": "Quasars - Information",
+        "signature": "getCountQuasars()",
+        "description": "Returns the number of quasars currently loaded in the catalog. The default catalog contains about 160,000 quasars.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Number of quasars in the catalog.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default catalog contains approximately 160,000 quasars."
+        },
+        "example": "var count = Quasars.getCountQuasars();\ncore.debug('Quasars in catalog: ' + count);\n\nif (count > 0) {\n    core.debug('Catalog loaded successfully');\n} else {\n    core.debug('Catalog is empty or not loaded');\n}"
+    },
+    {
+        "name": "getDisplayMode",
+        "category": "Quasars - Display Mode",
+        "signature": "getDisplayMode()",
+        "description": "Returns whether quasars are displayed as a density distribution (distribution mode) rather than as individual markers.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if distribution mode is enabled, false if individual markers are shown.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('Quasars.flagDisplayMode')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false."
+        },
+        "example": "if (Quasars.getDisplayMode()) {\n    core.debug('Quasar distribution mode is enabled');\n} else {\n    core.debug('Quasar distribution mode is disabled');\n}"
+    },
+    {
+        "name": "setDisplayMode",
+        "category": "Quasars - Display Mode",
+        "signature": "setDisplayMode(bool b)",
+        "description": "Enables or disables distribution mode for quasars.\n\n- true: show density distribution\n- false: show individual markers",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to enable distribution mode, false to show individual markers",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('Quasars.flagDisplayMode', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false. Also available as the property Quasars.flagDisplayMode."
+        },
+        "example": "// Show quasar distribution density\nQuasars.setDisplayMode(true);\n\n// Check current state\nvar mode = Quasars.getDisplayMode();\ncore.debug('Display mode: ' + mode);\n\n// Show individual quasar markers\nQuasars.setDisplayMode(false);"
+    },
+    {
+        "name": "getMarkerColor",
+        "category": "Quasars - Appearance",
+        "signature": "getMarkerColor()",
+        "description": "Returns the color used for quasar markers as a color object. Wrap the result in new Color(...) before reading its components.\n\nDefault: coral/salmon (1.0, 0.5, 0.4).",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as a color object. Wrap in new Color(...) to read components.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('Quasars.quasarsColor')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: '1.0,0.5,0.4' (coral/salmon). Wrap the result in new Color(...) before reading components on Qt6."
+        },
+        "example": "// Correct: wrap the returned color in a Color object\nvar color = new Color(Quasars.getMarkerColor());\ncore.debug('Quasar marker color: ' + color.toRGBString());\ncore.debug('Hex: ' + color.toHex());\n\nvar r = color.getR();\nvar g = color.getG();\nvar b = color.getB();\ncore.debug('R=' + r + ' G=' + g + ' B=' + b);"
+    },
+    {
+        "name": "setMarkerColor",
+        "category": "Quasars - Appearance",
+        "signature": "setMarkerColor(Vec3f c)",
+        "description": "Sets the color used for quasar markers.\n\nPass a color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f().\n\nDefault: coral/salmon (1.0, 0.5, 0.4).",
+        "parameters": [
+            {
+                "name": "c",
+                "type": "Vec3f",
+                "description": "RGB color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f(), where r,g,b range 0.0-1.0.",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('Quasars.quasarsColor', core.vec3f(1.0, 0.5, 0.4))",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: '1.0,0.5,0.4' (coral/salmon). Also available as the property Quasars.quasarsColor."
+        },
+        "example": "// Method 1: simple color with core.vec3f\nQuasars.setMarkerColor(core.vec3f(1.0, 0.2, 0.2));\ncore.debug('Set quasar markers to red');\n\n// Method 2: Color object (recommended when computing/modifying)\nvar newColor = new Color(1.0, 0.5, 0.4);\nQuasars.setMarkerColor(newColor.toVec3f());\ncore.debug('Set quasar markers to coral');\n\n// Read back the current color\nvar current = new Color(Quasars.getMarkerColor());\ncore.debug('Current marker color: ' + current.toRGBString());"
+    },
+    {
+        "name": "setFontSize",
+        "category": "Quasars - Appearance",
+        "signature": "setFontSize(int s)",
+        "description": "Sets the font size (in pixels) used for quasar labels. Automatically updates when the screen font size changes.",
+        "parameters": [
+            {
+                "name": "s",
+                "type": "int",
+                "description": "Font size in pixels",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Initialized at startup from the screen font size. There is no script function to read the current value."
+        },
+        "example": "// Set font size for quasar labels\nQuasars.setFontSize(14);\ncore.debug('Quasar label font size set to 14');\n\n// Set larger font for presentations\nQuasars.setFontSize(20);\ncore.debug('Quasar label font size set to 20');"
+    }
+]

@@ -629,7 +629,7 @@ private:
 								 const Vec3f &c2,
 								 void *context)
 	{
-		reinterpret_cast<StarMgr*>(context)->initTriangle(lev, index, c0, c1, c2);
+		static_cast<StarMgr*>(context)->initTriangle(lev, index, c0, c1, c2);
 	}
 
 	void initTriangle(int lev, int index,
@@ -655,9 +655,14 @@ private:
 	//! Bayer/Flamsteed
 	static QHash<StarId, QString> sciDesignationsMap;      // TODO: Must become multihash
 	static QHash<QString, StarId> sciDesignationsIndex;
+	//! The keys of sciDesignationsIndex by constellation abbreviation (case folded), for searchByName()
+	static QHash<QString, QStringList> sciDesignationsByConstellation;
 	//! Various other scientific labels.
 	static QHash<StarId, QString> sciExtraDesignationsMap; // TODO: Must become multihash
 	static QHash<QString, StarId> sciExtraDesignationsIndex;
+	//! The keys of sciExtraDesignationsIndex which are not the uppercase of their case folded form,
+	//! by that folded form (the smallest key of each), for searchByName()
+	static QHash<QString, QString> sciExtraDesignationsFoldedIndex;
 
 	static QHash<StarId, varstar> varStarsMap;
 	static QHash<QString, StarId> varStarsIndex;

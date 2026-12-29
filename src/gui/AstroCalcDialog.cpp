@@ -149,6 +149,7 @@ void AstroCalcDialog::retranslate()
 	if (dialog)
 	{
 		ui->retranslateUi(dialog);
+		ui->monthlyElevationHourSpinBox->setSuffix(QStringLiteral(" ") + qc_("h", "time"));
 		setCelestialPositionsHeaderNames();
 		setHECPositionsHeaderNames();
 		setEphemerisHeaderNames();
@@ -448,7 +449,10 @@ void AstroCalcDialog::createDialogContent()
 	monthlyElevationPositiveLimit=(conf->value("astrocalc/me_positive_limit", 0).toInt());
 	ui->monthlyElevationPositiveLimitSpinBox->setValue(monthlyElevationPositiveLimit);
 	ui->monthlyElevationTime->setValue(conf->value("astrocalc/me_time", 0).toInt());
-	syncMonthlyElevationTime();
+	ui->monthlyElevationHourSpinBox->setValue(ui->monthlyElevationTime->value());
+	ui->monthlyElevationHourSpinBox->setSuffix(QStringLiteral(" ") + qc_("h", "time"));
+	connect(ui->monthlyElevationTime, &QSlider::valueChanged, ui->monthlyElevationHourSpinBox, &QSpinBox::setValue);
+	connect(ui->monthlyElevationHourSpinBox, qOverload<int>(&QSpinBox::valueChanged), ui->monthlyElevationTime, &QSlider::setValue);
 	connect(ui->monthlyElevationTime,                 &QSlider::valueChanged,  this, &AstroCalcDialog::updateMonthlyElevationTime);
 	connect(ui->monthlyElevationPositiveCheckBox,     &QCheckBox::toggled,     this, &AstroCalcDialog::saveMonthlyElevationPositiveFlag);
 	connect(ui->monthlyElevationPositiveLimitSpinBox, qOverload<int>(&QSpinBox::valueChanged), this, &AstroCalcDialog::saveMonthlyElevationPositiveLimit);
@@ -2027,6 +2031,10 @@ void AstroCalcDialog::generateEphemeris()
 	const bool oppositionMode = (ui->ephemerisStepComboBox->currentData().toInt() == EphemerisTimeStepOpposition);
 	QString oppositionPlanetName = conf->value("astrocalc/ephemeris_opposition_planet", "Mars").toString();
 
+	// Detect "Same azimuth and altitude" mode: the target is the object's position at the current date and time
+	const bool sameAzAltMode = (ui->ephemerisStepComboBox->currentData().toInt() == EphemerisTimeStepSameAzAlt);
+	const double sameAzAltTolerance = conf->value("astrocalc/ephemeris_same_azalt_tolerance", 0.5).toDouble() * M_PI_180;
+
 	// If the Extra Ephemeris dialog has been opened, read the spinbox values directly
 	// to ensure we use the latest user input (avoids any QSettings caching issues).
 	if (extraEphemerisDialog != nullptr)
@@ -2043,7 +2051,7 @@ void AstroCalcDialog::generateEphemeris()
 	if (oppositionMode)
 		oppositionPlanet = solarSystem->searchByEnglishName(oppositionPlanetName);
 
-	const double currentStep = (sunAtAltitudeMode || oppositionMode) ? 1.0 : getEphemerisTimeStep(cplanet);
+	const double currentStep = (sunAtAltitudeMode || oppositionMode || sameAzAltMode) ? 1.0 : getEphemerisTimeStep(cplanet);
 	const int elements = static_cast<int>((secondJD - firstJD) / currentStep);
 	EphemerisList.clear();
 	const bool allNakedEyePlanets = (ui->allNakedEyePlanetsCheckBox->isChecked() && cplanet==solarSystem->getEarth());
@@ -2123,7 +2131,25 @@ void AstroCalcDialog::generateEphemeris()
 			}
 		}
 
-		const int loopCount = oppositionMode ? oppositionDates.size() : (elements + 1);
+		// For "Same azimuth and altitude" mode, find all moments in the date range when the object
+		// is where it is now. Directions are compared as displayed, i.e. with refraction if the atmosphere is on.
+		QList<double> sameAzAltDates;
+		if (sameAzAltMode)
+		{
+			// Object's direction in the hour angle/declination frame at a given JD (as StelObject::getSiderealPosApparent(),
+			// but with refraction following the atmosphere setting). The alt/az vector already contains refraction,
+			// so it is rotated to the equator without removing it (RefractionOff).
+			auto directionAt = [&](double jd) {
+				core->setJD(jd);
+				core->update(0);
+				const Vec3d equ = core->altAzToEquinoxEqu(obj->getAltAzPosAuto(core), StelCore::RefractionOff);
+				return Vec3d(Mat4d::zrotation(-core->getLocalSiderealTime()) * equ);
+			};
+			const Vec3d target = directionAt(currentJD);
+			sameAzAltDates = StelUtils::findSameSkyPosition(directionAt, target, firstJD, secondJD, sameAzAltTolerance);
+		}
+
+		const int loopCount = oppositionMode ? oppositionDates.size() : (sameAzAltMode ? sameAzAltDates.size() : (elements + 1));
 
 		for (int i = 0; i < loopCount; i++)
 		{
@@ -2131,6 +2157,10 @@ void AstroCalcDialog::generateEphemeris()
 			if (oppositionMode)
 			{
 				JD = oppositionDates[i];
+			}
+			else if (sameAzAltMode)
+			{
+				JD = sameAzAltDates[i];
 			}
 			else if (sunAtAltitudeMode)
 			{
@@ -3473,7 +3503,7 @@ void AstroCalcDialog::enableLocalCoordinatesButton()
 	if ((isSolarEclipsesComputed || isLunarEclipsesComputed || isTransitsComputed) && !isReturned)
 	{
 		ui->localCoordinates->setEnabled(true);
-		ui->localCoordinates->setToolTip(q_("Location is changed! Go to back..."));
+		ui->localCoordinates->setToolTip(q_("Location was changed! Go back..."));
 		ui->localCoordinates->setStyleSheet(QString("QPushButton{ background: red; }"));
 		isLocationChanged = true;
 	}
@@ -3732,17 +3762,26 @@ void AstroCalcDialog::generateSolarEclipses()
 
 void AstroCalcDialog::setSolarEclipseLocalHeaderNames()
 {
-	solareclipselocalHeader = QStringList({
-		q_("Date"),
-		q_("Type"),
-		"P1",
-		"U1",
-		"G",
-		"M",
-		"U4",
-		"P4",
-		qc_("Duration", "column name")});
-	ui->solareclipselocalTreeWidget->setHeaderLabels(solareclipselocalHeader);
+	const QString headers[][2] = {
+		{q_("Date"),                     ""},
+		{q_("Type"),                     ""},
+		{"P1",                           q_("Partial eclipse begins")},
+		{"U1",                           q_("Umbral total or annular eclipse begins")},
+		{"G",                            q_("Greatest eclipse")},
+		{"M",                            q_("Eclipse magnitude")},
+		{"U4",                           q_("Umbral total or annular eclipse ends")},
+		{"P4",                           q_("Partial eclipse ends")},
+		{qc_("Duration", "column name"), ""},
+	};
+	solareclipselocalHeader.clear();
+	const auto header = ui->solareclipselocalTreeWidget->headerItem();
+	for (int colN = 0; colN < SolarEclipseLocalCount; ++colN)
+	{
+		solareclipselocalHeader.push_back(headers[colN][0]);
+		header->setText(colN, headers[colN][0]);
+		if (!headers[colN][1].isEmpty())
+			header->setToolTip(colN, headers[colN][1]);
+	}
 
 	// adjust the column width
 	for (int i = 0; i < SolarEclipseLocalCount; ++i)
@@ -5361,7 +5400,8 @@ void AstroCalcDialog::populateEphemerisTimeStepsList()
 		{q_("30 Julian days"), "16"}, {q_("60 Julian days"), "17"}, {q_("100 Julian days"), "26"}, {q_("1 Julian year"), "28"},
 		{q_("1 Gaussian year"), "29"}, {q_("1 synodic month"), "30"}, {q_("1 draconic month"), "31"}, {q_("1 mean tropical month"), "32"},
 		{q_("1 anomalistic month"), "33"} ,{q_("1 anomalistic year"), "34"}, {q_("1 tritos"), "43"}, {q_("1 saros"), "35"}, {q_("1 Metonic cycle"), "44"},
-		{q_("1  inex"), "45"}, {q_("custom interval"), "0"}, {q_("Sun at preset altitude"), "41"}, {q_("Opposition of planet"), "42"}
+		{q_("1  inex"), "45"}, {q_("custom interval"), "0"}, {q_("Sun at preset altitude"), "41"}, {q_("Opposition of planet"), "42"},
+		{q_("Same azimuth and altitude"), "46"},
 	};
 	Q_ASSERT(ui->ephemerisStepComboBox);
 	QComboBox* steps = ui->ephemerisStepComboBox;
@@ -5464,11 +5504,12 @@ void AstroCalcDialog::saveEphemerisFlagNakedEyePlanets(bool flag)
 
 void AstroCalcDialog::enableCustomEphemerisTimeStepButton()
 {
-	// Enable the dialog button only for the three steps that have configurable options.
+	// Enable the dialog button only for the steps that have configurable options.
 	const int stepId = ui->ephemerisStepComboBox->currentData(Qt::UserRole).toInt();
 	const bool configurable = (stepId == 0   // custom interval
 	                        || stepId == 41  // Sun at preset altitude
-	                        || stepId == 42); // Opposition of planet
+	                        || stepId == 42  // Opposition of planet
+	                        || stepId == 46); // Same azimuth and altitude
 	ui->pushButtonCustomStepsDialog->setEnabled(configurable);
 
 	// Keep the dialog in sync if it is already open
@@ -6088,15 +6129,8 @@ void AstroCalcDialog::populateFunctionsList()
 	secondCB->blockSignals(false);
 }
 
-void AstroCalcDialog::syncMonthlyElevationTime()
-{
-	ui->monthlyElevationTimeInfo->setText(QString("%1 %2").arg(QString::number(ui->monthlyElevationTime->value()), qc_("h", "time")));
-}
-
 void AstroCalcDialog::updateMonthlyElevationTime()
 {
-	syncMonthlyElevationTime();
-
 	conf->setValue("astrocalc/me_time", ui->monthlyElevationTime->value());
 
 	drawMonthlyElevationGraph();
@@ -7052,15 +7086,15 @@ QMap<double, double> AstroCalcDialog::findClosestApproach(PlanetP& object1, Stel
 	QMap<double, double> separations;
 	QPair<double, double> extremum;
 
-	if (object2->getType()=="Planet")
+	const PlanetP secondPlanet = object2->getType()=="Planet" ? qSharedPointerCast<Planet>(object2) : PlanetP();
+	if (secondPlanet)
 	{
-		PlanetP planet = qSharedPointerCast<Planet>(object2);
 		// We shouldn't compute eclipses and shadow transits not for planets and their moons
-		if (mode==PhenomenaTypeIndex::Shadows && object2->getEnglishName()!="Sun" && planet->getParent()!=object1)
+		if (mode==PhenomenaTypeIndex::Shadows && secondPlanet->getEnglishName()!="Sun" && secondPlanet->getParent()!=object1)
 			return separations;
 
 		// If we don't have at least partial overlap between planet valid dates and our interval, skip by returning an empty map.
-		const Vec2d planetValidityLimits=planet->getValidPositionalDataRange(Planet::PositionQuality::Position);
+		const Vec2d planetValidityLimits=secondPlanet->getValidPositionalDataRange(Planet::PositionQuality::Position);
 		if ( (planetValidityLimits[0] > stopJD) || (planetValidityLimits[1] < startJD) )
 			return separations;
 	}
@@ -7069,54 +7103,25 @@ QMap<double, double> AstroCalcDialog::findClosestApproach(PlanetP& object1, Stel
 	Q_ASSERT(objects.isEmpty());
 	objects.append(object1->getEnglishName());
 	objects.append(object2->getEnglishName());
-	double step0 = findInitialStep(startJD, stopJD, objects);
-	double step = step0;
-	double jd = startJD;
-	double prevDist = findDistance(jd, object1, object2, mode);
-	int prevSgn = 0;
-	jd += step;
-	while (jd <= stopJD)
+	double step = findInitialStep(startJD, stopJD, objects);
+	if (secondPlanet && secondPlanet->getPlanetType()==Planet::isMoon && secondPlanet->getParent()==object1)
 	{
-		double dist = findDistance(jd, object1, object2, mode);
-		int sgn = StelUtils::sign(dist - prevDist);
-
-		double factor = qAbs((dist - prevDist) / dist);
-		if (factor > 10.)
-			step = step0 * factor / 10.;
-		else
-			step = step0;
-
-		if (sgn != prevSgn && prevSgn == -1)
+		// A moon can pass in front of and behind its planet in one orbit. Sample both approaches.
+		const double period = secondPlanet->getSiderealPeriod();
+		if (period > 0.)
+			step = qMin(step, period / 8.);
+	}
+	auto distanceAt = [&](double jd) { return findDistance(jd, object1, object2, mode); };
+	const QList<double> samples = StelUtils::findSamplesAfterLocalMinima(distanceAt, startJD, stopJD, step);
+	for (const double jd : samples)
+	{
+		// The distance stops decreasing at jd: search back from there for the minimum
+		if (findPrecise(&extremum, object1, object2, jd, step, 1, mode))
 		{
-			if (step > step0)
-			{
-				jd -= step;
-				step = step0;
-				sgn = prevSgn;
-				while (jd <= stopJD)
-				{
-					dist = findDistance(jd, object1, object2, mode);
-					sgn = StelUtils::sign(dist - prevDist);
-					if (sgn != prevSgn)
-						break;
-
-					prevDist = dist;
-					prevSgn = sgn;
-					jd += step;
-				}
-			}
-
-			if (findPrecise(&extremum, object1, object2, jd, step, sgn, mode))
-			{
-				double sep = extremum.second * 180. / M_PI;
-				if (sep < maxSeparation)
-					separations.insert(extremum.first, extremum.second);
-			}
+			double sep = extremum.second * 180. / M_PI;
+			if (sep < maxSeparation)
+				separations.insert(extremum.first, extremum.second);
 		}
-
-		prevDist = dist;
-		prevSgn = sgn;
-		jd += step;
 	}
 	return separations;
 }
