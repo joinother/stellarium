@@ -198,6 +198,37 @@ void Exoplanets::init()
 	}
 
 	// If the json file does not already exist, create it from the resource in the Qt resource
+#if defined(__OHOS__) || defined(OHOS_PLATFORM)
+	// HarmonyOS builds ship the catalog inside the binary. Refresh an older
+	// sandbox copy on app upgrade when its content differs from the bundled resource.
+	if (QFileInfo::exists(jsonCatalogPath))
+	{
+		QFile bundled(":/Exoplanets/exoplanets.json");
+		QFile existing(jsonCatalogPath);
+		bool differs = true;
+		if (bundled.open(QIODevice::ReadOnly) && existing.open(QIODevice::ReadOnly))
+		{
+			differs = bundled.readAll() != existing.readAll();
+		}
+		if (differs)
+		{
+			bundled.close();
+			existing.close();
+			qInfo().noquote() << "[Exoplanets] HarmonyOS bundled catalog changed; refreshing local copy";
+			if (QFileInfo::exists(jsonCatalogPath))
+			{
+				// Backup removes the original on success; if the sandbox rejects the
+				// backup copy, remove the stale file so the resource copy can proceed.
+				if (!backupJsonFile(true) && QFileInfo::exists(jsonCatalogPath))
+				{
+					if (!QFile::remove(jsonCatalogPath))
+						qWarning().noquote() << "[Exoplanets] Cannot remove stale local catalog:" << QDir::toNativeSeparators(jsonCatalogPath);
+				}
+			}
+			restoreDefaultJsonFile();
+		}
+	}
+#endif
 	if(QFileInfo::exists(jsonCatalogPath))
 	{
 		if (!checkJsonFileFormat() || getJsonFileFormatVersion()<CATALOG_FORMAT_VERSION)
