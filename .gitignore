@@ -5,6 +5,7 @@ installers
 # Local agent/tooling scratch directories (never upstream)
 .deveco/
 .claude/
+.dsh-hdc
 .agents/
 .mcp.json
 .iis/
@@ -123,3 +124,4 @@ harmonyos/.gitignore
 
 # Local-only API signing secrets (never commit)
 *.local.ets
+
