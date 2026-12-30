@@ -2331,6 +2331,9 @@ export struct WindowNativeNode {
       if (commandName === 'setObjectDetailTab') {
         if (this.objectDetailStore.selectedName.length > 0) {
           this.infoWindowStore.infoWinVisible = true
+          // 观测极简卡默认只渲染页头；语义命令要进入具体页签时必须先展开，
+          // 否则 0/1/2/3 页签切换不可见（真机读屏也只能看到页头）。
+          this.infoWindowStore.setObserveExpanded(true)
           this.selectObjectDetailTab(Number(event['payload']))
         }
         return
@@ -9414,7 +9417,7 @@ export struct WindowNativeNode {
       primaryDockActions()[1],
       primaryDockActions()[2],
       primaryDockActions()[3],
-      { label: I18n.t('c_more_functions'), icon: 'more', panel: 'more', openHeight: PanelEntryHeight.Raised }
+      { label: I18n.t('dock_more'), icon: 'more', panel: 'more', openHeight: PanelEntryHeight.Raised }
     ] as ShellAction[]
   }
 
@@ -12629,7 +12632,7 @@ export struct WindowNativeNode {
                 fallbackKind: objectInspectorFallbackVisualKind(this.objectDetailStore.selectedObjectType, this.objectDetailStore.selectedType),
                 satelliteVisible: this.objectDetailStore.selectedObjectIsArtificialSatellite(),
                 tleEpoch: this.objectDetailStore.selectedSatelliteTleEpoch(),
-                cultureVisible: this.objectDetailStore.selectedObjectIsConstellation(),
+                cultureVisible: this.objectDetailStore.selectedObjectShowsCultureSection(),
                 detailX: this.detailCardX(),
                 detailY: this.detailCardY(),
                 detailWidth: this.detailCardWidth(),
@@ -12739,7 +12742,7 @@ export struct WindowNativeNode {
                 fallbackKind: objectInspectorFallbackVisualKind(this.objectDetailStore.selectedObjectType, this.objectDetailStore.selectedType),
                 satelliteVisible: this.objectDetailStore.selectedObjectIsArtificialSatellite(),
                 tleEpoch: this.objectDetailStore.selectedSatelliteTleEpoch(),
-                cultureVisible: this.objectDetailStore.selectedObjectIsConstellation(),
+                cultureVisible: this.objectDetailStore.selectedObjectShowsCultureSection(),
                 detailX: this.detailCardX(),
                 detailY: this.detailCardY(),
                 detailWidth: this.detailCardWidth(),
@@ -12876,7 +12879,7 @@ export struct WindowNativeNode {
                 fallbackKind: objectInspectorFallbackVisualKind(this.objectDetailStore.selectedObjectType, this.objectDetailStore.selectedType),
                 satelliteVisible: this.objectDetailStore.selectedObjectIsArtificialSatellite(),
                 tleEpoch: this.objectDetailStore.selectedSatelliteTleEpoch(),
-                cultureVisible: this.objectDetailStore.selectedObjectIsConstellation(),
+                cultureVisible: this.objectDetailStore.selectedObjectShowsCultureSection(),
                 detailX: this.detailCardX(),
                 detailY: this.detailCardY(),
                 detailWidth: this.detailCardWidth(),

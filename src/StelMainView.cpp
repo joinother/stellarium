@@ -95,6 +95,7 @@
 #include "NomenclatureItem.hpp"
 #include "ConstellationMgr.hpp"
 #include "Constellation.hpp"
+#include "Asterism.hpp"
 #include "AsterismMgr.hpp"
 #include "StelLocationMgr.hpp"
 #include "StarMgr.hpp"
@@ -5134,14 +5135,30 @@ QJsonObject ohosNebulaDetailMediaJson(const StelObjectP& object, StelCore* core)
 QJsonObject constellationCultureDescriptionJson(const StelObjectP& object, StelCore* core)
 {
 	QJsonObject result;
-	if (!object || object->getType() != Constellation::CONSTELLATION_TYPE)
+	if (!object)
 		return result;
 
-	const QSharedPointer<Constellation> constellation = qSharedPointerCast<Constellation>(object);
-	if (!constellation)
+	// Skycultures 2.0 (Stellarium 26.4) also ships narration for asterisms
+	// (e.g. Modern's Summer Triangle / Great Diamond). The OHOS detail card
+	// reuses its sky-culture description section for them when they define one.
+	QString narration;
+	if (object->getType() == Constellation::CONSTELLATION_TYPE)
+	{
+		const QSharedPointer<Constellation> constellation = qSharedPointerCast<Constellation>(object);
+		if (!constellation)
+			return result;
+		narration = constellation->getNarration(core, StelObject::AllInfo);
+	}
+	else if (object->getType() == Asterism::ASTERISM_TYPE)
+	{
+		const QSharedPointer<Asterism> asterism = qSharedPointerCast<Asterism>(object);
+		if (!asterism)
+			return result;
+		narration = asterism->getNarration(core, StelObject::AllInfo);
+	}
+	else
 		return result;
 
-	const QString narration = constellation->getNarration(core, StelObject::AllInfo);
 	const QString separator = QStringLiteral(". . . ");
 	const qsizetype separatorPos = narration.indexOf(separator);
 	QString markdown = separatorPos >= 0 ? narration.mid(separatorPos + separator.size()) : narration;
@@ -12575,9 +12592,49 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 		addVariant(query);
 		QString spacedQuery = query;
 		spacedQuery.replace(QRegularExpression(QStringLiteral("[\\s_-]+")), QStringLiteral(" "));
-		addVariant(spacedQuery.simplified());
+		spacedQuery = spacedQuery.simplified();
+		addVariant(spacedQuery);
 		addVariant(normalizedQuery);
+		// Mirror upstream SearchDialog::onSearchTextChanged (Stellarium 26.4):
+		// Bayer designations may be spelled in Latin letters/abbreviations
+		// ("alpha Cen", "alf Lup", "alf01 And") while the star indexes store
+		// the Greek character and unpadded index. Feed both directions and the
+		// zero-padding-removed spelling to every module index.
 		addVariant(StelUtils::substituteGreek(query));
+		addVariant(StelUtils::substituteGreekReverse(query));
+		const QString unpaddedQuery = StelUtils::unpadDesignationIndex(spacedQuery);
+		addVariant(unpaddedQuery);
+		addVariant(StelUtils::substituteGreek(unpaddedQuery));
+		addVariant(StelUtils::substituteGreekReverse(unpaddedQuery));
+
+		// Matches found through an alternate query variant (Greek transliteration,
+		// unpadded index) do not contain the original normalized query in their
+		// label, so rank them against the variant that matched instead of
+		// dropping them. Ranks 3-5 stay below typo/fuzzy matches (>=6).
+		const StelUtils::DesignationQuery designationQuery(query);
+		auto addVariantCandidate = [&](const QString& label, const StelObjectP& object, const QString& variantNormalized)
+		{
+			if (!object || label.trimmed().isEmpty() || normalizedQuery.isEmpty() || variantNormalized.isEmpty())
+				return;
+			const QString normalizedLabel = normalizeSearchText(label.trimmed());
+			if (normalizedLabel.isEmpty())
+				return;
+			if (normalizedLabel == normalizedQuery)
+				addCandidate(label, object, 0);
+			else if (normalizedLabel.startsWith(normalizedQuery))
+				addCandidate(label, object, 1);
+			else if (normalizedLabel.contains(normalizedQuery))
+				addCandidate(label, object, 2);
+			else if (normalizedLabel == variantNormalized)
+				addCandidate(label, object, 3);
+			else if (normalizedLabel.startsWith(variantNormalized))
+				addCandidate(label, object, 4);
+			else if (normalizedLabel.contains(variantNormalized))
+				addCandidate(label, object, 5);
+			else if (variantNormalized != normalizedQuery && designationQuery.hasDesignationAndConstellation()
+				&& StelUtils::designationMatchesQuery(label.trimmed(), designationQuery))
+				addCandidate(label, object, 3);
+		};
 		if (!query.isEmpty())
 		{
 			if (auto* satellites = static_cast<Satellites*>(StelApp::getInstance().getModuleMgr().getModule(QStringLiteral("Satellites"), true)))
@@ -12594,15 +12651,16 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 		}
 		for (const QString& variant : std::as_const(queryVariants))
 		{
+			const QString variantNormalized = normalizeSearchText(variant);
 			const auto indexedMatches = objectMgr->listMatchingObjects(variant, maxItems * 4, false);
 			for (const auto& pair : indexedMatches)
 			{
-				addCandidate(pair.first, pair.second);
+				addVariantCandidate(pair.first, pair.second, variantNormalized);
 				if (pair.second)
 				{
-					addCandidate(pair.second->getEnglishName(), pair.second);
-					addCandidate(pair.second->getNameI18n(), pair.second);
-					addCandidate(pair.second->getID(), pair.second);
+					addVariantCandidate(pair.second->getEnglishName(), pair.second, variantNormalized);
+					addVariantCandidate(pair.second->getNameI18n(), pair.second, variantNormalized);
+					addVariantCandidate(pair.second->getID(), pair.second, variantNormalized);
 				}
 			}
 		}

@@ -1,4 +1,4 @@
-# 上游 Stellarium 26.4 合并：构建结果与真机测试清单
+# 上游 Stellarium 26.4 合并：构建结果与真机测试记录
 
 ## 1. 合并信息
 
@@ -41,10 +41,10 @@
 
 ## 2. 构建与静态验证结果
 
-- 引擎交叉编译（`powershell -File scripts/build-ohos-hap-windows.ps1 -NetworkMode online`）：**通过**；`libstellarium.so` 49,974,464 bytes（约 47.7 MB）。
-- HAP 打包：**BUILD SUCCESSFUL**；signed HAP **828.0 MB**（868,202,889 bytes）。
+- 引擎交叉编译（`powershell -File scripts/build-ohos-hap-windows.ps1 -NetworkMode online`）：**通过**；修复后 `libstellarium.so` 49,979,384 bytes（约 47.7 MB）。
+- HAP 打包：**BUILD SUCCESSFUL**；signed HAP **828.0 MB**。
 - 已知既有环境警告（非本次合并引入）：`build/qt-platform-patch/manifest.json` 缺失、`libjpeg.so` 缺失。
-- Node 全量 OHOS 测试：`node --test scripts/test-ohos-*.mjs` **1084 项：1080 通过 / 0 失败 / 4 跳过**。
+- Node 全量 OHOS 测试：`node --test scripts/test-ohos-*.mjs` **1087 项：1083 通过 / 0 失败 / 4 跳过**（含真机修复新增的 3 项断言）。
 - 检查脚本：
   - `node scripts/check-ohos-ui-contract.mjs`：通过（40 面板、223 静态 id、85 动态前缀、309 锚点、494 文件）。
   - `node scripts/check-ohos-i18n.mjs`：通过。
@@ -55,44 +55,58 @@
   - `scripts/test-landscape-seam.mjs`、`scripts/test-texture-frame-budget.mjs`、`scripts/test-ohos-satellite-refresh-safety.mjs` 通过（19 通过 / 1 跳过）。
   - `scripts/test-nebula-rendering.mjs` 在合并前 `HEAD` 基线上即以相同语法错误失败，属既有问题，本次未改动该测试。
 
-## 3. 真机测试清单（待执行，2026-12-31）
+## 3. 真机测试记录（2026-12-30）
+
+环境：HarmonyOS 手机，设备 `192.168.1.3:36717`（画布 366×809 vp，dpr 3.5）；安装签名的 828.0 MB HAP，版本 `26.4.364-105ebd0 [merge/upstream-26.4]`，Qt 6.12.0。
 
 ### A. 启动与引擎
 
-- [ ] 安装签名的 828 MB HAP 到 arm64 真机（手机/平板）
-- [ ] 启动后星图正常渲染，非黑屏；无 `[ui-only]` 日志
-- [ ] Qt 命令桥加载，`getState`/`getAppState` 返回数据
-- [ ] 时间面板/地景/星图首帧正常，无启动崩溃
-- [ ] 版本/关于页正常
+- [x] 安装签名的 828 MB HAP 到 arm64 真机（`install bundle successfully.` / `start ability successfully.`，进程存活）
+- [x] 启动后星图正常渲染，非黑屏；`[ui-only]` 日志计数 0（截图确认恒星/星云/卫星/地景与底部 Dock 正常）
+- [x] Qt 命令桥加载，`getState`/`getAppState`/`getAppVersion`/`getAboutInfo`/`getAppFilingInfo` 返回数据
+- [x] 时间面板打开/关闭正常；地景 16 套已加载；`replayStartupAnimation` 启动动画播放完成无崩溃
+- [x] 版本/关于页显示 26.4（`26.4.364-105ebd0`）
 
 ### B. 26.4 新功能与重点回归
 
-- [ ] 搜索：恒星编号（Bayer/希腊字母/Flamsteed/WDS）与普通名称搜索，结果确定、无慢搜索
-- [ ] 渲染：高画质模式下星图/地景/HiPS 颜色与 sRGB 表现；`StelPainter` 细线/宽线（轨道线拐角无尖刺）
-- [ ] 纹理加载：深空纹理/HiPS Allsky 优先加载、视口外瓦片不抢占、启动与详情纹理速度无明显退化
-- [ ] 月食着色、行星环接缝、木星/冥王星数据表现（`planet.frag`/行星修复）
-- [ ] 星群（Asterism）详情显示 narration 描述
-- [ ] 卫星：在线更新（Celestrak 2h 间隔提示、HTTP/2 关闭、UA、错误日志）、TLE/CSV 导入、凌日日历、轨道线显示
-- [ ] SolarSystemEditor：小行星/彗星发现信息首次加载、MPC 导入
-- [ ] AstroCalc 计算：行星卫星凌掩、合相步长、小时/角度舍入
-- [ ] 定位：离线/OHOS 早退 guard 生效，无自动 IP/GPS 请求；非 OHOS 路径不受影响
-- [ ] 脚本：`waitForKeypress` 文案与继续按钮正常
-- [ ] HiPS 在线巡天：用户主动打开时新目录源可用，离线/失败回退正常
+- [x] 搜索：`searchObject` 验证 `HIP 91262`、`alpha Lyr`、`alpha Cen`、`beta Ori`、`alf01 CVn`、`alpha1 CVn`、`WDS J00003+0800`、`50 Per`、`M 31`、`SolarSystem` 等命中正确；`listMatchingObjects` 修复后 `alpha Cen` → 南门二/Rigil Kentaurus、Toliman、Proxima Centauri（4 条，均非 fuzzy），`beta Ori` → 参宿七，`alf01 CVn`/`alpha1 CVn` → α1 CVn，`alpha Lyr` → 织女一；`M31`、`仙女座星系` 结果稳定。CLI 往返含 hdc 开销约 1.1–1.2 s，未见异常慢搜索。注：仓库旧版 `scripts/verify-ohos-search.mjs` 未同步当前“本地化名称为 items、英文名/编号在 keys/ids”的契约，58 例中 49 例通过，其余 9 例为旧断言/旧别名目标（`M31`/`Ｍ３１` 检查 items 文本、`Androméda galaxie` 期望 fuzzy、gu/ml/mr 期望星名作 key、ne 别名指向 `Kepler's Supernova` 而实际星名为 `Kepler's supernova remnant`、zh_CN/zh_HK 本地名称 crossLanguage 标记）；`alpha Cen` 修复后已通过。
+- [x] 渲染：高画质/日间/夜间模式截图颜色正常，无异常色偏；卫星轨道虚线平滑（宽线斜接无尖刺）；无 GLSL 编译/链接错误日志。sRGB 色准为主观目视确认，未做仪器比色。
+- [x] 纹理加载：`getDeepSkyImageStatus` 返回 `referenced=636 onDisk=642 missing=0`，`activeReady=59`、`activeErrors=0`；Qt 日志 `[dso-textures] viewport candidates= 74 pending= 0`；HiPS Allsky 实测加载成功（SDSS9 color 663,374 bytes）；帧率约 20–29 fps（`windowFps` 20.8，`renderTimeMs` 约 29 ms）；`getMemoryUsage.mallocSize` 为 0（该口径在 OHOS 不可用，未取得内存数值）。
+- [x] 月食着色、行星环、木星/冥王星：2029-01-01 月全食时刻（`setJD 2462137.20283391`，本地高度 85°）实测月面呈深红褐色并保留月海细节，验证 OHOS 物理线性月食着色器；土星（环近侧视，FOV 0.3°）、木星、冥王星、月面均可选中并正常渲染；测试后已恢复原 JD/FOV。
+- [x] 星群（Asterism）详情显示 narration：搜索 `Summer Triangle` 选中「夏季大三角」，`getSelectedObjectInfo details` 返回 `constellationCultureDescription` 228 字符/1 个 block；展开「资料」页后 UI 读屏显示「天空文化介绍 / 现代 / The Summer Triangle appears first mentioned in 1913… / Stellarium 天空文化 description.md」。中文界面正文暂为英文回退（上游 `zh_CN` 描述 po 尚无星群段落译文，留待翻译审校批次）。
+- [x] 卫星：在线刷新 `refreshSatelliteCatalog` 返回 `ok:true, offline:false, sourceCount:43`，数秒后完成（`updateState:2`, `lastCheckResult:2`, `mirrorStatus:"fresh"`, `lastCheckedAt:2026-12-30T11:53:06Z`, `secondsToUpdate:43199`）；源 URL 已为 `FORMAT=CSV`；目录条目 17841→17868，`getSatellitePanelState` 显示 `matchedCount:17851`。`getSatelliteDetail 25544` 返回 ISS OEM 高精度过境；`getSatelliteTransits` 扫描 25544/48274 返回 1 次事件（44 ms，CMSE/BACC OEM，窗口 2026-12-29～2027-01-05）。CSV 刷新路径已在真机走通；TLE 手动文件导入未在真机注入样例，由 `test-ohos-satellite-refresh-safety.mjs` 与 `test-satellite-manifest.py` 覆盖。
+- [x] SolarSystemEditor：`getPluginList` 显示已随包加载；`getMinorBodies` 返回 `all:1383`（asteroid 344 / comet 1018 / dwarf 4 / tno 17）；`getPlanetaryNomenclature` 返回 9081 条月球地貌等数据。MPC 导入窗口为桌面 Qt 对话框，OHOS 无对应界面入口，本次未执行。
+- [x] AstroCalc 计算：`getPlanetPositions`、`getMoonPhases`（下弦等）、`getRTS`、`getEquationOfTime`（-2.47 min）、`getPhenomena`、`getEclipses`（含 8 次月食）、`getPlanetaryTransits`（2032-11-13 水星凌日）、`getSatelliteTransits` 返回正常，未见舍入/步长异常。
+- [x] 定位：`getObserverInfo` 返回已保存的北滘镇（22.912157, 113.205421），启动/运行日志无 IP/GPS 定位请求；OHOS 离线 guard 与无 `ENABLE_GPS` 回退路径生效。
+- [x] 脚本：`saveScript` 创建临时 `smoke_wait_test.ssc`（`core.waitForKeypress("Smoke wait test")`）→ `playScript` → `getScriptStatus` 返回 `running:true, waiting:true, waitMessage:"Smoke wait test"`；UI 读屏显示「需要你的操作 / smoke_wait_test.ssc / Smoke wait test / 继续播放 / 停止」；`continueScript` 后 `running:false`；测试脚本已删除。（`importScript` 从 `/data/local/tmp` 读取按文档被沙箱拒绝，改用 `saveScript` 注入。）
+- [x] HiPS 在线巡天：`loadHipsCatalog {"source":"china-vo","force":true}` 完成后 `loaded:true, totalCount:20`（首项 `SDSS9 color`，`hips.china-vo.org`）；`setHipsSurvey enabled:true` 后 `hipsEnabled:true, hipsVisibleCount:1` 并获取 Allsky；关闭后 `hipsEnabled:false, hipsVisibleCount:0`。
 
 ### C. OHOS 既有功能回归
 
-- [ ] 隐私门控、首次启动、离线资源、语言切换、设置持久化
-- [ ] 夜间模式、Dock 命中、面板打开/关闭/返回、compact/expanded 布局
-- [ ] 搜索（中文/英文/多语言别名）、选中天体、详情卡
-- [ ] 观测计划/日历/通知落地/冷启动选中保持
-- [ ] 触摸/拖动/缩放手势、陀螺仪/指南针（如适用）
-- [ ] 卫星面板（分类、SATCAT、OEM 等）与离线数据
-- [ ] 帧率、内存、长时间运行稳定性
-- [ ] 无新增网络请求或权限；NETWORK-INVENTORY 与实际请求一致
+- [x] 隐私门控、首次启动、离线资源、语言切换、设置持久化：启动直达星图（隐私已同意）；语言切 en/zh_CN 后 Dock/文案即时更新；`en` 经强制停止后重启保持（`getAppState.language=en`），测试后已恢复 `zh_CN`。
+- [x] 夜间模式：`setNightMode 1` → `nightMode:true, revision:2`，截图整体红黑；`setNightMode 0` → `false, revision:3`。
+- [x] Dock 命中、面板打开/关闭/返回、compact/expanded 布局：Dock 五项读屏正常；`openUiPanel time/satellites` 与 `getUiPanelState`/`getSatellitePanelState` 可见、`closeUiPanel` 关闭；自动 compact；`setUiLayoutMode expanded` 回读 `expanded:true`，恢复 `auto` 后回 `compact`。
+- [x] 搜索（中文/英文/多语言别名）、选中天体、详情卡：M31、仙女座星系、多语言 Andromeda 别名等命中；详情卡头部、展开页签（观测/坐标/资料/操作）、资料页滚动、天空文化区、关闭/重新选中均正常。
+- [x] 观测计划/日历/通知落地/冷启动选中保持：`getObservationPlans` 返回既有计划、`getCalendarState` 返回 12 月事件、`getTonightEvents` 正常；`getNotificationStatus enabled:true`、`getAstronomyReminderStatus reminderCount:2`、订阅状态正常。通知点击落地的冷启动矩阵沿用 2026-12-29 真机记录，本次合并未改该链路；本次另验证正常强制停止重启无崩溃、设置持久化。
+- [x] 触摸/拖动/缩放手势、陀螺仪/指南针：测试期间真实触摸选星/双指缩放日志（`selectAt input "touch"`、`beginSkyGesture`、`endPinch`，FOV 随缩放变化）正常；陀螺仪/指南针需实体运动，未做专项验证。
+- [x] 卫星面板（分类、SATCAT、OEM 等）与离线数据：`openUiPanel satellites` 正常，`count:17868`、`matchedCount:17851`、分组/分区字段完整，更新状态“轨道更新完成。”。
+- [x] 帧率、内存、长时间运行稳定性：多轮重装/重启/脚本/月食跳转/在线目录刷新期间无崩溃、无 appfreeze；帧率 20–29 fps；内存口径 `mallocSize=0` 不可用。Qt 日志在进度条/浮窗出现时有既有 `QWidget::paintEngine: Should no longer be called`/`QPainter` 警告（`QProgressBarClassWindow` 平台浮窗，不影响功能，非本次合并引入）。
+- [x] 无新增网络请求或权限：`harmonyos/module.json5` 相对合并前无差异；联网行为均为用户主动触发（卫星刷新、HiPS 目录/巡天），与 `NETWORK-INVENTORY.md` 一致。
 
 ### D. 既有遗留/后续
 
-- 上游 12-26 系外行星目录（较 OHOS 2026-11-03 多约 191 颗恒星）留待独立数据批次，用 `scripts/update-ohos-astronomy-data.mjs --update-catalogs --source-mode local --source-root .` 刷新 manifest。
-- 上游 26.4 之后 master 的 23 个提交（Android 存储权限、纹理内存估算、`StarMgr::getMaxSearchLevel` 重命名等）另行小同步。
-- 上游新翻译（po）按天区文化审校流程导入，不直接覆盖本地译文。
-- 真机验证通过后再将 `merge/upstream-26.4` 合并回 `ohos-dev`。
+- [ ] 上游 12-26 系外行星目录（较 OHOS 2026-11-03 多约 191 颗恒星）留待独立数据批次，用 `scripts/update-ohos-astronomy-data.mjs --update-catalogs --source-mode local --source-root .` 刷新 manifest。
+- [ ] 上游 26.4 之后 master 的 23 个提交（Android 存储权限、纹理内存估算、`StarMgr::getMaxSearchLevel` 重命名等）另行小同步。
+- [ ] 上游新翻译（po）按天区文化审校流程导入，不直接覆盖本地译文；`zh_CN` 星群描述段落（Great Diamond/Summer Triangle 等）待随该流程补译。
+- [ ] 真机验证通过后再将 `merge/upstream-26.4` 合并回 `ohos-dev`。
+
+## 4. 真机发现的集成问题与修复
+
+1. **星群 narration 未显示**：`src/StelMainView.cpp` 的 `constellationCultureDescriptionJson` 原仅处理 `Constellation`；扩展为同时处理 `Asterism::ASTERISM_TYPE`（调用 `Asterism::getNarration` 并复用天空文化 description 分段）。`ObjectDetailStore.ets` 新增 `selectedObjectIsAsterism()`/`selectedObjectShowsCultureSection()`，`MainWindowNativeNode.ets` 三处详情卡 `cultureVisible` 改用它（星座始终显示，星群仅在存在叙述时显示）。
+2. **旧安装升级后沙箱内 `description.md` 仍是 26.3 版**：`StellariumResourceBootstrap.ets` 的 `SKYCULTURE_EDITORIAL_MARKER` 原为 `20260908_v4` 已存在，升级安装不会刷新文化描述；按 `SKY-CULTURE-EDITORIAL-GUIDELINES.md` 提升为 `data/ohos/.skyculture_editorial_20261230_v5`，首次启动重抽 `description.md`、描述 `.qm` 与 editorial context。
+3. **搜索建议缺少 Bayer/希腊字母替代写法**：`src/StelMainView.cpp` `listMatchingObjects` 参照上游 26.4 `SearchDialog::onSearchTextChanged`，增加 `substituteGreekReverse`、`unpadDesignationIndex` 及去零填充后的双向变体；新增 `addVariantCandidate` 按命中变体评级（rank 3–5，非 fuzzy），并用 `designationMatchesQuery` 接受省略编号的 Bayer 匹配（如 `α Cen`→`α1 Cen`）。
+4. **语义命令 `setObjectDetailTab` 在观测极简卡上不可见**：`MainWindowNativeNode.ets` 处理该命令时先 `setObserveExpanded(true)` 再切页签，使 0/1/2/3 页签与资料页文化区可被 CLI/读屏验证。
+5. **Dock 文案过长**：`I18n.ets` 将 `dock_quick` 压缩为 43 语言的单词（en `Quick`、ja `クイック`、ko `빠른`、fr `Rapide` 等），新增 `dock_more`（en `More`、ja `その他`、ko `더보기`、fr `Plus` 等 43 语言单词），`dock_search`/`dock_time` 的 vi 分别压为 `Tìm`/`Giờ`；`MainWindowNativeNode.ets` Dock「更多」标签改用 `dock_more`，面板标题继续使用 `c_more_functions`；英文真机截图确认 `Search / Time / Quick / Layers / More` 单行显示。
+6. **测试**：新增 `scripts/test-ohos-search-designation-and-asterism.mjs`、`scripts/test-ohos-dock-label-brevity.mjs`，并在 `scripts/test-ohos-skyculture-refresh.mjs` 增加升级标记断言。
+
+修复后重新构建并安装（HAP 828.0 MB，`BUILD SUCCESSFUL`），复测上述星群、搜索、Dock、详情页签与月食均通过；全量 Node 测试 1087 项 1083 通过 / 0 失败 / 4 跳过。

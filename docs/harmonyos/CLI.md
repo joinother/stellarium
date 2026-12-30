@@ -579,7 +579,7 @@ hdc -t 7LZBB26323200303 shell uitest uiInput keyEvent 2050
 
 跨天体距离统一契约：`getSelectedObjectInfo` 的 `distance` 是展示字符串，`distanceCompact` 为省略误差的摘要；数值读取 `distanceValue` 并同时读取 `distanceUnit`，跨单位比较使用 `distanceLightYears`。可用时另含 `distanceErrorLightYears`、`distanceMethod`。`getDistanceInfo` 保留数值 `distance`，单位不再一律视为 AU，格式化值为 `distanceText`。无可靠数据不返回伪造的 0；状态还包括 `catalog`、`estimated`、`low_confidence`、`redshift_only`、`unsupported_unit`。类星体红移不直接当作距离。完整映射见 `OBJECT-DISTANCE-AUDIT.md`。
 
-`setObjectDetailTab` 参数 `0/1/2/3` 分别进入观测、坐标、资料、操作；需要已有选中对象，不改变星图视角。返回 accepted 仅为入队确认，需检查后续详情或实际布局确认完成。
+`setObjectDetailTab` 参数 `0/1/2/3` 分别进入观测、坐标、资料、操作；需要已有选中对象，不改变星图视角。若当前为观测极简卡，命令会先展开详情卡再切换页签（便于无线读屏与资料页天空文化区验证）。返回 accepted 仅为入队确认，需检查后续详情或实际布局确认完成。
 
 人造卫星的 `distance` 为按公里显示的观测者斜距，与补充资料的 `range` 一致；`distanceKm` 为未格式化数值，`distanceReference=observer`，不能当作离地高度。`distanceStatus` 为 `computed`、`unavailable` 或 `invalid_orbit`；后两者不返回伪造的距离。这个状态说明当前是否有可用计算值，不是 TLE 时效或测量精度评级，计算仍依赖本地轨道数据、模拟时间与观测位置。自然卫星（月球等）不走人造卫星字段映射，保留太阳系 AU 距离。
 
