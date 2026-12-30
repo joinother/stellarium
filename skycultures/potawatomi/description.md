@@ -4,7 +4,6 @@
 
 Potawatomi (also called Bodwéwadmi and Neshnabé among others) people are Indigenous to North America with ancestral homelands that span the north east to just west of the Great Lakes region and currently reside in both the United States and Canada. While there are dozens of individual tribes or bands within the larger Potawatomi nation, the Potawatomi Star Knowledge project team members who developed this sky culture are enrolled citizens of the Pokagon Band of Potawatomi, a federally recognized tribe located in southwestern Michigan. You can learn more about the Pokégnêk Bodwéwadmik (Pokagon Potawatomi \[people\]) by visiting their government website at: https://www.pokagonband-nsn.gov/
 
-
 ## Description
 
 ### Project Background

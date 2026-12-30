@@ -73,5 +73,5 @@ test('source attribution covers every selected priority language', () => {
 });
 
 test('Stellarium 26.4 asterism descriptions bump the editorial refresh marker', () => {
-  assert.match(source, /const SKYCULTURE_EDITORIAL_MARKER = 'data\/ohos\/\.skyculture_editorial_20261230_v5';/);
+  assert.match(source, /const SKYCULTURE_EDITORIAL_MARKER = 'data\/ohos\/\.skyculture_editorial_20261230_v6';/);
 });

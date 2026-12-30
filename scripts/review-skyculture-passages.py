@@ -129,7 +129,13 @@ def revise_catalog(content, locale, rules, sections=()):
                         translation = rule['translations'][locale]
                         revised = replace_checked(revised, translation['before'], translation['after'])
                     else:
-                        raise ValueError(f"Unreviewed nonempty translation: {locale}/{rule['id']}")
+                        preserved_hashes = rule.get('preservedTranslationHashes', {}).get(locale, [])
+                        if isinstance(preserved_hashes, str):
+                            preserved_hashes = [preserved_hashes]
+                        original_hash = hashlib.sha256(original.encode()).hexdigest()
+                        if original_hash not in preserved_hashes:
+                            raise ValueError(f"Unreviewed nonempty translation: {locale}/{rule['id']}")
+                        counts['preserved'] = counts.get('preserved', 0) + 1
                 counts['translations'] += len(active_rules)
         if revised == original:
             return match.group()

@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "group": "potawatomi-intro",
+  "reviewStatus": "editorial-draft; native review pending",
+  "cultures": [
+    {
+      "id": "potawatomi",
+      "bodyReviewStatus": "introduction-imported-20261230"
+    }
+  ],
+  "sections": [
+    {
+      "id": "potawatomi_intro_priority10",
+      "culture": "potawatomi",
+      "section": "Introduction",
+      "reason": "Review-import the Potawatomi introduction from upstream 26.4 and complete priority-language translations.",
+      "sourceBefore": "Potawatomi (also called Bodwéwadmi and Neshnabé among others) people are Indigenous to North America with ancestral homelands that span the north east to just west of the Great Lakes region and currently reside in both the United States and Canada. While there are dozens of individual tribes or bands within the larger Potawatomi nation, the Potawatomi Star Knowledge project team members who developed this sky culture are enrolled citizens of the Pokagon Band of Potawatomi, a federally recognized tribe located in southwestern Michigan. You can learn more about the Pokégnêk Bodwéwadmik (Pokagon Potawatomi \\[people\\]) by visiting their government website at: https://www.pokagonband-nsn.gov/",
+      "sourceAfter": "Potawatomi (also called Bodwéwadmi and Neshnabé among others) people are Indigenous to North America with ancestral homelands that span the north east to just west of the Great Lakes region and currently reside in both the United States and Canada. While there are dozens of individual tribes or bands within the larger Potawatomi nation, the Potawatomi Star Knowledge project team members who developed this sky culture are enrolled citizens of the Pokagon Band of Potawatomi, a federally recognized tribe located in southwestern Michigan. You can learn more about the Pokégnêk Bodwéwadmik (Pokagon Potawatomi \\[people\\]) by visiting their government website at: https://www.pokagonband-nsn.gov/",
+      "requiredLanguages": [
+        "zh_CN",
+        "zh_TW",
+        "en",
+        "es",
+        "fr",
+        "de",
+        "ru",
+        "ja",
+        "ko",
+        "pt_BR"
+      ],
+      "translations": {
+        "en": [
+          "Potawatomi (also called Bodwéwadmi and Neshnabé among others) people are Indigenous to North America with ancestral homelands that span the north east to just west of the Great Lakes region and currently reside in both the United States and Canada. While there are dozens of individual tribes or bands within the larger Potawatomi nation, the Potawatomi Star Knowledge project team members who developed this sky culture are enrolled citizens of the Pokagon Band of Potawatomi, a federally recognized tribe located in southwestern Michigan. You can learn more about the Pokégnêk Bodwéwadmik (Pokagon Potawatomi \\[people\\]) by visiting their government website at: https://www.pokagonband-nsn.gov/"
+        ],
+        "zh_CN": [
+          "波塔瓦托米人（英文：Potawatomi 又称 Bodwéwadmi、Neshnabé 等）是北美原住民，其祖传家园从东北部一直延伸到大湖地区以西，目前居住在美国和加拿大。虽然更大的波塔瓦托米民族内有数十个单独的部落或分支，但开发这一星空文化的波塔瓦托米星空知识项目团队成员，是波塔瓦托米波卡贡部落（Pokagon Band of Potawatomi）的登记公民；该部落是位于密歇根州西南部的一个联邦承认部落。您可以通过访问其政府网站 https://www.pokagonband-nsn.gov/ 了解更多关于 Pokégnêk Bodwéwadmik（波卡贡波塔瓦托米人）的信息。"
+        ],
+        "zh_TW": [
+          "波塔瓦托米人（亦稱 Bodwéwadmi、Neshnabé 等）是北美原住民族，其祖傳家園從東北延伸至大湖地區以西，現居於美國與加拿大。雖然較大的波塔瓦托米民族內有數十個獨立部落或族群，但開發這套星空文化的「波塔瓦托米星空知識」專案團隊成員，是波卡貢波塔瓦托米部落（Pokagon Band of Potawatomi）的登記公民；該部落是位於密西根州西南部、獲聯邦承認的部落。您可透過其政府網站 https://www.pokagonband-nsn.gov/ 進一步了解 Pokégnêk Bodwéwadmik（波卡貢波塔瓦托米人）。"
+        ],
+        "es": [
+          "El pueblo potawatomi (también llamado *Bodwéwadmi* y *Neshnabé*, entre otros nombres) es indígena de Norteamérica; sus territorios ancestrales se extendían desde el noreste hasta el oeste de la región de los Grandes Lagos, y actualmente residen tanto en Estados Unidos como en Canadá. Si bien existen docenas de tribus o bandas individuales dentro de la gran nación potawatomi, los miembros del equipo del proyecto *Conocimiento estelar potawatomi* —que desarrollaron esta cultura estelar— son ciudadanos inscritos de la Banda Pokagon de Potawatomi, una tribu reconocida a nivel federal situada en el suroeste de Michigan. Puede obtener más información sobre los *Pokégnêk Bodwéwadmik* (el pueblo potawatomi de Pokagon) visitando su sitio web gubernamental en: https://www.pokagonband-nsn.gov/"
+        ],
+        "fr": [
+          "Le peuple potawatomi (également appelé Bodwéwadmi et Neshnabé, entre autres) est autochtone d'Amérique du Nord ; ses terres ancestrales s'étendent du nord-est jusqu'à l'ouest de la région des Grands Lacs, et il vit aujourd'hui aux États-Unis comme au Canada. Si la nation potawatomi compte des dizaines de tribus ou de bandes, les membres de l'équipe du projet Potawatomi Star Knowledge qui ont développé cette culture céleste sont citoyens inscrits de la Pokagon Band of Potawatomi, une tribu reconnue au niveau fédéral située dans le sud-ouest du Michigan. Vous pouvez en savoir plus sur les Pokégnêk Bodwéwadmik (le peuple potawatomi de Pokagon) en consultant le site gouvernemental : https://www.pokagonband-nsn.gov/"
+        ],
+        "de": [
+          "Das Volk der Potawatomi (auch Bodwéwadmi und Neshnabé genannt) ist indigen in Nordamerika beheimatet; seine angestammten Gebiete reichen vom Nordosten bis westlich der Großen Seen, und heute leben die Menschen sowohl in den Vereinigten Staaten als auch in Kanada. Während es innerhalb der größeren Potawatomi-Nation Dutzende einzelne Stämme oder Gruppen gibt, sind die Mitglieder des Projektteams „Potawatomi Star Knowledge“, die diese Himmelskultur entwickelten, eingetragene Bürger der Pokagon Band of Potawatomi, eines bundesstaatlich anerkannten Stammes im Südwesten Michigans. Mehr über die Pokégnêk Bodwéwadmik (das Potawatomi-Volk von Pokagon) erfahren Sie auf ihrer Regierungswebsite: https://www.pokagonband-nsn.gov/"
+        ],
+        "ru": [
+          "Народ потаватоми (также известный как бодвевадми и нешнабе, среди прочих названий) — коренное население Северной Америки, чьи исконные земли простираются от северо-востока до западной части региона Великих озёр. В настоящее время они проживают как в Соединенных Штатах, так и в Канаде. Хотя в рамках более крупной нации потаватоми существуют десятки отдельных племён или групп, члены команды проекта «Знания звёзд потаватоми», разработавшие эту небесную культуру, являются зарегистрированными гражданами племени Покагон Потаватоми, федерально признанного племени, расположенного на юго-западе Мичигана. Вы можете узнать больше о племени Покегнек Бодвевадмик (покагонские потаватоми), посетив их правительственный веб-сайт по адресу: https://www.pokagonband-nsn.gov/"
+        ],
+        "ja": [
+          "ポタワトミ（Potawatomi、別名 Bodwéwadmi、Neshnabé など）の人々は北アメリカの先住民族で、祖先の土地は北東から五大湖地域の西に至るまで広がり、現在はアメリカ合衆国とカナダの両方に暮らしています。より大きなポタワトミ民族の中には数十の個別の部族や集団がありますが、この星空文化を開発した Potawatomi Star Knowledge プロジェクトのチームメンバーは、ミシガン州南西部にある連邦公認の部族、ポカゴン・バンド・オブ・ポタワトミ（Pokagon Band of Potawatomi）の登録市民です。Pokégnêk Bodwéwadmik（ポカゴンのポタワトミの人々）について詳しくは、政府のウェブサイト https://www.pokagonband-nsn.gov/ をご覧ください。"
+        ],
+        "ko": [
+          "포타와토미(Potawatomi, Bodwéwadmi·Neshnabé 등으로도 불림) 사람들은 북아메리카 원주민으로, 조상의 땅은 북동부에서 오대호 지역 서쪽까지 이어지며 현재는 미국과 캐나다 모두에 살고 있습니다. 더 큰 포타와토미 민족 안에는 수십 개의 개별 부족이나 집단이 있지만, 이 하늘 문화를 개발한 포타와토미 별 지식(Potawatomi Star Knowledge) 프로젝트 팀원들은 미시간주 남서부에 있는 연방 공인 부족인 포카곤 포타와토미 밴드(Pokagon Band of Potawatomi)의 등록 시민입니다. 포케그넥 보드웨와드믹(포카곤 포타와토미 사람들)에 대해 더 알아보려면 정부 웹사이트 https://www.pokagonband-nsn.gov/ 를 방문하십시오."
+        ],
+        "pt_BR": [
+          "O povo Potawatomi (também chamado Bodwéwadmi e Neshnabé, entre outros nomes) é indígena da América do Norte, com terras ancestrais que se estendem do nordeste até pouco a oeste da região dos Grandes Lagos, e atualmente reside tanto nos Estados Unidos quanto no Canadá. Embora existam dezenas de tribos ou bandos distintos dentro da maior nação Potawatomi, os membros da equipe do projeto Potawatomi Star Knowledge que desenvolveram esta cultura celeste são cidadãos inscritos da Pokagon Band of Potawatomi, uma tribo reconhecida federalmente localizada no sudoeste de Michigan. Você pode saber mais sobre os Pokégnêk Bodwéwadmik (\\[povo\\] Potawatomi de Pokagon) visitando o site governamental em: https://www.pokagonband-nsn.gov/"
+        ]
+      },
+      "preservedTranslations": {
+        "cs": "Potawatomiové (nazývaní též Bodwéwadmi, Neshnabé a jinak) jsou původní obyvatelé Severní Ameriky, jejichž pradávná domovina sahá od severovýchodu až na západ od oblasti Velkých jezer a kteří dnes žijí ve Spojených státech i v Kanadě. Ačkoli v rámci většího potawatomijského národa existují desítky jednotlivých kmenů a skupin, členové týmu projektu Potawatomi Star Knowledge, kteří tuto hvězdnou kulturu vytvořili, jsou zapsanými příslušníky Pokagon Band of Potawatomi, federálně uznaného kmene v jihozápadním Michiganu. Více o Pokégnêk Bodwéwadmik (Pokagon Potawatomi \\[lidé\\]) se dozvíte na jejich úředních stránkách: https://www.pokagonband-nsn.gov/",
+        "es_419": "El pueblo potawatomi (también llamado *Bodwéwadmi* y *Neshnabé*, entre otros nombres) es indígena de Norteamérica; sus territorios ancestrales se extendían desde el noreste hasta el oeste de la región de los Grandes Lagos, y actualmente residen tanto en Estados Unidos como en Canadá. Si bien existen docenas de tribus o bandas individuales dentro de la gran nación potawatomi, los miembros del equipo del proyecto *Conocimiento estelar potawatomi* —que desarrollaron esta cultura estelar— son ciudadanos inscritos de la Banda Pokagon de Potawatomi, una tribu reconocida a nivel federal situada en el suroeste de Michigan. Puede obtener más información sobre los *Pokégnêk Bodwéwadmik* (el pueblo potawatomi de Pokagon) visitando su sitio web gubernamental en: https://www.pokagonband-nsn.gov/",
+        "gl": "Os potawatomi (tamén chamados bodwéwadmi e neshnabé, entre outros) son pobos indíxenas de América do Norte, con terras ancestrais que abarcan o nordés ata o oeste da rexión dos Grandes Lagos e que actualmente residen tanto nos Estados Unidos coma no Canadá. Aínda que existen ducias de tribos ou bandas individuais dentro da nación potawatomi, os membros do equipo do proxecto Potawatomi Star Knowledge que desenvolveron esta cultura celeste son cidadáns inscritos da Banda Pokagon de Potawatomi, unha tribo recoñecida federalmente situada no suroeste de Míchigan. Podes obter máis información sobre os pokégnêk bodwéwadmik (Pokagon Potawatomi \\[people\\]) visitando o sitio web do seu goberno en: https://www.pokagonband-nsn.gov/",
+        "lt": "Potavatomiai (dar vadinami, be kita ko, Bodvėvadmiai ir Nešnabiai) yra Šiaurės Amerikos čiabuviai, kurių protėvių žemės driekiasi nuo šiaurės rytų iki pat Didžiųjų ežerų regiono vakarų, o šiuo metu jie gyvena tiek Jungtinėse Valstijose, tiek Kanadoje. Nors didžiojoje potavatomių tautoje yra dešimtys atskirų genčių ar bendruomenių, „Potawatomi Star Knowledge“ projekto komandos nariai, sukūrę šią dangaus kultūrą, yra registruoti Pokagon Band of Potawatomi bendruomenės, federaliniu lygmeniu pripažintos genties, įsikūrusios pietvakarių Mičigane, piliečiai. Daugiau apie „Pokégnêk Bodwéwadmik“ (Pokagon Potawatomi [žmones]) galite sužinoti apsilankę jų vyriausybės svetainėje: https://www.pokagonband-nsn.gov/",
+        "nl": "Het Potawatomi-volk (onder andere ook Bodwéwadmi en Neshnabé genoemd) is inheems in Noord-Amerika. Hun voorouderlijke thuisland strekt zich uit van het noordoosten tot net ten westen van de regio van de Grote Meren, en tegenwoordig wonen zij zowel in de Verenigde Staten als in Canada. Hoewel er tientallen individuele stammen of groepen ('bands') zijn binnen de grotere Potawatomi-natie, zijn de leden van het 'Potawatomi Star Knowledge'-projectteam die deze hemelcultuur hebben ontwikkeld, ingeschreven burgers van de Pokagon Band of Potawatomi, een federaal erkende stam in het zuidwesten van Michigan. Je kunt meer te weten komen over de Pokégnêk Bodwéwadmik (Pokagon Potawatomi[-bevolking]) door hun overheidswebsite te bezoeken op: https://www.pokagonband-nsn.gov/",
+        "sv": "Potawatomifolket (även kallat bland annat Bodwéwadmi och Neshnabé) är ett nordamerikanskt ursprungsfolk vars traditionella hemländer sträcker sig från nordöst till strax väster om området kring de stora sjöarna. I dag bor de i både USA och Kanada. Inom den större potawatominationen finns dussintals enskilda stammar eller grupper, men medlemmarna i projektgruppen Potawatomi Star Knowledge som utvecklade denna himmelskultur är registrerade medborgare i Pokagon Band of Potawatomi, en federalt erkänd stam i sydvästra Michigan. Du kan läsa mer om Pokégnêk Bodwéwadmik (Pokagon Potawatomi \\[folket\\]) på deras styrelses webbplats: https://www.pokagonband-nsn.gov/",
+        "uk": "Потаватомі (також відомі як Бодвевадмі та Нешнабе, серед інших) є корінним населенням Північної Америки, чиї предки жили від північного сходу до заходу від регіону Великих Озер і наразі проживають як у Сполучених Штатах, так і в Канаді. Хоча в межах більшої нації Потаватомі існують десятки окремих племен або груп, члени команди проекту «Зоряні знання Потаватомі», які розробили цю картину зоряного неба, є зареєстрованими громадянами племені Покагон Потаватомі, федерально визнаного племені, розташованого на південному заході Мічигану. Ви можете дізнатися більше про Покегнек Бодвевадмік (Покагон Потаватомі \\[люди\\]), відвідавши веб-сайт їхнього уряду за адресою: https://www.pokagonband-nsn.gov/"
+      },
+      "previousTranslationHashes": {}
+    }
+  ]
+}

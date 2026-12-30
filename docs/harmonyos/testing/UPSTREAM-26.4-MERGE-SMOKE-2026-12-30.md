@@ -65,7 +65,7 @@
 - [x] 启动后星图正常渲染，非黑屏；`[ui-only]` 日志计数 0（截图确认恒星/星云/卫星/地景与底部 Dock 正常）
 - [x] Qt 命令桥加载，`getState`/`getAppState`/`getAppVersion`/`getAboutInfo`/`getAppFilingInfo` 返回数据
 - [x] 时间面板打开/关闭正常；地景 16 套已加载；`replayStartupAnimation` 启动动画播放完成无崩溃
-- [x] 版本/关于页显示 26.4（`26.4.364-105ebd0`）
+- [x] 版本/关于页显示 26.4（`26.4.364-105ebd0`；后续上游版本显示改为引擎 `STELLARIUM_PUBLIC_VERSION`，见 §5.1）
 
 ### B. 26.4 新功能与重点回归
 
@@ -95,9 +95,9 @@
 
 ### D. 既有遗留/后续
 
-- [ ] 上游 12-26 系外行星目录（较 OHOS 2026-11-03 多约 191 颗恒星）留待独立数据批次，用 `scripts/update-ohos-astronomy-data.mjs --update-catalogs --source-mode local --source-root .` 刷新 manifest。
+- [x] 上游 12-26 系外行星目录（较 OHOS 2026-11-03 多约 191 颗恒星）已作为独立数据批次完成，见 §5.2（因本机缺少 `mirror-cache`，未用全量 local 重写以免改写其他目录；改为 canonical 规范化 + 仅更新 exoplanets manifest 条目，并补 OHOS 升级刷新逻辑）。
 - [ ] 上游 26.4 之后 master 的 23 个提交（Android 存储权限、纹理内存估算、`StarMgr::getMaxSearchLevel` 重命名等）另行小同步。
-- [ ] 上游新翻译（po）按天区文化审校流程导入，不直接覆盖本地译文；`zh_CN` 星群描述段落（Great Diamond/Summer Triangle 等）待随该流程补译。
+- [x] 上游新翻译（po）已按天区文化审校流程导入；`zh_CN` 星群描述段落（Great Diamond/Summer Triangle 等）及 Potawatomi 简介已审校补译，见 §5.3。
 - [ ] 真机验证通过后再将 `merge/upstream-26.4` 合并回 `ohos-dev`。
 
 ## 4. 真机发现的集成问题与修复
@@ -110,3 +110,28 @@
 6. **测试**：新增 `scripts/test-ohos-search-designation-and-asterism.mjs`、`scripts/test-ohos-dock-label-brevity.mjs`，并在 `scripts/test-ohos-skyculture-refresh.mjs` 增加升级标记断言。
 
 修复后重新构建并安装（HAP 828.0 MB，`BUILD SUCCESSFUL`），复测上述星群、搜索、Dock、详情页签与月食均通过；全量 Node 测试 1087 项 1083 通过 / 0 失败 / 4 跳过。
+
+## 5. 后续事项完成记录（2026-12-30 晚）
+
+### 5.1 关于页上游版本
+
+- `src/StelMainView.cpp` `getAboutInfo` 新增 `upstreamVersion = STELLARIUM_PUBLIC_VERSION`（`#include "core/StelVersion.hpp"`）；`UPSTREAM_STELLARIUM_VERSION` 兜底由 `26.3` 更新为 `26.4`，`AboutResponse`/`ToolsStore`/`AboutSection` 改为优先使用引擎回包，缺失时回退常量。
+- 真机 `getAboutInfo` 返回 `upstreamVersion: "26.4"`、`version: "26.4.364-<rev> [merge/upstream-26.4]"`、`qtVersion: "6.12.0"`。
+- **patch 口径：** `CMakeLists.txt:27` 默认 `STELLARIUM_RELEASE_BUILD=1` → `STELLARIUM_PATCH=0`，版本 `26.4.0` 且无 git 后缀；非正式构建（`STELLARIUM_RELEASE_BUILD=0`）时 `STELLARIUM_PATCH` 取构建当日在年内的 day-of-year（`STRING(TIMESTAMP CDNUMBER "%j")`），2026-12-30 为第 364 天，故当前开发缓存构造成 `26.4.364-<短哈希> [分支]`。当前 `build/CMakeCache.txt` 残留 `STELLARIUM_RELEASE_BUILD:BOOL=0`；是否需要把 OHOS 构建固定为发行版 `26.4.0` 待定，未改 CMake/构建脚本。
+
+### 5.2 系外行星目录 2026-12-26 数据批次
+
+- `plugins/Exoplanets/resources/exoplanets.json` 更新为上游 `v26.4` 数据并规范为仓库 2-space 格式：5867 颗母恒星（原 5682，+185，-6），3,516,044 字节，SHA-256 `7df9f801aaf779e289ae012bcbfbc48e72ffa5b71da81758082606618d474f73`。
+- `data/ohos/catalog-manifest.json` 仅更新 `catalog.exoplanets` 条目（`fetchedAt`/`bytes`/`entries`/`sha256`/`verified`），保留 `sourceMode: upstream` 与其他 5 个目录条目；未按 `update-ohos-astronomy-data.mjs --source-mode local` 全量重写（本机无 `mirror-cache`，全量重写会改写无关目录）。
+- `plugins/Exoplanets/src/Exoplanets.cpp`：离线沙箱会保留旧版默认 `exoplanets.json`，新增 OHOS 分支（`__OHOS__`/`OHOS_PLATFORM`）在启动时比较编译进二进制的 `:/Exoplanets/exoplanets.json` 与沙箱副本，内容不同则备份/移除旧文件并调用 `restoreDefaultJsonFile()` 刷新；`restoreDefaultJsonFile()` 备份失败时回退删除目标后重拷。
+- 验证：`update-ohos-astronomy-data --check --offline`、`check-ohos-star-catalog`、`check-ohos-network-sources`、新增 `test-ohos-exoplanets-refresh.mjs` 通过；真机日志 `[Exoplanets] Version of the format of the catalog: 1`、`loading catalog file: …/Exoplanets/exoplanets.json` 正常，沙箱 `exoplanets.json` 已由 3,554,437 字节（2026-11-24）刷新为 3,516,044 字节，插件正常载入。
+
+### 5.3 天空文化翻译审校导入（星群 + Potawatomi）
+
+- 新增 `docs/harmonyos/json/culture-review-batches/modern-asterisms.json`：登记上游 26.4 整段 `## Asterisms`（82 个星群）优先 10 语言译文。`zh_CN` 采用上游官方译文并按 `po/stellarium-skycultures/zh_CN.po` 官方星群名统一标题（大钻石、夏季大三角、冬季六边形（冬季大椭圆）、大斗杓 (犁) 等），修正“北银极”“天文仪器”等措辞；`pt_BR` 采用上游官方译文并统一标题；`zh_TW`/`es`/`fr`/`de`/`ru`/`ja`/`ko` 为编辑草案，待母语审校；其余语言（含 `ar`、`zh_HK`）保持显式英文回退。
+- 新增 `potawatomi-intro.json`：补齐 Potawatomi 简介优先 10 语言（`zh_TW`/`de`/`fr`/`ja`/`ko` 原缺译），`audit-skyculture-coverage.py --require-priority-intros` 的 `priorityIntroductionFailures` 由 5 项降为 0。
+- 修复审校记录与 26.4 源文/上游译文的漂移：更新 Aztec（标点修订）与 Egyptian (Dendera)（上游 “two zodiacs” 段落 + 1790-1832 / 卢浮宫目录断代）审校记录及各语言译文；恢复被上游 26.4 译文覆盖的优先语言审校译文；清理重复 PO 条目与旧源译文回退；为尚无母语审校译文的规则增加 `preservedTranslationHashes`（仅当现存整条目译文哈希匹配时允许保留，改动即需重审）。`po/stellarium-skycultures-descriptions/` 78 个 PO 已由 `review-skyculture-passages.py` 规范化（新增每批 section key；`modern-asterisms` 与 `potawatomi-intro` 写入优先 10 语言译文）。
+- `src/core/StelSkyCultureMgr.cpp`：修复 `## Asterisms` 分支只在整段译文为空时才拆分的问题。上游 26.4 POT 只生成一个整段条目、没有逐星群条目：原逻辑（1）无整段译文时逐段 `qtranslate` 必然回退英文 narration；（2）导入整段译文后 `textTr` 非空反而跳过整个分支，`<h4>` 与 `setNarration` 都不会执行。现改为 `sectionName == "Asterisms"` 时始终拆分；优先逐星群条目译文，否则把整段官方译文按相同 `#####` 标题解析并按索引对齐（数量不一致则放弃），将本地化正文同时用于资料 HTML 与 `setNarration(bodyTr)`。
+- 资源升级：`StellariumResourceBootstrap.ets` 的 `SKYCULTURE_EDITORIAL_MARKER` 再提升为 `.skyculture_editorial_20261230_v6`，使已安装 v5 的设备在升级后重抽新描述 `.qm` 与 `description.md`；`test-ohos-skyculture-refresh.mjs` 同步断言。
+- 编译与检查：Qt 6.12.0 `lrelease` 重编 16 个变更的描述 `.qm`（其余 27 个内容未变）；`review-skyculture-passages.py --check`（18 rules / 65 sections / 79 catalogs / changedFiles 0）、`test-skyculture-section-translations.py`（13 tests OK）、`audit-skyculture-coverage.py --require-priority-intros`、`check-skyculture-compiled-intros.py --lconvert … --output …`（64 cultures × 10 languages / 640 matched）通过；新增 `test-ohos-skyculture-asterisms.mjs`。
+- 真机（`192.168.1.3:36717`，zh_CN）：`searchObject Summer Triangle` → `getSelectedObjectInfo` 的 `name` 为「夏季大三角」，`constellationCultureDescription` 为中文「夏季大三角最早由 Alice Mary Matlock Griffith 于1913年提及。…」；`getSkyCultureDetails`（modern）描述包含「大钻石」「夏季大三角」「冬季六边形（冬季大椭圆）」「北银极」「天文仪器」及 4 个 Asterisms 标题 block（如 level 4「大钻石」）。

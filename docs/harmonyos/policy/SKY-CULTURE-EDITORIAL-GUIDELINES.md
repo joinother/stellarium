@@ -29,7 +29,8 @@
 
 - 文化介绍直接叙述当地知识、用途、历史和交流，避免反复追加“这并不意味着”“不代表高低”等辩解式结论。价值取向体现在准确、平等的材料选择和叙述中，不用每段重复宣告。必要的史料不确定性、科学限制、作者原话不能作为套话一律删掉；对应语言同步修改。
 - 2026-09-08 自然叙述修订将中国星官、Sternenkarten 与 Tukano 的三处编辑性结论改为直接说明；原始前后对照继续留在修订登记中，包内资源升级标记为 `.skyculture_editorial_20260908_v4`。
-- 2026-12-30 合并上游 Stellarium 26.4：`description.md` 新增 `## Asterisms` 星群叙述（Great Diamond/Summer Triangle 等）并随包更新描述语言包；资源升级标记提升为 `.skyculture_editorial_20261230_v5`，旧安装首次启动会重新抽取全部 `description.md`、描述 `.qm` 与 editorial context。中文描述 po 尚未包含新增星群段落译文，界面按英文回退，待翻译审校批次补译。
+- 2026-12-30 合并上游 Stellarium 26.4：`description.md` 新增 `## Asterisms` 星群叙述（Great Diamond/Summer Triangle 等）并随包更新描述语言包；资源升级标记提升为 `.skyculture_editorial_20261230_v5`，旧安装首次启动会重新抽取全部 `description.md`、描述 `.qm` 与 editorial context。
+- 2026-12-30 星群与翻译审校导入批次（`culture-review-batches/modern-asterisms.json`、`potawatomi-intro.json`）：上游 26.4 POT 只有整段 `## Asterisms` 条目（82 个星群、10,673 字符），本地按优先十语言登记审校译文：`zh_CN` 采用上游官方译文并据 `po/stellarium-skycultures/zh_CN.po` 官方星群名统一标题（大钻石、夏季大三角、冬季六边形（冬季大椭圆）等）、修正“北银极”“天文仪器”等措辞；`pt_BR` 采用上游官方译文并统一标题；`zh_TW`/`es`/`fr`/`de`/`ru`/`ja`/`ko` 为本次编辑草案，待母语审校；其余语言（含 `ar`、`zh_HK` 等）保持显式英文回退。整段译文经 `StelSkyCultureMgr::convertMarkdownLevel2Section` 按 `#####` 标题拆分后用于每个星群的 `setNarration`，使详情卡星群叙述与整段资料同源。同时补入 Potawatomi 简介优先十语言译文，修复 Aztec/Egyptian Dendera 审校记录与 26.4 源文对齐，并为旧译文尚未完成母语审校的规则补充 `preservedTranslationHashes`（仅当现存译文哈希匹配时保留，改动后必须重新审校）；验证命令见 `docs/harmonyos/testing/UPSTREAM-26.4-MERGE-SMOKE-2026-12-30.md`。
 
 - 作者第一人称采用间接引述：经历写为“原作者〔姓名〕记述……”，研究成果写为“据〔作者／团队〕的研究……”，观点写为“作者认为……”。只有来源已明确的姓名才能加入译文，不凭推测归因。
 - “我们尚不知道”“我的尝试”应保留研究局限，可写为“作者尚未确定”“作者提出的试辨方案”；不得转写成确定的天文学事实。

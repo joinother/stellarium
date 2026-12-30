@@ -818,29 +818,50 @@ QString StelSkyCultureMgr::convertMarkdownLevel2Section(const QString& markdown,
 		return textTr;
 	}
 
-	if (textTr.isEmpty() && sectionName == "Asterisms")
+	if (sectionName == "Asterisms")
 	{
 		//qDebug() << "Processing asterisms... ";
 
 		// Like for constellations, split the section into descriptions of individual
-		// asterisms and translate each of them.
+		// asterisms and translate each of them. Upstream 26.4 provides a single
+		// whole-section translation for the modern asterisms (the POT has no
+		// per-asterism entries), so use its per-heading bodies as the narration
+		// translation when available, keeping per-asterism entries as priority.
 		const auto map = getConstellationOrAsterismDescriptions(textEng);
-		if (map.empty()) return markdownToHTML(textEng);
-		const auto cMgr = GETSTELMODULE(AsterismMgr);
-		for (const auto& entry : map)
+		if (map.empty()) return textTr.isEmpty() ? markdownToHTML(textEng) : textTr;
+
+		std::vector<std::pair<QString, QString>> translatedMap;
+		const QString wholeTr = trans.tryQtranslate(textEng);
+		if (!wholeTr.isEmpty())
 		{
+			translatedMap = getConstellationOrAsterismDescriptions(wholeTr);
+			if (translatedMap.size() != map.size())
+				translatedMap.clear();
+		}
+
+		QString result;
+		const auto cMgr = GETSTELMODULE(AsterismMgr);
+		for (size_t i = 0; i < map.size(); ++i)
+		{
+			const auto& entry = map[i];
 			const auto astEngName = entry.first;
 			const auto ast = cMgr->searchByName(astEngName);
 			const auto astName = ast ? ast->getNameI18n().trimmed() : astEngName;
-                        textTr += "<h4>" + astName + "</h4>\n";
-			textTr += markdownToHTML(trans.qtranslate(entry.second.trimmed()));
+			result += "<h4>" + astName + "</h4>\n";
+			const QString bodyEng = entry.second.trimmed();
+			QString bodyTr = trans.tryQtranslate(bodyEng);
+			if (bodyTr.isEmpty() && !translatedMap.empty())
+				bodyTr = translatedMap[i].second.trimmed();
+			if (bodyTr.isEmpty())
+				bodyTr = bodyEng;
+			result += markdownToHTML(bodyTr);
 
 			if (ast)
-				static_cast<Asterism *>(ast.data())->setNarration(trans.qtranslate(entry.second.trimmed()));
+				static_cast<Asterism *>(ast.data())->setNarration(bodyTr);
 			//else
 			//	qDebug() << "convertMarkdownLevel2Section: ast not found: " << astName;
 		}
-		return textTr;
+		return result;
 	}
 
 	if (textTr.isEmpty()) textTr = textEng;
