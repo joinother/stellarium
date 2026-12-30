@@ -48,6 +48,7 @@
 #include "StelOhosAstroJobs.hpp"
 #include "StelOhosAstroWorker.hpp"
 #include "core/astro/AstroCalcContext.hpp"
+#include "core/StelVersion.hpp"
 #include "OhosStartupChoreography.hpp"
 #include "MousePicker.hpp"
 #include "TouchPicker.hpp"
@@ -25357,6 +25358,7 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 		{
 			result["ok"] = true;
 			result["version"] = StelUtils::getApplicationVersion();
+			result["upstreamVersion"] = QString::fromLatin1(STELLARIUM_PUBLIC_VERSION);
 			result["qtVersion"] = QT_VERSION_STR;
 			result["userDir"] = StelFileMgr::getUserDir();
 			result["configFile"] = StelApp::getInstance().getSettings()->fileName();

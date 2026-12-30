@@ -39,6 +39,7 @@ export interface ToolsHostHooks {
 export class ToolsStore {
   // —— 帮助 / 工具面板（关于 / 日志 / 配置导入导出） ——
   aboutVersion: string = ''
+  aboutUpstreamVersion: string = ''
   aboutQt: string = ''
   aboutUserDir: string = ''
   aboutConfigFile: string = ''
@@ -109,6 +110,7 @@ export class ToolsStore {
     port.requestWhenReady('getAboutInfo', '', (r: StellariumBridgeResponse) => {
       const resp = r as AboutResponse
       this.aboutVersion = resp.version ?? ''
+      this.aboutUpstreamVersion = resp.upstreamVersion ?? ''
       this.aboutQt = resp.qtVersion ?? ''
       this.aboutUserDir = resp.userDir ?? ''
       this.aboutConfigFile = resp.configFile ?? ''

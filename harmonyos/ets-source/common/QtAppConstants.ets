@@ -7,7 +7,8 @@ export const APP_ICP_FILING_URL = 'https://beian.miit.gov.cn/';
 export const APPGALLERY_APP_URL = 'https://appgallery.huawei.com/app/detail?id=com.joinother.skyinstrument';
 
 // 上游项目与本发行版的公开来源信息。上游版本随合并版本更新。
-export const UPSTREAM_STELLARIUM_VERSION = '26.3';
+// 仅作引擎回包缺失时的兜底；正常显示引擎 STELLARIUM_PUBLIC_VERSION（getAboutInfo.upstreamVersion）。
+export const UPSTREAM_STELLARIUM_VERSION = '26.4';
 export const UPSTREAM_STELLARIUM_URL = 'https://stellarium.org';
 export const UPSTREAM_STELLARIUM_SOURCE_URL = 'https://github.com/Stellarium/stellarium';
 export const UPSTREAM_STELLARIUM_CONTRIBUTORS_URL = 'https://github.com/Stellarium/stellarium/graphs/contributors';
