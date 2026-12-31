@@ -1,13 +1,13 @@
 # Translators:
 # Wagner Marques Oliveira <wagnermarques00@gmail.com>, 2022
 # Radagásio Fernandes <dasodj@gmail.com>, 2025
-# Tiago <tiago.henrique.cco@gmail.com>, 2025
 # Vinicius Oliveira <prof.vinic@gmail.com>, 2025
 # Matheus Machado <correioimperial@mail.com>, 2025
 # Nuno Cunha <nunoccunha@gmail.com>, 2025
 # Renato Pugliese, 2025
 # Ruslan Kabatsaev, 2025
 # cardinot <mcardinot@gmail.com>, 2026
+# Tiago <tiago.henrique.cco@gmail.com>, 2026
 # Djhodison, 2026
 # 
 msgid ""
@@ -520,7 +520,7 @@ msgstr "A Ala Leste"
 
 #. Anutan name for HIP 32349
 msgid "The Bird's Body"
-msgstr "O Corpo do Pássaro"
+msgstr "O Corpo da Ave"
 
 #. Anutan name for HIP 37279
 msgid "The North Wing"
@@ -1583,7 +1583,7 @@ msgstr "Vir"
 #. Modern (Sternenkarten) constellation, native: Libra
 #. Tibetan constellation, native: སྲང, pronounce: sang
 msgid "Libra"
-msgstr "Libra"
+msgstr "Balança"
 
 #. Pronounce entry for Arabic (Al-Sufi) constellation, native: الميزان,
 #. English: Libra
@@ -1727,7 +1727,7 @@ msgstr "al-Jadī"
 #. Abbreviation of constellation in Egyptian (Dendera) sky culture, name:
 #. Goat-Fish
 #. Abbreviation of constellation in Greek (Almagest) sky culture, name: The
-#. Goat Horned
+#. Goat-Horned One
 #. Abbreviation of constellation in Greek (Dante) sky culture, name: The One
 #. with the Goat's Horn
 #. Abbreviation of constellation in Greek (Farnese + Almagest) sky culture,
@@ -5181,6 +5181,24 @@ msgid "al-Samakatān"
 msgstr "al-Samakatān"
 
 #. Name of a zodiac sign or a lunar mansion in Arabic (Al-Sufi) sky culture,
+#. native: البروج, pronounce: al-Burūj
+#. Name of a zodiac sign or a lunar mansion in Babylonian (Seleucid) sky
+#. culture, native: Zodiac
+#. Name of a zodiac sign or a lunar mansion in Greek (Dante) sky culture,
+#. native: Zodiacus
+#. Name of a zodiac sign or a lunar mansion in Greek (Leiden Aratea +
+#. Almagest) sky culture, native: Zodiacus
+#. Name of a zodiac sign or a lunar mansion in Modern sky culture, native:
+#. Zodiacus
+msgid "Zodiac"
+msgstr "Zodíaco"
+
+#. Pronounce entry for a zodiac sign or a lunar mansion in Arabic (Al-Sufi)
+#. sky culture, native: البروج, English: Zodiac
+msgid "al-Burūj"
+msgstr "al-Burūj"
+
+#. Name of a zodiac sign or a lunar mansion in Arabic (Al-Sufi) sky culture,
 #. native: الشرطان, pronounce: al-Sharatān
 #. Name of a zodiac sign or a lunar mansion in Arabic (Indigenous) sky
 #. culture, native: الشرطان, pronounce: al-Sharatān
@@ -5711,6 +5729,24 @@ msgstr "A Corda do Balde"
 msgctxt "arabian lunar stations"
 msgid "al-Rishā'"
 msgstr "al-Rishā'"
+
+#. Name of a zodiac sign or a lunar mansion in Arabic (Al-Sufi) sky culture,
+#. native: منازل القمر, pronounce: Manazil alQamar
+#. Name of a zodiac sign or a lunar mansion in Arabic (Arabian Peninsula) sky
+#. culture, native: منازل القمر, pronounce: Manazil alQamar
+#. Name of a zodiac sign or a lunar mansion in Arabic (Indigenous) sky
+#. culture, native: منازل القمر, pronounce: Manazil alQamar
+msgid "Lunar Stations"
+msgstr "Estações Lunares"
+
+#. Pronounce entry for a zodiac sign or a lunar mansion in Arabic (Al-Sufi)
+#. sky culture, native: منازل القمر, English: Lunar Stations
+#. Pronounce entry for a zodiac sign or a lunar mansion in Arabic (Arabian
+#. Peninsula) sky culture, native: منازل القمر, English: Lunar Stations
+#. Pronounce entry for a zodiac sign or a lunar mansion in Arabic (Indigenous)
+#. sky culture, native: منازل القمر, English: Lunar Stations
+msgid "Manazil alQamar"
+msgstr "Manazil alQamar"
 
 #. Arabic (Al-Sufi) name for HIP 145, native: حوت_خ_٠٢
 msgid "Psc_a_02"
@@ -19012,6 +19048,8 @@ msgstr "Anunitu (deusa)"
 #. English: Anunitu (goddess)
 #. Babylonian (Seleucid) constellation, native: 𒀀𒉡𒉌𒌓, pronounce: Anunitu
 #. Babylonian (Seleucid) constellation, native: 𒀀𒉡𒉌𒌓, English: Anunitu
+#. Modern name for HIP 3031, native: Anunitu
+#. Modern (IAU) name for HIP 3031, native: Anunitu
 msgid "Anunitu"
 msgstr "Anunitu"
 
@@ -20269,7 +20307,7 @@ msgstr "Qashtu"
 
 #. Babylonian (Seleucid) constellation, native: 𒈲, pronounce: Nirakh
 msgid "The Snake"
-msgstr "A Cobra"
+msgstr "A Serpente"
 
 #. Pronounce entry for Babylonian (Seleucid) constellation, native: 𒈲,
 #. English: The Snake
@@ -20412,6 +20450,8 @@ msgstr "Pabilsag"
 #. Pronounce entry for Babylonian (Seleucid) constellation, native: 𒉺𒉈𒊕,
 #. English: Pabilsag
 #. Egyptian (Dendera) constellation, English: Archer
+#. Modern name for HIP 92845, native: Pabilsang
+#. Modern (IAU) name for HIP 92845, native: Pabilsang
 msgid "Pabilsang"
 msgstr "Pabilsang"
 
@@ -20440,6 +20480,8 @@ msgstr "O Peixe-Cabra"
 #. Pronounce entry for Babylonian (Seleucid) constellation, native: 𒋦𒈧,
 #. English: The Goat-Fish
 #. Egyptian (Dendera) constellation, English: Goat-Fish
+#. Modern name for HIP 100027, native: Sukhurmashu
+#. Modern (IAU) name for HIP 100027, native: Sukhurmashu
 msgid "Sukhurmashu"
 msgstr "Sukhurmashu"
 
@@ -20982,6 +21024,8 @@ msgid "A Pig"
 msgstr "Um Porco"
 
 #. Pronounce entry for Balinese constellation, native: ᬲᬶᬤᬫᬮᬸᬂ, English: A Pig
+#. Modern name for HIP 26414, native: Sidamalung
+#. Modern (IAU) name for HIP 26414, native: Sidamalung
 msgid "Sidamalung"
 msgstr "Sidamalung"
 
@@ -20996,6 +21040,8 @@ msgstr "Peixe-Elefante"
 
 #. Pronounce entry for Balinese constellation, native: ᬕᬚᬳ᭄ᬫᬶᬦ, English:
 #. Elephantfish
+#. Modern name for HIP 5364, native: Gajahmina
+#. Modern (IAU) name for HIP 5364, native: Gajahmina
 msgid "Gajahmina"
 msgstr "Gajahmina"
 
@@ -21155,6 +21201,8 @@ msgstr "Codornas em Combate"
 
 #. Pronounce entry for Balinese constellation, native: ᬧᬸᬯᬸᬄᬳᬢᬭᬸᬂ, English:
 #. Battling Quails
+#. Modern name for HIP 116771, native: Puwuh Atarung
+#. Modern (IAU) name for HIP 116771, native: Puwuh Atarung
 msgid "Puwuh Atarung"
 msgstr "Puwuh Atarung"
 
@@ -21196,6 +21244,8 @@ msgid "Pat"
 msgstr "Pat"
 
 #. Pronounce entry for Balinese constellation, native: ᬓᬸᬤ, English: Horse
+#. Modern name for HIP 3092, native: Kuda
+#. Modern (IAU) name for HIP 3092, native: Kuda
 msgid "Kuda"
 msgstr "Kuda"
 
@@ -21485,7 +21535,7 @@ msgstr "Pur"
 
 #. Boorong constellation, native: Bunya
 msgid "Ring-tail possum"
-msgstr "Gambá-de-cauda-anelada"
+msgstr "Gambá-de-Cauda-Anelada"
 
 #. Abbreviation of constellation in Boorong sky culture, name: Ring-tail
 #. possum
@@ -21495,7 +21545,7 @@ msgstr "Bun"
 
 #. Boorong constellation, native: Djuit
 msgid "Red-rumped parrot"
-msgstr "Papagaio-de-rabadilha-vermelha"
+msgstr "Periquito-de-Uropígio-Vermelho"
 
 #. Abbreviation of constellation in Boorong sky culture, name: Red-rumped
 #. parrot
@@ -21828,94 +21878,43 @@ msgid "Elder sister"
 msgstr "Irmã Mais Velha"
 
 #. Chinese constellation, native: 毕宿, pronounce: Bì Xiù
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Chinese Chenzhuo Sky (3rd Century) constellation, native: 毕, pronounce: Bi
 #. Chinese Manchu asterism, native: 毕宿, pronounce: Bì Xiù
 #. Chinese Song Dynasty Sky constellation, native: 毕宿, pronounce: Bì Xiù
 #. Chinese Xianglin Star Chart constellation, native: 毕宿, pronounce: Bì Xiù
 #. Chinese Yuan Dynasty (14th Century) constellation, native: 毕宿, pronounce:
 #. Bì Xiù
-#. Egyptian constellation
-#. Japanese Yasui Map constellation, native: 畢宿(ひつしゅく・あめふりぼし), pronounce:
-#. Hitsushuku/AmefuriBoshi
-#. Korean constellation, native: 필(畢), pronounce: Pil
-#. Modern (Chinese) asterism
+msgctxt "Net"
 msgid "Net"
 msgstr "Rede"
 
 #. Pronounce entry for Chinese constellation, native: 毕宿, English: Net
-#. Chinese constellation, native: 壁宿, English: Wall
 #. Chinese Manchu asterism, native: 毕宿, English: Net
-#. Chinese Manchu asterism, native: 壁宿, English: Wall
-#. Chinese Song Dynasty Sky constellation, native: 壁宿, English: Wall
 #. Chinese Song Dynasty Sky constellation, native: 毕宿, English: Net
-#. Chinese Xianglin Star Chart constellation, native: 壁宿, English: Wall
 #. Chinese Xianglin Star Chart constellation, native: 毕宿, English: Net
-#. Chinese Yuan Dynasty (14th Century) constellation, native: 壁宿, English:
-#. Wall
 #. Chinese Yuan Dynasty (14th Century) constellation, native: 毕宿, English: Net
+msgctxt "Net"
 msgid "Bì Xiù"
 msgstr "Bì Xiù"
 
 #. Chinese constellation, native: 壁宿, pronounce: Bì Xiù
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
-#. Pinyin transliteration
 #. Chinese Manchu asterism, native: 壁宿, pronounce: Bì Xiù
 #. Chinese Song Dynasty Sky constellation, native: 壁宿, pronounce: Bì Xiù
 #. Chinese Xianglin Star Chart constellation, native: 壁宿, pronounce: Bì Xiù
 #. Chinese Yuan Dynasty (14th Century) constellation, native: 壁宿, pronounce:
 #. Bì Xiù
-#. Japanese Yasui Map constellation, native: 壁宿(へきしゅく・なまめぼし), pronounce:
-#. Hekishuku/NamameBoshi
-#. Modern (Chinese) asterism
+msgctxt "Wall"
 msgid "Wall"
-msgstr "Muralha"
+msgstr "Muro"
+
+#. Pronounce entry for Chinese constellation, native: 壁宿, English: Wall
+#. Chinese Manchu asterism, native: 壁宿, English: Wall
+#. Chinese Song Dynasty Sky constellation, native: 壁宿, English: Wall
+#. Chinese Xianglin Star Chart constellation, native: 壁宿, English: Wall
+#. Chinese Yuan Dynasty (14th Century) constellation, native: 壁宿, English:
+#. Wall
+msgctxt "Wall"
+msgid "Bì Xiù"
+msgstr "Bì Xiù"
 
 #. Chinese constellation, native: 参宿, pronounce: Shēn Xiù
 #. Pinyin transliteration
@@ -23449,7 +23448,7 @@ msgstr "Bó Dù"
 #. Korean constellation, native: 삼기(參旗), pronounce: Samgi
 #. Modern (Chinese) asterism
 msgid "Banner of Three Stars"
-msgstr "Estandarte de Três Estrelas"
+msgstr "Estandarte das Três Estrelas"
 
 #. Pronounce entry for Chinese constellation, native: 参旗, English: Banner of
 #. Three Stars
@@ -35212,6 +35211,51 @@ msgctxt "chinese lunar mansion"
 msgid "Zhěn"
 msgstr "Zhěn"
 
+#. Name of a zodiac sign or a lunar mansion in Chinese sky culture, native:
+#. 二十八宿, pronounce: Xiù
+#. Needs confirmation, then remove edges (edges_type=none)
+#. Name of a zodiac sign or a lunar mansion in Chinese Chenzhuo Sky (3rd
+#. Century) sky culture, native: 二十八宿, pronounce: Xiù
+#. Needs confirmation, then remove edges (edges_type=none)
+#. Name of a zodiac sign or a lunar mansion in Chinese Manchu sky culture,
+#. native: 二十八宿, pronounce: Xiù
+#. Needs confirmation, then remove edges (edges_type=none)
+#. Name of a zodiac sign or a lunar mansion in Chinese Song Dynasty Sky sky
+#. culture, native: 二十八宿, pronounce: Xiù
+#. Needs confirmation, then remove edges (edges_type=none)
+#. Name of a zodiac sign or a lunar mansion in Chinese Xianglin Star Chart sky
+#. culture, native: 二十八宿, pronounce: Xiù
+#. Needs confirmation, then remove edges (edges_type=none)
+#. Name of a zodiac sign or a lunar mansion in Chinese Yuan Dynasty (14th
+#. Century) sky culture, native: 二十八宿, pronounce: Xiù
+#. Name of a zodiac sign or a lunar mansion in Japanese Yasui Map sky culture,
+#. native: 二十八宿, pronounce: Nijū Hasshuku
+#. Needs confirmation, then remove edges (edges_type=none)
+#. Name of a zodiac sign or a lunar mansion in Korean sky culture, native:
+#. 이십팔수(二十八宿), pronounce: Isipalsu
+msgid "Lunar Mansion"
+msgstr "Mansão Lunar"
+
+#. Pronounce entry for a zodiac sign or a lunar mansion in Chinese sky
+#. culture, native: 二十八宿, English: Lunar Mansion
+#. Needs confirmation, then remove edges (edges_type=none)
+#. Pronounce entry for a zodiac sign or a lunar mansion in Chinese Chenzhuo
+#. Sky (3rd Century) sky culture, native: 二十八宿, English: Lunar Mansion
+#. Needs confirmation, then remove edges (edges_type=none)
+#. Pronounce entry for a zodiac sign or a lunar mansion in Chinese Manchu sky
+#. culture, native: 二十八宿, English: Lunar Mansion
+#. Needs confirmation, then remove edges (edges_type=none)
+#. Pronounce entry for a zodiac sign or a lunar mansion in Chinese Song
+#. Dynasty Sky sky culture, native: 二十八宿, English: Lunar Mansion
+#. Needs confirmation, then remove edges (edges_type=none)
+#. Pronounce entry for a zodiac sign or a lunar mansion in Chinese Xianglin
+#. Star Chart sky culture, native: 二十八宿, English: Lunar Mansion
+#. Needs confirmation, then remove edges (edges_type=none)
+#. Pronounce entry for a zodiac sign or a lunar mansion in Chinese Yuan
+#. Dynasty (14th Century) sky culture, native: 二十八宿, English: Lunar Mansion
+msgid "Xiù"
+msgstr "Xiù"
+
 #. This word is used in Chinese star names, e.g. "Wang Liang Added IX"
 #. Note that the English source starts with a space. If you remove it in your
 #. translation, you'll get no space between it and the preceding word,
@@ -35276,6 +35320,36 @@ msgstr "Wángliáng zēng"
 #. Pinyin transliteration
 msgid "Lěibìzhèn"
 msgstr "Lěibìzhèn"
+
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Japanese Yasui Map constellation, native: 壁宿(へきしゅく・なまめぼし), pronounce:
+#. Hekishuku/NamameBoshi
+#. Modern (Chinese) asterism
+msgid "Wall"
+msgstr "Muro"
 
 #. Pronounce entry for Chinese name for HIP 171
 #. Pinyin transliteration
@@ -36712,6 +36786,40 @@ msgstr "Mǎoxiù"
 #. Pinyin transliteration
 msgid "Shàngchéng zēng"
 msgstr "Shàngchéng zēng"
+
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Pinyin transliteration
+#. Chinese Chenzhuo Sky (3rd Century) constellation, native: 毕, pronounce: Bi
+#. Egyptian constellation
+#. Japanese Yasui Map constellation, native: 畢宿(ひつしゅく・あめふりぼし), pronounce:
+#. Hitsushuku/AmefuriBoshi
+#. Korean constellation, native: 필(畢), pronounce: Pil
+#. Modern (Chinese) asterism
+msgid "Net"
+msgstr "Rede"
 
 #. Pronounce entry for Chinese name for HIP 17886
 #. Chinese name for HIP 17886, native: 天谗
@@ -41596,6 +41704,7 @@ msgstr "Zuǒshū"
 #. Chinese Xianglin Star Chart name for HIP 77233, native: 周
 #. Chinese Yuan Dynasty (14th Century) name for HIP  77233, native: 周
 #. Japanese Yasui Map name for HIP 77233, native: 周(しゅう)
+#. Modern name for HIP 77233, native: Zhou
 #. Modern (Chinese) name for HIP 75530
 #. Modern (Chinese) name for HIP 76337
 #. Modern (Chinese) name for HIP 76423
@@ -47385,6 +47494,7 @@ msgstr "01H"
 
 #. Pronounce entry for Chinese Chenzhuo Sky (3rd Century) constellation,
 #. native: 衡, English: Railings
+#. Modern name for HIP 67464, native: Heng
 #. Modern (IAU) name for HIP 67464, native: Heng
 msgid "Heng"
 msgstr "Heng"
@@ -48240,6 +48350,8 @@ msgstr "Estandarte"
 
 #. Pronounce entry for Chinese Chenzhuo Sky (3rd Century) constellation,
 #. native: 建, English: Banner
+#. Modern name for HIP 93085, native: Jian
+#. Modern (IAU) name for HIP 93085, native: Jian
 msgid "Jian"
 msgstr "Jian"
 
@@ -48283,6 +48395,8 @@ msgstr "08C"
 
 #. Pronounce entry for Chinese Chenzhuo Sky (3rd Century) constellation,
 #. native: 鳖, English: River Turtle
+#. Modern name for HIP 90982, native: Bie
+#. Modern (IAU) name for HIP 90982, native: Bie
 msgid "Bie"
 msgstr "Bie"
 
@@ -49325,7 +49439,7 @@ msgstr "Ren"
 #. Abbreviation of constellation in Chinese Song Dynasty Sky sky culture,
 #. name: Humans
 #. Abbreviation of constellation in Chinese Xianglin Star Chart sky culture,
-#. name: Humans Stars
+#. name: Human Stars
 #. Abbreviation of constellation in Japanese Yasui Map sky culture, name:
 #. Pestle (In Rooftop Mansion)
 #. Abbreviation of constellation in Korean sky culture, name: Inner Pestle
@@ -49335,6 +49449,8 @@ msgstr "12C"
 
 #. Pronounce entry for Chinese Chenzhuo Sky (3rd Century) constellation,
 #. native: 臼, English: Mortar
+#. Modern name for HIP 109176, native: Jiu
+#. Modern (IAU) name for HIP 109176, native: Jiu
 msgid "Jiu"
 msgstr "Jiu"
 
@@ -49742,7 +49858,7 @@ msgstr "13M"
 #. Dong Bi
 #. Korean constellation, native: 동벽(東壁), pronounce: Dongbyeok
 msgid "Eastern Wall"
-msgstr "Muralha Oriental"
+msgstr "Muro Oriental"
 
 #. Pronounce entry for Chinese Chenzhuo Sky (3rd Century) constellation,
 #. native: 东壁, English: Eastern Wall
@@ -52147,6 +52263,7 @@ msgstr "Tianhuangdadi"
 
 #. Pronounce entry for Chinese Chenzhuo Sky (3rd Century) name for HIP 5434
 #. Chinese Chenzhuo Sky (3rd Century) name for HIP 5434, native: 军南门
+#. Modern name for HIP 5434, native: Junnanmen
 #. Modern (IAU) name for HIP 5434, native: Junnanmen
 msgid "Junnanmen"
 msgstr "Junnanmen"
@@ -52158,6 +52275,8 @@ msgstr "Jishi"
 
 #. Pronounce entry for Chinese Chenzhuo Sky (3rd Century) name for HIP 17886
 #. Chinese Chenzhuo Sky (3rd Century) name for HIP 17886, native: 天谗
+#. Modern name for HIP 17886, native: Tianchan
+#. Modern (IAU) name for HIP 17886, native: Tianchan
 msgid "Tianchan"
 msgstr "Tianchan"
 
@@ -52190,6 +52309,8 @@ msgstr "Bianjiang"
 
 #. Pronounce entry for Chinese Chenzhuo Sky (3rd Century) name for HIP 21683
 #. Chinese Chenzhuo Sky (3rd Century) name for HIP 21683, native: 附耳
+#. Modern name for HIP 21683, native: Fuer
+#. Modern (IAU) name for HIP 21683, native: Fuer
 msgid "Fuer"
 msgstr "Fuer"
 
@@ -52299,6 +52420,8 @@ msgstr "Celeiro Celestial"
 
 #. Pronounce entry for Chinese Chenzhuo Sky (3rd Century) name for HIP 28380
 #. Chinese Chenzhuo Sky (3rd Century) name for HIP 28380, native: 天仓
+#. Modern name for HIP 6537, native: Tiancang
+#. Modern (IAU) name for HIP 6537, native: Tiancang
 msgid "Tiancang"
 msgstr "Tiancang"
 
@@ -52456,6 +52579,8 @@ msgstr "Shangshu"
 
 #. Pronounce entry for Chinese Chenzhuo Sky (3rd Century) name for HIP 46853
 #. Chinese Chenzhuo Sky (3rd Century) name for HIP 46853, native: 司怪
+#. Modern name for HIP 28716, native: Siguai
+#. Modern (IAU) name for HIP 28716, native: Siguai
 msgid "Siguai"
 msgstr "Siguai"
 
@@ -52521,6 +52646,7 @@ msgstr "Clã Patriarcal da Imperatriz Consorte"
 
 #. Pronounce entry for Chinese Chenzhuo Sky (3rd Century) name for HIP 51624
 #. Chinese Chenzhuo Sky (3rd Century) name for HIP 51624, native: 少民
+#. Modern name for HIP 51624, native: Shaomin
 #. Modern (IAU) name for HIP 51624, native: Shaomin
 msgid "Shaomin"
 msgstr "Shaomin"
@@ -53233,6 +53359,8 @@ msgstr "Sombra"
 
 #. Pronounce entry for Chinese Chenzhuo Sky (3rd Century) name for HIP 112948
 #. Chinese Chenzhuo Sky (3rd Century) name for HIP 112948, native: 天纲
+#. Modern name for HIP 111188, native: Tiangang
+#. Modern (IAU) name for HIP 111188, native: Tiangang
 msgid "Tiangang"
 msgstr "Tiangang"
 
@@ -53512,6 +53640,8 @@ msgstr "Águia Divina"
 
 #. Pronounce entry for Chinese Manchu constellation, native: ᡤᠠᠰᡥᠠ, English:
 #. Divine Eagle, byname: Gasiha
+#. Modern name for HIP 28404, native: Gasha
+#. Modern (IAU) name for HIP 28404, native: Gasha
 msgid "Gasha"
 msgstr "Gasha"
 
@@ -55301,8 +55431,8 @@ msgid "Cìjiàng"
 msgstr "Cìjiàng"
 
 #. Chinese Song Dynasty Sky name for HIP 48402, native: 贵相
-msgid "Distinguished Primer"
-msgstr "Ministro Ilustre"
+msgid "Distinguished Premier"
+msgstr "Primeiro-Ministro Distinto"
 
 #. Pronounce entry for Chinese Song Dynasty Sky name for HIP 48402
 #. Chinese Song Dynasty Sky name for HIP 48402, native: 贵相
@@ -55932,14 +56062,11 @@ msgid "10T"
 msgstr "10T"
 
 #. Chinese Xianglin Star Chart constellation, native: 人星, pronounce: Rén Xīng
-#. Chinese Yuan Dynasty (14th Century) constellation, native: 人星, pronounce:
-#. Rén Xīng
-#. Korean constellation, native: 인성(人星), pronounce: Inseong
-msgid "Humans Stars"
-msgstr "Estrelas dos Humanos"
+msgid "Human Stars"
+msgstr "Estrelas Humanas"
 
 #. Pronounce entry for Chinese Xianglin Star Chart constellation, native: 人星,
-#. English: Humans Stars
+#. English: Human Stars
 #. Chinese Yuan Dynasty (14th Century) constellation, native: 人星, English:
 #. Humans Stars
 msgid "Rén Xīng"
@@ -56033,6 +56160,12 @@ msgstr "Estrelas dos Cães"
 #. native: 狗星, English: Dog Stars
 msgid "Gǒu Xīng"
 msgstr "Gǒu Xīng"
+
+#. Chinese Yuan Dynasty (14th Century) constellation, native: 人星, pronounce:
+#. Rén Xīng
+#. Korean constellation, native: 인성(人星), pronounce: Inseong
+msgid "Humans Stars"
+msgstr "Estrelas dos Humanos"
 
 #. Chinese Yuan Dynasty (14th Century) constellation, native: 狼星, pronounce:
 #. Láng Xīng
@@ -56439,6 +56572,7 @@ msgstr "Divindade com Animal"
 
 #. Pronounce entry for Egyptian (Dendera) constellation, native: apd, English:
 #. Bird
+#. Modern name for HIP 10670, native: Apdu
 #. Modern (IAU) name for HIP 10670, native: Apdu
 msgid "Apdu"
 msgstr "Apdu"
@@ -56568,7 +56702,7 @@ msgstr "Shu e Tefnut"
 #. Modern (Sternenkarten) constellation, native: Cancer
 #. Tibetan constellation, native: ཀརྚ་ཀ, pronounce: gar da ga
 msgid "Cancer"
-msgstr "Câncer"
+msgstr "Caranguejo"
 
 #. Abbreviation of constellation in Egyptian (Dendera) sky culture, name:
 #. Cancer
@@ -56956,6 +57090,7 @@ msgstr "Trigonos"
 #. Pronounce entry for Greek (Almagest) constellation, native: Κριός, English:
 #. Ram
 #. Greek (Farnese + Almagest) constellation, native: Κριός, English: Ram
+#. Modern name for Gaia DR3 1999551612692096128, native: Krios
 #. Modern (IAU) name for Gaia DR3 1999551612692096128 , native: Krios
 msgid "Krios"
 msgstr "Krios"
@@ -57010,11 +57145,11 @@ msgid "Toxotes"
 msgstr "Toxotes"
 
 #. Greek (Almagest) constellation, native: Αίγόκερος, pronounce: Aigokeros
-msgid "The Goat Horned"
-msgstr "O Bode Chifrudo"
+msgid "The Goat-Horned One"
+msgstr "O de Chifres de Cabra"
 
 #. Pronounce entry for Greek (Almagest) constellation, native: Αίγόκερος,
-#. English: The Goat Horned
+#. English: The Goat-Horned One
 #. Greek (Farnese + Almagest) constellation, native: Αίγόκερος, English: The
 #. One with the Goat's Horn
 msgid "Aigokeros"
@@ -57419,6 +57554,21 @@ msgstr "Peixe"
 msgctxt "Greek zodiacal sign"
 msgid "Ichthyes"
 msgstr "Ichthyes"
+
+#. Name of a zodiac sign or a lunar mansion in Greek (Almagest) sky culture,
+#. native: ζῳδιακός, pronounce: zodiakos
+#. Name of a zodiac sign or a lunar mansion in Greek (Farnese + Almagest) sky
+#. culture, native: ζῳδιακός, pronounce: zodiakos
+msgid "Circle of Living Creatures"
+msgstr "Círculo dos Seres Vivos"
+
+#. Pronounce entry for a zodiac sign or a lunar mansion in Greek (Almagest)
+#. sky culture, native: ζῳδιακός, English: Circle of Living Creatures
+#. Pronounce entry for a zodiac sign or a lunar mansion in Greek (Farnese +
+#. Almagest) sky culture, native: ζῳδιακός, English: Circle of Living
+#. Creatures
+msgid "zodiakos"
+msgstr "zodiakos"
 
 #. Greek (Almagest) name for HIP 145
 msgid "psc 36"
@@ -63407,7 +63557,7 @@ msgstr "Órion: a estrela brilhante e avermelhada no ombro direito"
 #. Greek (Dante) name for HIP 30438
 msgid ""
 "Argo: The more advanced of the 2 stars in the other [southern, rear] "
-"steeringoar, called Canopus"
+"steering-oar, called Canopus"
 msgstr ""
 "Argo: a mais adiantada das 2 estrelas no outro remo de direção [sul, "
 "traseiro], chamada Canopus"
@@ -63415,9 +63565,9 @@ msgstr ""
 #. Greek (Dante) name for HIP 32349
 msgid ""
 "The star in the mouth, the brightest, which is called 'the Dog' and is "
-"sparkeling"
+"sparkling"
 msgstr ""
-"A estrela na boca, a mais brilhante, que é chamada “o Cão” e é cintilante"
+"A estrela na boca, a mais brilhante, que é chamada de 'o Cão' e é cintilante"
 
 #. Greek (Dante) name for HIP 57632
 msgid "The star on the end of the tail [of the Lion]"
@@ -63430,11 +63580,11 @@ msgstr "Centauro: a estrela na extremidade da perna dianteira direita"
 #. Greek (Dante) name for HIP 113368
 msgid ""
 "Aqr: [The stars on the flow of the water:] The star at the end of the water "
-"and on the mouth of & PsA: The star in the mouth, which is the same as the "
+"and on the mouth of PsA: The star in the mouth, which is the same as the "
 "beginning of the water"
 msgstr ""
-"Aqr: [As estrelas no curso da água:] a estrela na extremidade da água e na "
-"boca de & PsA: a estrela na boca, que é a mesma que o início da água"
+"Aqr: [As estrelas no fluxo da água:] a estrela no fim da água e na boca de "
+"PsA: A estrela na boca, que é a mesma que o começo da água"
 
 #. Pronounce entry for Greek (Farnese + Almagest) constellation, native:
 #. Βοώτης, English: Ploughman
@@ -64697,6 +64847,20 @@ msgid "Mīna"
 msgstr "Mīna"
 
 #. Name of a zodiac sign or a lunar mansion in Indian Vedic sky culture,
+#. native: राशि-चक्रम्, pronounce: Rāśi
+#. Please replace by Indian names, and remove symbols if not used
+#. traditionally!
+msgid "Indian Zodiac"
+msgstr "Zodíaco Indiano"
+
+#. Pronounce entry for a zodiac sign or a lunar mansion in Indian Vedic sky
+#. culture, native: राशि-चक्रम्, English: Indian Zodiac
+#. Please replace by Indian names, and remove symbols if not used
+#. traditionally!
+msgid "Rāśi"
+msgstr "Rāśi"
+
+#. Name of a zodiac sign or a lunar mansion in Indian Vedic sky culture,
 #. native: अश्विनी, pronounce: Aśvinī
 #. Name of a zodiac sign or a lunar mansion in Indian (Nakshatras) sky
 #. culture, native: अश्विनी, pronounce: Aśvinī
@@ -65144,6 +65308,20 @@ msgctxt "indian lunar mansion"
 msgid "Abhijit"
 msgstr "Abhijit"
 
+#. Name of a zodiac sign or a lunar mansion in Indian Vedic sky culture,
+#. native: नक्षत्र-चक्रम्, pronounce: Naksatra
+#. Name of a zodiac sign or a lunar mansion in Indian (Nakshatras) sky
+#. culture, native: नक्षत्र-चक्रम्, pronounce: Naksatra
+msgid "Nakshatras"
+msgstr "Nakshatras"
+
+#. Pronounce entry for a zodiac sign or a lunar mansion in Indian Vedic sky
+#. culture, native: नक्षत्र-चक्रम्, English: Nakshatras
+#. Pronounce entry for a zodiac sign or a lunar mansion in Indian (Nakshatras)
+#. sky culture, native: नक्षत्र-चक्रम्, English: Nakshatras
+msgid "Naksatra"
+msgstr "Naksatra"
+
 #. Indian Vedic name for HIP 746, native: जमदग्निः
 #. Pronounce entry for Indian Vedic name for HIP 746
 #. Indian Vedic name for HIP 746, native: जमदग्निः
@@ -65451,6 +65629,8 @@ msgid "Naks03"
 msgstr "Naks03"
 
 #. Indian (Nakshatras) constellation, native: अश्विनी, pronounce: Aśvini
+#. Modern name for HIP 8832, native: Ashvini
+#. Modern (IAU) name for HIP 8832, native: Ashvini
 msgid "Ashvini"
 msgstr "Ashvini"
 
@@ -65476,6 +65656,8 @@ msgid "Naks04"
 msgstr "Naks04"
 
 #. Indian (Nakshatras) constellation, native: मृगशिर, pronounce: Mṛgaśira
+#. Modern name for HIP 26176, native: Mrigashira
+#. Modern (IAU) name for HIP 26176, native: Mrigashira
 msgid "Mrigashira"
 msgstr "Mrigashira"
 
@@ -65708,6 +65890,8 @@ msgid "Naks22"
 msgstr "Naks22"
 
 #. Indian (Nakshatras) constellation, native: श्रविष्ठा, pronounce: Dhaniṣṭhā
+#. Modern name for HIP 102531, native: Dhanishta
+#. Modern (IAU) name for HIP 102531, native: Dhanishta
 msgid "Dhanishta"
 msgstr "Dhanishta"
 
@@ -65756,6 +65940,7 @@ msgid "Naks27"
 msgstr "Naks27"
 
 #. Indian (Nakshatras) constellation, native: शतभिष, pronounce: Śatabhiṣa
+#. Modern name for HIP 112961, native: Shatabhisha
 #. Modern (IAU) name for HIP 112961, native: Shatabhisha
 msgid "Shatabhisha"
 msgstr "Shatabhisha"
@@ -65839,7 +66024,7 @@ msgstr "Espírito de um Urso-Polar"
 
 #. Inuit name for HIP 32349
 msgid "Flickering"
-msgstr "Tremulação"
+msgstr "Cintilante"
 
 #. Inuit name for HIP 67927
 msgid "The Little Orphan Boy"
@@ -65847,7 +66032,7 @@ msgstr "O Pequeno Menino Órfão"
 
 #. Inuit name for HIP 69673
 msgid "The Old Man"
-msgstr "O Homem Velho"
+msgstr "O Ancião"
 
 #. Pronounce entry for Japanese Yasui Map constellation, native: 北極(ほっきょく),
 #. English: Northern Pole
@@ -68646,6 +68831,12 @@ msgctxt "japanese lunar mansion"
 msgid "Shinshuku/MitsukakeBoshi"
 msgstr "Shinshuku/MitsukakeBoshi"
 
+#. Pronounce entry for a zodiac sign or a lunar mansion in Japanese Yasui Map
+#. sky culture, native: 二十八宿, English: Lunar Mansion
+#. Needs confirmation, then remove edges (edges_type=none)
+msgid "Nijū Hasshuku"
+msgstr "Nijū Hasshuku"
+
 #. Pronounce entry for Japanese Yasui Map name for HIP 70692
 #. Japanese Yasui Map name for HIP 70692, native: 庶子(しょし)
 #. Pronounce entry for Japanese Yasui Map name for HIP 69112
@@ -70986,6 +71177,11 @@ msgctxt "korean lunar mansion"
 msgid "Jin"
 msgstr "Jin"
 
+#. Pronounce entry for a zodiac sign or a lunar mansion in Korean sky culture,
+#. native: 이십팔수(二十八宿), English: Lunar Mansion
+msgid "Isipalsu"
+msgstr "Isipalsu"
+
 #. Pronounce entry for Korean name for HIP  70692
 #. Korean name for HIP  70692, native: 서자(庶子)
 #. Pronounce entry for Korean name for HIP  81266
@@ -71598,7 +71794,7 @@ msgstr "Petal"
 
 #. Macedonian constellation, native: пирустија, pronounce: Pirustija
 msgid "Trivet"
-msgstr ""
+msgstr "Trempe"
 
 #. Pronounce entry for Macedonian constellation, native: пирустија, English:
 #. Trivet
@@ -71610,16 +71806,16 @@ msgstr "Pirustija"
 #. Macedonian constellation, native: софра, English: Sofra, byname: Round
 #. Table
 msgid "Sofra"
-msgstr ""
+msgstr "Sofra"
 
 #. Byname for Macedonian constellation, native: софра, pronounce: Sofra,
 #. English: Sofra
 msgid "Round Table"
-msgstr ""
+msgstr "Mesa Redonda"
 
 #. Macedonian constellation, native: свињи, pronounce: Svinji
 msgid "Pigs"
-msgstr ""
+msgstr "Porcos"
 
 #. Pronounce entry for Macedonian constellation, native: свињи, English: Pigs
 msgid "Svinji"
@@ -71628,7 +71824,7 @@ msgstr "Svinji"
 #. Macedonian constellation, native: сврдел, pronounce: Svrdel
 #. Modern asterism, native: Terebellum
 msgid "Auger"
-msgstr ""
+msgstr "Trado"
 
 #. Pronounce entry for Macedonian constellation, native: сврдел, English:
 #. Auger
@@ -71638,7 +71834,7 @@ msgstr "Svrdel"
 #. Macedonian constellation, native: уши, pronounce: Ushi, byname: Part of
 #. Plough
 msgid "Ears"
-msgstr ""
+msgstr "Orelhas"
 
 #. Pronounce entry for Macedonian constellation, native: уши, English: Ears,
 #. byname: Part of Plough
@@ -71648,15 +71844,15 @@ msgstr "Ushi"
 #. Byname for Macedonian constellation, native: уши, pronounce: Ushi, English:
 #. Ears
 msgid "Part of Plough"
-msgstr ""
+msgstr "Parte do Arado"
 
 #. Macedonian name for HIP 11767
 msgid "Mediterranean star"
-msgstr ""
+msgstr "Estrela do Mediterrâneo"
 
 #. Macedonian name for M31
 msgid "Threshing floor"
-msgstr ""
+msgstr "Eira"
 
 #. Maori constellation, native: Taki-o-Autahi
 msgid "Taki-o-Autahi"
@@ -71818,69 +72014,69 @@ msgstr "Vênus"
 
 #. Maya constellation, native: Way Paat Ahiin
 msgid "Hole-backed Caiman"
-msgstr ""
+msgstr "Jacaré de Dorso Furado"
 
 #. Maya constellation, native: Aak
 #. Potawatomi constellation, native: Mshiké
 msgid "Turtle"
-msgstr ""
+msgstr "Tartaruga"
 
 #. Maya constellation, native: Oxib' Xk'ub'
 msgid "Primordial Fire"
-msgstr ""
+msgstr "Fogo Primordial"
 
 #. Maya constellation, native: kitamob
 msgid "Peccaries"
-msgstr ""
+msgstr "Queixadas"
 
 #. Maya constellation, native: Xoc
 msgid "Shark"
-msgstr ""
+msgstr "Tubarão"
 
 #. Maya constellation, native: Paddler Gods
 msgid "Paddler Gods"
-msgstr ""
+msgstr "Deuses Remadores"
 
 #. Maya constellation, native: Zool
 msgid "Bat"
-msgstr ""
+msgstr "Morcego"
 
 #. Maya constellation, native: Kulte'
 msgid "Owl"
-msgstr ""
+msgstr "Coruja"
 
 #. Maya constellation, native: Ch'oom
 msgid "Vulture"
-msgstr ""
+msgstr "Abutre"
 
 #. Maya constellation, native: Kimi
 msgid "Death"
-msgstr ""
+msgstr "Morte"
 
 #. Maya constellation, native: B'alaam
 msgid "Jaguar"
-msgstr ""
+msgstr "Onça-Pintada"
 
 #. Maya constellation, native: Uo
 msgid "Toad"
-msgstr ""
+msgstr "Sapo"
 
 #. Maya name for HIP 36850
 #. Maya name for HIP 37826
 msgid "Two brilliant ones"
-msgstr ""
+msgstr "As Duas Brilhantes"
 
 #. Maya name for HIP 49669
 msgid "Single Star"
-msgstr ""
+msgstr "Estrela Única"
 
 #. Maya name for HIP 71683
 msgid "Corner Star"
-msgstr ""
+msgstr "Estrela de Canto"
 
 #. Maya name for NAME Venus, native: Chac 'Ek
 msgid "Bright Star"
-msgstr ""
+msgstr "Estrela Brilhante"
 
 #. Modern constellation, native: Aquila
 #. Modern (IAU) constellation, native: Aquila
@@ -71898,7 +72094,7 @@ msgstr "Andrômeda"
 #. Modern (IAU) constellation, native: Andromeda, English: Andromeda
 msgctxt "IAU constellation name"
 msgid "Chained Maiden"
-msgstr ""
+msgstr "Donzela Acorrentada"
 
 #. Modern constellation, native: Sculptor
 #. Modern (IAU) constellation, native: Sculptor
@@ -71945,7 +72141,7 @@ msgstr "Baleia"
 #. Modern (IAU) constellation, native: Cetus
 msgctxt "IAU constellation name"
 msgid "Sea Monster"
-msgstr ""
+msgstr "Monstro Marinho"
 
 #. Modern constellation, native: Aries
 #. Modern (IAU) constellation, native: Aries
@@ -72006,7 +72202,7 @@ msgstr "Boieiro"
 #. Modern (IAU) constellation, native: Boötes
 msgctxt "IAU constellation name"
 msgid "Herdsman"
-msgstr ""
+msgstr "Pastor"
 
 #. Modern constellation, native: Caelum
 #. Modern (IAU) constellation, native: Caelum
@@ -72071,7 +72267,7 @@ msgstr "Capricórnio"
 #. Modern (IAU) constellation, native: Capricornus, English: Capricornus
 msgctxt "IAU constellation name"
 msgid "Sea Goat"
-msgstr ""
+msgstr "Cabra-Marinha"
 
 #. Modern constellation, native: Carina
 #. Modern (IAU) constellation, native: Carina
@@ -72105,7 +72301,7 @@ msgstr "Cassiopeia"
 #. Modern (IAU) constellation, native: Cassiopeia, English: Cassiopeia
 msgctxt "IAU constellation name"
 msgid "Seated Queen"
-msgstr ""
+msgstr "Rainha Sentada"
 
 #. Modern constellation, native: Centaurus
 #. Modern (IAU) constellation, native: Centaurus
@@ -72123,7 +72319,7 @@ msgstr "Cefeu"
 #. Modern (IAU) constellation, native: Cepheus, English: Cepheus
 msgctxt "IAU constellation name"
 msgid "King"
-msgstr ""
+msgstr "Rei"
 
 #. Modern constellation, native: Coma Berenices
 #. Modern (IAU) constellation, native: Coma Berenices
@@ -72262,7 +72458,7 @@ msgstr "Peixe-espada"
 #. Modern (IAU) constellation, native: Dorado, English: Swordfish
 msgctxt "IAU constellation name"
 msgid "Dolphinfish"
-msgstr ""
+msgstr "Dourado-do-Mar"
 
 #. Abbreviation of constellation in Modern sky culture, name: Swordfish
 #. Abbreviation of constellation in Modern (Chinese) sky culture, name: Dorado
@@ -72319,7 +72515,7 @@ msgstr "Erídano"
 #. Modern (IAU) constellation, native: Eridanus, English: Eridanus
 msgctxt "IAU constellation name"
 msgid "River"
-msgstr ""
+msgstr "Rio"
 
 #. Modern constellation, native: Sagitta
 #. Modern (IAU) constellation, native: Sagitta
@@ -72421,7 +72617,7 @@ msgstr "Hércules"
 #. Byname for Modern constellation, native: Hercules, English: Hercules
 msgctxt "IAU constellation name"
 msgid "Kneeler"
-msgstr ""
+msgstr "Ajoelhado"
 
 #. Modern constellation, native: Horologium
 #. Modern (IAU) constellation, native: Horologium
@@ -72682,7 +72878,7 @@ msgstr "Órion"
 #. Modern (IAU) constellation, native: Orion
 msgctxt "IAU constellation name"
 msgid "Hunter"
-msgstr ""
+msgstr "Caçador"
 
 #. Modern constellation, native: Pavo
 #. Modern (IAU) constellation, native: Pavo
@@ -72714,7 +72910,7 @@ msgstr "Pégaso"
 #. Modern (IAU) constellation, native: Pegasus
 msgctxt "IAU constellation name"
 msgid "Winged Horse"
-msgstr ""
+msgstr "Cavalo Alado"
 
 #. Modern constellation, native: Pictor
 #. Modern (IAU) constellation, native: Pictor
@@ -72748,13 +72944,13 @@ msgstr "Perseu"
 #. Modern (IAU) constellation, native: Perseus
 msgctxt "IAU constellation name"
 msgid "Hero"
-msgstr ""
+msgstr "Herói"
 
 #. Modern constellation, native: Equuleus
 #. Modern (IAU) constellation, native: Equuleus
 msgctxt "IAU constellation name"
 msgid "Little Horse"
-msgstr "Pequeno Cavalo"
+msgstr "Cavalo Menor"
 
 #. Modern constellation, native: Canis Minor
 #. Modern (IAU) constellation, native: Canis Minor
@@ -73128,7 +73324,7 @@ msgstr "RHB"
 
 #. Modern asterism
 msgid "Great Diamond"
-msgstr ""
+msgstr "Grande Diamante"
 
 #. Abbreviation of asterism in Modern sky culture, name: Great Diamond
 msgctxt "abbreviation"
@@ -73137,7 +73333,7 @@ msgstr "GDi"
 
 #. Modern asterism
 msgid "Spring Triangle"
-msgstr ""
+msgstr "Triângulo de Primavera"
 
 #. Abbreviation of asterism in Modern sky culture, name: Spring Triangle
 msgctxt "abbreviation"
@@ -73147,7 +73343,7 @@ msgstr "SpT"
 #. Modern asterism
 #. Modern (H.A. Rey) asterism
 msgid "Summer Triangle"
-msgstr ""
+msgstr "Triângulo de Verão"
 
 #. Abbreviation of asterism in Modern sky culture, name: Summer Triangle
 msgctxt "abbreviation"
@@ -73156,7 +73352,7 @@ msgstr "STr"
 
 #. Modern asterism
 msgid "Great Square of Pegasus"
-msgstr ""
+msgstr "Grande Quadrado de Pégaso"
 
 #. Abbreviation of asterism in Modern sky culture, name: Great Square of
 #. Pegasus
@@ -73166,7 +73362,7 @@ msgstr "GSP"
 
 #. Modern asterism
 msgid "Winter Triangle"
-msgstr ""
+msgstr "Triângulo de Inverno"
 
 #. Abbreviation of asterism in Modern sky culture, name: Winter Triangle
 msgctxt "abbreviation"
@@ -73175,7 +73371,7 @@ msgstr "WTr"
 
 #. Modern asterism
 msgid "Winter Hexagon (Winter Circle)"
-msgstr ""
+msgstr "Hexágono de Inverno (Círculo de Inverno)"
 
 #. Abbreviation of asterism in Modern sky culture, name: Winter Hexagon
 #. (Winter Circle)
@@ -73185,7 +73381,7 @@ msgstr "WHx"
 
 #. Modern asterism
 msgid "Heavenly G"
-msgstr ""
+msgstr "G Celestial"
 
 #. Abbreviation of asterism in Modern sky culture, name: Heavenly G
 msgctxt "abbreviation"
@@ -73194,7 +73390,7 @@ msgstr "HeG"
 
 #. Modern asterism
 msgid "Segment of Perseus"
-msgstr ""
+msgstr "Segmento de Perseu"
 
 #. Abbreviation of asterism in Modern sky culture, name: Segment of Perseus
 msgctxt "abbreviation"
@@ -73203,7 +73399,7 @@ msgstr "SoP"
 
 #. Modern asterism
 msgid "Northern Cross"
-msgstr ""
+msgstr "Cruz do Norte"
 
 #. Abbreviation of asterism in Modern sky culture, name: Northern Cross
 msgctxt "abbreviation"
@@ -73231,7 +73427,7 @@ msgstr "KSt"
 
 #. Modern asterism
 msgid "Butterfly"
-msgstr ""
+msgstr "Borboleta"
 
 #. Abbreviation of asterism in Modern sky culture, name: Butterfly
 msgctxt "abbreviation"
@@ -73240,7 +73436,7 @@ msgstr "Bfl"
 
 #. Modern asterism
 msgid "Kite"
-msgstr ""
+msgstr "Pipa"
 
 #. Abbreviation of asterism in Modern sky culture, name: Kite
 msgctxt "abbreviation"
@@ -73249,7 +73445,7 @@ msgstr "Kit"
 
 #. Modern asterism
 msgid "Sail"
-msgstr ""
+msgstr "Vela"
 
 #. Abbreviation of asterism in Modern sky culture, name: Sail
 msgctxt "abbreviation"
@@ -73263,7 +73459,7 @@ msgstr "CoH"
 
 #. Modern asterism
 msgid "Job's Coffin"
-msgstr ""
+msgstr "Caixão de Jó"
 
 #. Abbreviation of asterism in Modern sky culture, name: Job's Coffin
 msgctxt "abbreviation"
@@ -73272,7 +73468,7 @@ msgstr "JbC"
 
 #. Modern asterism
 msgid "V of Taurus"
-msgstr ""
+msgstr "V de Touro"
 
 #. Abbreviation of asterism in Modern sky culture, name: V of Taurus
 msgctxt "abbreviation"
@@ -73281,7 +73477,7 @@ msgstr "VTa"
 
 #. Modern asterism, native: Triangulum Minus
 msgid "Lesser Triangle"
-msgstr ""
+msgstr "Triângulo Menor"
 
 #. Abbreviation of asterism in Modern sky culture, name: Lesser Triangle
 msgctxt "abbreviation"
@@ -73290,7 +73486,7 @@ msgstr "TrM"
 
 #. Modern asterism, native: Robur Carolinum
 msgid "Charles' Oak"
-msgstr ""
+msgstr "Carvalho de Carlos"
 
 #. Abbreviation of asterism in Modern sky culture, name: Charles' Oak
 msgctxt "abbreviation"
@@ -73299,7 +73495,7 @@ msgstr "RoC"
 
 #. Modern asterism
 msgid "Ptolemy's Triangle"
-msgstr ""
+msgstr "Triângulo de Ptolomeu"
 
 #. Abbreviation of asterism in Modern sky culture, name: Ptolemy's Triangle
 msgctxt "abbreviation"
@@ -73308,7 +73504,7 @@ msgstr "TrP"
 
 #. Modern asterism
 msgid "Ostrich quadrangle"
-msgstr ""
+msgstr "Quadrângulo do Avestruz"
 
 #. Abbreviation of asterism in Modern sky culture, name: Ostrich quadrangle
 msgctxt "abbreviation"
@@ -73317,7 +73513,7 @@ msgstr "OQu"
 
 #. Modern asterism
 msgid "Y figure"
-msgstr ""
+msgstr "Figura em Y"
 
 #. Abbreviation of asterism in Modern sky culture, name: Y figure
 msgctxt "abbreviation"
@@ -73326,7 +73522,7 @@ msgstr "Yfg"
 
 #. Modern asterism
 msgid "Theta-theta-line"
-msgstr ""
+msgstr "Linha Teta-Teta"
 
 #. Abbreviation of asterism in Modern sky culture, name: Theta-theta-line
 msgctxt "abbreviation"
@@ -73335,7 +73531,7 @@ msgstr "TTL"
 
 #. Modern asterism
 msgid "Quadrangle"
-msgstr ""
+msgstr "Quadrângulo"
 
 #. Abbreviation of asterism in Modern sky culture, name: Quadrangle
 msgctxt "abbreviation"
@@ -73344,7 +73540,7 @@ msgstr "Qud"
 
 #. Modern asterism
 msgid "Bier"
-msgstr ""
+msgstr "Bier"
 
 #. Abbreviation of asterism in Modern sky culture, name: Bier
 msgctxt "abbreviation"
@@ -73353,7 +73549,7 @@ msgstr "Bie"
 
 #. Modern asterism
 msgid "Guardians of the Pole (Guards)"
-msgstr ""
+msgstr "Guardiões do Polo (Guardas)"
 
 #. Abbreviation of asterism in Modern sky culture, name: Guardians of the Pole
 #. (Guards)
@@ -73363,7 +73559,7 @@ msgstr "GoP"
 
 #. Modern asterism
 msgid "Mini-Cassiopeia"
-msgstr ""
+msgstr "Mini-Cassiopeia"
 
 #. Abbreviation of asterism in Modern sky culture, name: Mini-Cassiopeia
 msgctxt "abbreviation"
@@ -73372,7 +73568,7 @@ msgstr "MCs"
 
 #. Modern asterism
 msgid "Big Dipper (Plough)"
-msgstr ""
+msgstr "Grande Carro (Arado)"
 
 #. Abbreviation of asterism in Modern sky culture, name: Big Dipper (Plough)
 msgctxt "abbreviation"
@@ -73386,7 +73582,7 @@ msgstr "LDr"
 
 #. Modern asterism
 msgid "Seven Stars Row"
-msgstr ""
+msgstr "Fileira das Sete Estrelas"
 
 #. Abbreviation of asterism in Modern sky culture, name: Seven Stars Row
 msgctxt "abbreviation"
@@ -73400,7 +73596,7 @@ msgstr "Ptr"
 
 #. Modern asterism
 msgid "Dragon Head (Lozenge)"
-msgstr ""
+msgstr "Cabeça do Dragão (Losango)"
 
 #. Abbreviation of asterism in Modern sky culture, name: Dragon Head (Lozenge)
 msgctxt "abbreviation"
@@ -73409,7 +73605,7 @@ msgstr "HDr"
 
 #. Modern asterism
 msgid "Head of Medusa Gorgon"
-msgstr ""
+msgstr "Cabeça da Górgona Medusa"
 
 #. Abbreviation of asterism in Modern sky culture, name: Head of Medusa Gorgon
 msgctxt "abbreviation"
@@ -73418,7 +73614,7 @@ msgstr "HMG"
 
 #. Modern asterism
 msgid "Goatlings (Kids)"
-msgstr ""
+msgstr "Cabritinhos (Cabritos)"
 
 #. Abbreviation of asterism in Modern sky culture, name: Goatlings (Kids)
 msgctxt "abbreviation"
@@ -73427,7 +73623,7 @@ msgstr "Goa"
 
 #. Modern asterism
 msgid "The Y in Aquarius (The Urn or Water Jar)"
-msgstr ""
+msgstr "O Y em Aquário (A Urna ou Jarra de Água)"
 
 #. Abbreviation of asterism in Modern sky culture, name: The Y in Aquarius
 #. (The Urn or Water Jar)
@@ -73437,7 +73633,7 @@ msgstr "Urn"
 
 #. Modern asterism
 msgid "Orion's Belt"
-msgstr ""
+msgstr "Cinturão de Órion"
 
 #. Abbreviation of asterism in Modern sky culture, name: Orion's Belt
 msgctxt "abbreviation"
@@ -73455,7 +73651,7 @@ msgstr "OrS"
 
 #. Modern asterism
 msgid "Orion's Shield"
-msgstr ""
+msgstr "Escudo de Órion"
 
 #. Abbreviation of asterism in Modern sky culture, name: Orion's Shield
 msgctxt "abbreviation"
@@ -73464,7 +73660,7 @@ msgstr "OSh"
 
 #. Modern asterism
 msgid "Orion's Cudgel"
-msgstr ""
+msgstr "Clava de Órion"
 
 #. Abbreviation of asterism in Modern sky culture, name: Orion's Cudgel
 msgctxt "abbreviation"
@@ -73473,7 +73669,7 @@ msgstr "OrC"
 
 #. Modern asterism
 msgid "Head of Whale"
-msgstr ""
+msgstr "Cabeça da Baleia"
 
 #. Abbreviation of asterism in Modern sky culture, name: Head of Whale
 msgctxt "abbreviation"
@@ -73482,7 +73678,7 @@ msgstr "HWl"
 
 #. Modern asterism
 msgid "Head of Serpent"
-msgstr ""
+msgstr "Cabeça da Serpente"
 
 #. Abbreviation of asterism in Modern sky culture, name: Head of Serpent
 msgctxt "abbreviation"
@@ -73491,7 +73687,7 @@ msgstr "HSr"
 
 #. Modern asterism
 msgid "Head of Hydra"
-msgstr ""
+msgstr "Cabeça da Hidra"
 
 #. Abbreviation of asterism in Modern sky culture, name: Head of Hydra
 msgctxt "abbreviation"
@@ -73500,7 +73696,7 @@ msgstr "HHy"
 
 #. Modern asterism
 msgid "Teapot"
-msgstr ""
+msgstr "Bule"
 
 #. Abbreviation of asterism in Modern sky culture, name: Teapot
 msgctxt "abbreviation"
@@ -73509,12 +73705,21 @@ msgstr "Tea"
 
 #. Modern asterism
 msgid "Milk Dipper"
-msgstr ""
+msgstr "Concha de Leite"
 
 #. Abbreviation of asterism in Modern sky culture, name: Milk Dipper
 msgctxt "abbreviation"
 msgid "Mlk"
 msgstr "Mlk"
+
+#. Modern asterism
+msgid "Teaspoon"
+msgstr "Colher de Chá"
+
+#. Abbreviation of asterism in Modern sky culture, name: Teaspoon
+msgctxt "abbreviation"
+msgid "Tsp"
+msgstr "Tsp"
 
 #. Abbreviation of asterism in Modern sky culture, name: Auger
 msgctxt "abbreviation"
@@ -73523,7 +73728,7 @@ msgstr "Ter"
 
 #. Modern asterism
 msgid "Egyptian Cross"
-msgstr ""
+msgstr "Cruz Egípcia"
 
 #. Abbreviation of asterism in Modern sky culture, name: Egyptian Cross
 msgctxt "abbreviation"
@@ -73540,14 +73745,9 @@ msgctxt "abbreviation"
 msgid "FCr"
 msgstr "FCr"
 
-#. Abbreviation of asterism in Modern sky culture, name: Sickle
-msgctxt "abbreviation"
-msgid "Sic"
-msgstr "Sic"
-
 #. Modern asterism
 msgid "Diamond Cross"
-msgstr ""
+msgstr "Cruz de Diamante"
 
 #. Abbreviation of asterism in Modern sky culture, name: Diamond Cross
 msgctxt "abbreviation"
@@ -73555,12 +73755,26 @@ msgid "DCr"
 msgstr "DCr"
 
 #. Modern asterism
+msgid "Shadow Cross"
+msgstr "Cruz da Sombra"
+
+#. Abbreviation of asterism in Modern sky culture, name: Shadow Cross
+msgctxt "abbreviation"
+msgid "ShC"
+msgstr "ShC"
+
+#. Abbreviation of asterism in Modern sky culture, name: Sickle
+msgctxt "abbreviation"
+msgid "Sic"
+msgstr "Sic"
+
+#. Modern asterism
 msgid "Circlet"
 msgstr "Argola"
 
 #. Modern asterism
 msgid "The Arc of the King"
-msgstr ""
+msgstr "O Arco do Rei"
 
 #. Abbreviation of asterism in Modern sky culture, name: The Arc of the King
 msgctxt "abbreviation"
@@ -73569,7 +73783,7 @@ msgstr "TAK"
 
 #. Modern asterism
 msgid "Head of Centaurus"
-msgstr ""
+msgstr "Cabeça do Centauro"
 
 #. Abbreviation of asterism in Modern sky culture, name: Head of Centaurus
 msgctxt "abbreviation"
@@ -73578,7 +73792,7 @@ msgstr "HCn"
 
 #. Modern asterism, native: Sudor Ophiuchi
 msgid "Sweat of Ophiuchus"
-msgstr ""
+msgstr "Suor de Serpentário"
 
 #. Abbreviation of asterism in Modern sky culture, name: Sweat of Ophiuchus
 msgctxt "abbreviation"
@@ -73587,7 +73801,7 @@ msgstr "SuO"
 
 #. Modern asterism
 msgid "Venus' Mirror"
-msgstr ""
+msgstr "Espelho de Vênus"
 
 #. Abbreviation of asterism in Modern sky culture, name: Venus' Mirror
 msgctxt "abbreviation"
@@ -73596,7 +73810,7 @@ msgstr "VMr"
 
 #. Modern asterism
 msgid "The Butterfly of Orion"
-msgstr ""
+msgstr "A Borboleta de Órion"
 
 #. Abbreviation of asterism in Modern sky culture, name: The Butterfly of
 #. Orion
@@ -73606,7 +73820,7 @@ msgstr "OBf"
 
 #. Modern asterism
 msgid "The Fish Hook"
-msgstr ""
+msgstr "O Anzol"
 
 #. Abbreviation of asterism in Modern sky culture, name: The Fish Hook
 msgctxt "abbreviation"
@@ -73615,7 +73829,7 @@ msgstr "FHA"
 
 #. Modern asterism, native: Taurus Poniatowii
 msgid "The Bull of Poniatowski"
-msgstr ""
+msgstr "O Touro de Poniatowski"
 
 #. Abbreviation of asterism in Modern sky culture, name: The Bull of
 #. Poniatowski
@@ -73625,7 +73839,7 @@ msgstr "BPN"
 
 #. Modern asterism
 msgid "The Trapezoid"
-msgstr ""
+msgstr "O Trapézio"
 
 #. Abbreviation of asterism in Modern sky culture, name: The Trapezoid
 msgctxt "abbreviation"
@@ -73634,16 +73848,16 @@ msgstr "TrB"
 
 #. Modern asterism
 msgid "The Three Patriarchs"
-msgstr ""
+msgstr "Os Três Patriarcas"
 
 #. Abbreviation of asterism in Modern sky culture, name: The Three Patriarchs
 msgctxt "abbreviation"
 msgid "TPT"
 msgstr "TPT"
 
-#. Modern asterism
+#. Modern asterism, native: Musca Borealis
 msgid "The Northern Fly"
-msgstr ""
+msgstr "A Mosca do Norte"
 
 #. Abbreviation of asterism in Modern sky culture, name: The Northern Fly
 msgctxt "abbreviation"
@@ -73652,7 +73866,7 @@ msgstr "NFy"
 
 #. Modern asterism
 msgid "Davis' Dog"
-msgstr ""
+msgstr "Cão de Davis"
 
 #. Abbreviation of asterism in Modern sky culture, name: Davis' Dog
 msgctxt "abbreviation"
@@ -73661,7 +73875,7 @@ msgstr "BA1"
 
 #. Modern asterism, native: Honores Friderici
 msgid "Frederick's Glory"
-msgstr ""
+msgstr "Glória de Frederico"
 
 #. Abbreviation of asterism in Modern sky culture, name: Frederick's Glory
 msgctxt "abbreviation"
@@ -73670,7 +73884,7 @@ msgstr "BA2"
 
 #. Modern asterism, native: Quadrans Muralis
 msgid "Mural quadrant"
-msgstr ""
+msgstr "Quadrante Mural"
 
 #. Abbreviation of asterism in Modern sky culture, name: Mural quadrant
 msgctxt "abbreviation"
@@ -73679,7 +73893,7 @@ msgstr "QuM"
 
 #. Modern asterism
 msgid "Engagement ring of Polaris"
-msgstr ""
+msgstr "Anel de Noivado de Polaris"
 
 #. Abbreviation of asterism in Modern sky culture, name: Engagement ring of
 #. Polaris
@@ -73689,7 +73903,7 @@ msgstr "EnP"
 
 #. Modern asterism
 msgid "Christmas Goose"
-msgstr ""
+msgstr "Ganso de Natal"
 
 #. Abbreviation of asterism in Modern sky culture, name: Christmas Goose
 msgctxt "abbreviation"
@@ -73703,7 +73917,7 @@ msgstr "Arr"
 
 #. Modern asterism
 msgid "The Flying Minnow"
-msgstr ""
+msgstr "O Peixinho Voador"
 
 #. Abbreviation of asterism in Modern sky culture, name: The Flying Minnow
 msgctxt "abbreviation"
@@ -73712,7 +73926,7 @@ msgstr "FMi"
 
 #. Modern asterism
 msgid "Harrington 7"
-msgstr ""
+msgstr "Harrington 7"
 
 #. Abbreviation of asterism in Modern sky culture, name: Harrington 7
 msgctxt "abbreviation"
@@ -73720,17 +73934,8 @@ msgid "Hr7"
 msgstr "Hr7"
 
 #. Modern asterism
-msgid "Shadow Cross"
-msgstr ""
-
-#. Abbreviation of asterism in Modern sky culture, name: Shadow Cross
-msgctxt "abbreviation"
-msgid "ShC"
-msgstr "ShC"
-
-#. Modern asterism
 msgid "Kemble's Cascade (Kemble 1)"
-msgstr ""
+msgstr "Cascata de Kemble (Kemble 1)"
 
 #. Abbreviation of asterism in Modern sky culture, name: Kemble's Cascade
 #. (Kemble 1)
@@ -73740,7 +73945,7 @@ msgstr "TA1"
 
 #. Modern asterism
 msgid "Kemble's Kite (Kemble 3)"
-msgstr ""
+msgstr "Pipa de Kemble (Kemble 3)"
 
 #. Abbreviation of asterism in Modern sky culture, name: Kemble's Kite (Kemble
 #. 3)
@@ -73750,7 +73955,7 @@ msgstr "TA2"
 
 #. Modern asterism
 msgid "Mini-Cassiopeia (Kemble 2)"
-msgstr ""
+msgstr "Mini-Cassiopeia (Kemble 2)"
 
 #. Abbreviation of asterism in Modern sky culture, name: Mini-Cassiopeia
 #. (Kemble 2)
@@ -73760,7 +73965,7 @@ msgstr "TA3"
 
 #. Modern asterism
 msgid "Napoleon's Hat"
-msgstr ""
+msgstr "Chapéu de Napoleão"
 
 #. Abbreviation of asterism in Modern sky culture, name: Napoleon's Hat
 msgctxt "abbreviation"
@@ -73769,7 +73974,7 @@ msgstr "TA4"
 
 #. Modern asterism
 msgid "The Hercules Keystone"
-msgstr ""
+msgstr "A Pedra Angular de Hércules"
 
 #. Abbreviation of asterism in Modern sky culture, name: The Hercules Keystone
 msgctxt "abbreviation"
@@ -73778,7 +73983,7 @@ msgstr "TA5"
 
 #. Modern asterism
 msgid "Pouring Cup"
-msgstr ""
+msgstr "Cálice Vertedor"
 
 #. Abbreviation of asterism in Modern sky culture, name: Pouring Cup
 msgctxt "abbreviation"
@@ -73787,7 +73992,7 @@ msgstr "TA6"
 
 #. Modern asterism
 msgid "Mini-Dipper"
-msgstr ""
+msgstr "Mini-Concha"
 
 #. Abbreviation of asterism in Modern sky culture, name: Mini-Dipper
 msgctxt "abbreviation"
@@ -73796,7 +74001,7 @@ msgstr "TA7"
 
 #. Modern asterism
 msgid "The Stargate"
-msgstr ""
+msgstr "O Portal Estelar"
 
 #. Abbreviation of asterism in Modern sky culture, name: The Stargate
 msgctxt "abbreviation"
@@ -73805,7 +74010,7 @@ msgstr "TA8"
 
 #. Modern asterism
 msgid "The Jaws"
-msgstr ""
+msgstr "As Mandíbulas"
 
 #. Abbreviation of asterism in Modern sky culture, name: The Jaws
 msgctxt "abbreviation"
@@ -73814,7 +74019,7 @@ msgstr "TA9"
 
 #. Modern asterism
 msgid "Red-Necked Emu"
-msgstr ""
+msgstr "Emu de Pescoço Vermelho"
 
 #. Abbreviation of asterism in Modern sky culture, name: Red-Necked Emu
 msgctxt "abbreviation"
@@ -73823,7 +74028,7 @@ msgstr "TA10"
 
 #. Modern asterism
 msgid "Medium Bull"
-msgstr ""
+msgstr "Touro Médio"
 
 #. Abbreviation of asterism in Modern sky culture, name: Medium Bull
 msgctxt "abbreviation"
@@ -73832,12 +74037,19 @@ msgstr "TA11"
 
 #. Modern asterism
 msgid "Minor Bull"
-msgstr ""
+msgstr "Touro Menor"
 
 #. Abbreviation of asterism in Modern sky culture, name: Minor Bull
 msgctxt "abbreviation"
 msgid "TA12"
 msgstr "TA12"
+
+#. Modern name for HIP 301, native: Hydor
+#. Modern name for HIP 112961, native: Hydor
+#. Modern (IAU) name for HIP 301, native: Hydor
+#. Modern (Sternenkarten) name for HIP 112961, native: Hydor
+msgid "Hydor"
+msgstr "Hydor"
 
 #. Modern name for HIP 677, native: Sirrah
 #. Modern (Sternenkarten) name for HIP 677, native: Sirrah
@@ -73848,6 +74060,11 @@ msgstr "Sirrah"
 #. Modern (Sternenkarten) name for HIP 746, native: Al Sanam al Nakah
 msgid "Al Sanam al Nakah"
 msgstr "Al Sanam al Nakah"
+
+#. Modern name for HIP 841, native: Tianjiu
+#. Modern (IAU) name for HIP 841, native: Tianjiu
+msgid "Tianjiu"
+msgstr "Tianjiu"
 
 #. Modern name for HIP 1415, native: Pearce's Star
 #. Modern (Sternenkarten) name for HIP 1415, native: Pearce's Star
@@ -73873,6 +74090,11 @@ msgstr "Schemali"
 msgid "Deneb Kaitos"
 msgstr "Deneb Kaitos"
 
+#. Modern name for HIP 1645, native: Simmakh
+#. Modern (IAU) name for HIP 1645, native: Simmakh
+msgid "Simmakh"
+msgstr "Simmakh"
+
 #. Modern name for HIP 2071, native: Alrial I
 #. Modern (Sternenkarten) name for HIP 2071, native: Alrial I
 msgid "Alrial I"
@@ -73882,6 +74104,11 @@ msgstr "Alrial I"
 #. Modern (Sternenkarten) name for HIP 2081, native: Nair al Zaurak
 msgid "Nair al Zaurak"
 msgstr "Nair al Zaurak"
+
+#. Modern name for HIP 2599, native: Cexing
+#. Modern (IAU) name for HIP 2599, native: Cexing
+msgid "Cexing"
+msgstr "Cexing"
 
 #. Modern name for HIP 3179, native: Shedar
 #. Modern (Sternenkarten) name for HIP 3179, native: Shedar
@@ -73904,10 +74131,20 @@ msgstr "Alrial II"
 msgid "Alnitham I"
 msgstr "Alnitham I"
 
+#. Modern name for HIP 3693, native: Shimu
+#. Modern (IAU) name for HIP 3693, native: Shimu
+msgid "Shimu"
+msgstr "Shimu"
+
 #. Modern name for HIP 3786, native: Kuton I
 #. Modern (Sternenkarten) name for HIP 3786, native: Kuton I
 msgid "Kuton I"
 msgstr "Kuton I"
+
+#. Modern name for HIP 3786, native: Waiping
+#. Modern (IAU) name for HIP 3786, native: Waiping
+msgid "Waiping"
+msgstr "Waiping"
 
 #. Modern name for HIP 3821, native: Marfak
 #. Modern name for HIP 5336, native: Marfak
@@ -73924,7 +74161,7 @@ msgstr "Marfak"
 #. Modern (Chinese) name for HIP 3829
 #. Modern (Sternenkarten) name for HIP 3829, native: van Maanen's Star
 msgid "van Maanen's Star"
-msgstr ""
+msgstr "Estrela de van Maanen"
 
 #. Modern name for HIP 3829, native: van Maanen 2
 #. Modern (Sternenkarten) name for HIP 3829, native: van Maanen 2
@@ -73935,6 +74172,11 @@ msgstr "van Maanen 2"
 #. Modern (Sternenkarten) name for HIP 3909, native: Alnitham II
 msgid "Alnitham II"
 msgstr "Alnitham II"
+
+#. Modern name for HIP 4147, native: Tianhun
+#. Modern (IAU) name for HIP 4147, native: Tianhun
+msgid "Tianhun"
+msgstr "Tianhun"
 
 #. Modern name for HIP 4371, native: Alnitham III
 #. Modern (Sternenkarten) name for HIP 4371, native: Alnitham III
@@ -73950,6 +74192,21 @@ msgstr "Navi"
 #. Modern (Sternenkarten) name for HIP 4427, native: Cih
 msgid "Cih"
 msgstr "Cih"
+
+#. Modern name for HIP 4427, native: Tiansi
+#. Modern (IAU) name for HIP 4427, native: Tiansi
+msgid "Tiansi"
+msgstr "Tiansi"
+
+#. Modern name for HIP 4436, native: Alhut
+#. Modern (IAU) name for HIP 4436, native: Alhut
+msgid "Alhut"
+msgstr "Alhut"
+
+#. Modern name for HIP 4463, native: Kui
+#. Modern (IAU) name for HIP 4463, native: Kui
+msgid "Kui"
+msgstr "Kui"
 
 #. Modern name for HIP 4587, native: Alnitham IV
 #. Modern (Sternenkarten) name for HIP 4587, native: Alnitham IV
@@ -73997,6 +74254,16 @@ msgstr "Kuton II"
 msgid "Kuton III"
 msgstr "Kuton III"
 
+#. Modern name for HIP 5743, native: Paushna
+#. Modern (IAU) name for HIP 5743, native: Paushna
+msgid "Paushna"
+msgstr "Paushna"
+
+#. Modern name for HIP 5824, native: Buranun
+#. Modern (IAU) name for HIP 5824, native: Buranun
+msgid "Buranun"
+msgstr "Buranun"
+
 #. Modern name for HIP 5862, native: Alrial IV
 #. Modern (Sternenkarten) name for HIP 5862, native: Alrial IV
 msgid "Alrial IV"
@@ -74032,6 +74299,16 @@ msgstr "Thail"
 msgid "Kullat Nunu"
 msgstr "Kullat Nunu"
 
+#. Modern name for HIP 7535, native: Idigna
+#. Modern (IAU) name for HIP 7535, native: Idigna
+msgid "Idigna"
+msgstr "Idigna"
+
+#. Modern name for HIP 8068, native: Dajiangjunbei
+#. Modern (IAU) name for HIP 8068, native: Dajiangjunbei
+msgid "Dajiangjunbei"
+msgstr "Dajiangjunbei"
+
 #. Modern name for HIP 8102, native: Al Naymat II
 #. Modern (Sternenkarten) name for HIP 8102, native: Al Naymat II
 msgid "Al Naymat II"
@@ -74062,6 +74339,16 @@ msgstr "Rasalmudallah"
 #. Modern (Sternenkarten) name for HIP 9347, native: Al Naymat III
 msgid "Al Naymat III"
 msgstr "Al Naymat III"
+
+#. Modern name for HIP 9347, native: Alnaamaat
+#. Modern (IAU) name for HIP 9347, native: Alnaamaat
+msgid "Alnaamaat"
+msgstr "Alnaamaat"
+
+#. Modern name for HIP 9353, native: Zibbatu
+#. Modern (IAU) name for HIP 9353, native: Zibbatu
+msgid "Zibbatu"
+msgstr "Zibbatu"
 
 #. Modern name for HIP 9487, native: Al Rescha
 #. Modern (Sternenkarten) name for HIP 9487, native: Al Rescha
@@ -74098,10 +74385,35 @@ msgstr "Alamak"
 msgid "Mizan"
 msgstr "Mizan"
 
+#. Modern name for HIP 10064, native: Alaybasan
+#. Modern (IAU) name for HIP 10064, native: Alaybasan
+msgid "Alaybasan"
+msgstr "Alaybasan"
+
+#. Modern name for HIP 10280, native: Triminus
+#. Modern (IAU) name for HIP 10280, native: Triminus
+msgid "Triminus"
+msgstr "Triminus"
+
+#. Modern name for HIP 10306, native: Zuogeng
+#. Modern (IAU) name for HIP 10306, native: Zuogeng
+msgid "Zuogeng"
+msgstr "Zuogeng"
+
 #. Modern name for HIP 10324, native: Al Kaff al Jidhmah I
 #. Modern (Sternenkarten) name for HIP 10324, native: Al Kaff al Jidhmah I
 msgid "Al Kaff al Jidhmah I"
 msgstr "Al Kaff al Jidhmah I"
+
+#. Modern name for HIP 10324, native: Bawy
+#. Modern (IAU) name for HIP 10324, native: Bawy
+msgid "Bawy"
+msgstr "Bawy"
+
+#. Modern name for HIP 10644, native: Deltoton
+#. Modern (IAU) name for HIP 10644, native: Deltoton
+msgid "Deltoton"
+msgstr "Deltoton"
 
 #. Modern name for HIP 10729, native: Misam al Thurayya I
 #. Modern (Sternenkarten) name for HIP 10729, native: Misam al Thurayya I
@@ -74117,6 +74429,11 @@ msgstr "Mira Ceti"
 #. Modern (Sternenkarten) name for HIP 11345, native: Sadr al Kaitos I
 msgid "Sadr al Kaitos I"
 msgstr "Sadr al Kaitos I"
+
+#. Modern name for HIP 11345, native: Chugao
+#. Modern (IAU) name for HIP 11345, native: Chugao
+msgid "Chugao"
+msgstr "Chugao"
 
 #. Modern name for HIP 11484, native: Al Kaff al Jidhmah II
 #. Modern (Sternenkarten) name for HIP 11484, native: Al Kaff al Jidhmah II
@@ -74168,6 +74485,11 @@ msgstr "Sadr al Kaitos II"
 msgid "Al Kaff al Jidhmah III"
 msgstr "Al Kaff al Jidhmah III"
 
+#. Modern name for HIP 12387, native: Sawyqed
+#. Modern (IAU) name for HIP 12387, native: Sawyqed
+msgid "Sawyqed"
+msgstr "Sawyqed"
+
 #. Modern name for HIP 12390, native: Sadr al Kaitos III
 #. Modern (Sternenkarten) name for HIP 12390, native: Sadr al Kaitos III
 msgid "Sadr al Kaitos III"
@@ -74198,6 +74520,11 @@ msgstr "Kafalgidma"
 msgid "Barani II"
 msgstr "Barani II"
 
+#. Modern name for HIP 12719, native: Weixiu
+#. Modern (IAU) name for HIP 12719, native: Weixiu
+msgid "Weixiu"
+msgstr "Weixiu"
+
 #. Modern name for HIP 12770, native: Sadr al Kaitos IV
 #. Modern (Sternenkarten) name for HIP 12770, native: Sadr al Kaitos IV
 msgid "Sadr al Kaitos IV"
@@ -74222,6 +74549,11 @@ msgstr "Al Butain I"
 #. Modern (Sternenkarten) name for HIP 13209, native: Nair al Butain
 msgid "Nair al Butain"
 msgstr "Nair al Butain"
+
+#. Modern name for HIP 13254, native: Tobo
+#. Modern (IAU) name for HIP 13254, native: Tobo
+msgid "Tobo"
+msgstr "Tobo"
 
 #. Modern name for HIP 13288, native: Anchat
 #. Modern (Sternenkarten) name for HIP 13288, native: Anchat
@@ -74268,6 +74600,11 @@ msgstr "Aludhi II"
 msgid "Aludhi III"
 msgstr "Aludhi III"
 
+#. Modern name for HIP 14328, native: Shugi-Enmesharra
+#. Modern (IAU) name for HIP 14328, native: Shugi-Enmesharra
+msgid "Shugi"
+msgstr "Shugi"
+
 #. Modern name for HIP 14354, native: Gorgonea Tertia
 #. Modern (Sternenkarten) name for HIP 14354, native: Gorgonea Tertia
 msgid "Gorgonea Tertia"
@@ -74282,6 +74619,11 @@ msgstr "Gorgonea Prima"
 #. Modern (Sternenkarten) name for HIP 14576, native: Gorgona
 msgid "Gorgona"
 msgstr "Gorgona"
+
+#. Modern name for HIP 14632, native: Alsaaid
+#. Modern (IAU) name for HIP 14632, native: Alsaaid
+msgid "Alsaaid"
+msgstr "Alsaaid"
 
 #. Modern name for HIP 14817, native: Gorgonea Quarta
 #. Modern (Sternenkarten) name for HIP 14817, native: Gorgonea Quarta
@@ -74298,10 +74640,30 @@ msgstr "Al Butain IV"
 msgid "Alchemb"
 msgstr "Alchemb"
 
+#. Modern name for HIP 15900, native: Tianlin
+#. Modern (IAU) name for HIP 15900, native: Tianlin
+msgid "Tianlin"
+msgstr "Tianlin"
+
+#. Modern name for HIP 16335, native: Almabid
+#. Modern (IAU) name for HIP 16335, native: Almabid
+msgid "Almabid"
+msgstr "Almabid"
+
+#. Modern name for HIP 16852, native: Psalterium
+#. Modern (IAU) name for HIP 16852, native: Psalterium
+msgid "Psalterium"
+msgstr "Psalterium"
+
 #. Modern name for HIP 17448, native: Alatik
 #. Modern (Sternenkarten) name for HIP 17448, native: Alatik
 msgid "Alatik"
 msgstr "Alatik"
+
+#. Modern name for HIP 17529, native: Aladud
+#. Modern (IAU) name for HIP 17529, native: Aladud
+msgid "Aladud"
+msgstr "Aladud"
 
 #. Modern name for HIP 17579, native: Sterope I
 #. Modern (Sternenkarten) name for HIP 17579, native: Sterope I
@@ -74317,6 +74679,16 @@ msgstr "Sterope II"
 #. Modern (Sternenkarten) name for HIP 18246, native: Menkhib
 msgid "Menkhib"
 msgstr "Menkhib"
+
+#. Modern name for HIP 18246, native: Juanshe
+#. Modern (IAU) name for HIP 18246, native: Juanshe
+msgid "Juanshe"
+msgstr "Juanshe"
+
+#. Modern name for HIP 19780, native: Rhombus
+#. Modern (IAU) name for HIP 19780, native: Rhombus
+msgid "Rhombus"
+msgstr "Rhombus"
 
 #. Modern name for HIP 20042, native: Beemim I
 #. Modern (Sternenkarten) name for HIP 20042, native: Beemim I
@@ -74343,6 +74715,11 @@ msgstr "Alkalbain II"
 msgid "Hyadum II"
 msgstr "Hyadum II"
 
+#. Modern name for HIP 20484, native: Agaanim
+#. Modern (IAU) name for HIP 20484, native: Agaanim
+msgid "Agaanim"
+msgstr "Agaanim"
+
 #. Modern name for HIP 20535, native: Theemim
 #. Modern (Sternenkarten) name for HIP 20535, native: Theemim
 msgid "Theemim"
@@ -74358,15 +74735,30 @@ msgstr "Beemim II"
 msgid "Alkalbain III"
 msgstr "Alkalbain III"
 
+#. Modern name for HIP 20635, native: Guanna
+#. Modern (IAU) name for HIP 20635, native: Guanna
+msgid "Guanna"
+msgstr "Guanna"
+
 #. Modern name for HIP 20641, native: Alkalbain IV
 #. Modern (Sternenkarten) name for HIP 20641, native: Alkalbain IV
 msgid "Alkalbain IV"
 msgstr "Alkalbain IV"
 
+#. Modern name for HIP 20648, native: Kleeia
+#. Modern (IAU) name for HIP 20648, native: Kleeia
+msgid "Kleeia"
+msgstr "Kleeia"
+
 #. Modern name for HIP 20711, native: Alkalbain V
 #. Modern (Sternenkarten) name for HIP 20711, native: Alkalbain V
 msgid "Alkalbain V"
 msgstr "Alkalbain V"
+
+#. Modern name for HIP 20711, native: Alkalban
+#. Modern (IAU) name for HIP 20711, native: Alkalban
+msgid "Alkalban"
+msgstr "Alkalban"
 
 #. Modern name for HIP 20885, native: Hyadum III
 #. Modern (Sternenkarten) name for HIP 20885, native: Hyadum III
@@ -74382,6 +74774,21 @@ msgstr "Oculus Boreus"
 #. Modern (Sternenkarten) name for HIP 20894, native: Hyadum IV
 msgid "Hyadum IV"
 msgstr "Hyadum IV"
+
+#. Modern name for HIP 20995, native: Aret
+#. Modern (IAU) name for HIP 20995, native: Aret
+msgid "Aret"
+msgstr "Aret"
+
+#. Modern name for HIP 21039, native: Islee
+#. Modern (IAU) name for HIP 21039, native: Islee
+msgid "Islee"
+msgstr "Islee"
+
+#. Modern name for HIP 21137, native: Ulfskeptr
+#. Modern (IAU) name for HIP 21137, native: Ulfskeptr
+msgid "Ulfskeptr"
+msgstr "Ulfskeptr"
 
 #. Modern name for HIP 21248, native: Beemim III
 #. Modern (Sternenkarten) name for HIP 21248, native: Beemim III
@@ -74413,6 +74820,11 @@ msgstr "Al Taj I"
 msgid "Al Taj II"
 msgstr "Al Taj II"
 
+#. Modern name for HIP 22549, native: Latarak
+#. Modern (IAU) name for HIP 22549, native: Latarak
+msgid "Latarak"
+msgstr "Latarak"
+
 #. Modern name for HIP 22667, native: Al Kumm I
 #. Modern (Sternenkarten) name for HIP 22667, native: Al Kumm I
 msgid "Al Kumm I"
@@ -74422,6 +74834,11 @@ msgstr "Al Kumm I"
 #. Modern (Sternenkarten) name for HIP 22797, native: Al Taj III
 msgid "Al Taj III"
 msgstr "Al Taj III"
+
+#. Modern name for HIP 22797, native: Shenqi
+#. Modern (IAU) name for HIP 22797, native: Shenqi
+msgid "Shenqi"
+msgstr "Shenqi"
 
 #. Modern name for HIP 22833, native: Manica
 #. Modern (Sternenkarten) name for HIP 22833, native: Manica
@@ -74448,6 +74865,11 @@ msgstr "Kabalinan"
 msgid "Al Taj V"
 msgstr "Al Taj V"
 
+#. Modern name for HIP 23123, native: Remenherysah
+#. Modern (IAU) name for HIP 23123, native: Remenherysah
+msgid "Remenherysah"
+msgstr "Remenherysah"
+
 #. Modern name for HIP 23203, native: Hind's Crimson Star
 #. Modern (Chinese) name for HIP 23203
 #. Modern (O. Hlad) name for HIP 23203, native: Hind's Crimson Star
@@ -74460,6 +74882,11 @@ msgstr "Estrela Carmesim de Hind"
 #. Modern (Sternenkarten) name for HIP 23364, native: Kursi al Jauzah I
 msgid "Kursi al Jauzah I"
 msgstr "Kursi al Jauzah I"
+
+#. Modern name for HIP 23364, native: Yujing
+#. Modern (IAU) name for HIP 23364, native: Yujing
+msgid "Yujing"
+msgstr "Yujing"
 
 #. Modern name for HIP 23416, native: Al Ma'az
 #. Modern (Sternenkarten) name for HIP 23416, native: Al Ma'az
@@ -74533,10 +74960,20 @@ msgstr "Goat Star"
 msgid "Alhiba II"
 msgstr "Alhiba II"
 
+#. Modern name for HIP 24822, native: Gigir
+#. Modern (IAU) name for HIP 24822, native: Gigir
+msgid "Gigir"
+msgstr "Gigir"
+
 #. Modern name for HIP 25281, native: Saif al Jabbar
 #. Modern (Sternenkarten) name for HIP 25281, native: Saif al Jabbar
 msgid "Saif al Jabbar"
 msgstr "Saif al Jabbar"
+
+#. Modern name for HIP 25281, native: Pajjekoe
+#. Modern (IAU) name for HIP 25281, native: Pajjekoe
+msgid "Pajjekoe"
+msgstr "Pajjekoe"
 
 #. Modern name for HIP 25292, native: Alhiba III
 #. Modern (Sternenkarten) name for HIP 25292, native: Alhiba III
@@ -74558,6 +74995,11 @@ msgstr "El Nath"
 msgid "Nath"
 msgstr "Nath"
 
+#. Modern name for HIP 25737, native: Tenggala
+#. Modern (IAU) name for HIP 25737, native: Tenggala
+msgid "Tenggala"
+msgstr "Tenggala"
+
 #. Modern name for HIP 25923, native: Thabit
 #. Modern (Sternenkarten) name for HIP 25923, native: Thabit
 msgid "Thabit"
@@ -74567,7 +75009,12 @@ msgstr "Thabit"
 #. Modern (Chinese) name for HIP 25945
 #. Modern (Sternenkarten) name for HIP 25945, native: The Ruby Star
 msgid "The Ruby Star"
-msgstr ""
+msgstr "A Estrela de Rubi"
+
+#. Modern name for HIP 25980, native: Urinnu
+#. Modern (IAU) name for HIP 25980, native: Urinnu
+msgid "Urinnu"
+msgstr "Urinnu"
 
 #. Modern name for HIP 25985, native: Arsh
 #. Modern (Sternenkarten) name for HIP 25985, native: Arsh
@@ -74576,6 +75023,7 @@ msgstr "Arsh"
 
 #. Modern name for HIP 26176, native: Heka
 #. Modern name for HIP 26207, native: Heka
+#. Modern (IAU) name for HR 6220, native: Heka
 #. Modern (Sternenkarten) name for HIP 26176, native: Heka
 #. Modern (Sternenkarten) name for HIP 26207, native: Heka
 msgid "Heka"
@@ -74633,12 +75081,17 @@ msgstr "Phad"
 #. Modern (Chinese) name for HIP 26712
 #. Modern (Sternenkarten) name for HIP 26712, native: Andrews' star
 msgid "Andrews' star"
-msgstr ""
+msgstr "Estrela de Andrews"
 
 #. Modern name for HIP 27072, native: Kursi al Jabbar
 #. Modern (Sternenkarten) name for HIP 27072, native: Kursi al Jabbar
 msgid "Kursi al Jabbar"
 msgstr "Kursi al Jabbar"
+
+#. Modern name for HIP 27072, native: Arshaljawza
+#. Modern (IAU) name for HIP 27072, native: Arshaljawza
+msgid "Arshaljawza"
+msgstr "Arshaljawza"
 
 #. Modern name for HIP 27628, native: Wezn
 #. Modern (Sternenkarten) name for HIP 27628, native: Wezn
@@ -74649,6 +75102,11 @@ msgstr "Wezn"
 #. Modern (Sternenkarten) name for HIP 27654, native: Arsh al Jauzah
 msgid "Arsh al Jauzah"
 msgstr "Arsh al Jauzah"
+
+#. Modern name for HIP 27913, native: Sipazianna
+#. Modern (IAU) name for HIP 27913, native: Sipazianna
+msgid "Sipazianna"
+msgstr "Sipazianna"
 
 #. Modern name for HIP 27989, native: Al Mankib
 #. Modern (Sternenkarten) name for HIP 27989, native: Al Mankib
@@ -74670,14 +75128,24 @@ msgstr "Martial Star"
 msgid "Prijipati"
 msgstr "Prijipati"
 
+#. Modern name for HIP 28358, native: Bagu
+#. Modern (IAU) name for HIP 28358, native: Bagu
+msgid "Bagu"
+msgstr "Bagu"
+
 #. Modern name for HIP 28380, native: Bogardus
 msgid "Bogardus"
-msgstr ""
+msgstr "Bogardus"
 
 #. Modern name for HIP 29034, native: Kurud I
 #. Modern (Sternenkarten) name for HIP 29034, native: Kurud I
 msgid "Kurud I"
 msgstr "Kurud I"
+
+#. Modern name for HIP 29271, native: Hoerikwaggo
+#. Modern (IAU) name for HIP 29271, native: Hoerikwaggo
+msgid "Hoerikwaggo"
+msgstr "Hoerikwaggo"
 
 #. Modern name for HIP 29655, native: Tejat Prior
 #. Modern (Sternenkarten) name for HIP 29655, native: Tejat Prior
@@ -74741,12 +75209,17 @@ msgstr "Nucatai"
 #. Modern (Chinese) name for HIP 31646
 #. Modern (Sternenkarten) name for HIP 31646, native: Plaskett's Star
 msgid "Plaskett's Star"
-msgstr ""
+msgstr "Estrela de Plaskett"
 
 #. Modern name for HIP 31681, native: Almeisan
 #. Modern (Sternenkarten) name for HIP 31681, native: Almeisan
 msgid "Almeisan"
 msgstr "Almeisan"
+
+#. Modern name for HIP 31685, native: Pipit
+#. Modern (IAU) name for HIP 31685, native: Pipit
+msgid "Pipit"
+msgstr "Pipit"
 
 #. Modern name for HIP 31789, native: Dolones II
 #. Modern (Sternenkarten) name for HIP 31789, native: Dolones II
@@ -74823,7 +75296,7 @@ msgstr "Isis"
 #. Modern name for HIP 33377, native: Dolones IX
 #. Modern (Sternenkarten) name for HIP 33377, native: Dolones IX
 msgid "Dolones IX"
-msgstr ""
+msgstr "Dolones IX"
 
 #. Modern name for HIP 33485, native: Dolones X
 #. Modern (Sternenkarten) name for HIP 33485, native: Dolones X
@@ -75210,6 +75683,11 @@ msgstr "Chort"
 msgid "Coxa"
 msgstr "Coxa"
 
+#. Modern name for HIP 49637, native: Yunü
+#. Modern (IAU) name for HIP 49637, native: Yunü
+msgid "Yunu"
+msgstr "Yunu"
+
 #. Modern name for HIP 49669, native: Cor Leonis
 #. Modern (Sternenkarten) name for HIP 49669, native: Cor Leonis
 msgid "Cor Leonis"
@@ -75258,7 +75736,7 @@ msgstr "Mirak"
 #. Modern (Sky & Telescope) name for HIP 54035, native: Lalande 21185
 #. Modern (Sternenkarten) name for HIP 54035, native: Lalande 21185
 msgid "Lalande 21185"
-msgstr ""
+msgstr "Lalande 21185"
 
 #. Modern name for HIP 54061, native: Dubb
 #. Modern (Sternenkarten) name for HIP 54061, native: Dubb
@@ -75391,6 +75869,11 @@ msgstr "Argelander's Star"
 msgid "Phekda"
 msgstr "Phekda"
 
+#. Modern name for HIP 58181, native: Thorsvagn
+#. Modern (IAU) name for HIP 58181, native: Thorsvagn
+msgid "Thorsvagn"
+msgstr "Thorsvagn"
+
 #. Modern name for HIP 59199, native: Al Chiba
 #. Modern (Sternenkarten) name for HIP 59199, native: Al Chiba
 msgid "Al Chiba"
@@ -75436,6 +75919,11 @@ msgstr "Kissin"
 #. Modern (Sternenkarten) name for HIP 61317, native: Asterion
 msgid "Asterion"
 msgstr "Asterion"
+
+#. Modern name for HIP 61394, native: Phyllon Kissinou
+#. Modern (IAU) name for HIP 61394, native: Phyllon Kissinou
+msgid "Phyllon Kissinou"
+msgstr "Phyllon Kissinou"
 
 #. Modern name for HIP 61932, native: Muhlifain
 #. Modern (O. Hlad) name for HIP 61932, native: Muhlifain
@@ -75496,10 +75984,25 @@ msgstr "Protrigetrix"
 msgid "Diadema"
 msgstr "Diadema"
 
+#. Modern name for HIP 65109, native: Kulou
+#. Modern (IAU) name for HIP 65109, native: Kulou
+msgid "Kulou"
+msgstr "Kulou"
+
 #. Modern name for HIP 65474, native: Azimech
 #. Modern (Sternenkarten) name for HIP 65474, native: Azimech
 msgid "Azimech"
 msgstr "Azimech"
+
+#. Modern name for HIP 66006, native: Apamvatsa
+#. Modern (IAU) name for HIP 66006, native: Apamvatsa
+msgid "Apamvatsa"
+msgstr "Apamvatsa"
+
+#. Modern name for HIP 66458, native: Jordanus
+#. Modern (IAU) name for HIP 66458, native: Jordanus
+msgid "Jordanus"
+msgstr "Jordanus"
 
 #. Modern name for HIP 67301, native: Benetnasch
 #. Modern (Sternenkarten) name for HIP 67301, native: Benetnasch
@@ -75510,6 +76013,11 @@ msgstr "Benetnasch"
 #. Modern (Sternenkarten) name for HIP 68002, native: Baten Kentaurus
 msgid "Baten Kentaurus"
 msgstr "Baten Kentaurus"
+
+#. Modern name for HIP 68002, native: Leepwal
+#. Modern (IAU) name for HIP 68002, native: Leepwal
+msgid "Leepwal"
+msgstr "Leepwal"
 
 #. Modern name for HIP 68702, native: Agena
 #. Modern (Sternenkarten) name for HIP 68702, native: Agena
@@ -75565,7 +76073,7 @@ msgstr "Bidelman's Helium Variable Star"
 
 #. Modern name for HIP 70497, native: Asellus Primus
 msgid "First Donkey"
-msgstr ""
+msgstr "Primeiro Asno"
 
 #. Modern name for HIP 70755, native: Algafar II
 #. Modern (Sternenkarten) name for HIP 70755, native: Algafar II
@@ -75602,6 +76110,16 @@ msgstr "Rigel Kentaurus"
 msgid "Bungula"
 msgstr "Bungula"
 
+#. Modern name for HIP 71860, native: Uridim
+#. Modern (IAU) name for HIP 71860, native: Uridim
+msgid "Uridim"
+msgstr "Uridim"
+
+#. Modern name for HIP 71908, native: Xami
+#. Modern (IAU) name for HIP 71908, native: Xami
+msgid "Xami"
+msgstr "Xami"
+
 #. Modern name for HIP 71957, native: Rijl al Awwa
 #. Modern (Sternenkarten) name for HIP 71957, native: Rijl al Awwa
 msgid "Rijl al Awwa"
@@ -75622,6 +76140,16 @@ msgstr "Pulcherrima"
 #. Modern (Sternenkarten) name for HIP 72105, native: Mirac
 msgid "Mirac"
 msgstr "Mirac"
+
+#. Modern name for HIP 72370, native: Paradys
+#. Modern (IAU) name for HIP 72370, native: Paradys
+msgid "Paradys"
+msgstr "Paradys"
+
+#. Modern name for HIP 72571, native: Solitaire
+#. Modern (IAU) name for HIP 72571, native: Solitaire
+msgid "Solitaire"
+msgstr "Solitaire"
 
 #. Modern name for HIP 72603, native: Zubenelgenubi I
 #. Modern (Sternenkarten) name for HIP 72603, native: Zubenelgenubi I
@@ -75654,6 +76182,11 @@ msgstr "Zuben Elakribi"
 #. Modern (Sternenkarten) name for HIP 73473, native: Mulu-Lizi
 msgid "Mulu-Lizi"
 msgstr "Mulu-Lizi"
+
+#. Modern name for HIP 73695, native: Quadrans
+#. Modern (IAU) name for HIP 73695 A, native: Quadrans
+msgid "Quadrans"
+msgstr "Quadrans"
 
 #. Modern name for HIP 73714, native: Zuben Acrabi
 #. Modern (Sternenkarten) name for HIP 73714, native: Zuben Acrabi
@@ -75754,16 +76287,21 @@ msgstr "Ceginus"
 
 #. Modern name for HIP 76976, native: Methuselah star
 msgid "Methuselah star"
-msgstr ""
+msgstr "Estrela de Matusalém"
 
 #. Modern name for HIP 77055, native: Akfa Farkadain
 #. Modern (Sternenkarten) name for HIP 77055, native: Akfa Farkadain
 msgid "Akfa Farkadain"
 msgstr "Akfa Farkadain"
 
+#. Modern name for HIP 77055, native: Freyjuvagn
+#. Modern (IAU) name for HIP 77055, native: Freyjuvagn
+msgid "Freyjuvagn"
+msgstr "Freyjuvagn"
+
 #. Modern name for HIP 77060, native: Zuban al Kravi
 msgid "Zuban al Kravi"
-msgstr ""
+msgstr "Zuban al Kravi"
 
 #. Modern name for HIP 77070, native: Cor Serpentis
 #. Modern (Sternenkarten) name for HIP 77070, native: Cor Serpentis
@@ -75805,6 +76343,11 @@ msgstr "Nasak Yamani II"
 msgid "Nasak Shamiya II"
 msgstr "Nasak Shamiya II"
 
+#. Modern name for HIP 78072, native: Muning
+#. Modern (IAU) name for HIP 78072, native: Muning
+msgid "Muning"
+msgstr "Muning"
+
 #. Modern name for HIP 78104, native: Iolil
 #. Modern (Sternenkarten) name for HIP 78104, native: Iolil
 msgid "Iolil"
@@ -75820,7 +76363,7 @@ msgstr "Nur"
 #. Modern (IAU) name for HIP 78322, native: Blaze Star
 #. Modern (Sternenkarten) name for HIP 78322, native: Blaze Star
 msgid "Blaze Star"
-msgstr ""
+msgstr "Estrela Blaze"
 
 #. Modern name for HIP 78401, native: Iclarkrau
 #. Modern (Sternenkarten) name for HIP 78401, native: Iclarkrau
@@ -75848,7 +76391,7 @@ msgstr "Graffias"
 
 #. Modern name for HIP 78820, native: Elacrab
 msgid "Elacrab"
-msgstr ""
+msgstr "Elacrab"
 
 #. Modern name for HIP 78820, native: Akrab
 #. Modern (Sternenkarten) name for HIP 78820, native: Akrab
@@ -75900,6 +76443,11 @@ msgstr "Al Dhibain Prior"
 msgid "Dhibain"
 msgstr "Dhibain"
 
+#. Modern name for HIP 80582, native: Yaqana
+#. Modern (IAU) name for HIP 80582, native: Yaqana
+msgid "Yaqana"
+msgstr "Yaqana"
+
 #. Modern name for HIP 80763, native: Cor Scorpii
 #. Modern (Sternenkarten) name for HIP 80763, native: Cor Scorpii
 msgid "Cor Scorpii"
@@ -75936,6 +76484,11 @@ msgstr "Alniyat II"
 msgid "Saik"
 msgstr "Saik"
 
+#. Modern name for HIP 81833, native: Khiba
+#. Modern (IAU) name for HIP 81833, native: Khiba
+msgid "Khiba"
+msgstr "Khiba"
+
 #. Modern name for HIP 82080, native: Circitores
 #. Modern (Sternenkarten) name for HIP 82080, native: Circitores
 msgid "Circitores"
@@ -75950,6 +76503,11 @@ msgstr "Tali al Shaulah I"
 #. Modern (Sternenkarten) name for HIP 82545, native: Tali al Shaulah II
 msgid "Tali al Shaulah II"
 msgstr "Tali al Shaulah II"
+
+#. Modern name for HIP 83100, native: Shengong
+#. Modern (IAU) name for HIP 83100, native: Shengong
+msgid "Shengong"
+msgstr "Shengong"
 
 #. Modern name for HIP 83608, native: Arrakis
 #. Modern (Sternenkarten) name for HIP 83608, native: Arrakis
@@ -75982,6 +76540,11 @@ msgstr "Nodus I"
 #. Modern (Sternenkarten) name for HIP 84345, native: Ras Algethi
 msgid "Ras Algethi"
 msgstr "Ras Algethi"
+
+#. Modern name for HIP 84556, native: Uñallamacha
+#. Modern (IAU) name for HIP 84556, native: Uñallamacha
+msgid "Unallamacha"
+msgstr "Unallamacha"
 
 #. Modern name for HIP 84893, native: Aggia
 #. Modern (Sternenkarten) name for HIP 84893, native: Aggia
@@ -76034,6 +76597,11 @@ msgstr "Vildiur"
 #. Modern (Sternenkarten) name for HIP 85822, native: Pherkard
 msgid "Pherkard"
 msgstr "Pherkard"
+
+#. Modern name for HIP 85829, native: Alawaidh
+#. Modern (IAU) name for HIP 85829, native: Alawaidh
+msgid "Alawaidh"
+msgstr "Alawaidh"
 
 #. Modern name for HIP 86032, native: Ras Alhague
 #. Modern (Sternenkarten) name for HIP 86032, native: Ras Alhague
@@ -76092,11 +76660,16 @@ msgstr "Iron Star"
 msgid "Muliphen"
 msgstr "Muliphen"
 
+#. Modern name for HIP 87108, native: Bake-eo
+#. Modern (IAU) name for HIP 87108, native: Bake-eo
+msgid "Bake-eo"
+msgstr "Bake-eo"
+
 #. Modern name for HIP 87294, native: Vanant
 #. Modern (Chinese) name for HIP 87294
 #. Modern (Sternenkarten) name for HIP 87294, native: Vanant
 msgid "Vanant"
-msgstr ""
+msgstr "Vanant"
 
 #. Modern name for HIP 87585, native: Genam
 #. Modern (Sternenkarten) name for HIP 87585, native: Genam
@@ -76119,6 +76692,21 @@ msgstr "Taurt"
 msgid "Velox Barnardi"
 msgstr "Velox Barnardi"
 
+#. Modern name for HIP 88116, native: Tianyue
+#. Modern (IAU) name for HIP 88116, native: Tianyue
+msgid "Tianyue"
+msgstr "Tianyue"
+
+#. Modern name for HIP 88267, native: Bodu
+#. Modern (IAU) name for HIP 88267A, native: Bodu
+msgid "Bodu"
+msgstr "Bodu"
+
+#. Modern name for HIP 88567, native: Dhanuśarāgra
+#. Modern (IAU) name for HIP 88567, native: Dhanuśarāgra
+msgid "Dhanusaragra"
+msgstr "Dhanusaragra"
+
 #. Modern name for HIP 88635, native: Nushaba
 #. Modern (Sternenkarten) name for HIP 88635, native: Nushaba
 msgid "Nushaba"
@@ -76138,6 +76726,11 @@ msgstr "Nash"
 #. Modern (Sternenkarten) name for HIP 88635, native: El Nasl
 msgid "El Nasl"
 msgstr "El Nasl"
+
+#. Modern name for HIP 88886, native: Ramus
+#. Modern (IAU) name for HIP 88886, native: Ramus
+msgid "Ramus"
+msgstr "Ramus"
 
 #. Modern name for HIP 89341, native: Al Thalimain
 #. Modern name for HIP 90496, native: Al Thalimain
@@ -76166,6 +76759,11 @@ msgstr "Hamalwarid"
 msgid "Arkab"
 msgstr "Arkab"
 
+#. Modern name for HIP 89642, native: Heryibwia
+#. Modern (IAU) name for HIP 89642, native: Heryibwia
+msgid "Heryibwia"
+msgstr "Heryibwia"
+
 #. Modern name for HIP 89908, native: Aldhiba
 #. Modern (Sternenkarten) name for HIP 89908, native: Aldhiba
 msgid "Aldhiba"
@@ -76191,10 +76789,25 @@ msgstr "Kaus Medius"
 msgid "Alahakan"
 msgstr "Alahakan"
 
+#. Modern name for HIP 90037, native: Magur
+#. Modern (IAU) name for HIP 90037, native: Magur
+msgid "Magur"
+msgstr "Magur"
+
+#. Modern name for HIP 90139, native: Tusizuo
+#. Modern (IAU) name for HIP 90139, native: Tusizuo
+msgid "Tusizuo"
+msgstr "Tusizuo"
+
 #. Modern name for HIP 90191, native: Al Athfar
 #. Modern (Sternenkarten) name for HIP 90191, native: Al Athfar
 msgid "Al Athfar"
 msgstr "Al Athfar"
+
+#. Modern name for HIP 91014, native: Alwasl
+#. Modern (IAU) name for HIP 91014, native: Alwasl
+msgid "Alwasl"
+msgstr "Alwasl"
 
 #. Modern name for HIP 91262, native: Fidis
 #. Modern (Sternenkarten) name for HIP 91262, native: Fidis
@@ -76237,6 +76850,11 @@ msgstr "Tweedledee and Tweedledum"
 msgid "Namalsadirah I"
 msgstr "Namalsadirah I"
 
+#. Modern name for HIP 92041, native: Nandou
+#. Modern (IAU) name for HIP 92041, native: Nandou
+msgid "Nandou"
+msgstr "Nandou"
+
 #. Modern name for HIP 92761, native: Ain al Rami I
 #. Modern (Sternenkarten) name for HIP 92761, native: Ain al Rami I
 msgid "Ain al Rami I"
@@ -76274,6 +76892,11 @@ msgstr "Deneb al Okab Borealis"
 msgid "Deneb el Okab"
 msgstr "Deneb el Okab"
 
+#. Modern name for HIP 93683, native: Alqiladah
+#. Modern (IAU) name for HIP 93683, native: Alqiladah
+msgid "Alqiladah"
+msgstr "Alqiladah"
+
 #. Modern name for HIP 93747, native: Deneb al Okab Australis
 #. Modern (Sternenkarten) name for HIP 93747, native: Deneb al Okab Australis
 msgid "Deneb al Okab Australis"
@@ -76294,6 +76917,11 @@ msgstr "Al Thalimain I"
 msgid "Namalsadirah II"
 msgstr "Namalsadirah II"
 
+#. Modern name for HIP 94005, native: Qedty
+#. Modern (IAU) name for HIP 94005, native: Qedty
+msgid "Qedty"
+msgstr "Qedty"
+
 #. Modern name for HIP 94114, native: Alfecca Meridiana
 #. Modern (Sternenkarten) name for HIP 94114, native: Alfecca Meridiana
 msgid "Alfecca Meridiana"
@@ -76303,6 +76931,11 @@ msgstr "Alfecca Meridiana"
 #. Modern (Sternenkarten) name for HIP 94141, native: Al Baldah
 msgid "Al Baldah"
 msgstr "Al Baldah"
+
+#. Modern name for HIP 94160, native: Alqubba
+#. Modern (IAU) name for HIP 94160, native: Alqubba
+msgid "Alqubba"
+msgstr "Alqubba"
 
 #. Modern name for HIP 94376, native: Al Tais
 #. Modern (Sternenkarten) name for HIP 94376, native: Al Tais
@@ -76338,6 +76971,11 @@ msgstr "Fawaris I"
 #. Modern (Sternenkarten) name for HIP 95081, native: Tais I
 msgid "Tais I"
 msgstr "Tais I"
+
+#. Modern name for HIP 95168, native: Kenemu
+#. Modern (IAU) name for HIP 95168, native: Kenemu
+msgid "Kenemu"
+msgstr "Kenemu"
 
 #. Modern name for HIP 95347, native: Alrami
 #. Modern (Sternenkarten) name for HIP 95347, native: Alrami
@@ -76379,7 +77017,7 @@ msgstr "Campbell’s Hydrogen Star"
 #. Modern name for HIP 96468, native: Al Thalimain Posterior
 #. Modern (Sternenkarten) name for HIP 96468, native: Al Thalimain Posterior
 msgid "Al Thalimain Posterior"
-msgstr ""
+msgstr "Al Thalimain Posterior"
 
 #. Modern name for HIP 96468, native: Al Thalimain II
 #. Modern (Sternenkarten) name for HIP 96468, native: Al Thalimain II
@@ -76421,6 +77059,11 @@ msgstr "Alschairn"
 msgid "Terebellum I"
 msgstr "Terebellum I"
 
+#. Modern name for HIP 98110, native: Almighzal
+#. Modern (IAU) name for HIP 98110, native: Almighzal
+msgid "Almighzal"
+msgstr "Almighzal"
+
 #. Modern name for HIP 98162, native: Terebellum II
 #. Modern (Sternenkarten) name for HIP 98162, native: Terebellum II
 msgid "Terebellum II"
@@ -76436,6 +77079,11 @@ msgstr "Terebellum III"
 msgid "Terebellum IV"
 msgstr "Terebellum IV"
 
+#. Modern name for HIP 98688, native: Gouguo
+#. Modern (IAU) name for HIP 98688, native: Gouguo
+msgid "Gouguo"
+msgstr "Gouguo"
+
 #. Modern name for HIP 98702, native: Tais II
 #. Modern (Sternenkarten) name for HIP 98702, native: Tais II
 msgid "Tais II"
@@ -76450,6 +77098,11 @@ msgstr "Al Aghnam I"
 #. Modern (Sternenkarten) name for HIP 99473, native: Almizan III
 msgid "Almizan III"
 msgstr "Almizan III"
+
+#. Modern name for HIP 99473, native: Antinous
+#. Modern (IAU) name for HIP 99473, native: Antinous
+msgid "Antinous"
+msgstr "Antinous"
 
 #. Modern name for HIP 100027, native: Prima Giedi
 #. Modern (Sternenkarten) name for HIP 100027, native: Prima Giedi
@@ -76622,10 +77275,35 @@ msgstr "Piazzi's Flying Star"
 msgid "Albulan II"
 msgstr "Albulan II"
 
+#. Modern name for HIP 104538, native: Protome
+#. Modern (IAU) name for HIP 104538, native: Protome
+msgid "Protome"
+msgstr "Protome"
+
 #. Modern name for HIP 104732, native: Fawaris III
 #. Modern (Sternenkarten) name for HIP 104732, native: Fawaris III
 msgid "Fawaris III"
 msgstr "Fawaris III"
+
+#. Modern name for HIP 104732, native: Tianjinnan
+#. Modern (IAU) name for HIP 104732, native: Tianjinnan
+msgid "Tianjinnan"
+msgstr "Tianjinnan"
+
+#. Modern name for HIP 104858, native: Tepennekhet
+#. Modern (IAU) name for HIP 104858, native: Tepennekhet
+msgid "Tepennekhet"
+msgstr "Tepennekhet"
+
+#. Modern name for HIP 104887, native: Enduri Senggu
+#. Modern (IAU) name for HIP 104887, native: Enduri Senggu
+msgid "Enduri Senggu"
+msgstr "Enduri Senggu"
+
+#. Modern name for HIP 105140, native: Aerostaticus
+#. Modern (IAU) name for HIP 105140, native: Aerostaticus
+msgid "Aerostaticus"
+msgstr "Aerostaticus"
 
 #. Modern name for HIP 106278, native: Sadalsud
 #. Modern (Sternenkarten) name for HIP 106278, native: Sadalsud
@@ -76662,6 +77340,11 @@ msgstr "Fom"
 #. Modern (Sternenkarten) name for HIP 107315, native: Fumalfaras
 msgid "Fumalfaras"
 msgstr "Fumalfaras"
+
+#. Modern name for HIP 107380, native: Baijiu
+#. Modern (IAU) name for HIP 107380, native: Baijiu
+msgid "Baijiu"
+msgstr "Baijiu"
 
 #. Modern name for HIP 107556, native: Deneb Algiedi
 #. Modern (Sternenkarten) name for HIP 107556, native: Deneb Algiedi
@@ -76721,10 +77404,25 @@ msgstr "Al Na'ir"
 msgid "Al Nair"
 msgstr "Al Nair"
 
+#. Modern name for HIP 109410, native: Neichu
+#. Modern (IAU) name for HIP 109410, native: Neichu
+msgid "Neichu"
+msgstr "Neichu"
+
+#. Modern name for HIP 110130, native: Lang-Exster
+#. Modern (IAU) name for HIP 110130, native: Lang-Exster
+msgid "Lang-Exster"
+msgstr "Lang-Exster"
+
 #. Modern name for HIP 110395, native: Sadalachbia
 #. Modern (Sternenkarten) name for HIP 110395, native: Sadalachbia
 msgid "Sadalachbia"
 msgstr "Sadalachbia"
+
+#. Modern name for HIP 110538, native: Alsamaka
+#. Modern (IAU) name for HIP 110538, native: Alsamaka
+msgid "Alsamaka"
+msgstr "Alsamaka"
 
 #. Modern name for HIP 110672, native: Seat
 #. Modern (Sternenkarten) name for HIP 110672, native: Seat
@@ -76757,10 +77455,20 @@ msgstr "Al Kalb al Rai"
 msgid "Kalbalrai"
 msgstr "Kalbalrai"
 
+#. Modern name for HIP 111169, native: Stellio
+#. Modern (IAU) name for HIP 111169, native: Stellio
+msgid "Stellio"
+msgstr "Stellio"
+
 #. Modern name for HIP 111188, native: Fum al Hui
 #. Modern (Sternenkarten) name for HIP 111188, native: Fum al Hui
 msgid "Fum al Hui"
 msgstr "Fum al Hui"
+
+#. Modern name for HIP 111497, native: Fenmu
+#. Modern (IAU) name for HIP 111497, native: Fenmu
+msgid "Fenmu"
+msgstr "Fenmu"
 
 #. Modern name for HIP 112029, native: Al Hammam
 #. Modern (Sternenkarten) name for HIP 112029, native: Al Hammam
@@ -76789,21 +77497,40 @@ msgstr "Estrela de Babcock"
 msgid "Sadalnazi"
 msgstr "Sadalnazi"
 
+#. Modern name for HIP 112440, native: Ligong
+#. Modern (IAU) name for HIP 112440, native: Ligong
+msgid "Ligong"
+msgstr "Ligong"
+
 #. Modern name for HIP 112447, native: Suudalnujum
 #. Modern (Sternenkarten) name for HIP 112447, native: Suudalnujum
 msgid "Suudalnujum"
 msgstr "Suudalnujum"
+
+#. Modern name for HIP 112447, native: Tugongli
+#. Modern (IAU) name for HIP 112447, native: Tugongli
+msgid "Tugongli"
+msgstr "Tugongli"
+
+#. Modern name for HIP 112716, native: Lintangkumba
+#. Modern (IAU) name for HIP 112716, native: Lintangkumba
+msgid "Lintangkumba"
+msgstr "Lintangkumba"
 
 #. Modern name for HIP 112748, native: Sa'd al Bari'
 #. Modern (Sternenkarten) name for HIP 112748, native: Sa'd al Bari'
 msgid "Sa'd al Bari'"
 msgstr "Sa'd al Bari'"
 
-#. Modern name for HIP 112961, native: Hydor
-#. Modern (IAU) name for HIP 301, native: Hydor
-#. Modern (Sternenkarten) name for HIP 112961, native: Hydor
-msgid "Hydor"
-msgstr "Hydor"
+#. Modern name for HIP 113186, native: Leidian
+#. Modern (IAU) name for HIP 113186, native: Leidian
+msgid "Leidian"
+msgstr "Leidian"
+
+#. Modern name for HIP 113288, native: Tengshe
+#. Modern (IAU) name for HIP 113288, native: Tengshe
+msgid "Tengshe"
+msgstr "Tengshe"
 
 #. Modern name for HIP 113368, native: Thalim
 #. Modern (Sternenkarten) name for HIP 113368, native: Thalim
@@ -76819,6 +77546,16 @@ msgstr "Os Piscis Meridiani"
 #. Modern (Sternenkarten) name for HIP 113368, native: Os Piscis Notii
 msgid "Os Piscis Notii"
 msgstr "Os Piscis Notii"
+
+#. Modern name for HIP 113246, native: Alqata
+#. Modern (IAU) name for HIP 113246, native: Alqata
+msgid "Alqata"
+msgstr "Alqata"
+
+#. Modern name for HIP 113726, native: Alfarasalkamil
+#. Modern (IAU) name for HIP 113726, native: Alfarasalkamil
+msgid "Alfarasalkamil"
+msgstr "Alfarasalkamil"
 
 #. Modern name for HIP 113881, native: Seat Alpheras
 #. Modern (Sternenkarten) name for HIP 113881, native: Seat Alpheras
@@ -76845,6 +77582,21 @@ msgstr "Marchab"
 msgid "Al Aghnam II"
 msgstr "Al Aghnam II"
 
+#. Modern name for HIP 114341, native: Safina
+#. Modern (IAU) name for HIP 114341, native: Safina
+msgid "Safina"
+msgstr "Safina"
+
+#. Modern name for HIP 114570, native: Honores
+#. Modern (IAU) name for HIP 114570, native: Honores
+msgid "Honores"
+msgstr "Honores"
+
+#. Modern name for HIP 114971, native: Yunyu
+#. Modern (IAU) name for HIP 114971, native: Yunyu
+msgid "Yunyu"
+msgstr "Yunyu"
+
 #. Modern name for HIP 115250, native: Al Karab
 #. Modern (Sternenkarten) name for HIP 115250, native: Al Karab
 msgid "Al Karab"
@@ -76855,10 +77607,91 @@ msgstr "Al Karab"
 msgid "Salma"
 msgstr "Salma"
 
+#. Modern name for HIP 115438, native: Alrial
+#. Modern (IAU) name for HIP 115438, native: Alrial
+msgid "Alrial"
+msgstr "Alrial"
+
+#. Modern name for HIP 115830, native: Alribq
+#. Modern (IAU) name for HIP 115830, native: Alribq
+msgid "Alribq"
+msgstr "Alribq"
+
+#. Modern name for HIP 116584, native: Udkadua
+#. Modern (IAU) name for HIP 116584, native: Udkadua
+msgid "Udkadua"
+msgstr "Udkadua"
+
+#. Modern name for HIP 116631, native: Rasalnaqa
+#. Modern (IAU) name for HIP 116631, native: Rasalnaqa
+msgid "Rasalnaqa"
+msgstr "Rasalnaqa"
+
 #. Modern name for HIP 116727, native: Alrai
 #. Modern (Sternenkarten) name for HIP 116727, native: Alrai
 msgid "Alrai"
 msgstr "Alrai"
+
+#. Modern name for HIP 116805, native: Kaffalmusalsala
+#. Modern (IAU) name for HIP 116805, native: Kaffalmusalsala
+msgid "Kaffalmusalsala"
+msgstr "Kaffalmusalsala"
+
+#. Modern name for HIP 118268, native: Pili
+#. Modern (IAU) name for HIP 118268, native: Pili
+msgid "Pili"
+msgstr "Pili"
+
+#. Modern name for Gaia DR3 195266088206848768, native: Paloma
+#. Modern (IAU) name for Gaia DR3 195266088206848768, native: Paloma
+msgid "Paloma"
+msgstr "Paloma"
+
+#. Modern name for Gaia DR3 216708248573262208, native: Dust-Ball
+#. Modern (IAU) name for Gaia DR3 216708248573262208, native: Dust-Ball
+msgid "Dust-Ball"
+msgstr "Bola de Poeira"
+
+#. Modern name for Gaia DR3 1563586799775391104, native: Stella Ludoviciana
+#. Modern (IAU) name for Gaia DR3 1563586799775391104, native: Stella
+#. Ludoviciana
+msgid "Stella Ludoviciana"
+msgstr "Stella Ludoviciana"
+
+#. Modern name for Gaia DR3 1820974088126464384, native: Necklace
+#. Modern (IAU) name for Gaia DR3 1820974088126464384, native: Necklace
+msgid "Necklace"
+msgstr "Colar"
+
+#. Modern name for Gaia DR3 1999550886837136640, native: Kronos
+#. Modern (IAU) name for Gaia DR3 1999550886837136640, native: Kronos
+msgid "Kronos"
+msgstr "Kronos"
+
+#. Modern name for Gaia DR3 2162889493831375488, native: Bajamar Star
+#. Modern (IAU) name for Gaia DR3 2162889493831375488, native: Bajamar Star
+msgid "Bajamar Star"
+msgstr "Estrela de Bajamar"
+
+#. Modern name for Gaia DR3 3449518037644343040, native: Holoea
+#. Modern (IAU) name for Gaia DR3 3449518037644343040, native: Holoea
+msgid "Holoea"
+msgstr "Holoea"
+
+#. Modern name for Gaia DR3 5877138831615057792, native: Sapaki
+#. Modern (IAU) name for Gaia DR3 5877138831615057792, native: Sapaki
+msgid "Sapaki"
+msgstr "Sapaki"
+
+#. Modern name for Gaia DR3 6049103961995537664, native: Flying Saucer
+#. Modern (IAU) name for Gaia DR3 6049103961995537664, native: Flying Saucer
+msgid "Flying Saucer"
+msgstr "Disco Voador"
+
+#. Modern name for Gaia DR3 6089564718596906880, native: Southern Crab
+#. Modern (IAU) name for Gaia DR3 6089564718596906880, native: Southern Crab
+msgid "Southern Crab"
+msgstr "Caranguejo do Sul"
 
 #. Modern (Chinese) constellation, native: Aquila
 #. Modern (O. Hlad) constellation, native: Aquila
@@ -76891,7 +77724,7 @@ msgstr "Escultor"
 #. Added context to avoid conflict with minor planet name
 msgctxt "constellation name"
 msgid "Ara"
-msgstr ""
+msgstr "Altar"
 
 #. Modern (Chinese) constellation, native: Scutum
 #. Modern (O. Hlad) constellation, native: Scutum
@@ -76950,7 +77783,7 @@ msgstr "Capricórnio"
 #. Added context to avoid conflict with minor planet name
 msgctxt "constellation name"
 msgid "Carina"
-msgstr ""
+msgstr "Quilha"
 
 #. Modern (Chinese) constellation, native: Cassiopeia
 #. Modern (O. Hlad) constellation, native: Cassiopeia
@@ -77109,7 +77942,7 @@ msgstr "Dragão"
 #. Added context to avoid conflict with minor planet name
 msgctxt "constellation name"
 msgid "Norma"
-msgstr ""
+msgstr "Esquadro"
 
 #. Modern (Chinese) constellation, native: Eridanus
 #. Modern (O. Hlad) constellation, native: Eridanus
@@ -77654,209 +78487,16 @@ msgstr "Bradley 3077"
 #. Modern (IAU) constellation, native: Hydra
 msgctxt "IAU constellation name"
 msgid "Female Water Snake"
-msgstr ""
+msgstr "Serpente-d'Água Fêmea"
 
 #. Modern (IAU) constellation, native: Hydrus
 msgctxt "IAU constellation name"
 msgid "Male Water Snake"
-msgstr ""
-
-#. Modern (IAU) name for Gaia DR3 1563586799775391104, native: Stella
-#. Ludoviciana
-msgid "Stella Ludoviciana"
-msgstr ""
-
-#. Modern (IAU) name for Gaia DR3 5877138831615057792, native: Sapaki
-msgid "Sapaki"
-msgstr ""
-
-#. Modern (IAU) name for Gaia DR3 2162889493831375488, native: Bajamar Star
-msgid "Bajamar Star"
-msgstr ""
-
-#. Modern (IAU) name for Gaia DR3 3449518037644343040, native: Holoea
-msgid "Holoea"
-msgstr ""
-
-#. Modern (IAU) name for Gaia DR3 195266088206848768, native: Paloma
-msgid "Paloma"
-msgstr ""
-
-#. Modern (IAU) name for Gaia DR3 1999550886837136640, native: Kronos
-msgid "Kronos"
-msgstr ""
-
-#. Modern (IAU) name for Gaia DR3 216708248573262208, native: Dust-Ball
-msgid "Dust-Ball"
-msgstr ""
-
-#. Modern (IAU) name for Gaia DR3 6049103961995537664, native: Flying Saucer
-msgid "Flying Saucer"
-msgstr ""
-
-#. Modern (IAU) name for Gaia DR3 1820974088126464384, native: Necklace
-msgid "Necklace"
-msgstr ""
-
-#. Modern (IAU) name for Gaia DR3 6089564718596906880, native: Southern Crab
-msgid "Southern Crab"
-msgstr ""
-
-#. Modern (IAU) name for HIP 80582, native: Yaqana
-msgid "Yaqana"
-msgstr ""
-
-#. Modern (IAU) name for HIP 2599, native: Cexing
-msgid "Cexing"
-msgstr "Cexing"
-
-#. Modern (IAU) name for HIP 4427, native: Tiansi
-msgid "Tiansi"
-msgstr "Tiansi"
-
-#. Modern (IAU) name for HIP 28358, native: Bagu
-msgid "Bagu"
-msgstr "Bagu"
-
-#. Modern (IAU) name for HIP 10064, native: Alaybasan
-msgid "Alaybasan"
-msgstr "Alaybasan"
-
-#. Modern (IAU) name for HIP 83100, native: Shengong
-msgid "Shengong"
-msgstr "Shengong"
-
-#. Modern (IAU) name for HIP 66006, native: Apamvatsa
-msgid "Apamvatsa"
-msgstr "Apamvatsa"
-
-#. Modern (IAU) name for HIP 8068, native: Dajiangjunbei
-msgid "Dajiangjunbei"
-msgstr "Dajiangjunbei"
-
-#. Modern (IAU) name for HIP 10280, native: Triminus
-msgid "Triminus"
-msgstr "Triminus"
-
-#. Modern (IAU) name for HIP 88267A, native: Bodu
-msgid "Bodu"
-msgstr "Bodu"
-
-#. Modern (IAU) name for HIP 10644, native: Deltoton
-msgid "Deltoton"
-msgstr "Deltoton"
-
-#. Modern (IAU) name for HIP 88886, native: Ramus
-msgid "Ramus"
-msgstr "Ramus"
-
-#. Modern (IAU) name for HIP 90139, native: Tusizuo
-msgid "Tusizuo"
-msgstr "Tusizuo"
-
-#. Modern (IAU) name for HIP 72370, native: Paradys
-msgid "Paradys"
-msgstr "Paradys"
-
-#. Modern (IAU) name for HIP 114570, native: Honores
-msgid "Honores"
-msgstr "Honores"
-
-#. Modern (IAU) name for HIP 113726, native: Alfarasalkamil
-msgid "Alfarasalkamil"
-msgstr "Alfarasalkamil"
-
-#. Modern (IAU) name for HIP 116805, native: Kaffalmusalsala
-msgid "Kaffalmusalsala"
-msgstr "Kaffalmusalsala"
-
-#. Modern (IAU) name for HIP 116631, native: Rasalnaqa
-msgid "Rasalnaqa"
-msgstr "Rasalnaqa"
-
-#. Modern (IAU) name for HIP 116584, native: Udkadua
-msgid "Udkadua"
-msgstr "Udkadua"
-
-#. Modern (IAU) name for HIP 4463, native: Kui
-msgid "Kui"
-msgstr "Kui"
-
-#. Modern (IAU) name for HIP 3693, native: Shimu
-msgid "Shimu"
-msgstr "Shimu"
-
-#. Modern (IAU) name for HIP 65109, native: Kulou
-msgid "Kulou"
-msgstr "Kulou"
-
-#. Modern (IAU) name for HIP 73695 A, native: Quadrans
-msgid "Quadrans"
-msgstr "Quadrans"
-
-#. Modern (IAU) name for HIP 29271, native: Hoerikwaggo
-msgid "Hoerikwaggo"
-msgstr "Hoerikwaggo"
-
-#. Modern (IAU) name for HIP 114341, native: Safina
-msgid "Safina"
-msgstr "Safina"
-
-#. Modern (IAU) name for HIP 71908, native: Xami
-msgid "Xami"
-msgstr "Xami"
-
-#. Modern (IAU) name for HIP 72571, native: Solitaire
-msgid "Solitaire"
-msgstr "Solitaire"
+msgstr "Serpente-d'Água Macho"
 
 #. Modern (IAU) name for HIP 107259, native: Garnet Star
 msgid "Garnet Star"
 msgstr "Garnet Star"
-
-#. Modern (IAU) name for HIP 110130, native: Lang-Exster
-msgid "Lang-Exster"
-msgstr "Lang-Exster"
-
-#. Modern (IAU) name for HIP 19780, native: Rhombus
-msgid "Rhombus"
-msgstr "Rhombus"
-
-#. Modern (IAU) name for HIP 113288, native: Tengshe
-msgid "Tengshe"
-msgstr "Tengshe"
-
-#. Modern (IAU) name for HIP 71860, native: Uridim
-msgid "Uridim"
-msgstr "Uridim"
-
-#. Modern (IAU) name for HIP 111169, native: Stellio
-msgid "Stellio"
-msgstr "Stellio"
-
-#. Modern (IAU) name for HIP 31685, native: Pipit
-msgid "Pipit"
-msgstr "Pipit"
-
-#. Modern (IAU) name for HIP 87108, native: Bake-eo
-msgid "Bake-eo"
-msgstr "Bake-eo"
-
-#. Modern (IAU) name for HIP 68002, native: Leepwal
-msgid "Leepwal"
-msgstr "Leepwal"
-
-#. Modern (IAU) name for HIP 49637, native: Yunü
-msgid "Yunu"
-msgstr "Yunu"
-
-#. Modern (IAU) name for HIP 99473, native: Antinous
-msgid "Antinous"
-msgstr "Antinous"
-
-#. Modern (IAU) name for HIP 61394, native: Phyllon Kissinou
-msgid "Phyllon Kissinou"
-msgstr "Phyllon Kissinou"
 
 #. Modern (IAU) name for HIP 53524, native: Aiolos
 msgid "Aiolos"
@@ -77928,212 +78568,212 @@ msgstr "Tupa"
 
 #. Modern (IAU) name for HIP 102626, native: Speedy Mic
 msgid "Speedy Mic"
-msgstr ""
+msgstr "Speedy Mic"
 
 #. Modern (IAU) name for HIP 84380, native: Nüchuang
 msgid "Nuchuang"
-msgstr ""
+msgstr "Nuchuang"
 
 #. Modern (IAU) name for HIP 79992, native: Asuusiha
 msgid "Asuusiha"
-msgstr ""
+msgstr "Asuusiha"
 
 #. Modern (IAU) name for HIP 83207, native: Khepdenreret
 msgid "Khepdenreret"
-msgstr ""
+msgstr "Khepdenreret"
 
 #. Modern (IAU) name for HIP 78493, native: Aurwandilsta
 msgid "Aurwandilsta"
-msgstr ""
+msgstr "Aurwandilsta"
 
 #. Modern (IAU) name for HIP 76952, native: Baltesha
 msgid "Baltesha"
-msgstr ""
+msgstr "Baltesha"
 
 #. Modern (IAU) name for HIP 77512, native: Matrichakra
 msgid "Matrichakra"
-msgstr ""
+msgstr "Matrichakra"
 
 #. Modern (IAU) name for HIP 76127, native: Guansuo
 msgid "Guansuo"
-msgstr ""
+msgstr "Guansuo"
 
 #. Modern (IAU) name for HIP 18724, native: Bibing
 msgid "Bibing"
-msgstr ""
+msgstr "Bibing"
 
 #. Modern (IAU) name for HIP 22565, native: Lembu
 msgid "Lembu"
-msgstr ""
+msgstr "Lembu"
 
 #. Modern (IAU) name for HIP 20877, native: Shakata
 msgid "Shakata"
-msgstr ""
+msgstr "Shakata"
 
 #. Modern (IAU) name for HIP 72220, native: Maenalus
 msgid "Maenalus"
-msgstr ""
+msgstr "Maenalus"
 
 #. Modern (IAU) name for HIP 71995, native: Alrumh
 msgid "Alrumh"
-msgstr ""
+msgstr "Alrumh"
 
 #. Modern (IAU) name for HIP 71284, native: Genghe
 msgid "Genghe"
-msgstr ""
+msgstr "Genghe"
 
 #. Modern (IAU) name for HIP 71053, native: Kalasungsang
 msgid "Kalasungsang"
-msgstr ""
+msgstr "Kalasungsang"
 
 #. Modern (IAU) name for HIP 74666, native: Qigong
 msgid "Qigong"
-msgstr ""
+msgstr "Qigong"
 
 #. Modern (IAU) name for HIP 67275, native: Tepiamenit
 msgid "Tepiamenit"
-msgstr ""
+msgstr "Tepiamenit"
 
 #. Modern (IAU) name for HIP 27288, native: Darlugal
 msgid "Darlugal"
-msgstr ""
+msgstr "Darlugal"
 
 #. Modern (IAU) name for HIP 21881, native: Gaja
 msgid "Gaja"
-msgstr ""
+msgstr "Gaja"
 
 #. Modern (IAU) name for HIP 33694, native: Tonglingxing
 msgid "Tonglingxing"
-msgstr ""
+msgstr "Tonglingxing"
 
 #. Modern (IAU) name for HIP 29997, native: Shangwei
 msgid "Shangwei"
-msgstr ""
+msgstr "Shangwei"
 
 #. Modern (IAU) name for HIP 14862, native: Shangcheng
 msgid "Shangcheng"
-msgstr ""
+msgstr "Shangcheng"
 
 #. Modern (IAU) name for HIP 17959, native: Shaowei
 msgid "Shaowei"
-msgstr ""
+msgstr "Shaowei"
 
 #. Modern (IAU) name for HIP 31940, native: Kamelos
 msgid "Kamelos"
-msgstr ""
+msgstr "Kamelos"
 
 #. Modern (IAU) name for HIP 17884, native: Custos
 msgid "Custos"
-msgstr ""
+msgstr "Custos"
 
 #. Modern (IAU) name for HIP 11569, native: Huagai
 msgid "Huagai"
-msgstr ""
+msgstr "Huagai"
 
 #. Modern (IAU) name for HIP 9763, native: Rangifer
 msgid "Rangifer"
-msgstr ""
+msgstr "Rangifer"
 
 #. Modern (IAU) name for HIP 5372, native: Tarandus
 msgid "Tarandus"
-msgstr ""
+msgstr "Tarandus"
 
 #. Modern (IAU) name for HIP 17358, native: Sarvvis
 msgid "Sarvvis"
-msgstr ""
+msgstr "Sarvvis"
 
 #. Modern (IAU) name for HIP 18532, native: Áldu
 msgid "Aldu"
-msgstr ""
+msgstr "Aldu"
 
 #. Modern (IAU) name for HIP 36948, native: Moth
 msgid "Moth"
-msgstr ""
+msgstr "Moth"
 
 #. Modern (IAU) name for HIP 86414, native: Tianbang
 msgid "Tianbang"
-msgstr ""
+msgstr "Tianbang"
 
 #. Modern (IAU) name for HIP 91117, native: Tianbian
 msgid "Tianbian"
-msgstr ""
+msgstr "Tianbian"
 
 #. Modern (IAU) name for HIP 98337, native: Telum
 msgid "Telum"
-msgstr ""
+msgstr "Telum"
 
 #. Modern (IAU) name for HIP 96837, native: Shakh
 msgid "Shakh"
-msgstr ""
+msgstr "Shakh"
 
 #. Modern (IAU) name for HIP 97365, native: Zuoqi
 msgid "Zuoqi"
-msgstr ""
+msgstr "Zuoqi"
 
 #. Modern (IAU) name for HIP 95501, native: Guqi
 msgid "Guqi"
-msgstr ""
+msgstr "Guqi"
 
 #. Modern (IAU) name for HIP 93244, native: Arin-Majleb
 msgid "Arin-Majleb"
-msgstr ""
+msgstr "Arin-Majleb"
 
 #. Modern (IAU) name for HIP 96665, native: Hru
 msgid "Hru"
-msgstr ""
+msgstr "Hru"
 
 #. Modern (IAU) name for HIP 91919, native: Pongponga
 msgid "Pongponga"
-msgstr ""
+msgstr "Pongponga"
 
 #. Modern (IAU) name for HIP 92862, native: Niandao
 msgid "Niandao"
-msgstr ""
+msgstr "Niandao"
 
 #. Modern (IAU) name for HIP 91971, native: Kautoki
 msgid "Kautoki"
-msgstr ""
+msgstr "Kautoki"
 
 #. Modern (IAU) name for HIP 91973, native: Urquchillay
 msgid "Urquchillay"
-msgstr ""
+msgstr "Urquchillay"
 
 #. Modern (IAU) name for HIP 92791, native: Jiantai
 msgid "Jiantai"
-msgstr ""
+msgstr "Jiantai"
 
 #. Modern (IAU) name for HIP 94713, native: Ninnisig
 msgid "Ninnisig"
-msgstr ""
+msgstr "Ninnisig"
 
 #. Modern (IAU) name for B142, native: The Triple Cave Nebula
 #. Modern (IAU) name for B143, native: The Triple Cave Nebula
 msgid "The Triple Cave Nebula"
-msgstr ""
+msgstr "A Nebulosa da Caverna Tripla"
 
 #. Modern (IAU) name for B87, native: Parrot's Head
 msgid "Parrot's Head"
-msgstr ""
+msgstr "Cabeça do Papagaio"
 
 #. Modern (IAU) name for M76, native: Little Dumbbell
 msgid "Little Dumbbell"
-msgstr ""
+msgstr "Pequeno Haltere"
 
 #. Modern (IAU) name for NGC2024, native: The Flame
 msgid "The Flame"
-msgstr ""
+msgstr "A Chama"
 
 #. Modern (IAU) name for NGC2537, native: Bear Paw Galaxy
 msgid "Bear Paw Galaxy"
-msgstr ""
+msgstr "Galáxia da Pata de Urso"
 
 #. Modern (IAU) name for NGC2632, native: Beehive
 msgid "Beehive"
-msgstr ""
+msgstr "Colmeia"
 
 #. Modern (IAU) name for NGC3242, native: Ghost of Jupiter
 msgid "Ghost of Jupiter"
-msgstr ""
+msgstr "Fantasma de Júpiter"
 
 #. Modern (IAU) name for NGC3372, native: Eta Carinae Nebula
 msgid "Eta Carinae Nebula"
@@ -78141,15 +78781,15 @@ msgstr "Nebulosa de Eta Carinae"
 
 #. Modern (IAU) name for NGC3918, native: Blue Planetary
 msgid "Blue Planetary"
-msgstr ""
+msgstr "Planetária Azul"
 
 #. Modern (IAU) name for NGC4676, native: The Mice
 msgid "The Mice"
-msgstr ""
+msgstr "Os Ratos"
 
 #. Modern (IAU) name for NGC6826, native: Blinking Planetary
 msgid "Blinking Planetary"
-msgstr ""
+msgstr "Planetária Piscante"
 
 #. Modern (IAU) name for PNG064.7+05.0, native: Campbell's Hydrogen Star
 msgid "Campbell's Hydrogen Star"
@@ -78157,16 +78797,16 @@ msgstr "Estrela de Hidrogênio de Campbell"
 
 #. Modern (IAU) name for UGC10822, native: Draco Dwarf
 msgid "Draco Dwarf"
-msgstr ""
+msgstr "Anã do Dragão"
 
 #. Modern (IAU) name for UGC9749, native: Ursa Minor Dwarf
 msgid "Ursa Minor Dwarf"
-msgstr ""
+msgstr "Anã da Ursa Menor"
 
 #. Modern (Journey to the West) constellation, native: 金翅大鹏, pronounce: Jīn
 #. Chì Dà Péng, byname: Aquila
 msgid "Golden-Winged Great Peng"
-msgstr ""
+msgstr "Grande Peng de Asas Douradas"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 金翅大鹏, English: Golden-Winged Great Peng, byname: Aquila
@@ -78176,7 +78816,7 @@ msgstr "Jīn Chì Dà Péng"
 #. Modern (Journey to the West) constellation, native: 嫦娥, pronounce: Cháng É,
 #. byname: Andromeda
 msgid "Chang'e"
-msgstr ""
+msgstr "Chang'e"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native: 嫦娥,
 #. English: Chang'e, byname: Andromeda
@@ -78186,7 +78826,7 @@ msgstr "Cháng É"
 #. Modern (Journey to the West) constellation, native: 通行宝印, pronounce: Tōng
 #. Xíng Bǎo Yìn, byname: Sculptor
 msgid "Jade Seal of Passage"
-msgstr ""
+msgstr "Selo de Jade de Passagem"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 通行宝印, English: Jade Seal of Passage, byname: Sculptor
@@ -78198,7 +78838,7 @@ msgstr "Tōng Xíng Bǎo Yìn"
 #. Added context for byname value to avoid conflict with minor planet name
 msgctxt "constellation name"
 msgid "Flaming Mountains"
-msgstr ""
+msgstr "Montanhas Flamejantes"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 火焰山, English: Flaming Mountains, byname: Ara
@@ -78210,7 +78850,7 @@ msgstr "Huǒ Yàn Shān"
 #. Modern (Journey to the West) constellation, native: 行李担, pronounce: Xíng Li
 #. Dān, byname: Libra
 msgid "Luggage Pole"
-msgstr ""
+msgstr "Bastão de Bagagem"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 行李担, English: Luggage Pole, byname: Libra
@@ -78220,7 +78860,7 @@ msgstr "Xíng Li Dān"
 #. Modern (Journey to the West) constellation, native: 辟水金睛兽, pronounce: Pì
 #. Shuǐ Jīn Jīng Shòu, byname: Cetus
 msgid "Water-Avoiding Golden-Eyed Beast"
-msgstr ""
+msgstr "Besta de Olhos Dourados que Evita a Água"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 辟水金睛兽, English: Water-Avoiding Golden-Eyed Beast, byname: Cetus
@@ -78230,7 +78870,7 @@ msgstr "Pì Shuǐ Jīn Jīng Shòu"
 #. Modern (Journey to the West) constellation, native: 羊力大仙, pronounce: Yáng
 #. Lì Dà Xiān, byname: Aries
 msgid "Great Immortal Antelope"
-msgstr ""
+msgstr "Grande Antílope Imortal"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 羊力大仙, English: Great Immortal Antelope, byname: Aries
@@ -78240,7 +78880,7 @@ msgstr "Yáng Lì Dà Xiān"
 #. Modern (Journey to the West) constellation, native: 团牌, pronounce: Tuán
 #. Pái, byname: Scutum
 msgid "Round Shield"
-msgstr ""
+msgstr "Escudo Redondo"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native: 团牌,
 #. English: Round Shield, byname: Scutum
@@ -78249,12 +78889,12 @@ msgstr "Tuán Pái"
 
 #. Modern (Journey to the West) constellation, byname: Pyxis
 msgid "Pyx"
-msgstr ""
+msgstr "Pyx"
 
 #. Modern (Journey to the West) constellation, native: 二郎神杨戬, pronounce: Èr
 #. Láng Shén (Yáng Jiǎn), byname: Bootes
 msgid "Erlang Shen (Yang Jian)"
-msgstr ""
+msgstr "Erlang Shen (Yang Jian)"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 二郎神杨戬, English: Erlang Shen (Yang Jian), byname: Bootes
@@ -78264,7 +78904,7 @@ msgstr "Èr Láng Shén (Yáng Jiǎn)"
 #. Modern (Journey to the West) constellation, native: 雷公捎, pronounce: Léi
 #. Gōng Shāo, byname: Caelum
 msgid "Thunder God's Wedge"
-msgstr ""
+msgstr "Cunha do Deus do Trovão"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 雷公捎, English: Thunder God's Wedge, byname: Caelum
@@ -78274,7 +78914,7 @@ msgstr "Léi Gōng Shāo"
 #. Modern (Journey to the West) constellation, native: 鼍丞相, pronounce: Tuó
 #. Chéng Xiàng, byname: Chamaeleon
 msgid "Alligator Minister"
-msgstr ""
+msgstr "Ministro Jacaré"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 鼍丞相, English: Alligator Minister, byname: Chamaeleon
@@ -78284,7 +78924,7 @@ msgstr "Tuó Chéng Xiàng"
 #. Modern (Journey to the West) constellation, native: 蟹将军, pronounce: Xiè
 #. Jiāng Jūn, byname: Cancer
 msgid "Crab General"
-msgstr ""
+msgstr "General Caranguejo"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 蟹将军, English: Crab General, byname: Cancer
@@ -78294,7 +78934,7 @@ msgstr "Xiè Jiāng Jūn"
 #. Modern (Journey to the West) constellation, native: 玉龙化白马, pronounce: Yù
 #. Lóng Huà Bái Mǎ, byname: Capricornus
 msgid "Jade Dragon Transforming into a White Horse"
-msgstr ""
+msgstr "Dragão de Jade Transformando-se em um Cavalo Branco"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 玉龙化白马, English: Jade Dragon Transforming into a White Horse, byname:
@@ -78306,12 +78946,12 @@ msgstr "Yù Lóng Huà Bái Mǎ"
 #. Added context for byname value to avoid conflict with minor planet name
 msgctxt "constellation name"
 msgid "Car"
-msgstr ""
+msgstr "Car"
 
 #. Modern (Journey to the West) constellation, native: 王母娘娘, pronounce: Wáng
 #. Mǔ Niáng Niáng, byname: Cassiopeia
 msgid "Queen Mother of the West"
-msgstr ""
+msgstr "Rainha Mãe do Oeste"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 王母娘娘, English: Queen Mother of the West, byname: Cassiopeia
@@ -78321,7 +78961,7 @@ msgstr "Wáng Mǔ Niáng Niáng"
 #. Modern (Journey to the West) constellation, native: 角木蛟, pronounce: Jiǎo Mù
 #. Jiāo, byname: Centaurus
 msgid "Wooden Dragon (Jiao)"
-msgstr ""
+msgstr "Dragão de Madeira (Jiao)"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 角木蛟, English: Wooden Dragon (Jiao), byname: Centaurus
@@ -78331,7 +78971,7 @@ msgstr "Jiǎo Mù Jiāo"
 #. Modern (Journey to the West) constellation, native: 玉皇大帝, pronounce: Yù
 #. Huáng Dà Dì, byname: Cepheus
 msgid "Jade Emperor"
-msgstr ""
+msgstr "Imperador de Jade"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 玉皇大帝, English: Jade Emperor, byname: Cepheus
@@ -78341,7 +78981,7 @@ msgstr "Yù Huáng Dà Dì"
 #. Modern (Journey to the West) constellation, native: 灭法国皇后的头发, pronounce:
 #. Miè Fǎ Guó Huáng Hòu de Tóu Fà, byname: Coma Berenices
 msgid "Hair of the Queen of Dharma-Defying Kingdom"
-msgstr ""
+msgstr "Cabelo da Rainha do Reino que Desafia o Dharma"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 灭法国皇后的头发, English: Hair of the Queen of Dharma-Defying Kingdom, byname:
@@ -78352,7 +78992,7 @@ msgstr "Miè Fǎ Guó Huáng Hòu de Tóu Fà"
 #. Modern (Journey to the West) constellation, native: 哮天犬, pronounce: Xiào
 #. Tiān Quǎn, byname: Canes Venatici
 msgid "Howling Celestial Hound"
-msgstr ""
+msgstr "Cão Celestial Uivante"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 哮天犬, English: Howling Celestial Hound, byname: Canes Venatici
@@ -78362,7 +79002,7 @@ msgstr "Xiào Tiān Quǎn"
 #. Modern (Journey to the West) constellation, native: 弼马温, pronounce: Bì Mǎ
 #. Wēn, byname: Auriga
 msgid "Keeper of the Heavenly Horses"
-msgstr ""
+msgstr "Guardião dos Cavalos Celestiais"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 弼马温, English: Keeper of the Heavenly Horses, byname: Auriga
@@ -78372,7 +79012,7 @@ msgstr "Bì Mǎ Wēn"
 #. Modern (Journey to the West) constellation, native: 鹦哥, pronounce: Yīng Gē,
 #. byname: Columba
 msgid "Parrot"
-msgstr ""
+msgstr "Papagaio"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native: 鹦哥,
 #. English: Parrot, byname: Columba
@@ -78382,7 +79022,7 @@ msgstr "Yīng Gē"
 #. Modern (Journey to the West) constellation, native: 琉璃盏, pronounce: Liú Li
 #. Zhǎn, byname: Crater
 msgid "Crystal Cup"
-msgstr ""
+msgstr "Taça de Cristal"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 琉璃盏, English: Crystal Cup, byname: Crater
@@ -78392,7 +79032,7 @@ msgstr "Liú Li Zhǎn"
 #. Modern (Journey to the West) constellation, native: 紧箍儿, pronounce: Jǐn Gū
 #. Ér, byname: Corona Australis
 msgid "Tight-Fillet"
-msgstr ""
+msgstr "Faixa Apertada"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 紧箍儿, English: Tight-Fillet, byname: Corona Australis
@@ -78402,7 +79042,7 @@ msgstr "Jǐn Gū Ér"
 #. Modern (Journey to the West) constellation, native: 毗卢帽, pronounce: Pí Lú
 #. Mào, byname: Corona Borealis
 msgid "Vairocana Hat"
-msgstr ""
+msgstr "Chapéu de Vairocana"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 毗卢帽, English: Vairocana Hat, byname: Corona Borealis
@@ -78412,7 +79052,7 @@ msgstr "Pí Lú Mào"
 #. Modern (Journey to the West) constellation, native: 火鸦, pronounce: Huǒ Yā,
 #. byname: Corvus
 msgid "Fire Crow"
-msgstr ""
+msgstr "Corvo de Fogo"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native: 火鸦,
 #. English: Fire Crow, byname: Corvus
@@ -78422,7 +79062,7 @@ msgstr "Huǒ Yā"
 #. Modern (Journey to the West) constellation, native: 降妖杵, pronounce: Xiáng
 #. Yāo Chǔ, byname: Crux
 msgid "Demon-Subduing Pestle"
-msgstr ""
+msgstr "Pilão Subjugador de Demônios"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 降妖杵, English: Demon-Subduing Pestle, byname: Crux
@@ -78432,7 +79072,7 @@ msgstr "Xiáng Yāo Chǔ"
 #. Modern (Journey to the West) constellation, native: 青鸾, pronounce: Qīng
 #. Luán, byname: Cygnus
 msgid "Mythical Azure Bird"
-msgstr ""
+msgstr "Ave Azul Mítica"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native: 青鸾,
 #. English: Mythical Azure Bird, byname: Cygnus
@@ -78442,7 +79082,7 @@ msgstr "Qīng Luán"
 #. Modern (Journey to the West) constellation, native: 八戒鲇鱼, pronounce: Bā Jiè
 #. Nián Yú, byname: Delphinus
 msgid "Zhu Bajie Transformed into a Catfish"
-msgstr ""
+msgstr "Zhu Bajie Transformado em um Bagre"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 八戒鲇鱼, English: Zhu Bajie Transformed into a Catfish, byname: Delphinus
@@ -78452,7 +79092,7 @@ msgstr "Bā Jiè Nián Yú"
 #. Modern (Journey to the West) constellation, native: 斑衣鳜婆, pronounce: Bān Yī
 #. Guì Pó, byname: Dorado
 msgid "Mandarin Fish Matron"
-msgstr ""
+msgstr "Matrona dos Peixes-Mandarim"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 斑衣鳜婆, English: Mandarin Fish Matron, byname: Dorado
@@ -78462,7 +79102,7 @@ msgstr "Bān Yī Guì Pó"
 #. Modern (Journey to the West) constellation, native: 东海龙王敖广, pronounce: Dōng
 #. Hǎi Lóng Wáng Áo Guǎng, byname: Draco
 msgid "Dragon King of the Eastern Sea"
-msgstr ""
+msgstr "Rei Dragão do Mar Oriental"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 东海龙王敖广, English: Dragon King of the Eastern Sea, byname: Draco
@@ -78474,7 +79114,7 @@ msgstr "Dōng Hǎi Lóng Wáng Áo Guǎng"
 #. Added context for byname value to avoid conflict with minor planet name
 msgctxt "constellation name"
 msgid "Ferule"
-msgstr ""
+msgstr "Palmatória"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native: 戒尺,
 #. English: Ferule, byname: Norma
@@ -78486,7 +79126,7 @@ msgstr "Jiè Chǐ"
 #. Modern (Journey to the West) constellation, native: 流沙河, pronounce: Liú Shā
 #. Hé, byname: Eridanus
 msgid "Flowing-Sand River"
-msgstr ""
+msgstr "Rio das Areias Correntes"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 流沙河, English: Flowing-Sand River, byname: Eridanus
@@ -78496,7 +79136,7 @@ msgstr "Liú Shā Hé"
 #. Modern (Journey to the West) constellation, native: 火箭, pronounce: Huǒ
 #. Jiàn, byname: Sagitta
 msgid "Fire Arrow"
-msgstr ""
+msgstr "Flecha de Fogo"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native: 火箭,
 #. English: Fire Arrow, byname: Sagitta
@@ -78506,7 +79146,7 @@ msgstr "Huǒ Jiàn"
 #. Modern (Journey to the West) constellation, native: 八卦炉, pronounce: Bā Guà
 #. Lú, byname: Fornax
 msgid "Eight-Trigram Furnace"
-msgstr ""
+msgstr "Fornalha dos Oito Trigramas"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 八卦炉, English: Eight-Trigram Furnace, byname: Fornax
@@ -78516,7 +79156,7 @@ msgstr "Bā Guà Lú"
 #. Modern (Journey to the West) constellation, native: 金角大王、银角大王, pronounce:
 #. Jīn Jiǎo Dà Wáng, Yín Jiǎo Dà Wáng, byname: Gemini
 msgid "Golden Horn King & The Silver Horn King"
-msgstr ""
+msgstr "Rei do Chifre Dourado e Rei do Chifre Prateado"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 金角大王、银角大王, English: Golden Horn King & The Silver Horn King, byname: Gemini
@@ -78526,7 +79166,7 @@ msgstr "Jīn Jiǎo Dà Wáng, Yín Jiǎo Dà Wáng"
 #. Modern (Journey to the West) constellation, native: 白鹿, pronounce: Bái Lù,
 #. byname: Camelopardalis
 msgid "White Deer"
-msgstr ""
+msgstr "Cervo Branco"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native: 白鹿,
 #. English: White Deer, byname: Camelopardalis
@@ -78536,7 +79176,7 @@ msgstr "Bái Lù"
 #. Modern (Journey to the West) constellation, native: 黄袍怪, pronounce: Huáng
 #. Páo Guài, byname: Canis Major
 msgid "Yellow Robe Monster"
-msgstr ""
+msgstr "Monstro do Manto Amarelo"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 黄袍怪, English: Yellow Robe Monster, byname: Canis Major
@@ -78546,7 +79186,7 @@ msgstr "Huáng Páo Guài"
 #. Modern (Journey to the West) constellation, native: 黑熊怪, pronounce: Hēi
 #. Xióng Guài, byname: Ursa Major
 msgid "Black Bear Spirit"
-msgstr ""
+msgstr "Espírito do Urso Negro"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 黑熊怪, English: Black Bear Spirit, byname: Ursa Major
@@ -78556,7 +79196,7 @@ msgstr "Hēi Xióng Guài"
 #. Modern (Journey to the West) constellation, native: 朱顶白鹤, pronounce: Zhū
 #. Dǐng Bái Hè, byname: Grus
 msgid "Red-Crowned White Crane"
-msgstr ""
+msgstr "Grou-Branco-de-Coroa-Vermelha"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 朱顶白鹤, English: Red-Crowned White Crane, byname: Grus
@@ -78566,7 +79206,7 @@ msgstr "Zhū Dǐng Bái Hè"
 #. Modern (Journey to the West) constellation, native: 齐天大圣, pronounce: Qí
 #. Tiān Dà Shèng (Sūn Wù Kōng), byname: Hercules
 msgid "Great Sage Equalling Heaven (Sun Wukong)"
-msgstr ""
+msgstr "Grande Sábio Igual ao Céu (Sun Wukong)"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 齐天大圣, English: Great Sage Equalling Heaven (Sun Wukong), byname: Hercules
@@ -78576,7 +79216,7 @@ msgstr "Qí Tiān Dà Shèng (Sūn Wù Kōng)"
 #. Modern (Journey to the West) constellation, native: 梆子, pronounce: Bāng Zi,
 #. byname: Horologium
 msgid "Watchman's Clapper (Bangzi)"
-msgstr ""
+msgstr "Matraca do Vigia (Bangzi)"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native: 梆子,
 #. English: Watchman's Clapper (Bangzi), byname: Horologium
@@ -78588,19 +79228,19 @@ msgstr "Bāng Zi"
 #. Added context for byname value to avoid conflict with minor planet name
 msgctxt "constellation name"
 msgid "Giant Red-Scaled Python"
-msgstr ""
+msgstr "Píton Gigante de Escamas Vermelhas"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 红鳞大蟒, English: Giant Red-Scaled Python, byname: Hydra
 #. Added context for byname value to avoid conflict with minor planet name
 msgctxt "constellation name"
 msgid "Hóng Lín Dà Mǎng"
-msgstr ""
+msgstr "Hóng Lín Dà Mǎng"
 
 #. Modern (Journey to the West) constellation, native: 白花蛇怪, pronounce: Bái
 #. Huā Shé Guài, byname: Hydrus
 msgid "White-Spotted Snake Monster"
-msgstr ""
+msgstr "Monstro Serpente de Manchas Brancas"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 白花蛇怪, English: White-Spotted Snake Monster, byname: Hydrus
@@ -78610,7 +79250,7 @@ msgstr "Bái Huā Shé Guài"
 #. Modern (Journey to the West) constellation, native: 朱紫国国王, pronounce: Zhū
 #. Zǐ Guó Guó Wáng, byname: Indus
 msgid "King of Purpuria"
-msgstr ""
+msgstr "Rei de Purpúria"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 朱紫国国王, English: King of Purpuria, byname: Indus
@@ -78620,7 +79260,7 @@ msgstr "Zhū Zǐ Guó Guó Wáng"
 #. Modern (Journey to the West) constellation, native: 鼍龙, pronounce: Tuó
 #. Lóng, byname: Lacerta
 msgid "Dragon Alligator"
-msgstr ""
+msgstr "Dragão-Jacaré"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native: 鼍龙,
 #. English: Dragon Alligator, byname: Lacerta
@@ -78630,7 +79270,7 @@ msgstr "Tuó Lóng"
 #. Modern (Journey to the West) constellation, native: 独角兕大王, pronounce: Dú
 #. Jiǎo Sì Dà Wáng, byname: Monoceros
 msgid "Great King One-Horned Rhinoceros"
-msgstr ""
+msgstr "Grande Rei Rinoceronte de Um Chifre"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 独角兕大王, English: Great King One-Horned Rhinoceros, byname: Monoceros
@@ -78640,7 +79280,7 @@ msgstr "Dú Jiǎo Sì Dà Wáng"
 #. Modern (Journey to the West) constellation, native: 玉兔, pronounce: Yù Tù,
 #. byname: Lepus
 msgid "Jade Hare"
-msgstr ""
+msgstr "Lebre de Jade"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native: 玉兔,
 #. English: Jade Hare, byname: Lepus
@@ -78650,7 +79290,7 @@ msgstr "Yù Tù"
 #. Modern (Journey to the West) constellation, native: 九头狮子, pronounce: Jiǔ
 #. Tóu Shī Zi, byname: Leo
 msgid "Nine-Headed Lion"
-msgstr ""
+msgstr "Leão de Nove Cabeças"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 九头狮子, English: Nine-Headed Lion, byname: Leo
@@ -78660,7 +79300,7 @@ msgstr "Jiǔ Tóu Shī Zi"
 #. Modern (Journey to the West) constellation, native: 铁背苍狼怪, pronounce: Tiě
 #. Bèi Cāng Láng Guài, byname: Lupus
 msgid "Iron-Backed Grey Wolf Fiend"
-msgstr ""
+msgstr "Monstro Lobo-Cinzento de Dorso de Ferro"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 铁背苍狼怪, English: Iron-Backed Grey Wolf Fiend, byname: Lupus
@@ -78670,7 +79310,7 @@ msgstr "Tiě Bèi Cāng Láng Guài"
 #. Modern (Journey to the West) constellation, native: 南山大王, pronounce: Nán
 #. Shān Dà Wáng, byname: Lynx
 msgid "South Mountain King"
-msgstr ""
+msgstr "Rei da Montanha do Sul"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 南山大王, English: South Mountain King, byname: Lynx
@@ -78680,7 +79320,7 @@ msgstr "Nán Shān Dà Wáng"
 #. Modern (Journey to the West) constellation, native: 天王琵琶, pronounce: Tiān
 #. Wáng Pí Pá, byname: Lyra
 msgid "Lute of the Heavenly King"
-msgstr ""
+msgstr "Pipa do Rei Celestial"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 天王琵琶, English: Lute of the Heavenly King, byname: Lyra
@@ -78690,7 +79330,7 @@ msgstr "Tiān Wáng Pí Pá"
 #. Modern (Journey to the West) constellation, native: 风口袋, pronounce: Fēng
 #. Kǒu Dài, byname: Antlia
 msgid "Wind Bag"
-msgstr ""
+msgstr "Saco de Vento"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 风口袋, English: Wind Bag, byname: Antlia
@@ -78700,7 +79340,7 @@ msgstr "Fēng Kǒu Dài"
 #. Modern (Journey to the West) constellation, native: 照妖镜, pronounce: Zhào
 #. Yāo Jìng, byname: Microscopium
 msgid "Demon-Revealing Mirror"
-msgstr ""
+msgstr "Espelho Revelador de Demônios"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 照妖镜, English: Demon-Revealing Mirror, byname: Microscopium
@@ -78710,7 +79350,7 @@ msgstr "Zhào Yāo Jìng"
 #. Modern (Journey to the West) constellation, native: 瞌睡虫, pronounce: Kē Shuì
 #. Chóng, byname: Musca
 msgid "Sleep-Inducing Insect"
-msgstr ""
+msgstr "Inseto Indutor do Sono"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 瞌睡虫, English: Sleep-Inducing Insect, byname: Musca
@@ -78720,7 +79360,7 @@ msgstr "Kē Shuì Chóng"
 #. Modern (Journey to the West) constellation, native: 南极老寿星, pronounce: Nán
 #. Jí Lǎo Shòu Xīng, byname: Octans
 msgid "Old Man of the South Pole"
-msgstr ""
+msgstr "Ancião do Polo Sul"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 南极老寿星, English: Old Man of the South Pole, byname: Octans
@@ -78730,7 +79370,7 @@ msgstr "Nán Jí Lǎo Shòu Xīng"
 #. Modern (Journey to the West) constellation, native: 危月燕, pronounce: Wēi Yuè
 #. Yàn, byname: Apus
 msgid "Moon Swallow (Wei)"
-msgstr ""
+msgstr "Andorinha Lunar (Wei)"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 危月燕, English: Moon Swallow (Wei), byname: Apus
@@ -78740,7 +79380,7 @@ msgstr "Wēi Yuè Yàn"
 #. Modern (Journey to the West) constellation, native: 西方广目天王, pronounce: Xī
 #. Fāng Guǎng Mù Tiān Wáng, byname: Ophiuchus
 msgid "Heavenly King Virūpākṣa"
-msgstr ""
+msgstr "Rei Celestial Virūpākṣa"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 西方广目天王, English: Heavenly King Virūpākṣa, byname: Ophiuchus
@@ -78750,7 +79390,7 @@ msgstr "Xī Fāng Guǎng Mù Tiān Wáng"
 #. Modern (Journey to the West) constellation, native: 哪吒, pronounce: Né Zhā,
 #. byname: Orion
 msgid "Nezha"
-msgstr ""
+msgstr "Nezha"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native: 哪吒,
 #. English: Nezha, byname: Orion
@@ -78760,7 +79400,7 @@ msgstr "Né Zhā"
 #. Modern (Journey to the West) constellation, native: 雄孔雀, pronounce: Xióng
 #. Kǒng Què, byname: Pavo
 msgid "Male Peacock"
-msgstr ""
+msgstr "Pavão Macho"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 雄孔雀, English: Male Peacock, byname: Pavo
@@ -78770,7 +79410,7 @@ msgstr "Xióng Kǒng Què"
 #. Modern (Journey to the West) constellation, native: 天马, pronounce: Tiān Mǎ,
 #. byname: Pegasus
 msgid "Heavenly Steeds"
-msgstr ""
+msgstr "Cavalos Celestiais"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native: 天马,
 #. English: Heavenly Steeds, byname: Pegasus
@@ -78780,7 +79420,7 @@ msgstr "Tiān Mǎ"
 #. Modern (Journey to the West) constellation, native: 猪八戒, pronounce: Zhū Bā
 #. Jiè, byname: Perseus
 msgid "Zhu Bajie"
-msgstr ""
+msgstr "Zhu Bajie"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 猪八戒, English: Zhu Bajie, byname: Perseus
@@ -78789,20 +79429,20 @@ msgstr "Zhū Bā Jiè"
 
 #. Modern (Journey to the West) constellation, byname: Pictor
 msgid "Pic"
-msgstr ""
+msgstr "Pic"
 
 #. Modern (Journey to the West) constellation, byname: Circinus
 msgid "Cir"
-msgstr ""
+msgstr "Cir"
 
 #. Modern (Journey to the West) constellation, byname: Telescopium
 msgid "Tel"
-msgstr ""
+msgstr "Tel"
 
 #. Modern (Journey to the West) constellation, native: 马面, pronounce: Mǎ Miàn,
 #. byname: Equuleus
 msgid "Horse-Face"
-msgstr ""
+msgstr "Rosto de Cavalo"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native: 马面,
 #. English: Horse-Face, byname: Equuleus
@@ -78812,7 +79452,7 @@ msgstr "Mǎ Miàn"
 #. Modern (Journey to the West) constellation, native: 娄金狗, pronounce: Lóu Jīn
 #. Gǒu, byname: Canis Minor
 msgid "Metal Dog (Lou)"
-msgstr ""
+msgstr "Cão de Metal (Lou)"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 娄金狗, English: Metal Dog (Lou), byname: Canis Minor
@@ -78822,7 +79462,7 @@ msgstr "Lóu Jīn Gǒu"
 #. Modern (Journey to the West) constellation, native: 黄狮精, pronounce: Huáng
 #. Shī Jīng, byname: Leo Minor
 msgid "Yellow Lion Spirit"
-msgstr ""
+msgstr "Espírito do Leão Amarelo"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 黄狮精, English: Yellow Lion Spirit, byname: Leo Minor
@@ -78832,7 +79472,7 @@ msgstr "Huáng Shī Jīng"
 #. Modern (Journey to the West) constellation, native: 九尾狐狸, pronounce: Jiǔ
 #. Wěi Hú Li, byname: Vulpecula
 msgid "Nine-Tailed Vixen"
-msgstr ""
+msgstr "Raposa de Nove Caudas"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 九尾狐狸, English: Nine-Tailed Vixen, byname: Vulpecula
@@ -78842,7 +79482,7 @@ msgstr "Jiǔ Wěi Hú Li"
 #. Modern (Journey to the West) constellation, native: 黄风怪, pronounce: Huáng
 #. Fēng Guài, byname: Ursa Minor
 msgid "Yellow Wind Monster"
-msgstr ""
+msgstr "Monstro do Vento Amarelo"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 黄风怪, English: Yellow Wind Monster, byname: Ursa Minor
@@ -78852,7 +79492,7 @@ msgstr "Huáng Fēng Guài"
 #. Modern (Journey to the West) constellation, native: 九头虫, pronounce: Jiǔ Tóu
 #. Chóng, byname: Phoenix
 msgid "Nine-Headed Monstrous Bird"
-msgstr ""
+msgstr "Ave Monstruosa de Nove Cabeças"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 九头虫, English: Nine-Headed Monstrous Bird, byname: Phoenix
@@ -78862,7 +79502,7 @@ msgstr "Jiǔ Tóu Chóng"
 #. Modern (Journey to the West) constellation, native: 奔波儿灞、灞波儿奔, pronounce:
 #. Bēn Bōr Bà, Bà Bōr Bēn, byname: Pisces
 msgid "Benborba & Baborben"
-msgstr ""
+msgstr "Benborba e Baborben"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 奔波儿灞、灞波儿奔, English: Benborba & Baborben, byname: Pisces
@@ -78872,7 +79512,7 @@ msgstr "Bēn Bōr Bà, Bà Bōr Bēn"
 #. Modern (Journey to the West) constellation, native: 灵感大王, pronounce: Líng
 #. Gǎn Dà Wáng, byname: Piscis Austrinus
 msgid "Goldfish Monster"
-msgstr ""
+msgstr "Monstro Peixe-Dourado"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 灵感大王, English: Goldfish Monster, byname: Piscis Austrinus
@@ -78882,7 +79522,7 @@ msgstr "Líng Gǎn Dà Wáng"
 #. Modern (Journey to the West) constellation, native: 鲤总兵, pronounce: Lǐ Zǒng
 #. Bīng, byname: Volans
 msgid "Carp Commander"
-msgstr ""
+msgstr "Comandante Carpa"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 鲤总兵, English: Carp Commander, byname: Volans
@@ -78891,12 +79531,12 @@ msgstr "Lǐ Zǒng Bīng"
 
 #. Modern (Journey to the West) constellation, byname: Puppis
 msgid "Pup"
-msgstr ""
+msgstr "Pup"
 
 #. Modern (Journey to the West) constellation, native: 蜘蛛网, pronounce: Zhī Zhū
 #. Wǎng, byname: Reticulum
 msgid "Spider Web"
-msgstr ""
+msgstr "Teia de Aranha"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 蜘蛛网, English: Spider Web, byname: Reticulum
@@ -78906,7 +79546,7 @@ msgstr "Zhī Zhū Wǎng"
 #. Modern (Journey to the West) constellation, native: 斗木獬, pronounce: Dǒu Mù
 #. Xiè, byname: Sagittarius
 msgid "Wooden Unicorn (Dou)"
-msgstr ""
+msgstr "Unicórnio de Madeira (Dou)"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 斗木獬, English: Wooden Unicorn (Dou), byname: Sagittarius
@@ -78916,7 +79556,7 @@ msgstr "Dǒu Mù Xiè"
 #. Modern (Journey to the West) constellation, native: 蝎子精, pronounce: Xiē Zi
 #. Jīng, byname: Scorpius
 msgid "Scorpion Spirit"
-msgstr ""
+msgstr "Espírito do Escorpião"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 蝎子精, English: Scorpion Spirit, byname: Scorpius
@@ -78926,7 +79566,7 @@ msgstr "Xiē Zi Jīng"
 #. Modern (Journey to the West) constellation, native: 灵蛇, pronounce: Líng
 #. Shé, byname: Serpens
 msgid "Divine Serpent"
-msgstr ""
+msgstr "Serpente Divina"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native: 灵蛇,
 #. English: Divine Serpent, byname: Serpens
@@ -78936,7 +79576,7 @@ msgstr "Líng Shé"
 #. Modern (Journey to the West) constellation, native: 四明铲, pronounce: Sì Míng
 #. Chǎn, byname: Sextans
 msgid "Siming Spade"
-msgstr ""
+msgstr "Pá de Siming"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 四明铲, English: Siming Spade, byname: Sextans
@@ -78946,7 +79586,7 @@ msgstr "Sì Míng Chǎn"
 #. Modern (Journey to the West) constellation, native: 灵山, pronounce: Líng
 #. Shān, byname: Mensa
 msgid "Ling Sacred Mountain"
-msgstr ""
+msgstr "Montanha Sagrada Ling"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native: 灵山,
 #. English: Ling Sacred Mountain, byname: Mensa
@@ -78956,7 +79596,7 @@ msgstr "Líng Shān"
 #. Modern (Journey to the West) constellation, native: 牛魔王, pronounce: Niú Mó
 #. Wáng, byname: Taurus
 msgid "Bull Demon King"
-msgstr ""
+msgstr "Rei Demônio Touro"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 牛魔王, English: Bull Demon King, byname: Taurus
@@ -78966,7 +79606,7 @@ msgstr "Niú Mó Wáng"
 #. Modern (Journey to the West) constellation, native: 雷公, pronounce: Léi
 #. Gōng, byname: Tucana
 msgid "Thunder God"
-msgstr ""
+msgstr "Deus do Trovão"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native: 雷公,
 #. English: Thunder God, byname: Tucana
@@ -78976,7 +79616,7 @@ msgstr "Léi Gōng"
 #. Modern (Journey to the West) constellation, native: 皂雕旗, pronounce: Zào
 #. Diāo Qí, byname: Triangulum
 msgid "Black Vulture Flag"
-msgstr ""
+msgstr "Bandeira do Abutre-Negro"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 皂雕旗, English: Black Vulture Flag, byname: Triangulum
@@ -78986,7 +79626,7 @@ msgstr "Zào Diāo Qí"
 #. Modern (Journey to the West) constellation, native: 令字旗, pronounce: Lìng Zì
 #. Qí, byname: Triangulum Australe
 msgid "Command Flag"
-msgstr ""
+msgstr "Bandeira de Comando"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 令字旗, English: Command Flag, byname: Triangulum Australe
@@ -78996,7 +79636,7 @@ msgstr "Lìng Zì Qí"
 #. Modern (Journey to the West) constellation, native: 观音菩萨, pronounce: Guān
 #. Yīn Pú Sà, byname: Aquarius
 msgid "Guanyin (Avalokiteśvara)"
-msgstr ""
+msgstr "Guanyin (Avalokiteśvara)"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 观音菩萨, English: Guanyin (Avalokiteśvara), byname: Aquarius
@@ -79006,7 +79646,7 @@ msgstr "Guān Yīn Pú Sà"
 #. Modern (Journey to the West) constellation, native: 女儿国国王, pronounce: Nǚ Ér
 #. Guó Guó Wáng, byname: Virgo
 msgid "Queen of the Womanland"
-msgstr ""
+msgstr "Rainha do Reino das Mulheres"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native:
 #. 女儿国国王, English: Queen of the Womanland, byname: Virgo
@@ -79016,7 +79656,7 @@ msgstr "Nǚ Ér Guó Guó Wáng"
 #. Modern (Journey to the West) constellation, native: 老鼋, pronounce: Lǎo
 #. Yuán, byname: Vela
 msgid "Giant Soft-Shelled Turtle"
-msgstr ""
+msgstr "Tartaruga-Gigante-de-Casco-Mole"
 
 #. Pronounce entry for Modern (Journey to the West) constellation, native: 老鼋,
 #. English: Giant Soft-Shelled Turtle, byname: Vela
@@ -79652,7 +80292,7 @@ msgstr "BigD"
 
 #. Modern (H.A. Rey) asterism
 msgid "Virgin's Diamond"
-msgstr ""
+msgstr "Diamante da Virgem"
 
 #. Abbreviation of asterism in Modern (H.A. Rey) sky culture, name: Virgin's
 #. Diamond
@@ -79672,7 +80312,7 @@ msgstr "GSq"
 
 #. Modern (H.A. Rey) asterism
 msgid "Great Hexagon"
-msgstr ""
+msgstr "Grande Hexágono"
 
 #. Abbreviation of asterism in Modern (H.A. Rey) sky culture, name: Great
 #. Hexagon
@@ -79682,7 +80322,7 @@ msgstr "GHx"
 
 #. Modern (H.A. Rey) asterism
 msgid "Serpent's tail"
-msgstr ""
+msgstr "Cauda da Serpente"
 
 #. Abbreviation of asterism in Modern (H.A. Rey) sky culture, name: Serpent's
 #. tail
@@ -79692,7 +80332,7 @@ msgstr "SerCd"
 
 #. Modern (H.A. Rey) asterism
 msgid "Serpent's head"
-msgstr ""
+msgstr "Cabeça da Serpente"
 
 #. Abbreviation of asterism in Modern (H.A. Rey) sky culture, name: Serpent's
 #. head
@@ -79803,7 +80443,7 @@ msgstr "Alpha Centauri"
 #. ancient, daughter of Cepheus
 msgctxt "S&T constellation name"
 msgid "Chained Maiden"
-msgstr ""
+msgstr "Donzela Acorrentada"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Andromeda, English: Chained Maiden
@@ -79817,7 +80457,7 @@ msgstr "an-DRAH-mih-duh"
 #. 18th century
 msgctxt "S&T constellation name"
 msgid "Air Pump"
-msgstr ""
+msgstr "Bomba de Ar"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Antlia,
 #. English: Air Pump
@@ -79831,7 +80471,7 @@ msgstr "ANT-lee-uh"
 #. 16th century
 msgctxt "S&T constellation name"
 msgid "Bird of Paradise"
-msgstr ""
+msgstr "Ave-do-Paraíso"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Apus,
 #. English: Bird of Paradise
@@ -79845,7 +80485,7 @@ msgstr "APE-us, APP-us"
 #. ancient
 msgctxt "S&T constellation name"
 msgid "Eagle"
-msgstr ""
+msgstr "Águia"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Aquila,
 #. English: Eagle
@@ -79859,7 +80499,7 @@ msgstr "ACK-will-uh, uh-QUILL-uh"
 #. ancient, in zodiac
 msgctxt "S&T constellation name"
 msgid "Water Bearer"
-msgstr ""
+msgstr "Aguadeiro"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Aquarius, English: Water Bearer
@@ -79873,7 +80513,7 @@ msgstr "uh-QUAIR-ee-us"
 #. southernmost ancient constellation
 msgctxt "S&T constellation name"
 msgid "Altar"
-msgstr ""
+msgstr "Altar"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Ara,
 #. English: Altar
@@ -79887,7 +80527,7 @@ msgstr "AIR-uh, AR-uh"
 #. ancient, in zodiac
 msgctxt "S&T constellation name"
 msgid "Ram"
-msgstr ""
+msgstr "Carneiro"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Aries,
 #. English: Ram
@@ -79901,7 +80541,7 @@ msgstr "AIR-eez, AIR-ee-yeez"
 #. ancient
 msgctxt "S&T constellation name"
 msgid "Charioteer"
-msgstr ""
+msgstr "Cocheiro"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Auriga,
 #. English: Charioteer
@@ -79915,7 +80555,7 @@ msgstr "aw-RYE-guh"
 #. ancient, also called Bear Watcher
 msgctxt "S&T constellation name"
 msgid "Herdsman"
-msgstr ""
+msgstr "Pastor"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Boötes,
 #. English: Herdsman
@@ -79929,7 +80569,7 @@ msgstr "bo-OH-teez"
 #. ancient
 msgctxt "S&T constellation name"
 msgid "Great Dog"
-msgstr ""
+msgstr "Grande Cão"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Canis
 #. Major, English: Great Dog
@@ -79943,7 +80583,7 @@ msgstr "CANE-iss (CAN-iss) MAY-jer"
 #. ancient
 msgctxt "S&T constellation name"
 msgid "Lesser Dog"
-msgstr ""
+msgstr "Cão Menor"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Canis
 #. Minor, English: Lesser Dog
@@ -79957,7 +80597,7 @@ msgstr "CANE-iss (CAN-iss) MY-ner"
 #. 17th century
 msgctxt "S&T constellation name"
 msgid "Hunting Dogs"
-msgstr ""
+msgstr "Cães de Caça"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Canes
 #. Venatici, English: Hunting Dogs
@@ -79970,7 +80610,7 @@ msgstr "CANE-eez (CAN-eez) ve-NAT-iss-eye"
 #. 18th century
 msgctxt "S&T constellation name"
 msgid "Engraving Tool"
-msgstr ""
+msgstr "Cinzel"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Caelum,
 #. English: Engraving Tool
@@ -79984,7 +80624,7 @@ msgstr "SEE-lum"
 #. 17th century
 msgctxt "S&T constellation name"
 msgid "Giraffe"
-msgstr ""
+msgstr "Girafa"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Camelopardalis, English: Giraffe
@@ -79998,7 +80638,7 @@ msgstr "cuh-MEL-oh- PAR-duh-liss"
 #. ancient, in zodiac, fish-goat hybrid
 msgctxt "S&T constellation name"
 msgid "Sea Goat"
-msgstr ""
+msgstr "Cabra-Marinha"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Capricornus, English: Sea Goat
@@ -80012,7 +80652,7 @@ msgstr "CAP-rih-CORN-us"
 #. of the ship Argo
 msgctxt "S&T constellation name"
 msgid "Keel"
-msgstr ""
+msgstr "Quilha"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Carina,
 #. English: Keel
@@ -80026,7 +80666,7 @@ msgstr "cuh-RYE-nuh, cuh-REE-nuh"
 #. ancient, Andromeda's mother
 msgctxt "S&T constellation name"
 msgid "Seated Queen"
-msgstr ""
+msgstr "Rainha Sentada"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Cassiopeia, English: Seated Queen
@@ -80040,7 +80680,7 @@ msgstr "CASS-ee-uh-PEE-uh"
 #. ancient, far-southern
 msgctxt "S&T constellation name"
 msgid "Centaur"
-msgstr ""
+msgstr "Centauro"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Centaurus, English: Centaur
@@ -80054,7 +80694,7 @@ msgstr "sen-TOR-us"
 #. ancient, Andromeda's father
 msgctxt "S&T constellation name"
 msgid "King"
-msgstr ""
+msgstr "Rei"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Cepheus, English: King
@@ -80067,7 +80707,7 @@ msgstr "SEE-fyoos, SEE-fee-us, SEF-ee-us"
 #. ancient, Andromeda's assailant
 msgctxt "S&T constellation name"
 msgid "Sea Monster"
-msgstr ""
+msgstr "Monstro Marinho"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Cetus,
 #. English: Sea Monster
@@ -80081,7 +80721,7 @@ msgstr "SEE-tus"
 #. 16th century
 msgctxt "S&T constellation name"
 msgid "Chameleon"
-msgstr ""
+msgstr "Camaleão"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Chamaeleon, English: Chameleon
@@ -80095,7 +80735,7 @@ msgstr "cuh-MEAL-yun, cuh-MEAL-ee-un"
 #. 18th century
 msgctxt "S&T constellation name"
 msgid "Drafting Compass"
-msgstr ""
+msgstr "Compasso"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Circinus, English: Drafting Compass
@@ -80122,7 +80762,7 @@ msgstr "CAN-ser"
 #. 16th century, Noah's dove
 msgctxt "S&T constellation name"
 msgid "Dove"
-msgstr ""
+msgstr "Pomba"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Columba, English: Dove
@@ -80136,7 +80776,7 @@ msgstr "cuh-LUM-buh"
 #. Queen of Egypt c. 240 B.C.
 msgctxt "S&T constellation name"
 msgid "Berenice's Hair"
-msgstr ""
+msgstr "Cabeleira de Berenice"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Coma
 #. Berenices, English: Berenice's Hair
@@ -80150,7 +80790,7 @@ msgstr "COE-muh BER-uh-NICE-eez"
 #. ancient, far-southern
 msgctxt "S&T constellation name"
 msgid "Southern Crown"
-msgstr ""
+msgstr "Coroa Austral"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Corona
 #. Australis, English: Southern Crown
@@ -80164,7 +80804,7 @@ msgstr "cuh-ROE-nuh aw-STRAL-iss"
 #. ancient
 msgctxt "S&T constellation name"
 msgid "Northern Crown"
-msgstr ""
+msgstr "Coroa Boreal"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Corona
 #. Borealis, English: Northern Crown
@@ -80177,7 +80817,7 @@ msgstr "cuh-ROE-nuh bor-ee-AL-iss"
 #. ancient
 msgctxt "S&T constellation name"
 msgid "Cup"
-msgstr ""
+msgstr "Cup"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Crater,
 #. English: Cup
@@ -80191,7 +80831,7 @@ msgstr "CRAY-ter"
 #. 16th century, carved out of Centaurus
 msgctxt "S&T constellation name"
 msgid "Southern Cross"
-msgstr ""
+msgstr "Cruzeiro do Sul"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Crux,
 #. English: Southern Cross
@@ -80204,7 +80844,7 @@ msgstr "CRUCKS, CROOKS"
 #. ancient
 msgctxt "S&T constellation name"
 msgid "Crow"
-msgstr ""
+msgstr "Corvo"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Corvus,
 #. English: Crow
@@ -80218,7 +80858,7 @@ msgstr "COR-vus"
 #. ancient
 msgctxt "S&T constellation name"
 msgid "Swan"
-msgstr ""
+msgstr "Cisne"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Cygnus,
 #. English: Swan
@@ -80232,7 +80872,7 @@ msgstr "SIG- SIG-nu"
 #. ancient
 msgctxt "S&T constellation name"
 msgid "Dolphin"
-msgstr ""
+msgstr "Golfinho"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Delphinus, English: Dolphin
@@ -80246,7 +80886,7 @@ msgstr "del-FINE-us, del-FIN-us"
 #. 16th century
 msgctxt "S&T constellation name"
 msgid "Swordfish"
-msgstr ""
+msgstr "Peixe-Espada"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Dorado,
 #. English: Swordfish
@@ -80259,7 +80899,7 @@ msgstr "duh-RAH-do"
 #. ancient
 msgctxt "S&T constellation name"
 msgid "Dragon"
-msgstr ""
+msgstr "Dragão"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Draco,
 #. English: Dragon
@@ -80273,7 +80913,7 @@ msgstr "DRAY-co"
 #. ancient
 msgctxt "S&T constellation name"
 msgid "Little Horse"
-msgstr ""
+msgstr "Cavalo Menor"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Equuleus, English: Little Horse
@@ -80287,7 +80927,7 @@ msgstr "eh-QUOO-lee-us"
 #. ancient, a mythological river
 msgctxt "S&T constellation name"
 msgid "River"
-msgstr ""
+msgstr "Rio"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Eridanus, English: River
@@ -80300,7 +80940,7 @@ msgstr "ih-RID-un-us"
 #. 18th century
 msgctxt "S&T constellation name"
 msgid "Furnace"
-msgstr ""
+msgstr "Fornalha"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Fornax,
 #. English: Furnace
@@ -80314,7 +80954,7 @@ msgstr "FOR-naks"
 #. ancient, in zodiac
 msgctxt "S&T constellation name"
 msgid "Twins"
-msgstr ""
+msgstr "Gêmeos"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Gemini,
 #. English: Twins
@@ -80328,7 +80968,7 @@ msgstr "JEM-uh-nye, JEM-uh-nee"
 #. 16th century
 msgctxt "S&T constellation name"
 msgid "Crane"
-msgstr ""
+msgstr "Grou"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Grus,
 #. English: Crane
@@ -80342,7 +80982,7 @@ msgstr "GRUSS, GROOS"
 #. ancient, mightiest of heroes
 msgctxt "S&T constellation name"
 msgid "Hercules"
-msgstr ""
+msgstr "Hércules"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Hercules, English: Hercules
@@ -80356,7 +80996,7 @@ msgstr "HER-kyuh-leez"
 #. 18th century
 msgctxt "S&T constellation name"
 msgid "Clock"
-msgstr ""
+msgstr "Relógio"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Horologium, English: Clock
@@ -80369,7 +81009,7 @@ msgstr "hor-uh-LOE-jee-um"
 #. usually female in ancient times
 msgctxt "S&T constellation name"
 msgid "Female Water Snake"
-msgstr ""
+msgstr "Serpente-d'Água Fêmea"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Hydra,
 #. English: Female Water Snake
@@ -80383,7 +81023,7 @@ msgstr "HIGH-druh"
 #. 16th century
 msgctxt "S&T constellation name"
 msgid "Male Water Snake"
-msgstr ""
+msgstr "Serpente-d'Água Macho"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Hydrus,
 #. English: Male Water Snake
@@ -80396,7 +81036,7 @@ msgstr "HIGH-drus"
 #. 16th century
 msgctxt "S&T constellation name"
 msgid "Indian"
-msgstr ""
+msgstr "Índio"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Indus,
 #. English: Indian
@@ -80410,7 +81050,7 @@ msgstr "IN-dus"
 #. 17th century
 msgctxt "S&T constellation name"
 msgid "Lesser Lion"
-msgstr ""
+msgstr "Leão Menor"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Leo
 #. Minor, English: Lesser Lion
@@ -80424,7 +81064,7 @@ msgstr "LEE-oh MY-ner"
 #. 17th century
 msgctxt "S&T constellation name"
 msgid "Lizard"
-msgstr ""
+msgstr "Lagarto"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Lacerta, English: Lizard
@@ -80437,7 +81077,7 @@ msgstr "luh-SER-tuh"
 #. ancient, in zodiac
 msgctxt "S&T constellation name"
 msgid "Lion"
-msgstr ""
+msgstr "Leão"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Leo,
 #. English: Lion
@@ -80451,7 +81091,7 @@ msgstr "LEE-oh"
 #. ancient
 msgctxt "S&T constellation name"
 msgid "Hare"
-msgstr ""
+msgstr "Lebre"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Lepus,
 #. English: Hare
@@ -80465,7 +81105,7 @@ msgstr "LEEP-us, LEP-us"
 #. ancient, in zodiac
 msgctxt "S&T constellation name"
 msgid "Scales"
-msgstr ""
+msgstr "Balança"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Libra,
 #. English: Scales
@@ -80478,7 +81118,7 @@ msgstr "LEE-bruh, LYE-bruh"
 #. ancient, far-southern
 msgctxt "S&T constellation name"
 msgid "Wolf"
-msgstr ""
+msgstr "Lobo"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Lupus,
 #. English: Wolf
@@ -80491,7 +81131,7 @@ msgstr "LOOP-us"
 #. 17th century
 msgctxt "S&T constellation name"
 msgid "Lynx"
-msgstr ""
+msgstr "Lince"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Lynx,
 #. English: Lynx
@@ -80504,7 +81144,7 @@ msgstr "LINKS"
 #. ancient kind of harp
 msgctxt "S&T constellation name"
 msgid "Lyre"
-msgstr ""
+msgstr "Lira"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Lyra,
 #. English: Lyre
@@ -80517,7 +81157,7 @@ msgstr "LYE-ruh"
 #. 18th century, from Table Mountain
 msgctxt "S&T constellation name"
 msgid "Table"
-msgstr ""
+msgstr "Mesa"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Mensa,
 #. English: Table
@@ -80531,7 +81171,7 @@ msgstr "MEN-suh"
 #. 18th century
 msgctxt "S&T constellation name"
 msgid "Microscope"
-msgstr ""
+msgstr "Microscópio"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Microscopium, English: Microscope
@@ -80545,7 +81185,7 @@ msgstr "my-cruh-SCOPE-ee-um"
 #. 17th century
 msgctxt "S&T constellation name"
 msgid "Unicorn"
-msgstr ""
+msgstr "Unicórnio"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Monoceros, English: Unicorn
@@ -80558,7 +81198,7 @@ msgstr "muh-NAH-ser-us"
 #. 18th century
 msgctxt "S&T constellation name"
 msgid "Fly"
-msgstr ""
+msgstr "Mosca"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Musca,
 #. English: Fly
@@ -80571,7 +81211,7 @@ msgstr "MUSS-cuh"
 #. 18th century
 msgctxt "S&T constellation name"
 msgid "Carpenter's Square"
-msgstr ""
+msgstr "Esquadro"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Norma,
 #. English: Carpenter's Square
@@ -80584,7 +81224,7 @@ msgstr "NOR-muh"
 #. 18th century
 msgctxt "S&T constellation name"
 msgid "Octant"
-msgstr ""
+msgstr "Oitante"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Octans,
 #. English: Octant
@@ -80598,7 +81238,7 @@ msgstr "OCK-tanz"
 #. ancient
 msgctxt "S&T constellation name"
 msgid "Serpent Bearer"
-msgstr ""
+msgstr "Serpentário"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Ophiuchus, English: Serpent Bearer
@@ -80612,7 +81252,7 @@ msgstr "OFF-ee-YOO-kus, OAF-ee-YOO-kus"
 #. ancient, a mythological hunter
 msgctxt "S&T constellation name"
 msgid "Hunter"
-msgstr ""
+msgstr "Caçador"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Orion,
 #. English: Hunter
@@ -80625,7 +81265,7 @@ msgstr "oh-RYE-un, uh-RYE-un"
 #. 16th century
 msgctxt "S&T constellation name"
 msgid "Peacock"
-msgstr ""
+msgstr "Pavão"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Pavo,
 #. English: Peacock
@@ -80639,7 +81279,7 @@ msgstr "PAY-vo"
 #. ancient
 msgctxt "S&T constellation name"
 msgid "Winged Horse"
-msgstr ""
+msgstr "Cavalo Alado"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Pegasus, English: Winged Horse
@@ -80653,7 +81293,7 @@ msgstr "PEG-us-us"
 #. ancient, Andromeda's rescuer
 msgctxt "S&T constellation name"
 msgid "Hero"
-msgstr ""
+msgstr "Herói"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Perseus, English: Hero
@@ -80666,7 +81306,7 @@ msgstr "PER-see-us, PER-syoos"
 #. 16th century
 msgctxt "S&T constellation name"
 msgid "Phoenix"
-msgstr ""
+msgstr "Fênix"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Phoenix, English: Phoenix
@@ -80679,7 +81319,7 @@ msgstr "FEE-nix"
 #. 18th century, from Painter's Easel
 msgctxt "S&T constellation name"
 msgid "Painter's Easel"
-msgstr ""
+msgstr "Cavalete do Pintor"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Pictor,
 #. English: Painter's Easel
@@ -80693,7 +81333,7 @@ msgstr "PICK-ter"
 #. ancient
 msgctxt "S&T constellation name"
 msgid "Southern Fish"
-msgstr ""
+msgstr "Peixe Austral"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Piscis
 #. Austrinus, English: Southern Fish
@@ -80707,7 +81347,7 @@ msgstr "PICE-iss (PISS-iss) aw-STRY-nus"
 #. ancient, in zodiac
 msgctxt "S&T constellation name"
 msgid "Fishes"
-msgstr ""
+msgstr "Peixes"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Pisces,
 #. English: Fishes
@@ -80720,7 +81360,7 @@ msgstr "PICE-eez, PISS-eez"
 #. of the ship Argo
 msgctxt "S&T constellation name"
 msgid "Stern"
-msgstr ""
+msgstr "Popa"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Puppis,
 #. English: Stern
@@ -80733,7 +81373,7 @@ msgstr "PUP-iss"
 #. of the ship Argo
 msgctxt "S&T constellation name"
 msgid "Magnetic Compass"
-msgstr ""
+msgstr "Bússola"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Pyxis,
 #. English: Magnetic Compass
@@ -80747,7 +81387,7 @@ msgstr "PIX-iss"
 #. 18th century
 msgctxt "S&T constellation name"
 msgid "Reticle"
-msgstr ""
+msgstr "Retículo"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Reticulum, English: Reticle
@@ -80761,7 +81401,7 @@ msgstr "rih-TICK-yuh-lum"
 #. 18th century, from Sculptor's Studio
 msgctxt "S&T constellation name"
 msgid "Sculptor"
-msgstr ""
+msgstr "Escultor"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Sculptor, English: Sculptor
@@ -80775,7 +81415,7 @@ msgstr "SCULP-ter"
 #. ancient, in zodiac
 msgctxt "S&T constellation name"
 msgid "Scorpion"
-msgstr ""
+msgstr "Escorpião"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Scorpius, English: Scorpion
@@ -80789,7 +81429,7 @@ msgstr "SCOR-pee-us"
 #. 17th century
 msgctxt "S&T constellation name"
 msgid "Shield"
-msgstr ""
+msgstr "Escudo"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Scutum,
 #. English: Shield
@@ -80803,7 +81443,7 @@ msgstr "SCOOT-um, SCYOOT-um"
 #. ancient
 msgctxt "S&T constellation name"
 msgid "Serpent"
-msgstr ""
+msgstr "Serpente"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Serpens, English: Serpent
@@ -80817,7 +81457,7 @@ msgstr "SER-punz"
 #. 18th century
 msgctxt "S&T constellation name"
 msgid "Sextant"
-msgstr ""
+msgstr "Sextante"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Sextans, English: Sextant
@@ -80831,7 +81471,7 @@ msgstr "SEX-tunz"
 #. ancient
 msgctxt "S&T constellation name"
 msgid "Arrow"
-msgstr ""
+msgstr "Flecha"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Sagitta, English: Arrow
@@ -80845,7 +81485,7 @@ msgstr "suh-JIT-uh"
 #. ancient, in zodiac
 msgctxt "S&T constellation name"
 msgid "Archer"
-msgstr ""
+msgstr "Arqueiro"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Sagittarius, English: Archer
@@ -80858,7 +81498,7 @@ msgstr "SAJ-ih-TARE-ee-us"
 #. ancient, in zodiac
 msgctxt "S&T constellation name"
 msgid "Bull"
-msgstr ""
+msgstr "Touro"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Taurus,
 #. English: Bull
@@ -80872,7 +81512,7 @@ msgstr "TOR-us"
 #. 18th century
 msgctxt "S&T constellation name"
 msgid "Telescope"
-msgstr ""
+msgstr "Telescópio"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Telescopium, English: Telescope
@@ -80886,7 +81526,7 @@ msgstr "tel-ih-SCOPE-ee-um"
 #. 16th century
 msgctxt "S&T constellation name"
 msgid "Southern Triangle"
-msgstr ""
+msgstr "Triângulo Austral"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Triangulum Australe, English: Southern Triangle
@@ -80900,7 +81540,7 @@ msgstr "try-ANG-gyuh-lum aw-STRAL-ee"
 #. ancient
 msgctxt "S&T constellation name"
 msgid "Triangle"
-msgstr ""
+msgstr "Triângulo"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Triangulum, English: Triangle
@@ -80914,7 +81554,7 @@ msgstr "try-ANG-gyuh-lum"
 #. 16th century
 msgctxt "S&T constellation name"
 msgid "Toucan"
-msgstr ""
+msgstr "Tucano"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Tucana,
 #. English: Toucan
@@ -80928,7 +81568,7 @@ msgstr "too-KAY-nuh, too-KAH-nuh"
 #. ancient, also called Wagon
 msgctxt "S&T constellation name"
 msgid "Great Bear"
-msgstr ""
+msgstr "Grande Ursa"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Ursa
 #. Major, English: Great Bear
@@ -80942,7 +81582,7 @@ msgstr "ER-suh MAY-jur"
 #. ancient
 msgctxt "S&T constellation name"
 msgid "Little Bear"
-msgstr ""
+msgstr "Ursa Menor"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Ursa
 #. Minor, English: Little Bear
@@ -80956,7 +81596,7 @@ msgstr "ER-suh MY-ner"
 #. of the ship Argo
 msgctxt "S&T constellation name"
 msgid "Sails"
-msgstr ""
+msgstr "Velas"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Vela,
 #. English: Sails
@@ -80969,7 +81609,7 @@ msgstr "VEE-luh, VAY-luh"
 #. ancient, in zodiac
 msgctxt "S&T constellation name"
 msgid "Maiden"
-msgstr ""
+msgstr "Donzela"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Virgo,
 #. English: Maiden
@@ -80982,7 +81622,7 @@ msgstr "VER-go"
 #. 16th century
 msgctxt "S&T constellation name"
 msgid "Flying Fish"
-msgstr ""
+msgstr "Peixe Voador"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native: Volans,
 #. English: Flying Fish
@@ -80996,7 +81636,7 @@ msgstr "VOH-lanz"
 #. 17th century
 msgctxt "S&T constellation name"
 msgid "Fox"
-msgstr ""
+msgstr "Raposa"
 
 #. Pronounce entry for Modern (Sky & Telescope) constellation, native:
 #. Vulpecula, English: Fox
@@ -81256,23 +81896,23 @@ msgstr "Homan"
 
 #. Mongolian constellation, native: Num Sum
 msgid "The Bow and the Arrow"
-msgstr ""
+msgstr "A Flecha e o Arco"
 
 #. Mongolian constellation, native: Hun Tavan Od
 msgid "The Five Stars Woman"
-msgstr ""
+msgstr "A Mulher das Cinco Estrelas"
 
 #. Mongolian constellation, native: Doloon Burkhan
 msgid "The Seven Buddhas"
-msgstr ""
+msgstr "Os Sete Budas"
 
 #. Mongolian constellation, native: Gurvan Maral Od
 msgid "The Three Stags"
-msgstr ""
+msgstr "Os Três Cervos"
 
 #. Mongolian name for HIP 11767, native: Altan Hadaas
 msgid "Golden Nail"
-msgstr ""
+msgstr "Prego Dourado"
 
 #. Mongolian name for HIP 53910
 msgid "2.Ox / 9.Monkey"
@@ -81393,161 +82033,161 @@ msgstr "Estrela do Sul"
 
 #. Norse (Edda) constellation, native: Bifrǫst
 msgid "Bifröst"
-msgstr ""
+msgstr "Bifröst"
 
 #. Abbreviation of constellation in Norse (Edda) sky culture, name: Bifröst
 msgctxt "abbreviation"
 msgid "Bif"
-msgstr ""
+msgstr "Bif"
 
 #. Norse (Edda) constellation, native: Himinbjörg
 msgid "Heimdall's Castle"
-msgstr ""
+msgstr "Castelo de Heimdall"
 
 #. Abbreviation of constellation in Norse (Edda) sky culture, name: Heimdall's
 #. Castle
 msgctxt "abbreviation"
 msgid "Heim"
-msgstr ""
+msgstr "Heim"
 
 #. Norse (Edda) constellation, native: Ratatoskr
 msgid "Ratatosk"
-msgstr ""
+msgstr "Ratatosk"
 
 #. Abbreviation of constellation in Norse (Edda) sky culture, name: Ratatosk
 msgctxt "abbreviation"
 msgid "Rat"
-msgstr ""
+msgstr "Rat"
 
 #. Norse (Edda) constellation, native: Þórs vagn
 msgid "Thor's Chariot"
-msgstr ""
+msgstr "Carruagem de Thor"
 
 #. Abbreviation of constellation in Norse (Edda) sky culture, name: Thor's
 #. Chariot
 msgctxt "abbreviation"
 msgid "ThV"
-msgstr ""
+msgstr "ThV"
 
 #. Norse (Edda) constellation, native: Freyju vagn
 msgid "Freyja's Chariot"
-msgstr ""
+msgstr "Carruagem de Freyja"
 
 #. Abbreviation of constellation in Norse (Edda) sky culture, name: Freyja's
 #. Chariot
 msgctxt "abbreviation"
 msgid "FrV"
-msgstr ""
+msgstr "FrV"
 
 #. Norse (Edda) constellation, native: Þjázis augu
 msgid "Thiazi's Eyes"
-msgstr ""
+msgstr "Olhos de Thiazi"
 
 #. Abbreviation of constellation in Norse (Edda) sky culture, name: Thiazi's
 #. Eyes
 msgctxt "abbreviation"
 msgid "Thi"
-msgstr ""
+msgstr "Thi"
 
 #. Norse (Edda) constellation, native: Ulf's Keptr
 msgid "Jaw of the Wolf"
-msgstr ""
+msgstr "Mandíbula do Lobo"
 
 #. Abbreviation of constellation in Norse (Edda) sky culture, name: Jaw of the
 #. Wolf
 msgctxt "abbreviation"
 msgid "Ulf"
-msgstr ""
+msgstr "Ulf"
 
 #. Abbreviation of constellation in Norse (Edda) sky culture, name: The Asar
 #. Battlefield
 msgctxt "abbreviation"
 msgid "Asr"
-msgstr ""
+msgstr "Asr"
 
 #. Norse (Edda) constellation, native: Fiskikarlar
 msgid "Fishermen"
-msgstr ""
+msgstr "Pescadores"
 
 #. Abbreviation of constellation in Norse (Edda) sky culture, name: Fishermen
 msgctxt "abbreviation"
 msgid "Fis"
-msgstr ""
+msgstr "Fis"
 
 #. Norse (Edda) constellation, native: Himinhrjóðr
 msgid "Ox Head"
-msgstr ""
+msgstr "Cabeça de Boi"
 
 #. Abbreviation of constellation in Norse (Edda) sky culture, name: Ox Head
 msgctxt "abbreviation"
 msgid "OxH"
-msgstr ""
+msgstr "OxH"
 
 #. Norse (Edda) constellation, native: Jǫrmungandr
 msgid "Midgard Serpent"
-msgstr ""
+msgstr "Serpente de Midgard"
 
 #. Norse (Edda) constellation, native: Þórr
 msgid "Thor"
-msgstr ""
+msgstr "Thor"
 
 #. Abbreviation of constellation in Norse (Edda) sky culture, name: Thor
 msgctxt "abbreviation"
 msgid "Thor"
-msgstr ""
+msgstr "Thor"
 
 #. Norse (Edda) constellation, native: Freyjar sigð
 msgid "Freyr's Sickle"
-msgstr ""
+msgstr "Foice de Freyr"
 
 #. Abbreviation of constellation in Norse (Edda) sky culture, name: Freyr's
 #. Sickle
 msgctxt "abbreviation"
 msgid "FrS"
-msgstr ""
+msgstr "FrS"
 
 #. Norse (Edda) constellation, native: Ván
 msgid "River Van"
-msgstr ""
+msgstr "Rio Ván"
 
 #. Abbreviation of constellation in Norse (Edda) sky culture, name: River Van
 msgctxt "abbreviation"
 msgid "Van"
-msgstr ""
+msgstr "Van"
 
 #. Norse (Edda) constellation, native: Urðarbrunnr
 msgid "Well of Urd"
-msgstr ""
+msgstr "Poço de Urd"
 
 #. Abbreviation of constellation in Norse (Edda) sky culture, name: Well of
 #. Urd
 msgctxt "abbreviation"
 msgid "Urd"
-msgstr ""
+msgstr "Urd"
 
 #. Norse (Edda) constellation, native: Mímisbrunnr
 msgid "Mimir's Well"
-msgstr ""
+msgstr "Poço de Mímir"
 
 #. Abbreviation of constellation in Norse (Edda) sky culture, name: Mimir's
 #. Well
 msgctxt "abbreviation"
 msgid "Mim"
-msgstr ""
+msgstr "Mim"
 
 #. Norse (Edda) constellation, native: Hvergelmir
 msgid "Boiling Well"
-msgstr ""
+msgstr "Poço Fervente"
 
 #. Abbreviation of constellation in Norse (Edda) sky culture, name: Boiling
 #. Well
 msgctxt "abbreviation"
 msgid "Well"
-msgstr ""
+msgstr "Well"
 
 #. Norse (Edda) constellation, native: Hræsvelgr
 msgid "Eagle Giant"
-msgstr ""
+msgstr "Águia Gigante"
 
 #. Abbreviation of constellation in Norse (Edda) sky culture, name: Eagle
 #. Giant
@@ -81558,33 +82198,33 @@ msgstr "Hra"
 
 #. Norse (Edda) constellation, native: Aurvandils tá
 msgid "Aurwandill's Toe"
-msgstr ""
+msgstr "Dedo do pé de Aurvandill"
 
 #. Abbreviation of constellation in Norse (Edda) sky culture, name:
 #. Aurwandill's Toe
 msgctxt "abbreviation"
 msgid "Toe"
-msgstr ""
+msgstr "Toe"
 
 #. Northern Andes constellation, native: Estelina Quinatoa (El Jaguar)
 msgid "The Jaguar"
-msgstr ""
+msgstr "Onça-Pintada"
 
 #. Northern Andes constellation, native: Mercedes Cotacachi (El Mono)
 msgid "The Monkey"
-msgstr ""
+msgstr "O Macaco"
 
 #. Northern Andes constellation, native: Hernan Crespo Toral (El Guerrero)
 msgid "The Warrior"
-msgstr ""
+msgstr "O Guerreiro"
 
 #. Northern Andes constellation, native: Ana Jaramillo de Velastegui (El Sapo)
 msgid "The Frog"
-msgstr ""
+msgstr "O Sapo"
 
 #. Northern Andes asterism
 msgid "Molestina Triangle"
-msgstr ""
+msgstr "Triângulo de Molestina"
 
 #. Abbreviation of asterism in Northern Andes sky culture, name: Molestina
 #. Triangle
@@ -81594,7 +82234,7 @@ msgstr "AS1"
 
 #. Northern Andes asterism
 msgid "Southern Cross"
-msgstr ""
+msgstr "Cruzeiro do Sul"
 
 #. Abbreviation of asterism in Northern Andes sky culture, name: Southern
 #. Cross
@@ -81604,7 +82244,7 @@ msgstr "AS2"
 
 #. Northern Andes asterism
 msgid "Antonio Quinatoa Cross"
-msgstr ""
+msgstr "Cruz de Antonio Quinatoa"
 
 #. Abbreviation of asterism in Northern Andes sky culture, name: Antonio
 #. Quinatoa Cross
@@ -81614,159 +82254,159 @@ msgstr "AS3"
 
 #. Potawatomi constellation, native: Mshignébêk
 msgid "Big Snake"
-msgstr ""
+msgstr "Grande Serpente"
 
 #. Abbreviation of constellation in Potawatomi sky culture, name: Big Snake
 msgctxt "abbreviation"
 msgid "Snake"
-msgstr ""
+msgstr "Snake"
 
 #. Potawatomi constellation, native: Nambezho
 msgid "Underwater panther"
-msgstr ""
+msgstr "Pantera Subaquática"
 
 #. Abbreviation of constellation in Potawatomi sky culture, name: Underwater
 #. panther
 msgctxt "abbreviation"
 msgid "Panther"
-msgstr ""
+msgstr "Panther"
 
 #. Abbreviation of constellation in Potawatomi sky culture, name: Wolf
 msgctxt "abbreviation"
 msgid "Wolf"
-msgstr ""
+msgstr "Lobo"
 
 #. Potawatomi constellation, native: Mëk
 msgid "Beaver"
-msgstr ""
+msgstr "Castor"
 
 #. Abbreviation of constellation in Potawatomi sky culture, name: Beaver
 msgctxt "abbreviation"
 msgid "Beaver"
-msgstr ""
+msgstr "Beaver"
 
 #. Potawatomi constellation, native: Pondésé / Ktthe Sabé / Nenikboz
 msgid "Winter Maker / Bigfoot / Nanabozho"
-msgstr ""
+msgstr "Criador do Inverno/Pé-Grande/Nanabozho"
 
 #. Abbreviation of constellation in Potawatomi sky culture, name: Winter Maker
 #. / Bigfoot / Nanabozho
 msgctxt "abbreviation"
 msgid "WinterMaker"
-msgstr ""
+msgstr "WinterMaker"
 
 #. Potawatomi constellation, native: Bzhêké
 msgid "Bison"
-msgstr ""
+msgstr "Bisão"
 
 #. Abbreviation of constellation in Potawatomi sky culture, name: Bison
 msgctxt "abbreviation"
 msgid "Bison"
-msgstr ""
+msgstr "Bison"
 
 #. Potawatomi constellation, native: Mdodo Senik
 msgid "Sweat Lodge Stones"
-msgstr ""
+msgstr "Pedras da Cabana de Suor"
 
 #. Abbreviation of constellation in Potawatomi sky culture, name: Sweat Lodge
 #. Stones
 msgctxt "abbreviation"
 msgid "Stones"
-msgstr ""
+msgstr "Stones"
 
 #. Potawatomi constellation, native: Shkenigshêk égi-nsogmowat
 msgid "Three Brothers Floating in a Canoe"
-msgstr ""
+msgstr "Três Irmãos Flutuando em uma Canoa"
 
 #. Abbreviation of constellation in Potawatomi sky culture, name: Three
 #. Brothers Floating in a Canoe
 msgctxt "abbreviation"
 msgid "Canoe"
-msgstr ""
+msgstr "Canoe"
 
 #. Abbreviation of constellation in Potawatomi sky culture, name: Turtle
 msgctxt "abbreviation"
 msgid "Turtle"
-msgstr ""
+msgstr "Turtle"
 
 #. Potawatomi constellation, native: Wthik
 msgid "Fisher"
-msgstr ""
+msgstr "Pescador"
 
 #. Abbreviation of constellation in Potawatomi sky culture, name: Fisher
 msgctxt "abbreviation"
 msgid "Fisher"
-msgstr ""
+msgstr "Fisher"
 
 #. Potawatomi constellation, native: Mang
 msgid "Loon"
-msgstr ""
+msgstr "Mobelha"
 
 #. Abbreviation of constellation in Potawatomi sky culture, name: Loon
 msgctxt "abbreviation"
 msgid "Loon"
-msgstr ""
+msgstr "Loon"
 
 #. Potawatomi constellation, native: Thethak / Wabzhi / Bgak
 msgid "Crane / Swan / Human skeleton-like creature with wings"
-msgstr ""
+msgstr "Grou/Cisne/Criatura Alada Semelhante a um Esqueleto Humano"
 
 #. Abbreviation of constellation in Potawatomi sky culture, name: Crane / Swan
 #. / Human skeleton-like creature with wings
 msgctxt "abbreviation"
 msgid "Crane"
-msgstr ""
+msgstr "Crane"
 
 #. Potawatomi constellation, native: Moz
 msgid "Moose"
-msgstr ""
+msgstr "Alce"
 
 #. Abbreviation of constellation in Potawatomi sky culture, name: Moose
 msgctxt "abbreviation"
 msgid "Moose"
-msgstr ""
+msgstr "Moose"
 
 #. Abbreviation of constellation in Potawatomi sky culture, name: Fish
 msgctxt "abbreviation"
 msgid "Fish"
-msgstr ""
+msgstr "Fish"
 
 #. Potawatomi constellation, native: Mko Shtegwan
 msgid "Bear Head"
-msgstr ""
+msgstr "Cabeça de Urso"
 
 #. Abbreviation of constellation in Potawatomi sky culture, name: Bear Head
 msgctxt "abbreviation"
 msgid "Bear"
-msgstr ""
+msgstr "Bear"
 
 #. Potawatomi constellation, native: Wénondeshik
 msgid "One Who is Exhausted"
-msgstr ""
+msgstr "Aquele que Está Exausto"
 
 #. Abbreviation of constellation in Potawatomi sky culture, name: One Who is
 #. Exhausted
 msgctxt "abbreviation"
 msgid "Exhausted"
-msgstr ""
+msgstr "Exhausted"
 
 #. Potawatomi constellation, native: Mdodoswen
 msgid "Sweat Lodge"
-msgstr ""
+msgstr "Cabana de Suor"
 
 #. Abbreviation of constellation in Potawatomi sky culture, name: Sweat Lodge
 msgctxt "abbreviation"
 msgid "SweatLodge"
-msgstr ""
+msgstr "SweatLodge"
 
 #. Potawatomi constellation, native: Nenikboz
 msgid "Nanabozho"
-msgstr ""
+msgstr "Nanabozho"
 
 #. Abbreviation of constellation in Potawatomi sky culture, name: Nanabozho
 msgctxt "abbreviation"
 msgid "Nanabozho"
-msgstr ""
+msgstr "Nanabozho"
 
 #. Romanian constellation, native: Carul Mare
 msgid "The Great Chariot"
@@ -81807,7 +82447,7 @@ msgstr "A Dança em Roda"
 
 #. Romanian constellation, native: Jgheabul si putul
 msgid "The Well with a Drain"
-msgstr ""
+msgstr "O Poço com um Escoadouro"
 
 #. Abbreviation of constellation in Romanian sky culture, name: The Well with
 #. a Drain
@@ -82092,110 +82732,110 @@ msgstr "O Pastor (A Rainha das Estrelas)"
 
 #. Ruanui sky: Tahiti and Society islands constellation, native: Tau-hā
 msgid "Cluster of four"
-msgstr ""
+msgstr "Aglomerado de Quatro"
 
 #. Ruanui sky: Tahiti and Society islands constellation, native: Matau-a-maui
 msgid "Maui's hook"
-msgstr ""
+msgstr "Anzol de Maui"
 
 #. Ruanui sky: Tahiti and Society islands constellation, native: Matari'i
 msgid "Small eyes"
-msgstr ""
+msgstr "Olhos Pequenos"
 
 #. Ruanui sky: Tahiti and Society islands constellation, native: Fa'a-nui
 msgid "Great valley"
-msgstr ""
+msgstr "Grande Vale"
 
 #. Ruanui sky: Tahiti and Society islands constellation, native: Fa'a-iti
 msgid "Little valley"
-msgstr ""
+msgstr "Pequeno Vale"
 
 #. Ruanui sky: Tahiti and Society islands constellation, native: Atu-tahi
 msgid "Single bonito"
-msgstr ""
+msgstr "Bonito Único"
 
 #. Ruanui sky: Tahiti and Society islands constellation, native: Atu-
 #. ra'i-putuputu
 msgid "Numerous heavenly fishes"
-msgstr ""
+msgstr "Numerosos Peixes Celestiais"
 
 #. Ruanui sky: Tahiti and Society islands constellation, native: Pira'e-tea
 msgid "White sea swallow"
-msgstr ""
+msgstr "Andorinha-do-Mar-Branca"
 
 #. Ruanui sky: Tahiti and Society islands constellation, native: Metua-'ai-
 #. papa
 msgid "Parent eater of rock"
-msgstr ""
+msgstr "Progenitor Comedor de Rocha"
 
 #. Ruanui sky: Tahiti and Society islands constellation, native: Nā-hui-
 #. tārava-ia-mere
 msgid "The aligned stars of Mere"
-msgstr ""
+msgstr "As Estrelas Alinhadas de Mere"
 
 #. Ruanui sky: Tahiti and Society islands constellation, native: Moana-'ohu-
 #. noa-'ei-ha'amoe-hara
 msgid "Vortex ocean in which to lose crime"
-msgstr ""
+msgstr "Oceano de Vórtice no Qual se Perde o Crime"
 
 #. Ruanui sky: Tahiti and Society islands constellation, native: Nā-'ainanu
 msgid "The two asking for food"
-msgstr ""
+msgstr "Os Dois que Pedem Comida"
 
 #. Ruanui sky: Tahiti and Society islands constellation, native: Fa'a-tā-
 #. potupotu
 msgid "Open valley"
-msgstr ""
+msgstr "Vale Aberto"
 
 #. Ruanui sky: Tahiti and Society islands constellation, native: Nā-matarua
 msgid "Two eyes"
-msgstr ""
+msgstr "Dois Olhos"
 
 #. Ruanui sky: Tahiti and Society islands constellation, native: Uru-meremere
 msgid "Forest of parental yearnings"
-msgstr ""
+msgstr "Floresta de Anseios Parentais"
 
 #. Ruanui sky: Tahiti and Society islands constellation, native: Te-'uo-a-hiro
 msgid "Hiro's kite"
-msgstr ""
+msgstr "Pipa de Hiro"
 
 #. Ruanui sky: Tahiti and Society islands constellation, native: Rua-o-mere
 msgid "Cavern of the parental yearnings"
-msgstr ""
+msgstr "Caverna dos Anseios Parentais"
 
 #. Ruanui sky: Tahiti and Society islands constellation, native: Tū-i-te-
 #. moana-urifā
 msgid "Stand in the sea of rank odor"
-msgstr ""
+msgstr "Em Pé no Mar de Odor Fétido"
 
 #. Ruanui sky: Tahiti and Society islands constellation, native: Pipiri-ma
 msgid "The greedy"
-msgstr ""
+msgstr "O Ganancioso"
 
 #. Ruanui sky: Tahiti and Society islands name for NAME Jupiter, native:
 #. Ta'urua-nui-i-tu'i-i-te-porou-o-te-ra'i
 msgid "Great festivity who struck the zenith of the sky"
-msgstr ""
+msgstr "Grande Festividade que Golpeou o Zênite do Céu"
 
 #. Ruanui sky: Tahiti and Society islands name for NAME Mars, native:
 #. Maunu-'ura
 msgid "Fading redness"
-msgstr ""
+msgstr "Vermelhidão que Desvanece"
 
 #. Ruanui sky: Tahiti and Society islands name for NAME Saturn, native:
 #. Fetūtea
 msgid "Pale star"
-msgstr ""
+msgstr "Estrela Pálida"
 
 #. Ruanui sky: Tahiti and Society islands name for NAME Venus, native:
 #. Ta'urua-nui-e-horo-i-te-po'ipo'i
 msgid "Great festivity who runs in the morning"
-msgstr ""
+msgstr "Grande Festividade que Corre pela Manhã"
 
 #. Ruanui sky: Tahiti and Society islands name for NAME Venus, native:
 #. Ta'urua-nui-e-horo-i-te-ahiahi
 msgid "Great festivity who runs in the evening"
-msgstr ""
+msgstr "Grande Festividade que Corre à Tarde"
 
 #. Russian (Siberian) constellation, native: Лось, pronounce: Los’
 msgid "Elk"
@@ -82253,7 +82893,7 @@ msgstr "Zolotoy kol"
 
 #. Russian (Siberian) name for NAME Venus, native: Ночная звёздочка
 msgid "Night Star"
-msgstr ""
+msgstr "Estrela Noturna"
 
 #. Pronounce entry for Russian (Siberian) name for NAME Venus
 #. Russian (Siberian) name for NAME Venus, native: Ночная звёздочка
@@ -82298,144 +82938,144 @@ msgstr "Os Esquiadores"
 
 #. Samoan constellation, native: Sumu
 msgid "Triggerfish"
-msgstr ""
+msgstr "Peixe-Porco"
 
 #. Samoan constellation, native: Luatagata
 msgid "Two men"
-msgstr ""
+msgstr "Dois Homens"
 
 #. Samoan constellation, native: Tolugāmāuli
 msgid "Triad of moons"
-msgstr ""
+msgstr "Tríade de Luas"
 
 #. Samoan constellation, native: Toloa
 msgid "Wild duck"
-msgstr ""
+msgstr "Pato-Selvagem"
 
 #. Samoan constellation, native: Faipā
 msgid "Fishhook lure"
-msgstr ""
+msgstr "Isca de Anzol"
 
 #. Samoan constellation, native: Tūlālupe
 #. Tongan constellation, native: Tu'ulalupe
 msgid "Pigeon Perch"
-msgstr ""
+msgstr "Poleiro de Pombos"
 
 #. Samoan constellation, native: Ti'otala
 msgid "Kingfisher"
-msgstr ""
+msgstr "Martim-Pescador"
 
 #. Samoan constellation, native: Sē
 msgid "Grasshopper"
-msgstr ""
+msgstr "Gafanhoto"
 
 #. Samoan constellation, native: Amoga
 msgid "Carrying pole"
-msgstr ""
+msgstr "Vara de Transporte"
 
 #. Samoan constellation, native: Tuigālama
 msgid "Candlenut torch"
-msgstr ""
+msgstr "Tocha de Nogueira-de-Iguape"
 
 #. Samoan constellation, native: Tanifā
 msgid "Sea monster"
-msgstr ""
+msgstr "Monstro Marinho"
 
 #. Samoan constellation, native: 'Anava
 msgid "Heirloom Warclub"
-msgstr ""
+msgstr "Tacape Herdado"
 
 #. Samoan constellation, native: To'ivā
 msgid "Great Adze"
-msgstr ""
+msgstr "Grande Enxó"
 
 #. Samoan name for HIP 32349, native: Fētūsolonuʻu
 msgid "Gliding Star"
-msgstr ""
+msgstr "Estrela Deslizante"
 
 #. Samoan name for HIP 68702, native: Mea
 msgid "Mea"
-msgstr ""
+msgstr "Mea"
 
 #. Samoan name for HIP 71683, native: Filo
 msgid "Filo"
-msgstr ""
+msgstr "Filo"
 
 #. Samoan name for M45, native: Matāliʻi
 msgid "Face of Liʻi"
-msgstr ""
+msgstr "Rosto de Liʻi"
 
 #. Samoan name for NGC2055, native: Aotea
 msgid "Pale Cloud"
-msgstr ""
+msgstr "Nuvem Pálida"
 
 #. Samoan name for NGC292, native: Aolele
 msgid "Flying Cloud"
-msgstr ""
+msgstr "Nuvem Voadora"
 
 #. Samoan name for NGC6093
 msgid "Pae"
-msgstr ""
+msgstr "Pae"
 
 #. Samoan name for NGC6121
 msgid "Suga"
-msgstr ""
+msgstr "Suga"
 
 #. Samoan name for NAME Jupiter, native: Tupualēgase
 msgid "Undying Mystery"
-msgstr ""
+msgstr "Mistério Imortal"
 
 #. Samoan name for NAME Mars, native: Matamemea
 msgid "Reddish Face/Surface"
-msgstr ""
+msgstr "Rosto/Superfície Avermelhada"
 
 #. Samoan name for NAME Mercury, native: Ta'elo
 msgid "Brownish"
-msgstr ""
+msgstr "Acastanhado"
 
 #. Samoan name for NAME Saturn, native: Fētūʻāsoa
 msgid "Garland Star"
-msgstr ""
+msgstr "Estrela da Guirlanda"
 
 #. Samoan name for NAME Venus, native: Tapu'itea
 msgid "Forbidden Radiance"
-msgstr ""
+msgstr "Radiância Proibida"
 
 #. Sardinian constellation, native: Su Pinnetu
 msgid "The Hut"
-msgstr ""
+msgstr "A Cabana"
 
 #. Sardinian constellation, native: S'Udrone
 msgid "The Bunch"
-msgstr ""
+msgstr "O Cacho"
 
 #. Sardinian constellation, native: Sos Sette Frades
 msgid "The Seven Brothers"
-msgstr ""
+msgstr "Os Sete Irmãos"
 
 #. Sardinian constellation, native: Sos Bacheddos
 msgid "The Sticks"
-msgstr ""
+msgstr "Os Bastões"
 
 #. Sardinian constellation, native: Sa Mandra
 msgid "The Fence for Sheep"
-msgstr ""
+msgstr "A Cerca para Ovelhas"
 
 #. Sardinian constellation, native: Su Ballu de sas Fiuda
 msgid "The Dance of Widows"
-msgstr ""
+msgstr "A Dança das Viúvas"
 
 #. Sardinian constellation, native: Su Corru 'e Chervu
 msgid "The Deer Horn"
-msgstr ""
+msgstr "O Chifre do Cervo"
 
 #. Sardinian constellation, native: Sa Rughe de Santu Antinu
 msgid "The Cross of St. Constantine"
-msgstr ""
+msgstr "A Cruz de São Constantino"
 
 #. Sardinian constellation, native: Sas Tres Marias
 msgid "Three Marias"
-msgstr ""
+msgstr "Três Marias"
 
 #. Sardinian name for HIP 11767
 msgid "Polar Star"
@@ -82443,56 +83083,56 @@ msgstr "Estrela Polar"
 
 #. Sardinian name for HIP 21421
 msgid "The Bunch's Driver"
-msgstr ""
+msgstr "O Condutor do Cacho"
 
 #. Sardinian name for HIP 32349
 msgid "Steel Star"
-msgstr ""
+msgstr "Estrela de Aço"
 
 #. Sardinian name for HIP 69673
 msgid "The Seven Brother's Driver"
-msgstr ""
+msgstr "O Condutor dos Sete Irmãos"
 
 #. Seri constellation, native: Cohamc
 msgid "The wife and husband"
-msgstr ""
+msgstr "A Esposa e o Marido"
 
 #. Seri constellation, native: Haapjc
 msgid "The deer hunter"
-msgstr ""
+msgstr "O Caçador de Cervos"
 
 #. Seri constellation, native: Caamoilcoj
 msgid "Wheel game"
-msgstr ""
+msgstr "Jogo da Roda"
 
 #. Seri constellation, native: Hácosa
 msgid "Pitahayas cutter"
-msgstr ""
+msgstr "Cortador de Pitaias"
 
 #. Seri constellation, native: Hazoj canoj Hantificaü
 msgid "He who comes at sunrise"
-msgstr ""
+msgstr "Aquele que Vem ao Nascer do Sol"
 
 #. Seri constellation, native: Yay xapi hanopas
 msgid "Young hunter"
-msgstr ""
+msgstr "Jovem Caçador"
 
 #. Seri constellation, native: Quetoh
 msgid "Small dove"
-msgstr ""
+msgstr "Pequena Pomba"
 
 #. Seri constellation, native: Hap
 #. Tupi-Guarani constellation, native: Veado
 msgid "Deer"
-msgstr ""
+msgstr "Cervo"
 
 #. Seri constellation, native: Hazoj Koii
 msgid "Person"
-msgstr ""
+msgstr "Pessoa"
 
 #. Seri constellation, native: Hazoj canoj Himatax
 msgid "Polar star"
-msgstr ""
+msgstr "Estrela Polar"
 
 #. Pronounce entry for Tibetan constellation, native: ལུག, English: Aries
 msgid "lug"
@@ -82956,7 +83596,7 @@ msgstr "L26"
 #. needed!
 msgctxt "tibetan zodiac sign"
 msgid "Ram"
-msgstr ""
+msgstr "Carneiro"
 
 #. Pronounce entry for a zodiac sign or a lunar mansion in Tibetan sky
 #. culture, native: ལུག, English: Ram
@@ -82972,7 +83612,7 @@ msgstr "lug"
 #. needed!
 msgctxt "tibetan zodiac sign"
 msgid "Bull"
-msgstr ""
+msgstr "Touro"
 
 #. Pronounce entry for a zodiac sign or a lunar mansion in Tibetan sky
 #. culture, native: གླང, English: Bull
@@ -82988,7 +83628,7 @@ msgstr "lang"
 #. needed!
 msgctxt "tibetan zodiac sign"
 msgid "Twins"
-msgstr ""
+msgstr "Gêmeos"
 
 #. Pronounce entry for a zodiac sign or a lunar mansion in Tibetan sky
 #. culture, native: འཁྲིག, English: Twins
@@ -83020,7 +83660,7 @@ msgstr "gar da ga"
 #. needed!
 msgctxt "tibetan zodiac sign"
 msgid "Lion"
-msgstr ""
+msgstr "Leão"
 
 #. Pronounce entry for a zodiac sign or a lunar mansion in Tibetan sky
 #. culture, native: སེང་གེ, English: Lion
@@ -83036,7 +83676,7 @@ msgstr "sêng gê"
 #. needed!
 msgctxt "tibetan zodiac sign"
 msgid "Virgin"
-msgstr ""
+msgstr "Virgem"
 
 #. Pronounce entry for a zodiac sign or a lunar mansion in Tibetan sky
 #. culture, native: བུ་མོ, English: Virgin
@@ -83052,7 +83692,7 @@ msgstr "pu mo"
 #. needed!
 msgctxt "tibetan zodiac sign"
 msgid "Scales"
-msgstr ""
+msgstr "Balança"
 
 #. Pronounce entry for a zodiac sign or a lunar mansion in Tibetan sky
 #. culture, native: སྲང, English: Scales
@@ -83068,7 +83708,7 @@ msgstr "sang"
 #. needed!
 msgctxt "tibetan zodiac sign"
 msgid "Scorpion"
-msgstr ""
+msgstr "Escorpião"
 
 #. Pronounce entry for a zodiac sign or a lunar mansion in Tibetan sky
 #. culture, native: སྡིག་པ, English: Scorpion
@@ -83084,7 +83724,7 @@ msgstr "dig ba"
 #. needed!
 msgctxt "tibetan zodiac sign"
 msgid "Archer"
-msgstr ""
+msgstr "Arqueiro"
 
 #. Pronounce entry for a zodiac sign or a lunar mansion in Tibetan sky
 #. culture, native: གཞུ, English: Archer
@@ -83100,7 +83740,7 @@ msgstr "xu"
 #. needed!
 msgctxt "tibetan zodiac sign"
 msgid "Capricorn"
-msgstr ""
+msgstr "Capricórnio"
 
 #. Pronounce entry for a zodiac sign or a lunar mansion in Tibetan sky
 #. culture, native: ཆུ་སྲིན, English: Capricorn
@@ -83116,7 +83756,7 @@ msgstr "qu sin"
 #. needed!
 msgctxt "tibetan zodiac sign"
 msgid "Water bearer"
-msgstr ""
+msgstr "Aguadeiro"
 
 #. Pronounce entry for a zodiac sign or a lunar mansion in Tibetan sky
 #. culture, native: བུམ་པ, English: Water bearer
@@ -83132,7 +83772,7 @@ msgstr "pum ba"
 #. needed!
 msgctxt "tibetan zodiac sign"
 msgid "Fishes"
-msgstr ""
+msgstr "Peixes"
 
 #. Pronounce entry for a zodiac sign or a lunar mansion in Tibetan sky
 #. culture, native: ཉ, English: Fishes
@@ -83142,61 +83782,81 @@ msgctxt "tibetan zodiac sign"
 msgid "nya"
 msgstr "nya"
 
+#. Name of a zodiac sign or a lunar mansion in Tibetan sky culture
+#. Shaped after the Indian zodiac. Please enhance by Tibetan names and fix if
+#. needed!
+msgid "Tibetan Zodiac"
+msgstr "Zodíaco Tibetano"
+
+#. Name of a zodiac sign or a lunar mansion in Tibetan sky culture, native:
+#. རྒྱུ་སྐར, pronounce: gyu gar
+#. Shaped after the Indian nakshatras. Please enhance by Tibetan names and fix
+#. if needed!
+msgid "Tib. Nakshatras"
+msgstr "Nakshatras Tibetanos"
+
+#. Pronounce entry for a zodiac sign or a lunar mansion in Tibetan sky
+#. culture, native: རྒྱུ་སྐར, English: Tib. Nakshatras
+#. Shaped after the Indian nakshatras. Please enhance by Tibetan names and fix
+#. if needed!
+msgid "gyu gar"
+msgstr "gyu gar"
+
 #. Tikuna constellation, native: Baweta
 msgid "Turtle Collective"
-msgstr ""
+msgstr "Coletivo de Tartaruga"
 
 #. Tikuna constellation, native: Wücütcha
 msgid "Wücütcha's leg"
-msgstr ""
+msgstr "Perna de Wücütcha"
 
 #. Tikuna constellation, native: Coyatchicüra
 msgid "Cayman’s Jaw"
-msgstr ""
+msgstr "Mandíbula do Jacaré"
 
 #. Tikuna constellation, native: Tchatü-Ai
 msgid "Anteater’s Jaguar"
-msgstr ""
+msgstr "Onça-Pintada do Tamanduá"
 
 #. Tongan constellation, native: Toloatonga
 msgid "Southern Wild Duck"
-msgstr ""
+msgstr "Pato-Selvagem do Sul"
 
 #. Tongan constellation, native: Lua tangata
 msgid "Two Men"
-msgstr ""
+msgstr "Dois Homens"
 
 #. Tongan constellation, native: Toloa
 msgid "Wild Duck"
-msgstr ""
+msgstr "Pato-Selvagem"
 
 #. Tongan constellation, native: Toloalahi
 msgid "Big Wild Duck"
-msgstr ""
+msgstr "Grande Pato-Selvagem"
 
 #. Tongan constellation, native: Fungasia
 msgid "Mound Top"
-msgstr ""
+msgstr "Topo do Monte"
 
 #. Tongan constellation, native: Tuinga ika
 msgid "String of fishes"
-msgstr ""
+msgstr "Cordão de Peixes"
 
 #. Tongan constellation, native: Houmatoloa
 msgid "Wild Duck's Point of Land"
-msgstr ""
+msgstr "Ponta de Terra do Pato-Selvagem"
 
 #. Tongan constellation, native: Fatanalua
 msgid "Two Carriers"
-msgstr ""
+msgstr "Dois Carregadores"
 
 #. Tongan constellation, native: ʻAo ʻo ʻUvea
 msgid "Cloud of 'Uvea"
-msgstr ""
+msgstr "Nuvem de ʻUvea"
 
 #. Tongan constellation, native: Kapakau'o'tafahi
 msgid "Wing of Tafahi"
-msgstr ""
+msgstr "Asa de Tafahi"
 
 #. Tukano constellation, native: Aña
 msgid "Fer-de-lance (snake)"
@@ -83241,70 +83901,70 @@ msgstr "Ânus Grande da Cobra"
 #. Tupi-Guarani constellation, native: Guira-nhandu
 #. orig: Ema (Guira-nhandu)
 msgid "Nandu"
-msgstr ""
+msgstr "Ema"
 
 #. Tupi-Guarani constellation, native: Tapi'i
 #. orig: Anta do Norte (Tapi'i)
 msgid "Northern Tapir"
-msgstr ""
+msgstr "Anta do Norte"
 
 #. Tupi-Guarani constellation, native: Eixu
 #. orig: Vespeiro (Eixu)
 msgid "Wasp nest"
-msgstr ""
+msgstr "Vespeiro"
 
 #. Tupi-Guarani constellation, native: Tapi'i rainhyka
 #. orig: Queixada da Anta (Tapi'i rainhyka)
 msgid "Tapir's Jawbone"
-msgstr ""
+msgstr "Queixada da Anta"
 
 #. Vanuatu (Netwar) constellation, native: Kasulia apam
 msgid "Long Yoke"
-msgstr ""
+msgstr "Canga Longa"
 
 #. Vanuatu (Netwar) constellation, native: Kasulia rerparep
 msgid "Short Yoke"
-msgstr ""
+msgstr "Canga Curta"
 
 #. Vanuatu (Netwar) constellation, native: Kou
 msgid "Tweezers for Hot Stones"
-msgstr ""
+msgstr "Pinças para Pedras Quentes"
 
 #. Vanuatu (Netwar) constellation, native: Kahaur rul
 msgid "Rat"
-msgstr ""
+msgstr "Rato"
 
 #. Vanuatu (Netwar) constellation, native: Kilil
 msgid "Fan"
-msgstr ""
+msgstr "Leque"
 
 #. Vanuatu (Netwar) constellation, native: Suatu kywer
 msgid "Four roads"
-msgstr ""
+msgstr "Quatro Estradas"
 
 #. Vanuatu (Netwar) constellation, native: Nowaswas Lapnuman, Neperawen
 #. Lapnuman
 msgid "Young Boys from Lapnuman, Young Girls from Lapnuman"
-msgstr ""
+msgstr "Meninos de Lapnuman, Meninas de Lapnuman"
 
 #. Vanuatu (Netwar) constellation, native: Nowanuman
 #. Vanuatu (Netwar) constellation, native: Nowanuman
 #. Vanuatu (Netwar) name for NGC 292, native: Nowanuman
 #. Vanuatu (Netwar) name for PGC 17223, native: Nowanuman
 msgid "Earth oven"
-msgstr ""
+msgstr "Forno de Terra"
 
 #. Vanuatu (Netwar) constellation, native: Nemrau
 msgid "Ashes"
-msgstr ""
+msgstr "Cinzas"
 
 #. Vanuatu (Netwar) name for M 45, native: Nowaswas Lapnuman
 msgid "Young boys of Lapnuman"
-msgstr ""
+msgstr "Meninos de Lapnuman"
 
 #. Vanuatu (Netwar) name for M 45, native: Neperawen Lapnuman
 msgid "Young girls of Lapnuman"
-msgstr ""
+msgstr "Meninas de Lapnuman"
 
 #. Vanuatu (Netwar) name for NAME Jupiter, native: Karatéi
 msgid "Karatéi"
@@ -83320,11 +83980,11 @@ msgstr "Met"
 
 #. Vanuatu (Netwar) name for NAME Venus, native: Fétukai
 msgid "Fétukai"
-msgstr ""
+msgstr "Fétukai"
 
 #. Vanuatu (Netwar) name for NAME Venus, native: Kéwita
 msgid "Kéwita"
-msgstr ""
+msgstr "Kéwita"
 
 #. Xhosa constellation, native: isiLimela
 #. Zulu constellation, native: isiLimela

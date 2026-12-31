@@ -783,6 +783,7 @@ export interface LogResponse extends StellariumBridgeResponse {
 }
 export interface AboutResponse extends StellariumBridgeResponse {
   version?: string
+  upstreamVersion?: string
   qtVersion?: string
   userDir?: string
   configFile?: string

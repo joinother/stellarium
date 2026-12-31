@@ -68,7 +68,7 @@ test('actual atomic save body replaces file only on successful commit', () => {
   assert.doesNotMatch(save, /\.remove\(/);
 });
 
-const parse = body('void Satellites::parseDataFile(');
+const parse = body('bool Satellites::parseDataFile(');
 const csvLineCode = body('static bool parseSatelliteCsvLine(')
   .replace('fields.clear();', 'fields.length = 0;')
   .replace('QString field;', 'let field = "";')
@@ -93,8 +93,8 @@ test('download batch rejects each bad source and reports partial success', () =>
   assert.match(body('void Satellites::updateFromFiles('), /if \(!complete\)[\s\S]*return;[\s\S]*updateSatellites/);
 });
 test('malformed TLE and CSV propagate failure instead of silently skipping rows', () => {
-  const tle = body('void Satellites::parseTleFile(');
-  const csv = body('void Satellites::parseCsvFile(');
+  const tle = body('bool Satellites::parseTleFile(');
+  const csv = body('bool Satellites::parseCsvFile(');
   assert.match(tle, /if \(!tlePairValid[\s\S]*setProperty\("tleParseComplete", false\)/);
   assert.match(tle, /if \(!lastData.name.isEmpty\(\) \|\| !lastData.first.isEmpty\(\)\) openFile.setProperty\("tleParseComplete", false\);/);
   assert.match(csv, /const auto warn = \[&openFile[^]*?setProperty\("tleParseComplete", false\)/);

@@ -19,6 +19,7 @@
 
 #include "APIController.hpp"
 #include "StelApp.hpp"
+#include "StelVersion.hpp"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -120,7 +121,7 @@ void APIController::service(HttpRequest &request, HttpResponse &response)
 		QJsonObject info;
 		info.insert("ok", true);
 		info.insert("server", QStringLiteral("Stellarium RemoteControl"));
-		info.insert("version", QStringLiteral(REMOTECONTROL_PLUGIN_VERSION));
+		info.insert("version", QString::fromLatin1(PACKAGE_VERSION));
 		info.insert("services", services);
 		info.insert("auth", QJsonArray{
 			QStringLiteral("Authorization: Basic base64(':password' or 'user:password')"),

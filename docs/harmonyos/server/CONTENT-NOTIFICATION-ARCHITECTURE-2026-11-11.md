@@ -109,4 +109,4 @@ flowchart LR
 - [pushService](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/push-pushservice)：token获取/更新/删除与消息接口，使用时按最低API23核对。
 - [代理提醒](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/agent-powered-reminder)：场景限制、权益、Profile更新、有效提醒数。
 
-本文替代 `NOTIFICATION-CONTENT-EXTENSION-DESIGN.md` 中“不接Push”的规划限制；实况窗和卡片是否可用仍需单独核对审批、业务场景与真机行为，不能仅由新 Profile 中出现相关能力字段推断已经可用，也不将远端功能描述为已经上线。
+本文替代原 `NOTIFICATION-CONTENT-EXTENSION-DESIGN.md` 中“不接Push”的规划限制（该设计稿已并入 `docs/harmonyos/specs/ASTRONOMY-NOTIFICATION-SUBSCRIPTIONS.md`，旧稿已删除）；实况窗和卡片是否可用仍需单独核对审批、业务场景与真机行为，不能仅由新 Profile 中出现相关能力字段推断已经可用，也不将远端功能描述为已经上线。

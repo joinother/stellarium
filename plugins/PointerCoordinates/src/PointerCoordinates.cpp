@@ -30,6 +30,7 @@
 #include "StelGuiItems.hpp"
 #endif
 #include "StelUtils.hpp"
+#include "StelVersion.hpp"
 #include "SolarSystem.hpp"
 #include "PointerCoordinates.hpp"
 #include "PointerCoordinatesWindow.hpp"
@@ -58,7 +59,7 @@ StelPluginInfo PointerCoordinatesStelPluginInterface::getPluginInfo() const
 	info.authors = "Alexander Wolf";
 	info.contact = STELLARIUM_URL;
 	info.description = N_("This plugin shows the coordinates of the mouse pointer.");
-	info.version = POINTERCOORDINATES_PLUGIN_VERSION;
+	info.version = PACKAGE_VERSION;
 	info.license = POINTERCOORDINATES_PLUGIN_LICENSE;
 	return info;
 }
@@ -110,7 +111,7 @@ void PointerCoordinates::init()
 #ifndef NO_GUI
 	addAction("actionShow_MousePointer_Coordinates_dialog", N_("Pointer Coordinates"), N_("Show settings dialog"), mainWindow, "visible");
 #endif
-	connect(StelApp::getInstance().getCore(), SIGNAL(configurationDataSaved()), this, SLOT(saveSettings()));
+	connect(StelApp::getInstance().getCore(), &StelCore::configurationDataSaved, this, &PointerCoordinates::saveSettings);
 
 	enableCoordinates(getFlagEnableAtStartup());
 	setFlagShowCoordinatesButton(flagShowCoordinatesButton);

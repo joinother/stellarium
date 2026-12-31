@@ -21,11 +21,13 @@
 #include "ZodiacalLight.hpp"
 #include "SolarSystem.hpp"
 #include "StelFader.hpp"
+#include "StelSRGB.hpp"
 // For debugging draw() only:
 //#include "StelObjectMgr.hpp"
 #include "StelTexture.hpp"
 #include "StelUtils.hpp"
 #include "StelFileMgr.hpp"
+#include "StelMainView.hpp"
 #include "StelModuleMgr.hpp"
 #include "LandscapeMgr.hpp"
 
@@ -384,7 +386,10 @@ void main(void)
 	if (atmLum>0.05f) return; // Approximate values for Preetham: 10cd/m^2 at sunset, 3.3 at civil twilight (sun at -6deg). 0.0145 sun at -12, 0.0004 sun at -18,  0.01 at Full Moon!?
 	// The atmLum of Bruneton's model is about 1/2 higher than that of Preetham/Schaefer. We must rebalance that!
 	float atmFactor=20.0f;
-	if (lMgr->getAtmosphereModel()=="showmysky")
+	const auto atmoModel = lMgr->getAtmosphereModel();
+	const bool smsLikeAtmosphere = atmoModel.compare(L1S("showmysky"), Qt::CaseInsensitive) == 0 ||
+	                               atmoModel.compare(L1S("lightweight"), Qt::CaseInsensitive) == 0;
+	if (smsLikeAtmosphere)
 		atmFactor=20.0f*(0.05f-0.2f*atmLum); // The factor 0.2f was found empirically. Nominally it should be 0.667, but 0.2 or at least 0.4 looks better.
 	else
 		atmFactor=20.0f*(0.05f-atmLum);
@@ -393,6 +398,10 @@ void main(void)
 	Q_ASSERT(atmFactor<=1.0f);
 	Q_ASSERT(atmFactor>=0.0f);
 	c*=atmFactor*atmFactor;
+
+	if (StelMainView::getInstance().getGLInformation().isHighGraphicsMode)
+		c *= 1.1f;
+
 
 	if (c[0]<0) c[0]=0;
 	if (c[1]<0) c[1]=0;
@@ -410,7 +419,7 @@ void main(void)
 	renderProgram->setUniformValue(shaderVars.mainTex, mainTexSampler);
 
 	renderProgram->setUniformValue(shaderVars.projectionMatrixInverse, projector->getProjectionMatrix().toQMatrix().inverted());
-	renderProgram->setUniformValue(shaderVars.brightness, c.toQVector());
+	renderProgram->setUniformValue(shaderVars.brightness, colorToShader(c));
 	renderProgram->setUniformValue(shaderVars.lambdaSun, GLfloat(lambdaSun));
 
 	projector->setUnProjectUniforms(*renderProgram);

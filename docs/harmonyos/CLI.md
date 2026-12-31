@@ -55,6 +55,8 @@
 
 `getViewAnchorState` 增加 `jd/timeRate/gyroActive/tracking/autoMove`、`viewMount/upMount/viewAltAz/upAltAz` 三维向量、`horizonRollDefined/horizonRollDeg` 与选中对象投影信息；`rollErrorDeg` 仍表示相对当前 mount 规范向上的误差。非地平坐标架的自然极轴倾斜不能当成地平线 bug。极点附近地平滚转可能无定义，应先检查 `horizonRollDefined`。
 
+`viewLock` 默认行为对所有选中目标一致（包括 `Satellite`）：选中后默认固定当前屏幕位置并捕获锚点；`moveToSelected`（含通知/浮窗落地）或 `moveToSelectedAt` 居中后，在动画与 hold 结束后于新位置重新锚定。`setViewLock true/false` 可显式固定或解除，详见 `specs/SCREEN-ANCHOR-2026-09-09.md`。冷启动日志出现 `[Scripting] deferred restore skipped after state change` 是脚本延迟恢复让权给通知落地的正常守卫提示，不是错误。
+
 `getLandscapeInfo` 增加 `atmosphereVisualStrength`、`starLimitMagnitude`、`limitMagnitude`、`extinctionCoefficient`（用户配置的物理系数）。绚丽模式下太阳−6°至−18°间视觉大气权重平滑降至0；夜间与关闭大气使用相同曝光/平均亮度基线，保留折射。普通模式不变。
 
 ## 大气表现与白天恒星（2026-11-12）
@@ -89,17 +91,17 @@
 - `publishAstronomyNotification` 发布本地普通或多行通知，payload 为 `{"id":1,"title":"...","text":"..."}`，可选 `additionalText` 和 `lines`。
 - `cancelAstronomyNotification` 按通知 ID 取消通知。
 
-这些命令只操作本地 Notification Kit，不联网、不读取 SN 或位置；卫星和天象调度器接入后，将由规则层生成通知 payload。
+这些命令只操作本地 Notification Kit，不联网、不读取 SN 或位置；自动天象/卫星订阅与云端推送走下述通知订阅命令，不通过此普通通知命令排程。
 
 ## 后台代理提醒（2026-09-23）
 
 - `getAstronomyReminderStatus` 查询通知授权和系统代理提醒数量。
-- `getAstronomyReminders` 列出当前应用仍有效的代理提醒，不返回设备标识或观测位置。
+- `getAstronomyReminders` 列出当前应用仍有效的代理提醒，不返回设备标识或观测位置；payload 可为 `diagnostics` 或 `{"diagnostics":true}` 获取只读诊断（需前台与隐私同意）。
 - `scheduleAstronomyReminder` 通过 JSON 注册一次真实时间提醒：`{"at":"2026-09-24T08:00:00+08:00","title":"星象仪","content":"下一节气即将到来","eventId":"solar-term-1","kind":"solar-term","panel":"astro","tab":8}`。
-- `scheduleNextSolarTermReminder` 从本地 `getAlmanac` 结果中找到下一节气并注册一次提醒；它不会请求网络，也不使用用户加速后的模拟时间。
+- `scheduleNextSolarTermReminder` 按真实设备时间查询原生日历未来 1–2 个月的 `getAstronomyCalendarEvents`，取 60 秒后的下一节气并按已保存提前量注册一次提醒；不请求网络，不使用 `getAlmanac` 或模拟时间快照。
 - `cancelAstronomyReminder` 按提醒 ID 取消，`clearAstronomyReminders` 清理本应用全部代理提醒。注册、取消和授权请求属于改变系统状态的命令，调用方应要求用户确认。
 
-这些命令使用 HarmonyOS `reminderAgentManager`，不是应用内定时器；应用被挂起或进程结束后由系统负责触发。使用前仍需用户开启系统通知、AGC 申请“代理提醒”开放能力并用包含该能力的新 Profile 签名。若设备/配置尚未获批，CLI 会返回明确错误，不会回退为偷偷运行的后台轮询。
+这些命令使用 HarmonyOS `reminderAgentManager`，不是应用内定时器；应用被挂起或进程结束后由系统负责触发。使用前需用户开启系统通知并使用包含“代理提醒”开放能力的 Profile（Debug 材料已于 2026-11-11 验证，设备配额仍以系统实际返回为准）；权限/权益不可用时 CLI 返回明确错误，不回退为后台轮询。
 
 ```bash
 node scripts/stellarium-cli.mjs --device <设备ID> --command getAstronomyReminderStatus --json
@@ -328,7 +330,9 @@ node scripts/stellarium-cli.mjs --command getSatellites --payload 'stations|ISS|
 node scripts/stellarium-cli.mjs --command getSatellites --payload '||40' --json
 ```
 
-卫星面板支持 `openUiPanel satellites`、`setSatellitePanelGroup <group-id>`（空字符串取消筛选）、`setSatellitePanelScroll <非负vp>` 和 `getSatellitePanelState`。设置命令的 accepted 只是受理；用状态查询确认实际分组、匹配结果、加载状态、滚动偏移及轨道线开关。`setSatellitesFlag orbitLines:1/0` 同步现有 ArkUI，开启后自动预览选中的有效卫星，不修改保存的单星轨道设置。`getSatellites` 返回查询 `elapsedMs` 和选中卫星的 `selectedOrbit`（实际采样点数、绘制计数、保存设置与临时预览）。详细语义与验证见 `SATELLITE-PANEL-ORBIT-UX.md`。
+卫星面板支持 `openUiPanel satellites`、`setSatellitePanelGroup <group-id>`（空字符串取消筛选）、`setSatellitePanelScroll <非负vp>` 和 `getSatellitePanelState`。设置命令的 accepted 只是受理；用状态查询确认实际分组、匹配结果、加载状态、滚动偏移及轨道线开关。`setSatellitesFlag orbitLines:1/0` 同步现有 ArkUI，开启后自动预览选中的有效卫星，不修改保存的单星轨道设置。`getSatellites` 返回查询 `elapsedMs` 和选中卫星的 `selectedOrbit`（实际采样点数、绘制计数、保存设置与临时预览）。详细语义与验证见 `SATELLITE.md`。
+
+`previewSatellitePassCard` 不经系统通知或真实过境窗口，直接在应用内弹出过境提醒样例卡：若 1 小时内有真实过境事件则使用真实事件，否则构造 4 分 35 秒后的天宫样例（`-preview`，持续 6 分钟）。用于验证 3D 卡片显示、动画、稍后再看/星图追踪以及落地后的选中与轨道状态；返回 `accepted` 只表示已受理，需以界面/日志为准。卫星过境通知、应用内浮窗与日历选中落地会无条件发送幂等 `orbitLines=1`（不依赖冷启动尚未同步的 UI store 值），并提示隐藏/未找到卫星，详见 `specs/SATELLITE.md` 与 `specs/ASTRONOMY-CALENDAR.md`。
 
 选中卫星的详情和过境预测使用同一套本地卫星数据。`getSatelliteDetail` 返回卫星身份、发射资料、当前轨道参数和未来过境；`getSatellitePasses` 只计算超过指定地平高度的过境，不下载 TLE：
 
@@ -571,11 +575,11 @@ hdc -t 7LZBB26323200303 shell uitest uiInput keyEvent 2050
 
 ## 选中天体的实时详情
 
-卫星传播诊断：`getSelectedObjectInfo` 返回 `orbitValid`、`propagationStatus`、`tleAgeDays`、`tleOutdated`、`sgp4Error`。失效轨道不提供当前坐标/距离，不绘制星图标记，仍可通过目录选择查看资料。居中或开启跟踪返回 `errorCode=invalid_orbit`；`getSatelliteDetail/getSatellitePasses` 的 `dataStatus` 区分 `invalid_orbit/stale/local`。包更新时间不是单条 TLE 历元，详见 `SATELLITE-PROPAGATION-AUDIT.md`。
+卫星传播诊断：`getSelectedObjectInfo` 返回 `orbitValid`、`propagationStatus`、`tleAgeDays`、`tleOutdated`、`sgp4Error`、`displayed`（选中卫星是否在星图中显示，与 `getSatellites.selectedOrbit.displayed` 同源；false 时无标记与轨道）。失效轨道不提供当前坐标/距离，不绘制星图标记，仍可通过目录选择查看资料。居中或开启跟踪返回 `errorCode=invalid_orbit`；`getSatelliteDetail/getSatellitePasses` 的 `dataStatus` 区分 `invalid_orbit/stale/local`。包更新时间不是单条 TLE 历元，详见 `SATELLITE-PROPAGATION-AUDIT.md`。
 
 跨天体距离统一契约：`getSelectedObjectInfo` 的 `distance` 是展示字符串，`distanceCompact` 为省略误差的摘要；数值读取 `distanceValue` 并同时读取 `distanceUnit`，跨单位比较使用 `distanceLightYears`。可用时另含 `distanceErrorLightYears`、`distanceMethod`。`getDistanceInfo` 保留数值 `distance`，单位不再一律视为 AU，格式化值为 `distanceText`。无可靠数据不返回伪造的 0；状态还包括 `catalog`、`estimated`、`low_confidence`、`redshift_only`、`unsupported_unit`。类星体红移不直接当作距离。完整映射见 `OBJECT-DISTANCE-AUDIT.md`。
 
-`setObjectDetailTab` 参数 `0/1/2/3` 分别进入观测、坐标、资料、操作；需要已有选中对象，不改变星图视角。返回 accepted 仅为入队确认，需检查后续详情或实际布局确认完成。
+`setObjectDetailTab` 参数 `0/1/2/3` 分别进入观测、坐标、资料、操作；需要已有选中对象，不改变星图视角。若当前为观测极简卡，命令会先展开详情卡再切换页签（便于无线读屏与资料页天空文化区验证）。返回 accepted 仅为入队确认，需检查后续详情或实际布局确认完成。
 
 人造卫星的 `distance` 为按公里显示的观测者斜距，与补充资料的 `range` 一致；`distanceKm` 为未格式化数值，`distanceReference=observer`，不能当作离地高度。`distanceStatus` 为 `computed`、`unavailable` 或 `invalid_orbit`；后两者不返回伪造的距离。这个状态说明当前是否有可用计算值，不是 TLE 时效或测量精度评级，计算仍依赖本地轨道数据、模拟时间与观测位置。自然卫星（月球等）不走人造卫星字段映射，保留太阳系 AU 距离。
 
@@ -740,7 +744,7 @@ node scripts/stellarium-cli.mjs --command applyCollaborationSession --payload '<
 | `setNotificationSubscription` | `astronomy|on/off` 或 `satellite|on/off` | 等待持久化及分类重排；失败回退/取消失败均返回 ok:false |
 | `setNotificationQuietHours` | JSON `{enabled,startMinutes,endMinutes}` | 分钟为 0–1439 整数；保存静默时段并返回实际结果，仅前台且隐私已同意可用 |
 
-`openUiPanel calendar` 打开图文时间线；`openUiPanel settingsPrivacy` 打开触觉/通知设置。日历未接入日月食与卫星过境，流星雨时间为目录模型估算。卫星订阅传显式真实历元 `startJD`；当前原生预测器尚不能无副作用处理它，明确返回 `explicit_epoch_prediction_unsupported`，分类会关闭，不回退到修改模拟时间的旧预测器。提醒 CLI 与界面共同读取本地偏好，保留系统 ID、事件时刻和返回路由；不可用时明确失败，不能把“请求已接收”当作提醒生效。日历详情当前没有专用语义滚动命令（`setAstroScroll` 仅用于天文计算面板），真机验证详情下方操作按钮时使用 `uitest uiInput swipe` 手势滚动后按 `ohos-ui-dump` 边界命中；详见 `specs/HAPTIC-FEEDBACK-TRIAL.md`、`specs/ASTRONOMY-CALENDAR.md`。
+`openUiPanel calendar` 打开图文时间线；`openUiPanel settingsPrivacy` 打开触觉/通知设置。天象日历已叠加日月食、卫星过境、保存凌掩/掩星、火箭/再入与云端动态事件，流星雨时间为目录模型估算。卫星订阅传显式真实历元 `startJD`，原生 `getPassPredictionsAtEpoch()` 以只读方式独立预测（OEM 优先、窗口外回退 TLE/SGP4）；`explicit_epoch_prediction_unsupported` 仅保留为兼容失败封闭，不回退到修改模拟时间的旧预测器。提醒 CLI 与界面共同读取本地偏好，保留系统 ID、事件时刻和返回路由；不可用时明确失败，不能把“请求已接收”当作提醒生效。日历详情当前没有专用语义滚动命令（`setAstroScroll` 仅用于天文计算面板），真机验证详情下方操作按钮时使用 `uitest uiInput swipe` 手势滚动后按 `ohos-ui-dump` 边界命中；详见 `specs/HAPTIC-FEEDBACK-TRIAL.md`、`specs/ASTRONOMY-CALENDAR.md`。
 
 ## PC 响应式布局与触控诊断
 

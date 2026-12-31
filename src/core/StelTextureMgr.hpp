@@ -21,12 +21,17 @@
 #define STELTEXTUREMGR_HPP
 
 #include "StelTexture.hpp"
+#include "StelTextureLoadQueue.hpp"
 #include "StelTextureTypes.hpp"
 #include <QObject>
 #include <QMap>
 #include <QWeakPointer>
 #include <QElapsedTimer>
 #include <QMutex>
+
+#include <atomic>
+#include <functional>
+#include <memory>
 
 class QThreadPool;
 
@@ -44,10 +49,10 @@ public:
 	//! @note If filename is invalid, this creates a fuchsia-colored (magenta) replacement texture to signify "great error".
 	//!       Create an empty StelTextureSP yourself if you have no valid filename.
 	//! @note If image is larger than maximum allowed texture size, it will be automatically rescaled to fit and a warning printed to the logfile.
-	StelTextureSP createTexture(const QString& filename, const StelTexture::StelTextureParams& params=StelTexture::StelTextureParams());
+	StelTextureSP createTexture(const QString& filename, const StelTexture::Params& params=StelTexture::Params());
 
 	//! Create a texture from a QImage.
-	StelTextureSP createTexture(const QImage &image, const StelTexture::StelTextureParams& params=StelTexture::StelTextureParams());
+	StelTextureSP createTexture(const QImage &image, const StelTexture::Params& params=StelTexture::Params());
 
 	//! Load an image from a file and create a new texture from it in a new thread.
 	//! @note This method is safe to be called from threads other than the main thread.
@@ -55,7 +60,7 @@ public:
 	//!    the file will be looked for in Stellarium's standard textures directories.
 	//! @param params the texture creation parameters.
 	//! @param lazyLoading define whether the texture should be actually loaded only when needed, i.e. when bind() is called the first time.
-	StelTextureSP createTextureThread(const QString& url, const StelTexture::StelTextureParams& params=StelTexture::StelTextureParams(), bool lazyLoading=true);
+	StelTextureSP createTextureThread(const QString& url, const StelTexture::Params& params=StelTexture::Params(), bool lazyLoading=true);
 
 	//! Creates or finds a StelTexture wrapper for the specified OpenGL texture object.
 	//! The wrapper takes ownership of the texture and will delete it if it is destroyed.
@@ -79,6 +84,16 @@ private:
 	//! Get total time taken by texture loads during current frame, in nanoseconds
 	quint64 getTotalLoadTimeTaken() const { return totalLoadTimeTaken; }
 
+	//! Queue the decoding of the image of @p tex. Queued jobs are started as soon as a loader thread is free,
+	//! those of the textures with the highest StelTexture::getBindRequestCount() first.
+	//! @note This method is safe to be called from threads other than the main thread.
+	void queueDecode(const StelTextureSP& tex, std::function<StelTexture::GLData()>&& job);
+	//! Start queued decoding jobs while loader threads are free. Runs in the main thread.
+	void dispatchDecodes();
+	//! Remove the decoding job of @p tex from the queue if it has not been started yet.
+	//! @return the job, or an empty function if there was none.
+	std::function<StelTexture::GLData()> takeDecodeJob(StelTexture* tex);
+
 private:
 	friend class StelTexture;
 	friend class ImageLoader;
@@ -94,6 +109,19 @@ private:
 
 	//! We use our own thread pool to ensure only 1 texture is being loaded at a time
 	QThreadPool* loaderThreadPool;
+
+	//! Protects decodeQueue and StelTexture::decodeJob
+	QMutex decodeMutex;
+	//! Textures waiting for a free loader thread
+	StelTextureLoadQueue<StelTexture> decodeQueue;
+	//! Number of decoding jobs given to loaderThreadPool and not finished yet.
+	//! Shared with the jobs, which may outlive this object.
+	std::shared_ptr<std::atomic<int>> decodesInFlight;
+
+	//! Decides which decoded textures StelTexture::bind() may upload to OpenGL (see StelTexture::getBindRequestCount())
+	StelTextureUploadScheduler<StelTexture> uploadScheduler;
+	//! Number of the current frame, starting at 1 (see StelTexture::getLastBindRequestFrame())
+	quint64 frameNumber = 1;
 
 	StelTextureSP lookupCache(const QString& file);
 	typedef QMap<QString,QWeakPointer<StelTexture> > TexCache;

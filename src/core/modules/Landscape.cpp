@@ -23,6 +23,7 @@
 #include "MistTerrain.hpp"
 #include "OhosStartupChoreography.hpp"
 #include "StelApp.hpp"
+#include "StelSRGB.hpp"
 #include "StelTextureMgr.hpp"
 #include "StelFileMgr.hpp"
 #include "StelLocation.hpp"
@@ -1117,7 +1118,7 @@ void LandscapeOldStyle::load(const QSettings& landscapeIni, const QString& lands
 	// Load sides textures
 	nbSideTexs = static_cast<unsigned short>(landscapeIni.value("landscape/nbsidetex", 0).toUInt());
 	sideTexs = new StelTextureSP[static_cast<size_t>(nbSideTexs)*2]; // 0.14: allow upper half for light textures!
-	const auto texParams = StelTexture::StelTextureParams(true, GL_LINEAR, GL_CLAMP_TO_EDGE, true);
+	const auto texParams = StelTexture::Params().enableMipmapGen().enableMipmapFilter();
 	for (unsigned int i=0; i<nbSideTexs; ++i)
 	{
 		QString textureKey = QString("landscape/tex%1").arg(i);
@@ -1187,7 +1188,7 @@ void LandscapeOldStyle::load(const QSettings& landscapeIni, const QString& lands
 
 	const QString fogTexName = landscapeIni.value("landscape/fogtex").toString();
 	const QString fogTexPath = getTexturePath(fogTexName, landscapeId);
-	fogTex = texMan.createTexture(fogTexPath, StelTexture::StelTextureParams(true, GL_LINEAR, GL_REPEAT));
+	fogTex = texMan.createTexture(fogTexPath, StelTexture::Params().enableMipmapGen().setWrapMode(GL_REPEAT));
 	if (fogTex)
 		memorySize+=fogTex->getGlSize();
 
@@ -1363,7 +1364,7 @@ void main()
 )";
 		bool ok = renderProgram->addShaderFromSourceCode(QOpenGLShader::Vertex, vert);
 		if(!renderProgram->log().isEmpty())
-			qWarning().noquote() << "LandscapeSpherical: Warnings while compiling vertex shader:\n"
+			qWarning().noquote() << "LandscapeOldStyle: Warnings while compiling vertex shader:\n"
 					     << renderProgram->log();
 		if(!ok) return;
 
@@ -1402,7 +1403,7 @@ uniform bool tanMode;
 uniform vec4 brightness;
 uniform vec2 startupLift;
 
-vec4 sampleSideTexture(int sideIndex, const vec2 texc, const vec2 texDx, const vec2 texDy)
+vec4 sampleSideTexture(int sideIndex, const highp vec2 texc, const vec2 texDx, const vec2 texDy)
 {
 	sideIndex -= firstSideInBatch;
 	if(sideIndex==0 && (sidePresenceMask&  1)!=0) return textureGrad(sideTex0, texc, texDx, texDy);
@@ -1418,14 +1419,14 @@ vec4 sampleSideTexture(int sideIndex, const vec2 texc, const vec2 texDx, const v
 
 void main(void)
 {
-	const float PI = 3.14159265;
-	vec4 winPos = projectionMatrixInverse * vec4(ndcPos, 1);
+	const highp float PI = 3.14159265;
+	highp vec4 winPos = projectionMatrixInverse * vec4(ndcPos, 1);
 	bool unprojectSuccess = false;
-	vec3 modelPos = unProject(winPos.x, winPos.y, unprojectSuccess).xyz;
+	highp vec3 modelPos = unProject(winPos.x, winPos.y, unprojectSuccess).xyz;
 	// First we must compute the derivatives of texture coordinates, and only
 	// then decide whether we want to display the !unprojectSuccess case.
 
-	vec3 viewDir = normalize(modelPos);
+	highp vec3 viewDir = normalize(modelPos);
 
 	vec4 color;
 	float foldCos = 0.0;
@@ -1434,9 +1435,9 @@ void main(void)
 	bool origamiClipped = false;
 	if(whatToRender == -1) // ground
 	{
-		vec2 centeredTexCoords = viewDir.z!=0. ? vshift / viewDir.z * viewDir.xy
-											   : vec2(0);
-		vec2 texc = (centeredTexCoords + 1.) / 2.;
+		highp vec2 centeredTexCoords = viewDir.z!=0. ? vshift / viewDir.z * viewDir.xy
+		                                             : vec2(0);
+		highp vec2 texc = (centeredTexCoords + 1.) / 2.;
 		vec2 texDx = dFdx(texc);
 		vec2 texDy = dFdy(texc);
 
@@ -1456,14 +1457,14 @@ void main(void)
 	}
 	else if(whatToRender == -2) // fog
 	{
-		float azimuth = atan(viewDir.x, viewDir.y);
+		highp float azimuth = atan(viewDir.x, viewDir.y);
 		if(azimuth<0.) azimuth += 2.*PI;
-		float s = azimuth/(2.*PI);
+		highp float s = azimuth/(2.*PI);
 
-		float tanElevation = viewDir.z / sqrt(1. - viewDir.z*viewDir.z);
-		float t = (tanElevation - vshift) / fogCylinderHeight;
+		highp float tanElevation = viewDir.z / sqrt(1. - viewDir.z*viewDir.z);
+		highp float t = (tanElevation - vshift) / fogCylinderHeight;
 
-		vec2 texc = vec2(s,t);
+		highp vec2 texc = vec2(s,t);
 		vec2 texDx = dFdx(texc);
 		vec2 texDy = dFdy(texc);
 
@@ -1482,18 +1483,18 @@ void main(void)
 	}
 	else
 	{
-		float sideAngularWidth = 2.*PI/float(totalNumberOfSides);
-		float sidePosition = fract(atan(viewDir.x, viewDir.y)/(2.*PI)) * float(totalNumberOfSides);
+		highp float sideAngularWidth = 2.*PI/float(totalNumberOfSides);
+		highp float sidePosition = fract(atan(viewDir.x, viewDir.y)/(2.*PI)) * float(totalNumberOfSides);
 		int currentSide = min(int(sidePosition), totalNumberOfSides-1);
 		int currentSideInBatch = currentSide%numberOfSidesInBatch;
-		float texCoordLeft  = perSideTexCoords[currentSideInBatch][0];
-		float texCoordRight = perSideTexCoords[currentSideInBatch][2];
-		float deltaS = texCoordRight - texCoordLeft;
-		float sideFraction = clamp(sidePosition-float(currentSide), 0., 1.);
-		float s = mix(texCoordLeft, texCoordRight, sideFraction);
+		highp float texCoordLeft  = perSideTexCoords[currentSideInBatch][0];
+		highp float texCoordRight = perSideTexCoords[currentSideInBatch][2];
+		highp float deltaS = texCoordRight - texCoordLeft;
+		highp float sideFraction = clamp(sidePosition-float(currentSide), 0., 1.);
+		highp float s = mix(texCoordLeft, texCoordRight, sideFraction);
 
-		float rawElevation = asin(viewDir.z);
-		float elevation = rawElevation;
+		highp float rawElevation = asin(viewDir.z);
+		highp float elevation = rawElevation;
 		if(startupLift.x < 1.5 && elevation > 0.0)
 		{
 			float azNorm = fract(atan(viewDir.x, viewDir.y) / (2.0 * PI));
@@ -1548,15 +1549,15 @@ void main(void)
 				}
 			}
 		}
-		float texCoordBottom  = perSideTexCoords[currentSideInBatch][1];
-		float texCoordTop     = perSideTexCoords[currentSideInBatch][3];
-		float deltaT = texCoordTop - texCoordBottom;
-		float texCoordInUnitRange;
+		highp float texCoordBottom  = perSideTexCoords[currentSideInBatch][1];
+		highp float texCoordTop     = perSideTexCoords[currentSideInBatch][3];
+		highp float deltaT = texCoordTop - texCoordBottom;
+		highp float texCoordInUnitRange;
 		if(calibrated)
 		{
 			if(tanMode)
 			{
-				float tanShift = tan(decorAngleShift);
+				highp float tanShift = tan(decorAngleShift);
 				texCoordInUnitRange = (tan(elevation)-tanShift)/(tan(decorAngleShift+sideAngularHeight)-tanShift);
 			}
 			else
@@ -1575,7 +1576,7 @@ void main(void)
 				texCoordInUnitRange = (tan(elevation)-sin(decorAngleShift))/sin(sideAngularHeight);
 			}
 		}
-		float t = texCoordBottom + texCoordInUnitRange * deltaT;
+		highp float t = texCoordBottom + texCoordInUnitRange * deltaT;
 
 		// The usual automatic computation of derivatives of texture coordinates
 		// breaks down at the discontinuity of atan, resulting in choosing the most
@@ -1641,14 +1642,14 @@ void main(void)
 )";
 		ok = renderProgram->addShaderFromSourceCode(QOpenGLShader::Fragment, frag);
 		if(!renderProgram->log().isEmpty())
-			qWarning().noquote() << "LandscapeSpherical: Warnings while compiling fragment shader:\n"
+			qWarning().noquote() << "LandscapeOldStyle: Warnings while compiling fragment shader:\n"
 					     << renderProgram->log();
 
 		if(!ok) return;
 
 		renderProgram->bindAttributeLocation("vertex", SKY_VERTEX_ATTRIB_INDEX);
 
-		if(!StelPainter::linkProg(renderProgram.get(), "Spherical landscape render program"))
+		if(!StelPainter::linkProg(renderProgram.get(), "Old-style landscape render program"))
 			return;
 
 		renderProgram->bind();
@@ -1746,7 +1747,8 @@ void LandscapeOldStyle::drawFog(StelCore*const core, const int firstFreeTexSampl
 	renderProgram->setUniformValue(shaderVars.vshift, vpos);
 
 	const float visibility = static_cast<float>(1.0 - landscapeTransparency);
-	const float brightness = landFader.getInterstate()*fogFader.getInterstate()*(0.1f+0.1f*landscapeBrightness)*visibility;
+	const float brightness =
+		colorToShader(landFader.getInterstate()*fogFader.getInterstate()*(0.1f+0.1f*landscapeBrightness)*visibility);
 	renderProgram->setUniformValue(shaderVars.brightness, brightness, brightness, brightness,
 				       visibility*landFader.getInterstate());
 	renderProgram->setUniformValue(shaderVars.projectionMatrixInverse, prj->getProjectionMatrix().toQMatrix().inverted());
@@ -1769,7 +1771,7 @@ void LandscapeOldStyle::drawDecor(StelCore*const core, const int firstFreeTexSam
 
 	if (drawLight)
 	{
-		const auto brightness = illumFader.getInterstate()*lightScapeBrightness;
+		const auto brightness = colorToShader(illumFader.getInterstate()*lightScapeBrightness);
 		renderProgram->setUniformValue(shaderVars.brightness,
 					       brightness, brightness, brightness,
 					       (1.f-landscapeTransparency)*landFader.getInterstate());
@@ -1779,9 +1781,9 @@ void LandscapeOldStyle::drawDecor(StelCore*const core, const int firstFreeTexSam
 		if (core->getFlagClearSky())
 		{
 			renderProgram->setUniformValue(shaderVars.brightness,
-			                               landscapeBrightness*landscapeTint[0],
-			                               landscapeBrightness*landscapeTint[1],
-			                               landscapeBrightness*landscapeTint[2],
+			                               colorToShader(landscapeBrightness*landscapeTint[0]),
+			                               colorToShader(landscapeBrightness*landscapeTint[1]),
+			                               colorToShader(landscapeBrightness*landscapeTint[2]),
 			                               (1.f-landscapeTransparency)*landFader.getInterstate());
 		}
 		else
@@ -1885,9 +1887,9 @@ void LandscapeOldStyle::drawGround(StelCore*const core, const int firstFreeTexSa
 	if (core->getFlagClearSky())
 	{
 		renderProgram->setUniformValue(shaderVars.brightness,
-		                               landscapeBrightness*landscapeTint[0],
-		                               landscapeBrightness*landscapeTint[1],
-		                               landscapeBrightness*landscapeTint[2],
+		                               colorToShader(landscapeBrightness*landscapeTint[0]),
+		                               colorToShader(landscapeBrightness*landscapeTint[1]),
+		                               colorToShader(landscapeBrightness*landscapeTint[2]),
 		                               (1.f-landscapeTransparency)*landFader.getInterstate());
 	}
 	else
@@ -2272,18 +2274,18 @@ void LandscapeFisheye::create(const QString _name, float _texturefov, const QStr
 		if (mapImage->isNull())
 			qWarning() << "Null image in Landscape" << _name << "- cannot load" << _maptex;
 	}
-	mapTex = texMan.createTexture(_maptex, StelTexture::StelTextureParams(true));
+	mapTex = texMan.createTexture(_maptex, StelTexture::Params().enableMipmapGen());
 	memorySize+=mapTex->getGlSize();
 
 	if (_maptexIllum.length() && (!_maptexIllum.endsWith("/")))
 	{
-		mapTexIllum = texMan.createTexture(_maptexIllum, StelTexture::StelTextureParams(true));
+		mapTexIllum = texMan.createTexture(_maptexIllum, StelTexture::Params().enableMipmapGen());
 		if (mapTexIllum)
 			memorySize+=mapTexIllum->getGlSize();
 	}
 	if (_maptexFog.length() && (!_maptexFog.endsWith("/")))
 	{
-		mapTexFog = texMan.createTexture(_maptexFog, StelTexture::StelTextureParams(true));
+		mapTexFog = texMan.createTexture(_maptexFog, StelTexture::Params().enableMipmapGen());
 		if (mapTexFog)
 			memorySize+=mapTexFog->getGlSize();
 	}
@@ -2318,7 +2320,7 @@ void main()
 )";
 		bool ok = renderProgram->addShaderFromSourceCode(QOpenGLShader::Vertex, vert);
 		if(!renderProgram->log().isEmpty())
-			qWarning().noquote() << "LandscapeSpherical: Warnings while compiling vertex shader:\n"
+			qWarning().noquote() << "LandscapeFisheye: Warnings while compiling vertex shader:\n"
 					     << renderProgram->log();
 		if(!ok) return;
 
@@ -2388,13 +2390,13 @@ void main(void)
 )";
 		ok = renderProgram->addShaderFromSourceCode(QOpenGLShader::Fragment, frag);
 		if(!renderProgram->log().isEmpty())
-			qWarning().noquote() << "LandscapeSpherical: Warnings while compiling fragment shader:\n" << renderProgram->log();
+			qWarning().noquote() << "LandscapeFisheye: Warnings while compiling fragment shader:\n" << renderProgram->log();
 
 		if(!ok) return;
 
 		renderProgram->bindAttributeLocation("vertex", SKY_VERTEX_ATTRIB_INDEX);
 
-		if(!StelPainter::linkProg(renderProgram.get(), "Spherical landscape render program"))
+		if(!StelPainter::linkProg(renderProgram.get(), "Fisheye landscape render program"))
 			return;
 
 		renderProgram->bind();
@@ -2416,9 +2418,9 @@ void main(void)
 		if (core->getFlagClearSky())
 		{
 			renderProgram->setUniformValue(shaderVars.brightness,
-			                               landscapeBrightness*landscapeTint[0],
-			                               landscapeBrightness*landscapeTint[1],
-			                               landscapeBrightness*landscapeTint[2],
+			                               colorToShader(landscapeBrightness*landscapeTint[0]),
+			                               colorToShader(landscapeBrightness*landscapeTint[1]),
+			                               colorToShader(landscapeBrightness*landscapeTint[2]),
 			                               visibility*landFader.getInterstate());
 		}
 		else
@@ -2445,7 +2447,8 @@ void main(void)
 		if ((mapTexFog) && (core->getSkyDrawer()->getFlagHasAtmosphere()) && core->getFlagClearSky())
 		{
 			gl.glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_COLOR);
-			const float brightness = landFader.getInterstate()*fogFader.getInterstate()*(0.1f+0.1f*landscapeBrightness)*visibility;
+			const float brightness =
+				colorToShader(landFader.getInterstate()*fogFader.getInterstate()*(0.1f+0.1f*landscapeBrightness)*visibility);
 
 			renderProgram->setUniformValue(shaderVars.brightness, brightness, brightness, brightness,
 						       visibility*landFader.getInterstate());
@@ -2456,7 +2459,7 @@ void main(void)
 		if (mapTexIllum && lightScapeBrightness>0.0f && (illumFader.getInterstate()>0.f) && core->getFlagClearSky())
 		{
 			gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-			const float brightness = lightScapeBrightness*illumFader.getInterstate()*visibility;
+			const float brightness = colorToShader(lightScapeBrightness*illumFader.getInterstate()*visibility);
 			renderProgram->setUniformValue(shaderVars.brightness, brightness, brightness, brightness,
 						       visibility*landFader.getInterstate());
 			mapTexIllum->bind();
@@ -2603,7 +2606,7 @@ void LandscapeSpherical::create(const QString _name, const QString& _maptex, con
 	auto& gl = *QOpenGLContext::currentContext()->functions();
 	auto& texMan = StelApp::getInstance().getTextureManager();
 
-	mapTex = texMan.createTexture(_maptex, StelTexture::StelTextureParams(true));
+	mapTex = texMan.createTexture(_maptex, StelTexture::Params().enableMipmapGen());
 	memorySize+=mapTex->getGlSize();
 	mapTex->bind(0);
 	gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
@@ -2619,7 +2622,7 @@ void LandscapeSpherical::create(const QString _name, const QString& _maptex, con
 
 	if (_maptexIllum.length() && (!_maptexIllum.endsWith("/")))
 	{
-		mapTexIllum = texMan.createTexture(_maptexIllum, StelTexture::StelTextureParams(true));
+		mapTexIllum = texMan.createTexture(_maptexIllum, StelTexture::Params().enableMipmapGen());
 		if (mapTexIllum)
 		{
 			memorySize+=mapTexIllum->getGlSize();
@@ -2630,7 +2633,7 @@ void LandscapeSpherical::create(const QString _name, const QString& _maptex, con
 	}
 	if (_maptexFog.length() && (!_maptexFog.endsWith("/")))
 	{
-		mapTexFog = texMan.createTexture(_maptexFog, StelTexture::StelTextureParams(true));
+		mapTexFog = texMan.createTexture(_maptexFog, StelTexture::Params().enableMipmapGen());
 		if (mapTexFog)
 		{
 			memorySize+=mapTexFog->getGlSize();
@@ -2849,15 +2852,15 @@ void main(void)
 		const float visibility = static_cast<float>(1.0 - landscapeTransparency);
 		const float brightness=core->getFlagClearSky() ? landscapeBrightness : 0.0f;
 		renderProgram->setUniformValue(shaderVars.bottomCapColor,
-		                               brightness*bottomCapColor[0],
-		                               brightness*bottomCapColor[1],
-		                               brightness*bottomCapColor[2],
+		                               colorToShader(brightness*bottomCapColor[0]),
+		                               colorToShader(brightness*bottomCapColor[1]),
+		                               colorToShader(brightness*bottomCapColor[2]),
 		                               bottomCapColor[0] < 0 ? 0.f : visibility*landFader.getInterstate());
 
                 renderProgram->setUniformValue(shaderVars.brightness,
-                                               brightness*landscapeTint[0],
-                                               brightness*landscapeTint[1],
-                                               brightness*landscapeTint[2],
+                                               colorToShader(brightness*landscapeTint[0]),
+                                               colorToShader(brightness*landscapeTint[1]),
+                                               colorToShader(brightness*landscapeTint[2]),
                                                visibility*landFader.getInterstate());
 		const int mainTexSampler = 0;
 		mapTex->bind(mainTexSampler);
@@ -2881,7 +2884,7 @@ void main(void)
 		{
 			gl.glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_COLOR);
 			const float brightness =
-				landFader.getInterstate()*fogFader.getInterstate()*(0.1f+0.1f*landscapeBrightness)*visibility;
+				colorToShader(landFader.getInterstate()*fogFader.getInterstate()*(0.1f+0.1f*landscapeBrightness)*visibility);
 
 			renderProgram->setUniformValue(shaderVars.bottomCapColor, 0.f, 0.f, 0.f, 0.f);
 			renderProgram->setUniformValue(shaderVars.brightness,
@@ -2897,7 +2900,7 @@ void main(void)
 		if (mapTexIllum && (lightScapeBrightness>0.0f) && (illumFader.getInterstate()>0.0f) && core->getFlagClearSky())
 		{
 			gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-			const float brightness = lightScapeBrightness*illumFader.getInterstate()*visibility;
+			const float brightness = colorToShader(lightScapeBrightness*illumFader.getInterstate()*visibility);
 			renderProgram->setUniformValue(shaderVars.bottomCapColor, 0.f, 0.f, 0.f, 0.f);
 			renderProgram->setUniformValue(shaderVars.brightness,
 						       brightness, brightness, brightness,

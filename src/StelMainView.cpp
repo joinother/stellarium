@@ -48,6 +48,7 @@
 #include "StelOhosAstroJobs.hpp"
 #include "StelOhosAstroWorker.hpp"
 #include "core/astro/AstroCalcContext.hpp"
+#include "core/StelVersion.hpp"
 #include "OhosStartupChoreography.hpp"
 #include "MousePicker.hpp"
 #include "TouchPicker.hpp"
@@ -95,6 +96,7 @@
 #include "NomenclatureItem.hpp"
 #include "ConstellationMgr.hpp"
 #include "Constellation.hpp"
+#include "Asterism.hpp"
 #include "AsterismMgr.hpp"
 #include "StelLocationMgr.hpp"
 #include "StarMgr.hpp"
@@ -124,6 +126,7 @@
 #include <QJsonObject>
 #include <QOpenGLFunctions>
 #include <QJsonArray>
+#include <QFile>
 #include <QOpenGLWidget>
 #include <QApplication>
 #include <QTcpSocket>
@@ -164,11 +167,35 @@
 #include <QStandardPaths>
 #include <functional>
 #include <QStorageInfo>
+#ifdef HAVE_EXIV2
+// To write EXIF metadata in screenshots
+#include <cstdlib>
+#include <limits>
+#include <sstream>
+#include <exiv2/exiv2.hpp>
+#include "StelObjectMgr.hpp"
+#include "StelModuleMgr.hpp"
+#include "StelMovementMgr.hpp"
+#include "Landscape.hpp"
+#include "LandscapeMgr.hpp"
+#include "StelPropertyMgr.hpp"
+#include <QBuffer>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#endif
+#ifdef Q_OS_ANDROID
+	#include "StelMovementMgr.hpp"
+	#include "StelObjectMgr.hpp"
+	#include <QGraphicsProxyWidget>
+	#include <QJniObject>
+	#include <QShortcut>
+#endif
 #ifdef Q_OS_WIN
-	#include <QPinchGesture>
 	#include <Windows.h>
 	#include <WinUser.h>
 #endif
+#include <QPinchGesture>
 #include <QOpenGLShader>
 #include <QOpenGLShaderProgram>
 #include <QOpenGLFramebufferObject>
@@ -202,6 +229,18 @@ Q_LOGGING_CATEGORY(mainview, "stel.MainView")
 StelMainView* StelMainView::singleton = Q_NULLPTR;
 
 #if defined(__OHOS__)
+static std::atomic<quint64> s_ohosViewSessionEpoch{0};
+
+void ohosNoteViewSessionChange()
+{
+	s_ohosViewSessionEpoch.fetch_add(1, std::memory_order_relaxed);
+}
+
+quint64 ohosGetViewSessionEpoch()
+{
+	return s_ohosViewSessionEpoch.load(std::memory_order_relaxed);
+}
+
 namespace
 {
 using OhosSubmitFrameFunc = void (*)(const unsigned char*, int, int);
@@ -5097,14 +5136,30 @@ QJsonObject ohosNebulaDetailMediaJson(const StelObjectP& object, StelCore* core)
 QJsonObject constellationCultureDescriptionJson(const StelObjectP& object, StelCore* core)
 {
 	QJsonObject result;
-	if (!object || object->getType() != Constellation::CONSTELLATION_TYPE)
+	if (!object)
 		return result;
 
-	const QSharedPointer<Constellation> constellation = qSharedPointerCast<Constellation>(object);
-	if (!constellation)
+	// Skycultures 2.0 (Stellarium 26.4) also ships narration for asterisms
+	// (e.g. Modern's Summer Triangle / Great Diamond). The OHOS detail card
+	// reuses its sky-culture description section for them when they define one.
+	QString narration;
+	if (object->getType() == Constellation::CONSTELLATION_TYPE)
+	{
+		const QSharedPointer<Constellation> constellation = qSharedPointerCast<Constellation>(object);
+		if (!constellation)
+			return result;
+		narration = constellation->getNarration(core, StelObject::AllInfo);
+	}
+	else if (object->getType() == Asterism::ASTERISM_TYPE)
+	{
+		const QSharedPointer<Asterism> asterism = qSharedPointerCast<Asterism>(object);
+		if (!asterism)
+			return result;
+		narration = asterism->getNarration(core, StelObject::AllInfo);
+	}
+	else
 		return result;
 
-	const QString narration = constellation->getNarration(core, StelObject::AllInfo);
 	const QString separator = QStringLiteral(". . . ");
 	const qsizetype separatorPos = narration.indexOf(separator);
 	QString markdown = separatorPos >= 0 ? narration.mid(separatorPos + separator.size()) : narration;
@@ -5448,6 +5503,8 @@ QJsonObject selectedObjectJson(StelCore* core = nullptr, bool includeDetails = f
 			result["tleAgeDays"] = m.value("tle-age-days").toDouble();
 			result["tleOutdated"] = m.value("tle-outdated").toBool();
 			result["sgp4Error"] = m.value("sgp4-error").toInt();
+			if (const SatelliteP satellite = qSharedPointerDynamicCast<Satellite>(object))
+				result["displayed"] = satellite->getOrbitLineStatus().value(QStringLiteral("displayed")).toBool();
 		}
 		if (selectedType.compare(QStringLiteral("Satellite"), Qt::CaseInsensitive) == 0)
 			qInfo() << "[StellariumOhos][selection-info] satellite getInfoMap elapsedMs=" << infoTimer.elapsed();
@@ -10476,7 +10533,9 @@ static QJsonObject ohosMeteorShowerForecast(StelCore* core, const QString& paylo
 	const double lonDeg = obj.contains("lon") && std::isfinite(obj.value("lon").toDouble())
 		? qBound(-180.0, obj.value("lon").toDouble(), 180.0)
 		: static_cast<double>(curLoc.getLongitude());
-	const int defaultBortle = core->getSkyDrawer() ? qBound(1, core->getSkyDrawer()->getBortleScaleIndex(), 9) : 4;
+	const int defaultBortle = core->getSkyDrawer()
+		? qBound(1, StelCore::luminanceToBortleScaleIndex(core->getSkyDrawer()->getLightPollutionLuminance()), 9)
+		: 4;
 	const int bortleCurrent = obj.contains("bortle") && std::isfinite(obj.value("bortle").toDouble())
 		? qBound(1, qRound(obj.value("bortle").toDouble()), 9)
 		: defaultBortle;
@@ -10949,11 +11008,40 @@ extern "C" __attribute__((visibility("default"))) bool StellariumOhos_isInitiali
 	return StelApp::isInitialized() && s_ohosPluginsInitialized.load(std::memory_order_acquire);
 }
 
+#if defined(__OHOS__)
+// Commands that take ownership of selection, view, time or observer state from
+// the user/ArkUI side. Only these advance the view-session epoch; background
+// configuration commands (setLanguage, setActionChecked, display switches...)
+// must not cancel a script session restore that is still settling.
+static bool isOhosViewSessionCommand(const QString& commandName)
+{
+	static const QSet<QString> commands = {
+		QStringLiteral("searchObject"), QStringLiteral("selectAt"), QStringLiteral("clearSelection"),
+		QStringLiteral("moveToSelected"), QStringLiteral("moveToSelectedAt"), QStringLiteral("moveToAltAz"),
+		QStringLiteral("setTracking"), QStringLiteral("setViewLock"),
+		QStringLiteral("setJD"), QStringLiteral("setTimeToJD"), QStringLiteral("setTimeRate"),
+		QStringLiteral("advanceTime"), QStringLiteral("setTimeSetting"), QStringLiteral("triggerAction"),
+		QStringLiteral("setObserverPlanet"), QStringLiteral("setProjectionType"),
+		QStringLiteral("setFOV"), QStringLiteral("setFieldOfView"),
+		QStringLiteral("zoomBy"), QStringLiteral("zoomStep"), QStringLiteral("dragView"),
+		QStringLiteral("beginSkyGesture"), QStringLiteral("panBy"),
+		QStringLiteral("startPanInertia"), QStringLiteral("stopPanInertia"),
+		QStringLiteral("setGyroView"), QStringLiteral("setLocation"), QStringLiteral("setLocationByName"),
+		QStringLiteral("setLocationCoords"), QStringLiteral("applySessionState"), QStringLiteral("sendKey")
+	};
+	return commands.contains(commandName);
+}
+#endif
+
 extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_command(const char* command, const char* payload)
 {
 	static QByteArray response;
 	const QString commandName = QString::fromUtf8(command ? command : "");
 	const QString arg = QString::fromUtf8(payload ? payload : "");
+#if defined(__OHOS__)
+	if (isOhosViewSessionCommand(commandName))
+		ohosNoteViewSessionChange();
+#endif
 	// 高频命令（dragView/zoomBy/panBy/setTimeToJD/setSpectralLens）不打日志，避免每秒数十条 qInfo 造成 CPU/IO 开销
 	if (commandName != "dragView" && commandName != "zoomBy" && commandName != "panBy" && commandName != "setGyroView" && commandName != "getGyroGuidePosition" && commandName != "setTimeToJD" && commandName != "setSpectralLens")
 		qInfo() << "[StellariumOhos] command received:" << commandName << arg;
@@ -12505,9 +12593,49 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 		addVariant(query);
 		QString spacedQuery = query;
 		spacedQuery.replace(QRegularExpression(QStringLiteral("[\\s_-]+")), QStringLiteral(" "));
-		addVariant(spacedQuery.simplified());
+		spacedQuery = spacedQuery.simplified();
+		addVariant(spacedQuery);
 		addVariant(normalizedQuery);
+		// Mirror upstream SearchDialog::onSearchTextChanged (Stellarium 26.4):
+		// Bayer designations may be spelled in Latin letters/abbreviations
+		// ("alpha Cen", "alf Lup", "alf01 And") while the star indexes store
+		// the Greek character and unpadded index. Feed both directions and the
+		// zero-padding-removed spelling to every module index.
 		addVariant(StelUtils::substituteGreek(query));
+		addVariant(StelUtils::substituteGreekReverse(query));
+		const QString unpaddedQuery = StelUtils::unpadDesignationIndex(spacedQuery);
+		addVariant(unpaddedQuery);
+		addVariant(StelUtils::substituteGreek(unpaddedQuery));
+		addVariant(StelUtils::substituteGreekReverse(unpaddedQuery));
+
+		// Matches found through an alternate query variant (Greek transliteration,
+		// unpadded index) do not contain the original normalized query in their
+		// label, so rank them against the variant that matched instead of
+		// dropping them. Ranks 3-5 stay below typo/fuzzy matches (>=6).
+		const StelUtils::DesignationQuery designationQuery(query);
+		auto addVariantCandidate = [&](const QString& label, const StelObjectP& object, const QString& variantNormalized)
+		{
+			if (!object || label.trimmed().isEmpty() || normalizedQuery.isEmpty() || variantNormalized.isEmpty())
+				return;
+			const QString normalizedLabel = normalizeSearchText(label.trimmed());
+			if (normalizedLabel.isEmpty())
+				return;
+			if (normalizedLabel == normalizedQuery)
+				addCandidate(label, object, 0);
+			else if (normalizedLabel.startsWith(normalizedQuery))
+				addCandidate(label, object, 1);
+			else if (normalizedLabel.contains(normalizedQuery))
+				addCandidate(label, object, 2);
+			else if (normalizedLabel == variantNormalized)
+				addCandidate(label, object, 3);
+			else if (normalizedLabel.startsWith(variantNormalized))
+				addCandidate(label, object, 4);
+			else if (normalizedLabel.contains(variantNormalized))
+				addCandidate(label, object, 5);
+			else if (variantNormalized != normalizedQuery && designationQuery.hasDesignationAndConstellation()
+				&& StelUtils::designationMatchesQuery(label.trimmed(), designationQuery))
+				addCandidate(label, object, 3);
+		};
 		if (!query.isEmpty())
 		{
 			if (auto* satellites = static_cast<Satellites*>(StelApp::getInstance().getModuleMgr().getModule(QStringLiteral("Satellites"), true)))
@@ -12524,15 +12652,16 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 		}
 		for (const QString& variant : std::as_const(queryVariants))
 		{
+			const QString variantNormalized = normalizeSearchText(variant);
 			const auto indexedMatches = objectMgr->listMatchingObjects(variant, maxItems * 4, false);
 			for (const auto& pair : indexedMatches)
 			{
-				addCandidate(pair.first, pair.second);
+				addVariantCandidate(pair.first, pair.second, variantNormalized);
 				if (pair.second)
 				{
-					addCandidate(pair.second->getEnglishName(), pair.second);
-					addCandidate(pair.second->getNameI18n(), pair.second);
-					addCandidate(pair.second->getID(), pair.second);
+					addVariantCandidate(pair.second->getEnglishName(), pair.second, variantNormalized);
+					addVariantCandidate(pair.second->getNameI18n(), pair.second, variantNormalized);
+					addVariantCandidate(pair.second->getID(), pair.second, variantNormalized);
 				}
 			}
 		}
@@ -25229,6 +25358,7 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 		{
 			result["ok"] = true;
 			result["version"] = StelUtils::getApplicationVersion();
+			result["upstreamVersion"] = QString::fromLatin1(STELLARIUM_PUBLIC_VERSION);
 			result["qtVersion"] = QT_VERSION_STR;
 			result["userDir"] = StelFileMgr::getUserDir();
 			result["configFile"] = StelApp::getInstance().getSettings()->fileName();
@@ -29250,8 +29380,12 @@ public:
 			qDebug() << "StelGLWidget has CompatibilityProfile:" << (ctx->format().profile()==QSurfaceFormat::CompatibilityProfile ? "yes" : "no") << "(" <<context()->format().profile() << ")";
 		}
 
+		// A message box which opens during the initialization lets Qt paint the main view too early: the OpenGL
+		// widget has no framebuffer yet, and the plugins are not initialized. So no updates until all is ready.
+		parent->setUpdatesEnabled(false);
 		parent->init();
 		initialized = true;
+		parent->setUpdatesEnabled(true);
 	}
 
 protected:
@@ -29483,11 +29617,8 @@ public:
 
 		setAcceptHoverEvents(true);
 
-#if defined(Q_OS_WIN) || defined(__OHOS__)
-		setAcceptTouchEvents(true);
-#endif
-#ifdef Q_OS_WIN
-		grabGesture(Qt::PinchGesture);
+#if defined(__OHOS__)
+	setAcceptTouchEvents(true);
 #endif
 		setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton | Qt::MiddleButton);
 		previousPaintTime = StelApp::getTotalRunTime();
@@ -29700,57 +29831,6 @@ protected:
 			mainView->thereWasAnEvent();
 	}
 
-	//*** Gesture and touch support, currently only for Windows
-#ifdef Q_OS_WIN
-	bool event(QEvent * e) override
-	{
-		bool r = false;
-		switch (e->type()){
-			case QEvent::TouchBegin:
-			case QEvent::TouchUpdate:
-			case QEvent::TouchEnd:
-			{
-				QTouchEvent *touchEvent = static_cast<QTouchEvent *>(e);
-				QList<QTouchEvent::TouchPoint> touchPoints = touchEvent->touchPoints();
-
-				if (touchPoints.count() == 1)
-					setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton | Qt::MiddleButton);
-
-				r = true;
-				break;
-			}
-			case QEvent::Gesture:
-				setAcceptedMouseButtons(Qt::NoButton);
-				r = gestureEvent(static_cast<QGestureEvent*>(e));
-				break;
-			default:
-				r = QGraphicsObject::event(e);
-		}
-		return r;
-	}
-
-private:
-	bool gestureEvent(QGestureEvent *event)
-	{
-		if (QGesture *pinch = event->gesture(Qt::PinchGesture))
-			pinchTriggered(static_cast<QPinchGesture *>(pinch));
-
-		return true;
-	}
-
-	void pinchTriggered(QPinchGesture *gesture)
-	{
-		QPinchGesture::ChangeFlags changeFlags = gesture->changeFlags();
-		if (changeFlags & QPinchGesture::ScaleFactorChanged) {
-			qreal zoom = gesture->scaleFactor();
-
-			if (zoom < 2 && zoom > 0.5){
-				StelApp::getInstance().handlePinch(zoom, true);
-			}
-		}
-	}
-#endif
-
 private:
 	//! Helper function to convert a QGraphicsSceneMouseEvent to a QMouseEvent suitable for StelApp consumption
 	QMouseEvent convertMouseEvent(QGraphicsSceneMouseEvent *event) const
@@ -29842,6 +29922,10 @@ StelMainView::StelMainView(QSettings* settings)
 	  screenShotFormat("png"),
 	  screenShotFileMask("yyyyMMdd-hhmmssz"),
 	  screenShotDir(""),
+#ifdef HAVE_EXIV2
+	  flagScreenShotWriteExif(true),
+	  flagScreenShotWriteHostID(false),
+#endif
 	  flagCursorTimeout(false),
 	  lastEventTimeSec(0.0),
 #if defined(__OHOS__)
@@ -29861,6 +29945,11 @@ StelMainView::StelMainView(QSettings* settings)
 	setAttribute(Qt::WA_OpaquePaintEvent);
 	setAttribute(Qt::WA_AcceptTouchEvents);
 	setAttribute(Qt::WA_TouchPadAcceptSingleTouchEvents);
+	// Register on the top-level view so Qt's pinch recognizer sees touch events before they are
+	// dispatched to child widgets and scene items. Those may leave TouchBegin unhandled to retain
+	// mouse synthesis for taps and drags, and consequently may not receive subsequent touch updates.
+	// Exclude child delivery from recognition to avoid processing events twice.
+	grabGesture(Qt::PinchGesture, Qt::DontStartGestureOnChildren);
 	setAutoFillBackground(false);
 	setMouseTracking(true);
 
@@ -29924,6 +30013,12 @@ StelMainView::StelMainView(QSettings* settings)
 	scene()->setItemIndexMethod(QGraphicsScene::NoIndex);
 	rootItem = new StelRootItem(this);
 
+#ifdef Q_OS_ANDROID
+	auto* back = new QShortcut(QKeySequence(Qt::Key_Back), this);
+	back->setAutoRepeat(false);
+	connect(back, &QShortcut::activated, this, &StelMainView::handleAndroidBack);
+#endif
+
 	// Workaround (see Bug #940638) Although we have already explicitly set
 	// LC_NUMERIC to "C" in main.cpp there seems to be a bug in OpenGL where
 	// it will silently reset LC_NUMERIC to the value of LC_ALL during OpenGL
@@ -29940,6 +30035,55 @@ StelMainView::StelMainView(QSettings* settings)
 	ohosMark("StelMainView constructor finished");
 #endif
 }
+
+#ifdef Q_OS_ANDROID
+void StelMainView::handleAndroidBack()
+{
+	QGraphicsWidget* window = scene()->activeWindow();
+	if (!window)
+	{
+		// Without an active window, try to deselect the currently selected object, if any exists
+		if (StelApp::isInitialized() && StelApp::getInstance().getStelObjectMgr().getWasSelected())
+		{
+			StelApp::getInstance().getCore()->getMovementMgr()->deselection();
+			thereWasAnEvent();
+			return;
+		}
+
+		// So there's no selected object, let's go through inactive but visible windows and close the topmost one.
+		// The rectangular query respects stacking order even with NoIndex; the all-items overload ignores its sort order in that mode.
+		for (auto* item : scene()->items(scene()->itemsBoundingRect(), Qt::IntersectsItemBoundingRect, Qt::DescendingOrder))
+		{
+			if (item->isWindow() && item->isVisible())
+			{
+				window = static_cast<QGraphicsWidget*>(item);
+				break;
+			}
+		}
+	}
+	if (window)
+	{
+		// Close the embedded dialog so its rejected/visibleChanged signals are emitted.
+		const auto proxy = qobject_cast<QGraphicsProxyWidget*>(window);
+		if (proxy && proxy->widget())
+			proxy->widget()->close();
+		else
+			window->close();
+		thereWasAnEvent();
+		return;
+	}
+
+	using Android = QNativeInterface::QAndroidApplication;
+	Android::runOnAndroidMainThread([]
+	{
+		if (Android::isActivityContext())
+		{
+			QJniObject activity = Android::context();
+			activity.callMethod<jboolean>("moveTaskToBack", "(Z)Z", jboolean(JNI_TRUE));
+		}
+	});
+}
+#endif
 
 void StelMainView::resizeEvent(QResizeEvent* event)
 {
@@ -29960,6 +30104,34 @@ void StelMainView::resizeEvent(QResizeEvent* event)
 		emit sizeChanged(sz);
 	}
 	QGraphicsView::resizeEvent(event);
+}
+
+bool StelMainView::event(QEvent* event)
+{
+	if (!StelApp::isInitialized())
+		return QGraphicsView::event(event);
+
+	if (event->type() == QEvent::Gesture)
+	{
+		const auto gestureEvent = static_cast<QGestureEvent*>(event);
+		if (const auto pinch = static_cast<QPinchGesture*>(gestureEvent->gesture(Qt::PinchGesture)))
+		{
+			const bool startedOrUpdated = pinch->state() == Qt::GestureStarted ||
+			                              pinch->state() == Qt::GestureUpdated;
+			if (startedOrUpdated && (pinch->changeFlags() & QPinchGesture::ScaleFactorChanged))
+			{
+				const qreal zoom = pinch->scaleFactor();
+				if (0.5 < zoom && zoom < 2)
+				{
+					StelApp::getInstance().handlePinch(zoom, true);
+					thereWasAnEvent();
+				}
+			}
+			gestureEvent->accept(pinch);
+			return true;
+		}
+	}
+	return QGraphicsView::event(event);
 }
 
 bool StelMainView::eventFilter(QObject *obj, QEvent *event)
@@ -30255,6 +30427,23 @@ void StelMainView::init()
 	customScreenshotWidth=configuration->value("main/screenshot_custom_width", 1024).toInt();
 	customScreenshotHeight=configuration->value("main/screenshot_custom_height", 768).toInt();
 	screenshotDpi=configuration->value("main/screenshot_dpi", 72).toInt();
+#ifdef HAVE_EXIV2
+	try
+	{
+		Exiv2::XmpParser::initialize();
+		Exiv2::XmpProperties::registerNs("http://www.communicatingastronomy.org/avm/1.0/", "avm");
+		std::atexit(Exiv2::XmpParser::terminate);
+	}
+	catch (const Exiv2::Error& e)
+	{
+		qWarning() << "Could not initialize screenshot XMP metadata:" << e.what();
+	}
+	setFlagScreenshotWriteExif(configuration->value("main/screenshot_exif", true).toBool());
+	setFlagScreenshotWriteHostID(configuration->value("main/screenshot_exif_hostID", false).toBool());
+	setScreenshotArtist(configuration->value("main/screenshot_artist", "").toString());
+	setScreenshotCopyright(configuration->value("main/screenshot_copyright", "").toString());
+	setScreenshotTerms(configuration->value("main/screenshot_terms", "").toString());
+#endif
 	setFlagCursorTimeout(configuration->value("gui/flag_mouse_cursor_timeout", false).toBool());
 	setCursorTimeout(configuration->value("gui/mouse_cursor_timeout", 10.f).toDouble());
 	setMaxFps(configuration->value("video/maximum_fps",10000.f).toFloat());
@@ -31844,6 +32033,12 @@ void StelMainView::doScreenshot(void)
 		im=fbObj->toImage();
 	fbObj->release();
 	delete fbObj;
+#ifdef HAVE_EXIV2
+	const bool writeMetadata = flagScreenShotWriteExif &&
+	                           QStringList({"jpg", "jpeg", "png", "tif", "tiff"}).contains(screenShotFormat);
+	// Save the J2000 projector with the screenshot viewport before restoring the live viewport.
+	const StelProjectorP screenshotProjector = writeMetadata ? core->getProjection(StelCore::FrameJ2000) : StelProjectorP{};
+#endif
 	// reset viewport and GUI
 	core->setCurrentStelProjectorParams(pParams);
 	nightModeEffect->setEnabled(nightModeWasEnabled);
@@ -31977,23 +32172,47 @@ void StelMainView::doScreenshot(void)
 	// Set preferred image resolution (for some printing workflows)
 	im.setDotsPerMeterX(qRound(screenshotDpi*100./2.54));
 	im.setDotsPerMeterY(qRound(screenshotDpi*100./2.54));
-	qInfo() << "Saving screenshot to file: " << QDir::toNativeSeparators(shotPath.filePath());
+	const QString path = shotPath.filePath();
+	qInfo() << "Saving screenshot to file: " << QDir::toNativeSeparators(path);
+	QFile file(path);
+	QIODevice* imageDevice = &file;
+#ifdef HAVE_EXIV2
+	QBuffer encodedImage;
+	if (writeMetadata)
+		imageDevice = &encodedImage;
+#endif
+	{
+		QImageWriter imageWriter(imageDevice, screenShotFormat.toUtf8());
+		if (screenShotFormat=="tif")
+			imageWriter.setCompression(1); // use LZW
+		if (screenShotFormat=="jpg")
+		{
+			imageWriter.setQuality(75); // This is actually default
+		}
+		if (screenShotFormat=="jpeg")
+		{
+			imageWriter.setQuality(100);
+		}
+		if (!imageWriter.write(im))
+		{
+			qCritical() << "Failed to write screenshot:" << path << qUtf8Printable(imageWriter.errorString());
+			return;
+		}
+	}
+	imageDevice->close();
 
-	QImageWriter imageWriter(shotPath.filePath());
-	if (screenShotFormat=="tif")
-		imageWriter.setCompression(1); // use LZW
-	if (screenShotFormat=="jpg")
+#ifdef HAVE_EXIV2
+	if (writeMetadata)
 	{
-		imageWriter.setQuality(75); // This is actually default
+		QSaveFile output(path);
+		if (!output.open(QIODevice::WriteOnly) ||
+		    !writeExif(core, encodedImage.data(), output, im.width(), im.height(), screenshotProjector) ||
+		    !output.commit())
+		{
+			qCritical() << "Failed to save screenshot:" << path << qUtf8Printable(output.errorString());
+		}
 	}
-	if (screenShotFormat=="jpeg")
-	{
-		imageWriter.setQuality(100);
-	}
-	if (!imageWriter.write(im))
-	{
-		qCritical() << "Failed to write screenshot to:" << QDir::toNativeSeparators(shotPath.filePath());
-	}
+#endif
 }
 
 #if defined(__OHOS__)
@@ -32570,6 +32789,556 @@ bool StelMainView::captureOhosSkyHero(int width, int height, const QString& outp
 	result["objectFound"] = target != nullptr;
 	result["targetName"] = target ? target->getEnglishName() : QString();
 	return true;
+}
+#endif
+
+#ifdef HAVE_EXIV2
+void StelMainView::setFlagScreenshotWriteExif(const bool writeExif)
+{
+	flagScreenShotWriteExif = writeExif;
+	StelApp::getInstance().getSettings()->setValue("main/screenshot_exif", flagScreenShotWriteExif);
+	emit flagScreenshotWriteExifChanged(flagScreenShotWriteExif);
+}
+
+void StelMainView::setFlagScreenshotWriteHostID(const bool writeHostID)
+{
+	flagScreenShotWriteHostID = writeHostID;
+	StelApp::getInstance().getSettings()->setValue("main/screenshot_exif_hostID", flagScreenShotWriteHostID);
+	emit flagScreenshotWriteHostIDChanged(flagScreenShotWriteHostID);
+}
+
+void StelMainView::setScreenshotArtist(const QString artistName)
+{
+	screenShotArtist = artistName;
+	StelApp::getInstance().getSettings()->setValue("main/screenshot_artist", artistName);
+	emit screenshotArtistChanged(artistName);
+}
+
+void StelMainView::setScreenshotCopyright(const QString copyrightName)
+{
+	screenShotCopyright = copyrightName;
+	StelApp::getInstance().getSettings()->setValue("main/screenshot_copyright", copyrightName);
+	emit screenshotCopyrightChanged(copyrightName);
+}
+
+void StelMainView::setScreenshotTerms(const QString terms)
+{
+	screenShotTerms = terms;
+	StelApp::getInstance().getSettings()->setValue("main/screenshot_terms", terms);
+	emit screenshotTermsChanged(screenShotTerms);
+}
+
+// Helper to convert decimal degrees to EXIF GPS rational components (Degrees, Minutes, Seconds)
+std::string convertToExifDms(double decimalDegrees)
+{
+	double absolute = std::abs(decimalDegrees);
+	int degrees = static_cast<int>(absolute);
+
+	double minutesRaw = (absolute - degrees) * 60.0;
+	int minutes = static_cast<int>(minutesRaw);
+
+	double seconds = (minutesRaw - minutes) * 60.0;
+
+	// EXIF rational structures accept strings formatted as "deg/1 min/1 sec/1000"
+	// We scale seconds by 1000 to preserve precision up to 3 decimal places
+	std::ostringstream oss;
+	oss << degrees << "/1 " << minutes << "/1 "
+	    << static_cast<int>(std::round(seconds * 1000.0)) << "/1000";
+	return oss.str();
+}
+// Auxiliary function by Claude.ai.
+// Add an XMP ordered array (rdf:Seq) of values
+static void setSeq(Exiv2::XmpData& xmp, const std::string& key,
+		   const std::vector<std::string>& items)
+{
+	auto v = Exiv2::Value::create(Exiv2::xmpSeq);
+	for (const auto& s : items) v->read(s);   // each read() appends one item
+	xmp.add(Exiv2::XmpKey(key), v.get());
+}
+
+struct AvmSpatialData
+{
+	double raDeg;
+	double decDeg;
+	double scaleXDegPerPx;
+	double scaleYDegPerPx;
+	double rotationDeg;
+	double refPixelX;
+	double refPixelY;
+};
+
+AvmSpatialData computeAvmSpatial(StelCore* core, const StelProjectorP& proj)
+{
+	// The projector reports the center relative to its viewport origin in device pixels.
+	const auto viewportCenter = proj->getViewportCenter();
+	const double cx = viewportCenter[0] + proj->getViewportPosX();
+	const double cy = viewportCenter[1] + proj->getViewportPosY();
+
+	// 1. Unproject the true projection center to J2000 coordinates
+	Vec3d centerJ2000;
+	proj->unProject(cx, cy, centerJ2000);
+
+	double raRad = 0.0, decRad = 0.0;
+	StelUtils::rectToSphe(&raRad, &decRad, centerJ2000);
+
+	// 2. Step slightly toward J2000 North (+Dec) to measure local orientation & pixel scale
+	constexpr double deltaRad = 10.0 * M_PI / (180.0 * 3600.0); // 10 arcseconds
+	double northDecRad = decRad + deltaRad;
+	double northRaRad  = raRad;
+	if (northDecRad > M_PI_2)
+	{
+		northDecRad = M_PI - northDecRad;
+		northRaRad += M_PI;
+	}
+
+	Vec3d northJ2000;
+	StelUtils::spheToRect(northRaRad, northDecRad, northJ2000);
+
+	Vec3d winCenter, winNorth;
+	proj->project(centerJ2000, winCenter);
+	proj->project(northJ2000, winNorth);
+
+	// 3. Rotation angle (OpenGL +Y is already "up" toward top of screenshot)
+	const double dx = winNorth[0] - winCenter[0];
+	const double dy = winNorth[1] - winCenter[1];
+
+	// AVM 1.2, 6.2.2: the sign of Scale[1] marks a mirrored image, Scale[2] is always positive.
+	const bool mirrored = (core->getFlipHorz() != core->getFlipVert());
+	// AVM 1.2, 6.2.1: positive rotation turns north counter-clockwise from "up" (clockwise in a mirrored image).
+	double rotDeg = std::atan2(mirrored ? dx : -dx, dy) * (180.0 / M_PI);
+	if (rotDeg < 0.0)
+		rotDeg += 360.0;
+
+	// 4. Pixel scale at the projection center in degrees per device pixel
+	const double scaleDegPerImagePx = (deltaRad * 180.0 / M_PI) / std::hypot(dx, dy);
+
+	const double scaleX = mirrored ? scaleDegPerImagePx : -scaleDegPerImagePx;
+	const double scaleY = scaleDegPerImagePx;
+
+	// 5. The lower-left pixel center is (0.5, 0.5) in OpenGL window coordinates.
+	// Add 0.5 to each coordinate to map that center to FITS (1, 1) for AVM.
+	const double refPixelX = cx + 0.5;
+	const double refPixelY = cy + 0.5;
+
+	double raDeg = raRad * (180.0 / M_PI);
+	if (raDeg < 0.0)
+		raDeg += 360.0;
+
+	return {
+		raDeg,
+		decRad * (180.0 / M_PI),
+		scaleX,
+		scaleY,
+		rotDeg,
+		refPixelX,
+		refPixelY
+	};
+}
+
+bool StelMainView::writeExif(StelCore *core, const QByteArray& imageBytes, QIODevice& output,
+			     const int imWidth, const int imHeight, const StelProjectorP& screenshotProjector)
+{
+	if (imageBytes.isEmpty())
+		return false;
+
+#if EXIV2_TEST_VERSION(0, 28, 0)
+	using ImageSize = size_t;
+#else
+	using ImageSize = long;
+#endif
+	constexpr auto maxImageSize = static_cast<quint64>(std::numeric_limits<ImageSize>::max());
+	if (static_cast<quint64>(imageBytes.size()) > maxImageSize)
+	{
+		qWarning() << "Screenshot is too large for Exiv2 metadata:" << imageBytes.size();
+		return output.write(imageBytes) == imageBytes.size();
+	}
+
+	auto fmtDouble = [](double val, int precision = 8)
+	{
+		std::ostringstream oss;
+		oss << std::fixed << std::setprecision(precision) << val;
+		return oss.str();
+	};
+	try
+	{
+		StelMovementMgr *movMgr=GETSTELMODULE(StelMovementMgr);
+		StelLocation loc=core->getCurrentLocation();
+		LandscapeMgr *landscapeMgr=dynamic_cast<LandscapeMgr*>(GETSTELMODULE(LandscapeMgr));
+		StelPropertyMgr *propMgr=StelApp::getInstance().getStelPropertyManager();
+		StelSkyDrawer *drawer=core->getSkyDrawer();
+
+		const auto* data = reinterpret_cast<const Exiv2::byte*>(imageBytes.constData());
+		auto image = Exiv2::ImageFactory::open(data, static_cast<ImageSize>(imageBytes.size()));
+		Exiv2::ExifData &exifData = image->exifData();
+		Exiv2::XmpData  &xmpData  = image->xmpData();
+
+		QVariantMap infoMap; // Container to store image and scene information
+		StelObjectMgr *objMgr=&StelApp::getInstance().getStelObjectMgr();
+		const auto sel=objMgr->getSelectedObject();
+		if (sel.length()>0)
+		{
+			infoMap = sel[0]->getInfoMap(core);
+		}
+
+		// See https://exiv2.org/examples.html#example2, but we can use more modern syntax that reads/assigns respective data type automatically.
+
+		// TECHNICALITIES
+
+		exifData["Exif.Image.Software"]       = "Stellarium " + StelUtils::getApplicationVersion().toStdString();
+		exifData["Exif.Image.ImageWidth"]     = std::to_string(imWidth);
+		exifData["Exif.Image.ImageLength"]    = std::to_string(imHeight);
+		exifData["Exif.Image.XResolution"]    = QString("%1/1").arg(screenshotDpi).toStdString();
+		exifData["Exif.Image.YResolution"]    = QString("%1/1").arg(screenshotDpi).toStdString();
+		exifData["Exif.Image.ResolutionUnit"] = "2"; // 2=inches
+		exifData["Exif.Image.Artist"]         = screenShotArtist.toStdString();
+		if (flagScreenShotWriteHostID)
+			exifData["Exif.Image.HostComputer"]   = QString("%1 (%2)").arg(QSysInfo::machineHostName(), StelUtils::getOperatingSystemInfo()).toStdString();
+		if (screenShotCopyright.length()>0)
+			exifData["Exif.Image.Copyright"] = QString("%1, %2. %3").
+								arg(QString::number(QDate::currentDate().year()),
+								    screenShotCopyright,
+								    screenShotTerms).toStdString();
+		// SIMULATION TIME
+		const QDateTime now  = QDateTime::currentDateTime();
+		const QString nowStr = StelUtils::julianDayToExifString(now.date().toJulianDay() + StelUtils::qTimeToJDFraction(now.time()));
+
+		// No problems before 1970/1900! IrfanView even accepts negative and 5-digit years.
+		// Add Zone-based simulation time as date of exposure
+		const double tzOffset = core->getUTCOffset(core->getJD());
+		QString dateTimeStr=StelUtils::julianDayToExifString(core->getJD()+tzOffset/24.);
+		// Timezone format could be "Z", but we use only the long variants "+HH:MM" or "-HH:MM".
+		QTime tz = QTime(0, 0, 0).addSecs(static_cast<int>(3600*qAbs(tzOffset)));
+		QString timeZone = QString(tzOffset<0.0 ? "-%1" : "+%1").arg(tz.toString("hh:mm"));
+		// DateTimeOriginal is officially specified with 4-digit years only. At least one viewer can work with 6-digit and/or negative years.
+		// I propose we start with being generous. If a user reports a problem, we can return to 4-digit positive-only later.
+		exifData["Exif.Photo.DateTimeOriginal"]    = dateTimeStr.toStdString(); // simulation time.
+		infoMap["date_time"]                       = StelUtils::julianDayToISO8601String(core->getJD()+tzOffset/24.);
+		exifData["Exif.Photo.DateTimeDigitized"]   = nowStr.toStdString();      // image creation time
+		exifData["Exif.Photo.OffsetTimeOriginal"]  = timeZone.toStdString();
+		//exifData["Exif.Image.TimeZoneOffset"]    = timeZone.toStdString();// Ill-defined. Better don't use!
+		xmpData["Xmp.exif.TimeZoneName"]           = loc.ianaTimeZone.toStdString(); // Use a customized XMP tag. Name is free!
+
+		// GPS Timestamp is always UTC.
+		int year, month, day, hour, minute, second;
+		StelUtils::getDateTimeFromJulianDay(core->getJD(), &year, &month, &day, &hour, &minute, &second);
+		// Caveat: Not sure if this works with negative years. See StelUtils::julianDayToISO8601String()
+		exifData["Exif.GPSInfo.GPSDateStamp"] = QString("%1:%2:%3")                    // String,  "YYYY:MM:DD"
+							.arg(year,4,10,QLatin1Char('0'))
+							.arg(month,2,10,QLatin1Char('0'))
+							.arg(day,2,10,QLatin1Char('0')).toStdString();
+		exifData["Exif.GPSInfo.GPSTimeStamp"] = QString("%1/1 %2/1 %3/1")            // 3 rational numbers, hh/1, mm/1, ss/1.
+							.arg(hour,2,10,QLatin1Char('0'))
+							.arg(minute,2,10,QLatin1Char('0'))
+							.arg(second,2,10,QLatin1Char('0')).toStdString();
+
+		// LOCATION
+		exifData["Exif.GPSInfo.GPSVersionID"]        = "2 2 0 0"; // mandatory.
+		if (loc.planetName=="Earth")
+			exifData["Exif.GPSInfo.GPSMapDatum"] = "WGS-84"; // fixed for Earth, omit for other places.
+		exifData["Exif.GPSInfo.GPSLatitudeRef"]      = (loc.getLatitude()>0.f ? "N" : "S");
+		exifData["Exif.GPSInfo.GPSLatitude"]         = convertToExifDms(loc.getLatitude()); // 3 rational numbers dd/1,mm/1,ss/1
+		exifData["Exif.GPSInfo.GPSLongitudeRef"]     = (loc.getLongitude()>0.f ? "E" : "W");
+		exifData["Exif.GPSInfo.GPSLongitude"]        = convertToExifDms(loc.getLongitude()); // 3 rational numbers dd/1,mm/1,ss/1
+		exifData["Exif.GPSInfo.GPSAltitudeRef"]      = loc.altitude >= 0 ? "0" : "1"; // 0 indicates positive MASL, 1 negative.
+		exifData["Exif.GPSInfo.GPSAltitude"]         = QString("%1/1").arg(abs(loc.altitude)).toStdString(); // 1 rational number, meters
+		if (landscapeMgr->getFlagAtmosphere())
+		{
+			exifData["Exif.Photo.Temperature"] = QString("%1/100").arg(int(100.*drawer->getAtmosphereTemperature())).toStdString(); // [Celsius]
+			exifData["Exif.Photo.Pressure"]    = QString("%1/100").arg(int(100.*drawer->getAtmospherePressure())).toStdString();    // [hPa]
+		}
+
+		// TARGET and view orientation?
+		double azimuth=0;
+		double altitude=0;
+		Vec3d currentAim=core->j2000ToAltAz(movMgr->getViewDirectionJ2000(), StelCore::RefractionOff);
+		StelUtils::rectToSphe(&azimuth, &altitude, currentAim);
+		azimuth= StelUtils::fmodpos(180.-azimuth*M_180_PI, 360.);
+		altitude *= M_180_PI;
+
+		exifData["Exif.GPSInfo.GPSImgDirection"]     = QString("%1/1000").arg(QString::number(int(round(azimuth*1000.0)))).toStdString(); // True azimuth, degrees [0..359.99]
+		exifData["Exif.Photo.CameraElevationAngle"]  = QString("%1/1000").arg(QString::number(int(round(altitude*1000.0)))).toStdString(); // center orientation, degrees
+		exifData["Exif.GPSInfo.GPSImgDirectionRef"]  = "T"; // azimuth value is True (not magnetic) azimuth
+
+		// Not sure whether we should (ab)use those?
+		//exifData["Exif.GPSInfo.GPSDestLatitudeRef"]  = "N"); // "N"/"S" -- declination of target
+		//exifData["Exif.GPSInfo.GPSDestLatitude"]     = lat); // 3 rational numbers dd/1,mm/1,ss/1 -- declination of target
+		//exifData["Exif.GPSInfo.GPSDestLongitudeRef"] = "E"); // "E"/"W" -- RA of target
+		//exifData["Exif.GPSInfo.GPSDestLongitude"]    = lng); // 3 rational numbers dd/1,mm/1,ss/1 -- RA of target
+
+		// We may want to use Xmp.avm (Astronomy Visualization Metadata) to extend descriptions with astronomical coordinates.
+		// A full table is at https://noirlab.edu/public/media/archives/techdocs/pdf/techdoc115.pdf
+		AvmSpatialData avm=computeAvmSpatial(core, screenshotProjector);
+		xmpData["Xmp.avm.MetadataVersion"]         = "1.2";
+		xmpData["Xmp.avm.Type"]                    = "Simulation";
+		setSeq(xmpData, "Xmp.avm.Instrument", {"Stellarium " + StelUtils::getApplicationVersion().toStdString()}); // an ordered list in AVM
+		xmpData["Xmp.avm.Spatial.CoordinateFrame"] = "ICRS";
+		xmpData["Xmp.avm.Spatial.Equinox"]         = "J2000";
+		xmpData["Xmp.avm.Spatial.Quality"]         = "Full";
+		xmpData["Xmp.avm.MetadataDate"]            = StelUtils::julianDayToISO8601String(now.date().toJulianDay() + StelUtils::qTimeToJDFraction(now.time())).toStdString();
+		xmpData["Xmp.avm.Spatial.Rotation"]        = fmtDouble(avm.rotationDeg, 6);
+		setSeq(xmpData, "Xmp.avm.Spatial.ReferencePixel",     {fmtDouble(avm.refPixelX, 2), fmtDouble(avm.refPixelY, 2)});
+		setSeq(xmpData, "Xmp.avm.Spatial.ReferenceValue",     {fmtDouble(avm.raDeg, 8), fmtDouble(avm.decDeg, 8)});
+		setSeq(xmpData, "Xmp.avm.Spatial.Scale",              {fmtDouble(avm.scaleXDegPerPx, 10), fmtDouble(avm.scaleYDegPerPx, 10)});
+		setSeq(xmpData, "Xmp.avm.Spatial.ReferenceDimension", {std::to_string(imWidth), std::to_string(imHeight)});
+		if (sel.length()>0)
+			xmpData["Xmp.dc.subject"] = sel[0]->getNameI18n().toStdString(); // AVM Subject.Name is stored as dc:subject
+
+		// BIG TOPIC: Projections. A few non-perspective projections are defined as panorama formats by Google. But for some, we can only specify projection name and our VFoV.
+		const double fov=core->getMovementMgr()->getCurrentFov();
+
+		const StelCore::ProjectionType projType=core->getCurrentProjectionType();
+		switch (projType)
+		{
+			case StelCore::ProjectionPerspective:
+			{
+				const double focalLengthEquiv=24.0/(2*tan(fov*M_PI_180*0.5));
+				// Set the human-readable string descriptive name
+				exifData["Exif.Photo.LensModel"] = QString("%1-mm (35mm equivalent) Perspective Lens with FOV %2 degrees")
+						.arg(QString::number(focalLengthEquiv, 'f', 1), QString::number(fov, 'f', 1)).toStdString();
+				exifData["Exif.Photo.FocalLengthIn35mmFilm"] = QString::number(int(focalLengthEquiv)).toStdString();
+				//exifData["Exif.Image.FocalLength"]          =  focalLengthEquiv; // Maybe explicitly add this, or some f as diagonal relative to 35mm? (vFoV=24mm)
+
+				// Tentative first tags, suggested by Claude.
+				xmpData["Xmp.avm.Spatial.CoordsystemProjection"] = "TAN";
+
+				break;
+			}
+			case StelCore::ProjectionCylinderFill:
+			{
+				// Set the human-readable string descriptive name
+				exifData["Exif.Photo.LensModel"] = "360x180-degree Equirectangular Lens";
+
+				// AVM
+				xmpData["Xmp.avm.Spatial.CoordsystemProjection"] = "CAR"; // Plate Carrée
+				// The values from AVM are only correct if W==2H. For 'general' screenshots this is not guaranteed, we must recompute.
+				setSeq(xmpData, "Xmp.avm.Spatial.Scale", {std::to_string((avm.scaleXDegPerPx>0 ? 360. : -360.)/imWidth),
+									  std::to_string(180./imHeight)});
+
+				// GPano tags. These describe a full-size equirectangular.
+				xmpData["Xmp.GPano.ProjectionType"] = "equirectangular";
+				xmpData["Xmp.GPano.UsePanoramaViewer"] = "True";
+				xmpData["Xmp.GPano.FullPanoWidthPixels"]  = std::to_string(imWidth);
+				xmpData["Xmp.GPano.FullPanoHeightPixels"] = std::to_string(imHeight);
+				// Unfortunately, if not 2:1 sized, GPano viewers will still not show it. So this requires custom screenshot sizes.
+				if (imWidth != 2*imHeight)
+				{
+					qInfo() << "EXIF Info: Image dimension skewed. This will not load as panorama in GPano aware viewers. Use custom size if needed.";
+					exifData["Exif.Photo.LensModel"] = "360x180-degree Rectangular Lens";
+				}
+				// TBD: We can offset viewport centre also here, but it may not be meaningful in XMP terms.
+				break;
+			}
+			case StelCore::ProjectionCylinder:
+			{
+				// Set the human-readable string descriptive name
+				exifData["Exif.Photo.LensModel"] = QString("%1-degree VFoV Equidistant Cylinder Lens").arg(QString::number(fov, 'f', 1)).toStdString();
+
+				// GPano tags
+				xmpData["Xmp.GPano.ProjectionType"] = "equirectangular";
+				xmpData["Xmp.GPano.UsePanoramaViewer"]    = "True";
+				xmpData["Xmp.GPano.CroppedAreaImageWidthPixels"]  = std::to_string(imWidth);
+				xmpData["Xmp.GPano.CroppedAreaImageHeightPixels"] = std::to_string(imHeight);
+
+				// Define the full field of view dimensions in pixels
+				const int hFull=imHeight*(180./fov);
+				xmpData["Xmp.GPano.FullPanoHeightPixels"] = std::to_string(hFull);
+				xmpData["Xmp.GPano.FullPanoWidthPixels"]  = std::to_string(2*hFull);
+
+				// Deal with Stellarium's projection offset variables
+				const double centerOffset_x =  core->getViewportHorizontalOffset()*imWidth/100.;
+				const double centerOffset_y = -core->getViewportVerticalOffset()*imHeight/100.; // VERIFY DIRECTION
+
+				// Define the portion of the view our crop actually occupies
+				// We actually are zooming into the center of a much larger pano.
+				// TBD: check viewport offset handling!
+				xmpData["Xmp.GPano.CroppedAreaLeftPixels"]   = std::to_string(int((2*hFull-imWidth)/2  + centerOffset_x));
+				xmpData["Xmp.GPano.CroppedAreaTopPixels"]    = std::to_string(int((  hFull-imHeight)/2 + centerOffset_y));
+
+				// Spatial Orientation (Pan/Tilt/Roll)
+				double gpanoHeading, gpanoPitch;
+				// Convert Stellarium's active viewport center coordinates to match the GPano definitions:
+				if (movMgr->getMountMode()==StelMovementMgr::MountAltAzimuthal)
+				{
+					gpanoHeading = azimuth; // Ensure 0 = North, 90 = East
+					gpanoPitch   = altitude; // Horizon = 0, Zenith = 90, Nadir = -90
+				}
+				else
+				{
+					double ra=0;
+					double dec=0;
+					Vec3d currentAim=core->j2000ToEquinoxEqu(movMgr->getViewDirectionJ2000(), StelCore::RefractionOff);
+					StelUtils::rectToSphe(&ra, &dec, currentAim);
+					ra   = StelUtils::fmodpos(ra*M_180_PI, 360.); // We use ra in degrees here.
+					dec *= M_180_PI;
+
+					gpanoHeading = 360.-ra; // we must obey azimuthal sense of rotation.
+					gpanoPitch   = dec; // Equator = 0, N.Pole = 90, S.Pole = -90
+				}
+				xmpData["Xmp.GPano.PoseHeadingDegrees"] = std::to_string(gpanoHeading);
+				xmpData["Xmp.GPano.PosePitchDegrees"]   = std::to_string(gpanoPitch);
+				xmpData["Xmp.GPano.PoseRollDegrees"]    = "0";
+
+				// AVM
+				xmpData["Xmp.avm.Spatial.CoordsystemProjection"] = "CAR"; // Plate Carrée
+
+				break;
+			}
+			case StelCore::ProjectionMercator:
+			{
+				// Set the human-readable string descriptive name
+				exifData["Exif.Photo.LensModel"] = QString("%1-degree VFoV Mercator Lens").arg(QString::number(fov, 'f', 1)).toStdString();
+
+				xmpData["Xmp.GPano.ProjectionType"] = "cylindrical";
+				xmpData["Xmp.GPano.CroppedAreaImageWidthPixels"]  = std::to_string(imWidth);
+				xmpData["Xmp.GPano.CroppedAreaImageHeightPixels"] = std::to_string(imHeight);
+
+				// All the remaining are rather hypothetical: I have no software to test the results.
+				// Define the full field of view dimensions in pixels
+				// The cylindrical projects the poles to infinity. We cut off somewhere near 80° unless viewport is also shifted.
+				// Esp., we must know width of a full 360° pano. The height remains unspecified, because it is always a crop.
+				// 2*pi*pxPerRad should be 360° width! So simple?
+
+				const double centerPixelPerRad = screenshotProjector->getPixelPerRadAtCenter();
+				xmpData["Xmp.GPano.FullPanoWidthPixels"]  = std::to_string(int(2*M_PI*centerPixelPerRad));
+				xmpData["Xmp.GPano.CroppedAreaTopPixels"] = std::to_string(int((-imHeight)/2)); // TBD: Adjust for viewport shift.
+
+				// 4. Define the portion of the view your crop actually occupies
+				// We actually are zooming into the center of a much larger pano.
+				// The left edge depends on view size and view azimuth.
+				if (imWidth>=int(2*M_PI*centerPixelPerRad)) // fully zoomed out?
+					xmpData["Xmp.GPano.CroppedAreaLeftPixels"]   = std::to_string(0);
+				else
+					xmpData["Xmp.GPano.CroppedAreaLeftPixels"]   = std::to_string(int(M_PI*centerPixelPerRad-imWidth/2));
+
+				// Spatial Orientation (Pan/Tilt/Roll)
+				double gpanoHeading, gpanoPitch;
+				// Convert Stellarium's active viewport center coordinates to match the GPano definitions:
+				if (movMgr->getMountMode()==StelMovementMgr::MountAltAzimuthal)
+				{
+					gpanoHeading = azimuth; // Ensure 0 = North, 90 = East
+					gpanoPitch   = altitude; // Horizon = 0, Zenith = 90, Nadir = -90
+				}
+				else
+				{
+					double ra=0;
+					double dec=0;
+					Vec3d currentAim=core->j2000ToEquinoxEqu(movMgr->getViewDirectionJ2000(), StelCore::RefractionOff);
+					StelUtils::rectToSphe(&ra, &dec, currentAim);
+					ra   = StelUtils::fmodpos(ra*M_180_PI, 360.); // We use ra in degrees here.
+					dec *= M_180_PI;
+
+					gpanoHeading = 360.-ra; // we must obey azimuthal sense of rotation.
+					gpanoPitch   = dec; // Equator = 0, N.Pole = 90, S.Pole = -90
+				}
+
+				xmpData["Xmp.GPano.PoseHeadingDegrees"] = std::to_string(gpanoHeading);
+				xmpData["Xmp.GPano.PosePitchDegrees"]   = std::to_string(gpanoPitch);
+				xmpData["Xmp.GPano.PoseRollDegrees"]    = "0";
+
+				xmpData["Xmp.avm.Spatial.CoordsystemProjection"] = "MER"; // Mercator
+
+				break;
+			}
+			default:
+			{
+				const QMap<StelCore::ProjectionType, QPair<QString, QString>>pMap = {
+					{StelCore::ProjectionStereographic, {"STG", "Stereographic"}},
+					{StelCore::ProjectionFisheye,       {"ARC", "Fisheye"}},
+					{StelCore::ProjectionEqualArea,     {"ZEA", "Equal-Area"}},
+					{StelCore::ProjectionHammer,        {"AIT", "Hammer-Aitoff"}},
+					{StelCore::ProjectionMollweide,     {"",    "Mollweide"}},
+					{StelCore::ProjectionOrthographic,  {"SIN", "Orthographic"}},
+					{StelCore::ProjectionSinusoidal,    {"",    "Sinusoidal"}},
+					{StelCore::ProjectionMiller,        {"",    "Miller Cylindrical"}}};
+				// Set the human-readable string descriptive name
+				QPair<QString, QString>pCode=pMap.value(projType, {"", "unknown-type"});
+				exifData["Exif.Photo.LensModel"] = QString("%1-degree VFoV %2 Lens").arg(QString::number(fov, 'f', 1), pCode.second).toStdString();
+				if (!pCode.first.isEmpty())
+					xmpData["Xmp.avm.Spatial.CoordsystemProjection"] = pCode.first.toStdString();
+			}
+		}
+
+		// NOW, ADD SOME IMAGE DESCRIPTION
+		// We can throw in some more image information into Exif.Photo.UserComment. This can be a packed JSON string as well!
+
+		const QMap<StelMovementMgr::MountMode, QString>mountModeMap = {
+			{ StelMovementMgr::MountAltAzimuthal      , "azimuthal"},
+			{ StelMovementMgr::MountEquinoxEquatorial , "equatorial"},
+			{ StelMovementMgr::MountGalactic          , "galactic"},
+			{ StelMovementMgr::MountSupergalactic     , "supergalactic"}
+		};
+		infoMap["mount_mode"] = mountModeMap.value(movMgr->getMountMode(), "unspecified");
+
+		infoMap["location_name"]   = loc.name;
+		infoMap["location_region"] = loc.region;
+		infoMap["location_timezone_name"] = loc.ianaTimeZone;
+
+		// If landscape is displayed sets location, prefer use of landscape name.
+		Landscape *landscape=landscapeMgr->getCurrentLandscape();
+		if (landscapeMgr->getFlagLandscapeSetsLocation() && landscape->hasLocation() && landscapeMgr->getFlagLandscape())
+		{
+			if (landscape->getLocation().name.length()>0)
+				infoMap["location_name"]=landscape->getLocation().name;
+			else
+				infoMap["location_name"]=landscape->getName();
+			if (landscape->getLocation().region.length()>0)
+				infoMap["location_region"]=landscape->getLocation().region;
+		}
+		infoMap["atmosphere"]       = landscapeMgr->getFlagAtmosphere() ? landscapeMgr->getAtmosphereModel() : "off";
+
+		infoMap["topocentric_view"] = core->getUseTopocentricCoordinates();
+		infoMap["nutation"]         = core->getUseNutation() ? "1" : "0";
+		infoMap["parallax"]         = core->getUseParallax() ?  QString::number(core->getParallaxFactor(), 'f', 1) : "0";
+		infoMap["aberration"]       = core->getUseAberration() ?  QString::number(core->getAberrationFactor(), 'f', 1) : "0";
+		infoMap["DeltaT"]           = core->getDeltaT();
+		infoMap["DeltaT_model"]     = core->getCurrentDeltaTAlgorithmKey();
+
+		// Gridlines. For now, only the full grids
+		infoMap["grid_azimuthal"] = propMgr->getStelPropertyValue("GridLinesMgr.azimuthalGridDisplayed").toBool();
+		infoMap["grid_eqJNow"]    = propMgr->getStelPropertyValue("GridLinesMgr.equatorGridDisplayed").toBool();
+		infoMap["grid_eqJ2000"]   = propMgr->getStelPropertyValue("GridLinesMgr.equatorJ2000GridDisplayed").toBool();
+		infoMap["grid_eqFixed"]   = propMgr->getStelPropertyValue("GridLinesMgr.fixedEquatorGridDisplayed").toBool();
+		infoMap["grid_eclJ2000"]  = propMgr->getStelPropertyValue("GridLinesMgr.eclipticJ2000GridDisplayed").toBool();
+		infoMap["grid_eclJNow"]   = propMgr->getStelPropertyValue("GridLinesMgr.eclipticGridDisplayed").toBool();
+		infoMap["grid_gal"]       = propMgr->getStelPropertyValue("GridLinesMgr.galacticGridDisplayed").toBool();
+		infoMap["grid_supergal"]  = propMgr->getStelPropertyValue("GridLinesMgr.supergalacticGridDisplayed").toBool();
+		// TBD: More Skyculture details?
+		infoMap["SC_id"]          = propMgr->getStelPropertyValue("StelSkyCultureMgr.currentSkyCultureID").toString();
+
+		// TBD: Ocular/Telescope details? This should first be prepared in the Oculars plugin.
+		//#ifdef USE_STATIC_PLUGIN_OCULARS
+		//if (propMgr->getStelPropertyValue("Oculars.enableOcular").toBool()){...}
+		//exifData["Exif.Image.FNumber"]              = F_number;            // not meaningful, or maybe with Oculars.Telescope combo?
+		//#endif
+		// TBD: Other settings?
+
+		// Convert the QVariantMap to a JSON String
+		// Using QJsonDocument::Compact removes all whitespace/newlines to save EXIF space
+		QByteArray jsonString = QJsonDocument(QJsonObject::fromVariantMap(infoMap)).toJson(QJsonDocument::Compact);
+		exifData["Exif.Photo.UserComment"] = jsonString.toStdString();
+
+		exifData["Exif.Image.ImageDescription"] = QString("%1 (%2: %3°)").arg(sel.length()>0 ?  sel[0]->getNameI18n() : qc_("Stellarium View", "Screenshot default title"),
+										      qc_("FOV", "abbreviation"),
+										      QString::number(fov, 'g', 3)).toStdString();
+
+		// *************************************************************************
+		// Add the metadata to the encoded image in memory.
+		image->setExifData(exifData);
+		image->setXmpData(xmpData);
+		image->writeMetadata();
+
+		auto& imageIo = image->io();
+		const auto updatedSize = static_cast<qint64>(imageIo.size());
+		const auto* updatedBytes = reinterpret_cast<const char*>(imageIo.mmap());
+		if (updatedSize > 0 && updatedBytes)
+			return output.write(updatedBytes, updatedSize) == updatedSize;
+		qWarning() << "Cannot get updated screenshot data from Exiv2";
+	}
+	catch (const Exiv2::Error& e)
+	{
+		qWarning() << "Cannot add screenshot metadata:" << e.what();
+	}
+	return output.write(imageBytes) == imageBytes.size();
 }
 #endif
 

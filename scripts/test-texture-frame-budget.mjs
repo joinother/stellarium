@@ -18,7 +18,7 @@ test('each initialized core draw resets its upload budget before any render pass
 
 test('upload budget does not depend on a desktop window frame-finished signal', () => {
   assert.doesNotMatch(manager, /StelMainView::frameFinished|onFrameFinished/);
-  assert.match(manager, /void StelTextureMgr::beginFrame\(\)\s*\{\s*totalLoadTimeTaken = 0;\s*\}/);
+  assert.match(manager, /void StelTextureMgr::beginFrame\(\)\s*\{\s*totalLoadTimeTaken = 0;[\s\S]*?\}/);
   assert.match(manager, /totalLoadTimeTaken \+= textureLoadTimer.nsecsElapsed\(\)/);
 });
 
@@ -29,7 +29,7 @@ test('both window and independent HarmonyOS render paths use core draw', () => {
 });
 
 test('fix retains per-frame upload limit and full-resolution image inputs', () => {
-  assert.match(texture, /!prioritizeUpload && textureMgr->getTotalLoadTimeTaken\(\) > maxTimeNS/);
+  assert.match(texture, /!prioritizeUpload && \(budgetExceeded \|\| !textureMgr->uploadScheduler\.isUploadTurn\(\*this\)\)/);
   assert.match(texture, /glLoad\(loader->result\(\)\)/);
   assert.match(manager, /tex->loadParams = params/);
 });

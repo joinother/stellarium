@@ -1,0 +1,401 @@
+[
+    {
+        "name": "setColor",
+        "category": "Nomenclature - Appearance",
+        "signature": "setColor(Vec3f c)",
+        "description": "Sets the color used to draw nomenclature items.\n\nPass a color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f().\n\nDefault: green (0.1, 1.0, 0.1).",
+        "parameters": [
+            {
+                "name": "c",
+                "type": "Vec3f",
+                "description": "RGB color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f(), where r,g,b range 0.0-1.0.",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('NomenclatureMgr.nomenclatureColor', core.vec3f(1.0, 0.0, 0.0))",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.18.0",
+            "notes": "Default: '0.1,1.0,0.1' (green). Not saved to settings — call saveConfiguration()? No — the color is read from 'color/planet_nomenclature_color' at init and not written back by this setter. Also available as the property NomenclatureMgr.nomenclatureColor."
+        },
+        "example": "// Method 1: simple color with core.vec3f\nNomenclatureMgr.setColor(core.vec3f(1.0, 0.0, 0.0));\ncore.debug('Nomenclature color changed to red');\n\n// Method 2: Color object (recommended when computing/modifying)\nvar c = new Color(1.0, 0.0, 0.0);\nNomenclatureMgr.setColor(c.toVec3f());\ncore.debug('Nomenclature color changed to red');\n\n// Read back the current color\nvar current = new Color(NomenclatureMgr.getColor());\ncore.debug('Current color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getColor",
+        "category": "Nomenclature - Appearance",
+        "signature": "getColor()",
+        "description": "Returns the current color used to draw nomenclature items as a color object. Wrap the result in new Color(...) before reading its components.\n\nDefault: green (0.1, 1.0, 0.1).",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as a color object. Wrap in new Color(...) to read components.",
+        "type": "slot",
+        "readOnly": true,
+        "alternative": "core.getStelProperty('NomenclatureMgr.nomenclatureColor')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.18.0",
+            "notes": "const method (readOnly). Default: '0.1,1.0,0.1' (green). Wrap the result in new Color(...) before reading components on Qt6."
+        },
+        "example": "// Correct: wrap the returned color in a Color object\nvar color = new Color(NomenclatureMgr.getColor());\ncore.debug('Nomenclature color: ' + color.toRGBString());\ncore.debug('Hex: ' + color.toHex());\n\nvar r = color.getR();\nvar g = color.getG();\nvar b = color.getB();\ncore.debug('R=' + r + ' G=' + g + ' B=' + b);"
+    },
+    {
+        "name": "setFlagShowNomenclature",
+        "category": "Nomenclature - Display",
+        "signature": "setFlagShowNomenclature(bool b)",
+        "description": "Shows or hides nomenclature labels on the sky.\n\nShortcut: Alt+N (can be reassigned in the keyboard settings).",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to show nomenclature labels, false to hide",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('NomenclatureMgr.flagShowNomenclature', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.18.0",
+            "notes": "Default: false. Saved to settings via immediateSave. Shortcut: Alt+N. Also available as the property NomenclatureMgr.flagShowNomenclature."
+        },
+        "example": "// Show nomenclature labels\nNomenclatureMgr.setFlagShowNomenclature(true);\n\n// Read back\nvar visible = NomenclatureMgr.getFlagShowNomenclature();\ncore.debug('Nomenclature visible: ' + visible);\n\n// Hide them\nNomenclatureMgr.setFlagShowNomenclature(false);"
+    },
+    {
+        "name": "getFlagShowNomenclature",
+        "category": "Nomenclature - Display",
+        "signature": "getFlagShowNomenclature()",
+        "description": "Returns whether nomenclature labels are currently shown.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if nomenclature labels are visible, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "alternative": "core.getStelProperty('NomenclatureMgr.flagShowNomenclature')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.18.0",
+            "notes": "const method (readOnly). Default: false."
+        },
+        "example": "if (NomenclatureMgr.getFlagShowNomenclature()) {\n    core.debug('Nomenclature labels are visible');\n} else {\n    NomenclatureMgr.setFlagShowNomenclature(true);\n}"
+    },
+    {
+        "name": "setFlagShowTerminatorZoneOnly",
+        "category": "Nomenclature - Display",
+        "signature": "setFlagShowTerminatorZoneOnly(bool b)",
+        "description": "Sets whether only nomenclature along the terminator should be shown. When enabled, only features near the day/night boundary are displayed.",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to show only nomenclature along the terminator, false to show all",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('NomenclatureMgr.flagShowTerminatorZoneOnly', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.18.0",
+            "notes": "Default: false. Saved to settings via immediateSave. Also available as the property NomenclatureMgr.flagShowTerminatorZoneOnly."
+        },
+        "example": "// Show only nomenclature along the terminator\nNomenclatureMgr.setFlagShowTerminatorZoneOnly(true);\n\n// Read back\nvar terminator = NomenclatureMgr.getFlagShowTerminatorZoneOnly();\ncore.debug('Terminator zone only: ' + terminator);\n\n// Show all nomenclature\nNomenclatureMgr.setFlagShowTerminatorZoneOnly(false);"
+    },
+    {
+        "name": "getFlagShowTerminatorZoneOnly",
+        "category": "Nomenclature - Display",
+        "signature": "getFlagShowTerminatorZoneOnly()",
+        "description": "Returns whether only nomenclature along the terminator is shown.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if only terminator-zone nomenclature is shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "alternative": "core.getStelProperty('NomenclatureMgr.flagShowTerminatorZoneOnly')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.18.0",
+            "notes": "const method (readOnly). Default: false."
+        },
+        "example": "if (NomenclatureMgr.getFlagShowTerminatorZoneOnly()) {\n    core.debug('Only nomenclature along the terminator is shown');\n} else {\n    core.debug('All nomenclature is shown');\n}"
+    },
+    {
+        "name": "setTerminatorMinAltitude",
+        "category": "Nomenclature - Terminator Zone",
+        "signature": "setTerminatorMinAltitude(int deg)",
+        "description": "Sets the minimum solar altitude (in degrees) for the terminator zone filter. Only nomenclature with solar altitude at or above this value is shown when the terminator filter is enabled.\n\nThe value is clamped to [-90, 90].\n\nDefault: -5.",
+        "parameters": [
+            {
+                "name": "deg",
+                "type": "int",
+                "description": "Minimum solar altitude in degrees (clamped to [-90, 90]). Default: -5.",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('NomenclatureMgr.terminatorMinAltitude', -10)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.18.0",
+            "notes": "Default: -5. Values are clamped to [-90, 90] via qBound. Saved to settings via immediateSave. Also available as the property NomenclatureMgr.terminatorMinAltitude."
+        },
+        "example": "// Set minimum solar altitude to -10 degrees\nNomenclatureMgr.setTerminatorMinAltitude(-10);\n\n// Read back\nvar minAlt = NomenclatureMgr.getTerminatorMinAltitude();\ncore.debug('Min altitude: ' + minAlt + '°');\n\n// Values are clamped\nNomenclatureMgr.setTerminatorMinAltitude(-200); // clamped to -90\ncore.debug('After -200: ' + NomenclatureMgr.getTerminatorMinAltitude());"
+    },
+    {
+        "name": "getTerminatorMinAltitude",
+        "category": "Nomenclature - Terminator Zone",
+        "signature": "getTerminatorMinAltitude()",
+        "description": "Returns the minimum solar altitude (in degrees) for the terminator zone filter.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Minimum solar altitude in degrees (default: -5).",
+        "type": "slot",
+        "readOnly": true,
+        "alternative": "core.getStelProperty('NomenclatureMgr.terminatorMinAltitude')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.18.0",
+            "notes": "const method (readOnly). Default: -5."
+        },
+        "example": "var minAlt = NomenclatureMgr.getTerminatorMinAltitude();\ncore.debug('Min altitude: ' + minAlt + '°');"
+    },
+    {
+        "name": "setTerminatorMaxAltitude",
+        "category": "Nomenclature - Terminator Zone",
+        "signature": "setTerminatorMaxAltitude(int deg)",
+        "description": "Sets the maximum solar altitude (in degrees) for the terminator zone filter. Only nomenclature with solar altitude at or below this value is shown when the terminator filter is enabled.\n\nThe value is clamped to [-90, 90].\n\nDefault: 40.",
+        "parameters": [
+            {
+                "name": "deg",
+                "type": "int",
+                "description": "Maximum solar altitude in degrees (clamped to [-90, 90]). Default: 40.",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('NomenclatureMgr.terminatorMaxAltitude', 30)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.18.0",
+            "notes": "Default: 40. Values are clamped to [-90, 90] via qBound. Saved to settings via immediateSave. Also available as the property NomenclatureMgr.terminatorMaxAltitude."
+        },
+        "example": "// Set maximum solar altitude to 30 degrees\nNomenclatureMgr.setTerminatorMaxAltitude(30);\n\n// Read back\nvar maxAlt = NomenclatureMgr.getTerminatorMaxAltitude();\ncore.debug('Max altitude: ' + maxAlt + '°');\n\n// Values are clamped\nNomenclatureMgr.setTerminatorMaxAltitude(200); // clamped to 90\ncore.debug('After 200: ' + NomenclatureMgr.getTerminatorMaxAltitude());"
+    },
+    {
+        "name": "getTerminatorMaxAltitude",
+        "category": "Nomenclature - Terminator Zone",
+        "signature": "getTerminatorMaxAltitude()",
+        "description": "Returns the maximum solar altitude (in degrees) for the terminator zone filter.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Maximum solar altitude in degrees (default: 40).",
+        "type": "slot",
+        "readOnly": true,
+        "alternative": "core.getStelProperty('NomenclatureMgr.terminatorMaxAltitude')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.18.0",
+            "notes": "const method (readOnly). Default: 40."
+        },
+        "example": "var maxAlt = NomenclatureMgr.getTerminatorMaxAltitude();\ncore.debug('Max altitude: ' + maxAlt + '°');"
+    },
+    {
+        "name": "setFlagOutlineCraters",
+        "category": "Nomenclature - Display",
+        "signature": "setFlagOutlineCraters(bool b)",
+        "description": "Sets whether craters and satellite features (which are usually also craters) are outlined as ellipses.",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to outline craters as ellipses, false otherwise",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('NomenclatureMgr.flagOutlineCraters', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.18.0",
+            "notes": "Default: false. Saved to settings via immediateSave. Also available as the property NomenclatureMgr.flagOutlineCraters."
+        },
+        "example": "// Outline craters as ellipses\nNomenclatureMgr.setFlagOutlineCraters(true);\n\n// Read back\nvar outlined = NomenclatureMgr.getFlagOutlineCraters();\ncore.debug('Craters outlined: ' + outlined);\n\n// Disable crater outlines\nNomenclatureMgr.setFlagOutlineCraters(false);"
+    },
+    {
+        "name": "getFlagOutlineCraters",
+        "category": "Nomenclature - Display",
+        "signature": "getFlagOutlineCraters()",
+        "description": "Returns whether craters and satellite features are outlined as ellipses.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if craters are outlined, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "alternative": "core.getStelProperty('NomenclatureMgr.flagOutlineCraters')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.18.0",
+            "notes": "const method (readOnly). Default: false."
+        },
+        "example": "if (NomenclatureMgr.getFlagOutlineCraters()) {\n    core.debug('Craters are outlined as ellipses');\n} else {\n    core.debug('Craters are not outlined');\n}"
+    },
+    {
+        "name": "setFlagHideLocalNomenclature",
+        "category": "Nomenclature - Display",
+        "signature": "setFlagHideLocalNomenclature(bool b)",
+        "description": "Sets whether nomenclature labels are hidden on the celestial body of the observer (e.g., Earth if the observer is on Earth).\n\nWhen enabled, nomenclature on the observer's current planet is hidden.",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to hide nomenclature on the observer's planet, false to show it",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('NomenclatureMgr.flagHideLocalNomenclature', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.18.0",
+            "notes": "Default: true. Saved to settings via immediateSave. Also available as the property NomenclatureMgr.flagHideLocalNomenclature."
+        },
+        "example": "// Hide nomenclature on the observer's planet\nNomenclatureMgr.setFlagHideLocalNomenclature(true);\n\n// Read back\nvar hidden = NomenclatureMgr.getFlagHideLocalNomenclature();\ncore.debug('Local nomenclature hidden: ' + hidden);\n\n// Show it\nNomenclatureMgr.setFlagHideLocalNomenclature(false);"
+    },
+    {
+        "name": "getFlagHideLocalNomenclature",
+        "category": "Nomenclature - Display",
+        "signature": "getFlagHideLocalNomenclature()",
+        "description": "Returns whether nomenclature labels are hidden on the celestial body of the observer.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if local nomenclature is hidden, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "alternative": "core.getStelProperty('NomenclatureMgr.flagHideLocalNomenclature')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.18.0",
+            "notes": "const method (readOnly). Default: true."
+        },
+        "example": "if (NomenclatureMgr.getFlagHideLocalNomenclature()) {\n    core.debug('Nomenclature on the observer planet is hidden');\n} else {\n    core.debug('Nomenclature on the observer planet is shown');\n}"
+    },
+    {
+        "name": "setFlagShowSpecialNomenclatureOnly",
+        "category": "Nomenclature - Display",
+        "signature": "setFlagShowSpecialNomenclatureOnly(bool b)",
+        "description": "Sets whether only special nomenclature points (North Pole, South Pole, East, West, Centre, Subsolar) are shown.\n\nWhen enabled, regular feature names are hidden and only the special points are displayed.",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to show only special nomenclature points, false to show all nomenclature",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('NomenclatureMgr.specialNomenclatureOnlyDisplayed', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.18.0",
+            "notes": "Default: false. Saved to settings via immediateSave. Also available as the property NomenclatureMgr.specialNomenclatureOnlyDisplayed."
+        },
+        "example": "// Show only special nomenclature points\nNomenclatureMgr.setFlagShowSpecialNomenclatureOnly(true);\n\n// Read back\nvar special = NomenclatureMgr.getFlagShowSpecialNomenclatureOnly();\ncore.debug('Special only: ' + special);\n\n// Show all nomenclature\nNomenclatureMgr.setFlagShowSpecialNomenclatureOnly(false);"
+    },
+    {
+        "name": "getFlagShowSpecialNomenclatureOnly",
+        "category": "Nomenclature - Display",
+        "signature": "getFlagShowSpecialNomenclatureOnly()",
+        "description": "Returns whether only special nomenclature points are shown.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if only special nomenclature points are shown, false otherwise.",
+        "type": "slot",
+        "readOnly": true,
+        "alternative": "core.getStelProperty('NomenclatureMgr.specialNomenclatureOnlyDisplayed')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.18.0",
+            "notes": "const method (readOnly). Default: false."
+        },
+        "example": "if (NomenclatureMgr.getFlagShowSpecialNomenclatureOnly()) {\n    core.debug('Only special nomenclature points are shown');\n} else {\n    core.debug('All nomenclature is shown');\n}"
+    },
+    {
+        "name": "updateI18n",
+        "category": "Nomenclature - Localization",
+        "signature": "updateI18n()",
+        "description": "Translates nomenclature names according to the current language. Called automatically when the application language changes.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.18.0",
+            "notes": "Called automatically when the application language changes."
+        },
+        "example": "// Force re-translation of nomenclature names\nNomenclatureMgr.updateI18n();\ncore.debug('Nomenclature names re-translated');"
+    },
+    {
+        "name": "updateNomenclatureData",
+        "category": "Nomenclature - Data",
+        "signature": "updateNomenclatureData()",
+        "description": "Reloads the nomenclature data from the data files. Called automatically when the Solar System data is reloaded.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.18.0",
+            "notes": "Called automatically when the Solar System data is reloaded."
+        },
+        "example": "// Force reload of nomenclature data\nNomenclatureMgr.updateNomenclatureData();\ncore.debug('Nomenclature data reloaded');"
+    },
+    {
+        "name": "setForceItems",
+        "category": "Nomenclature - Internal",
+        "signature": "setForceItems(bool b)",
+        "description": "Forces the nomenclature items to be updated. Triggered automatically by a lambda connected from StelCore::locationChanged and StelMovementMgr::currentFovChanged.\n\nThis function is mainly for internal use — it is called automatically when the location or FOV changes.",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to force items update, false otherwise",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.18.0",
+            "notes": "Mainly for internal use. Called automatically when the location or FOV changes."
+        },
+        "example": "// Force items update\nNomenclatureMgr.setForceItems(true);\ncore.debug('Nomenclature items force-updated');"
+    }
+]

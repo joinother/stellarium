@@ -386,6 +386,46 @@ test('notification landing routes dispatch notification-settings, satellite pass
   ]);
 });
 
+test('cold-start satellite landing requests orbit lines even while store still shows default true', () => {
+  const host = routeFixture([]);
+  host.setPanel = () => {};
+  // Cold start: store fields are still the defaults from SatelliteStore, not the engine state.
+  host.satelliteStore = { satOrbitLines: true, satFlagsHydrated: false };
+  const flags = [];
+  host.satelliteCtl = () => ({ setSatelliteFlag: (name, on) => { flags.push([name, on]); } });
+  const passAt = Date.parse('2030-11-20T12:30:00Z');
+  host.cardRoute = JSON.stringify({
+    panel: 'satellites', kind: 'satellite-pass', eventId: 'pass:25544:test:cold',
+    target: 'ISS (ZARYA)', eventAt: new Date(passAt).toISOString()
+  });
+  host.consumeCardRoute();
+  assert.deepEqual(flags, [['hints', true], ['orbitLines', true]]);
+});
+
+test('satellite landing reports hidden and missing targets instead of failing silently', () => {
+  for (const [response, expected, unexpected] of [
+    [{ ok: true, found: true, name: 'ISS (ZARYA)', displayed: false, aboveHorizon: false }, /hidden in the sky/i, /below the horizon/i],
+    [{ ok: true, found: false }, /not found/i, /hidden in the sky/i]
+  ]) {
+    const host = routeFixture([]);
+    host.setPanel = () => {};
+    const hints = [];
+    host.flashHint = text => { hints.push(String(text)); };
+    host.callInteractive = (cmd, _arg, onOk) => {
+      if (cmd === 'searchObject') onOk(response);
+      else onOk({ ok: true });
+    };
+    const passAt = Date.now() + 5 * 60 * 1000;
+    host.cardRoute = JSON.stringify({
+      panel: 'satellites', kind: 'satellite-pass', eventId: 'pass:25544:test:hint',
+      target: 'ISS (ZARYA)', eventAt: new Date(passAt).toISOString()
+    });
+    host.consumeCardRoute();
+    assert.ok(hints.some(hint => expected.test(hint)), `expected ${expected} in ${JSON.stringify(hints)}`);
+    assert.ok(!hints.some(hint => unexpected.test(hint)), `unexpected ${unexpected} in ${JSON.stringify(hints)}`);
+  }
+});
+
 test('landing time-changed pill resets via real actionReturn_To_Current_Time and calendar viewSky uses typed target resolution', () => {
   const resetBlock = block(main, '  private returnToNowFromLanding(', '  private toggleFindStarFromLanding(');
   assert.doesNotMatch(resetBlock, /'setTimeNow'/);
@@ -503,6 +543,11 @@ test('in-app satellite pass alert renders rounded 3D orthographic Earth orbit ca
     'isUiPoint must protect full SatellitePassAlertCard touch bounds');
   assert.ok(main.includes('previewSatPassCard: () => { this.previewSatellitePassAlertCard() }'),
     'Settings Live View section must expose pass card preview hook');
+  assert.ok(ability.includes("commandName === 'previewSatellitePassCard'") &&
+    main.includes("commandName === 'previewSatellitePassCard'") &&
+    block(main, "if (commandName === 'previewSatellitePassCard')", "if (commandName === 'setLayerTab')")
+      .includes('this.previewSatellitePassAlertCard()'),
+    'previewSatellitePassCard CLI must be whitelisted in QAbility and dispatch to the existing preview card');
 
   const notifSrc = read('panels/settings/NotificationSection.ets');
   assert.ok(notifSrc.includes('onPreviewSatPassCard'), 'NotificationSection must expose preview pass card button');

@@ -26,6 +26,7 @@
 #include "StelUtils.hpp"
 #include "Planet.hpp"
 #include "StelApp.hpp"
+#include "StelSRGB.hpp"
 #include "StelProjector.hpp"
 #include "StelToneReproducer.hpp"
 #include "StelCore.hpp"
@@ -136,7 +137,7 @@ void AtmospherePreetham::compileShaders(const StelProjector* projector)
 			qFatal("Failed to open ToneReproducer shader source");
 		if (!vShader.compileSourceCode(StelOpenGL::globalShaderPrefix(StelOpenGL::VERTEX_SHADER) +
 									   "#define main originalAtmosphereMain\n" + vert.readAll() +
-									   "\n#undef main\n" + toneRepro.readAll() + AtmosphereVivid::shaderSource() + AtmospherePlanetary::shaderSource() +
+									   "\n#undef main\n" + makeSRGBUtilsShader() + toneRepro.readAll() + AtmosphereVivid::shaderSource() + AtmospherePlanetary::shaderSource() +
 									   "\nvoid main() { originalAtmosphereMain(); resultSkyColor = vividAtmosphereColor(resultSkyColor, skyColor.xyz, sunPos, vividStrength); resultSkyColor = planetaryAtmosphereColor(resultSkyColor, skyColor.xyz, sunPos); }\n"))
 			qFatal("Error while compiling atmosphere vertex shader: %s", vShader.log().toLatin1().constData());
 	}

@@ -101,6 +101,20 @@ class SectionTranslationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             PASSAGES.replace_section(content.replace('Before ', 'User edit'), self.section)
 
+    def test_rule_preserved_hash_allows_legacy_translation_only_when_unchanged(self):
+        rule = {
+            'id': 'legacy_rule', 'sourceBefore': 'Old wording', 'sourceAfter': 'New wording',
+            'translations': {},
+            'preservedTranslationHashes': {'fr': hashlib.sha256('Ancienne'.encode()).hexdigest()},
+        }
+        content = '#. Rule comment\nmsgid "Old wording"\nmsgstr "Ancienne"\n'
+        updated, counts = PASSAGES.revise_catalog(content, 'fr', [rule], [])
+        self.assertIn('"New wording"', updated)
+        self.assertIn('msgstr "Ancienne"', updated)
+        self.assertEqual(counts.get('preserved'), 1)
+        with self.assertRaises(ValueError):
+            PASSAGES.revise_catalog(content.replace('Ancienne', 'Modifiée'), 'fr', [rule], [])
+
     def test_batch_translations_preserve_images_citations_and_english_source(self):
         _, sections = PASSAGES.load_reviews()
         for section in sections:
@@ -115,8 +129,8 @@ class SectionTranslationTests(unittest.TestCase):
                 self.assertTrue(citations.issubset(re.findall(r'\[#\d+\]', translated)), f"{section['id']}/{locale}")
 
     def test_current_catalogs_match_all_shipped_translations(self):
-        sections = json.loads(PASSAGES.SECTIONS.read_text())['sections']
-        shipped = json.loads((ROOT / 'data/skyculture_editorial_context.json').read_text())['languages']
+        sections = json.loads(PASSAGES.SECTIONS.read_text(encoding='utf-8'))['sections']
+        shipped = json.loads((ROOT / 'data/skyculture_editorial_context.json').read_text(encoding='utf-8'))['languages']
         self.assertEqual(len(shipped), 43)
         for section in sections:
             self.assertTrue(set(shipped).issubset(section['translations']))
@@ -127,7 +141,7 @@ class SectionTranslationTests(unittest.TestCase):
                 if locale != 'en':
                     self.assertNotEqual('\n\n'.join(paragraphs), section['sourceAfter'], locale)
                 file = ROOT / 'po/stellarium-skycultures-descriptions' / f'{locale}.po'
-                content = file.read_text()
+                content = file.read_text(encoding='utf-8')
                 updated, counts = PASSAGES.revise_catalog(content, locale, [], [section])
                 self.assertEqual(updated, content, locale)
                 self.assertEqual(counts['sectionTranslations'], 1, locale)

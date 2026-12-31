@@ -58,7 +58,7 @@
 - `scripts/test-ohos-satellite-orbit-and-streaks.mjs`：已更新为 `__OHOS__` 守卫（主线已做）。
 - 增加回归断言：`src/`、`plugins/` 中不得再出现 `Q_OS_OHOS`。
 - `docs/harmonyos/NETWORK-INVENTORY.md`：更新旧门控修复说明，并登记上述行为变化（每个插件触发方式、默认状态、隐私边界与本地回退）。
-- `docs/harmonyos/SATELLITE-INGESTION-2026-11-12.md`：补注历史 `Q_OS_OHOS` 分支实际未生效，不改写历史验收记录。
+- `docs/harmonyos/SATELLITE-INGESTION-2026-11-12.md`：已合并入 `docs/harmonyos/specs/SATELLITE.md` 并删除旧稿；历史 `Q_OS_OHOS` 分支未生效说明保留在历史记录/CHANGELOG，不重写历史验收。
 - 历史 CHANGELOG 不改写，新条目说明本次清理与生效影响。
 
 ## 6. 后续验证建议

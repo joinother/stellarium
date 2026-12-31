@@ -27,6 +27,9 @@
 #include <QImage>
 #include <QLoggingCategory>
 
+#include <atomic>
+#include <functional>
+
 class QFile;
 class StelTextureMgr;
 class QNetworkReply;
@@ -46,38 +49,46 @@ class StelTexture: public QObject, public QEnableSharedFromThis<StelTexture>
 	Q_OBJECT
 
 public:
-	//! Contains the parameters defining how a texture is created.
-	struct StelTextureParams
+	enum class ColorSpace
 	{
-		StelTextureParams(bool qgenerateMipmaps=false, GLint afiltering=GL_LINEAR,
-				  GLint awrapMode=GL_CLAMP_TO_EDGE, bool qfilterMipmaps=false, int decimateBy=1,
-				  bool allowHttp2=true)
-			: generateMipmaps(qgenerateMipmaps)
-			, filterMipmaps(qfilterMipmaps)
-			, filtering(afiltering)
-			, wrapMode(awrapMode)
-			, decimation(decimateBy)
-			, allowHttp2(allowHttp2)
-		{
-		}
+		sRGB,
+		LinearSRGB,
+	};
+	//! Contains the parameters defining how a texture is created.
+	struct Params
+	{
+		constexpr Params() {} // disable aggregate initialization
+
+		constexpr Params& enableMipmapGen() { generateMipmaps = true; return *this; }
+		constexpr Params& enableMipmapFilter() { filterMipmaps = true; return *this; }
+		constexpr Params& setFiltering(GLint newFiltering) { filtering = newFiltering; return *this; }
+		constexpr Params& setWrapMode(GLint newWrapMode) { wrapMode = newWrapMode; return *this; }
+		constexpr Params& setDecimation(int newDecim) { decimation = newDecim; return *this; }
+		constexpr Params& disallowHttp2() { allowHttp2 = false; return *this; }
+		constexpr Params& useLinearSRGB() { colorSpace = ColorSpace::LinearSRGB; return *this; }
+
 		//! Define if mipmaps must be created.
-		bool generateMipmaps;
+		bool generateMipmaps = false;
 		//! If true, mipmapped textures are filtered with GL_LINEAR_MIPMAP_LINEAR instead
 		//! of GL_LINEAR_MIPMAP_NEAREST (i.e. enabling "trilinear" filtering)
-		bool filterMipmaps;
+		bool filterMipmaps = false;
 		//! Define the scaling filter to use. Must be one of GL_NEAREST or GL_LINEAR
-		GLint filtering;
+		GLint filtering = GL_LINEAR;
 		//! Define the wrapping mode to use. Must be one of GL_CLAMP_TO_EDGE, or GL_REPEAT.
-		GLint wrapMode;
+		GLint wrapMode = GL_CLAMP_TO_EDGE;
 		//! Allow a reduction of the size of the texture image (useful for very limited hardware)
 		//! The image size will be divided by this factor (e.g. 2, 3, 4, ...)
-		int decimation;
+		int decimation = 1;
+		//! If set to ColorSpace::sRGB, the texture samples will automatically convert
+		//! the values sampled to linear color. This is intended only for high graphics mode,
+		//! it must be set to LinearSRGB in legacy mode.
+		ColorSpace colorSpace = ColorSpace::sRGB;
 		//! Allow the use of HTTP/2 when loading this texture. If set to \p false, HTTP/1.1 will
 		//! be used by Qt, limiting maximum concurrency of downloads to 6 and avoiding HTTP 420
 		//! error when we abort many downloads at once. The error is due to CVE-2023-44487, but
 		//! our use case is when a HiPS is downloading many tiles that then go out of the
 		//! viewport before the download is completed.
-		bool allowHttp2;
+		bool allowHttp2 = true;
 	};
 
 	//! Destructor
@@ -117,11 +128,21 @@ public:
 	//! If the texture was downloaded from a remote location, this function return the full URL.
 	const QString& getFullPath() const {return fullPath;}
 
-	//! Return whether the image is currently being loaded
-	bool isLoading() const {return (loader || networkReply) && !canBind();}
+	//! Return whether the image is currently being loaded, including while it waits for a free loader thread
+	bool isLoading() const {return (loader || networkReply || decodeQueued) && !canBind();}
 
 	//! Return texture memory size
 	unsigned int getGlSize() const {return glSize;}
+
+	//! Return how many times bind() has returned false because the texture was not loaded yet.
+	//! Textures that are in view are bound every frame, so this grows fastest for them.
+	//! StelTextureMgr decodes and uploads textures with the highest count first.
+	unsigned getBindRequestCount() const { return bindRequestCount.load(std::memory_order_relaxed); }
+
+	//! Return the number of the frame (counted by StelTextureMgr) of the last call to bind() counted by
+	//! getBindRequestCount(), or 0 if there was none. StelTextureMgr gives precedence to the textures asked
+	//! for lately: those that were asked for often but have left the view do not delay the others.
+	quint64 getLastBindRequestFrame() const { return lastBindRequestFrame.load(std::memory_order_relaxed); }
 
 signals:
 	//! Emitted when the texture is ready to be bind(), i.e. when downloaded, imageLoading and	glLoading is over
@@ -135,6 +156,8 @@ private slots:
 
 private:
 	friend class StelTextureMgr;
+	friend class TestStelTextureLoadQueue;
+	friend class TestStelSkyImageTile;
 
 	//! structure returned by the loader threads, containing all the
 	//! data and information to create the OpenGL texture.
@@ -181,14 +204,14 @@ private:
 	//! Returns true if the data was loaded, false if not yet ready.
 	bool load();
 
-	template <typename T, typename...Params, typename...Args>
-	void startAsyncLoader(T (*functionPointer)(Params...), Args&&...args);
+	template <typename T, typename...FuncParams, typename...Args>
+	void startAsyncLoader(T (*functionPointer)(FuncParams...), Args&&...args);
 
 	//! The parent texture manager
 	static QPointer<StelTextureMgr> textureMgr;
 
 	QOpenGLFunctions* gl = nullptr;
-	StelTextureParams loadParams;
+	Params loadParams;
 
 	//! Used to handle the connection for remote textures.
 	QNetworkReply *networkReply = nullptr;
@@ -216,6 +239,19 @@ private:
 
 	//! Size in GL memory
 	unsigned int glSize = 0;
+
+	//! Number of calls to bind() that returned false while the texture was still loading.
+	std::atomic<unsigned> bindRequestCount{0};
+	//! Frame of the last of these calls (see getLastBindRequestFrame())
+	std::atomic<quint64> lastBindRequestFrame{0};
+	//! Count a call to bind() that returns false while the texture is still loading.
+	void countBindRequest();
+
+	//! Decoding job waiting in the StelTextureMgr queue for a free loader thread.
+	//! Only accessed with StelTextureMgr::decodeMutex locked.
+	std::function<GLData()> decodeJob;
+	//! True while decodeJob is waiting in the queue.
+	std::atomic<bool> decodeQueued{false};
 };
 
 

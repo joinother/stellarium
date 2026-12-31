@@ -71,3 +71,7 @@ test('source attribution covers every selected priority language', () => {
     if (language !== 'en') assert.notEqual(context.sourceAttribution[language].body, context.sourceAttribution.en.body);
   }
 });
+
+test('Stellarium 26.4 asterism descriptions bump the editorial refresh marker', () => {
+  assert.match(source, /const SKYCULTURE_EDITORIAL_MARKER = 'data\/ohos\/\.skyculture_editorial_20261230_v6';/);
+});

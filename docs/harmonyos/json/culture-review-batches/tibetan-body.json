@@ -39,13 +39,21 @@
           "after": "Автор сообщает, что во время описанного здесь исследования доступные материалы не позволяли уверенно отождествить тибетские лунные стоянки со звёздами. Большая часть найденной литературы была на тибетском или китайском языке, а тибетских звёздных карт у автора не было. Гиды, к которым обращались во время поездки, не смогли прояснить рассматриваемые ниже отождествления. Это ограничения данной работы, а не утверждение о том, что известно в других местах."
         },
         "sv": {
-          "before": "Det är dock inte mycket som är känt om den exakta identifieringen av de tibetanska månstationerna utanför Tibet. Den mesta litteraturen är endast på tibetanska eller kinesiska, och det fanns inga tibetanska stjärnkartor tillgängliga. Våra guider kunde inte heller förklara något av följande för oss.",
+          "before": "Utanför Tibet är dock föga känt om den exakta identifieringen av de tibetanska månstationerna. Litteraturen är främst på tibetanska eller kinesiska, och inga tibetanska stjärnkartor fanns tillgängliga. Våra guider kunde inte heller förklara något av det följande för oss.",
           "after": "Författaren uppger att det tillgängliga materialet under den forskning som beskrivs här inte medgav någon säker identifiering av de tibetanska månstationerna. Den litteratur som författaren fann var till största delen på tibetanska eller kinesiska, och författaren hade inte tillgång till tibetanska stjärnkartor. De guider som tillfrågades under besöket kunde inte klargöra de identifieringar som diskuteras nedan. Detta är begränsningar i denna redogörelse, inte ett påstående om vad som är känt på andra håll."
         },
         "zh_CN": {
           "before": "然而，在西藏以外，人们对藏族月宿的确切星象对应知之甚少。相关文献多为藏文或中文，且无藏族星图流传于世。我们的向导也无法为我们解释下表内容。",
           "after": "原作者记述，在本文所述的研究过程中，当时可获得的资料不足以确切辨认藏族月宿所对应的恒星。作者接触到的文献多为藏文或中文，手头也没有藏族星图。访问期间请教的向导未能解答下文涉及的辨认问题。这些是本次研究的资料局限，并不表示其他地方对此缺乏了解。"
         }
+      },
+      "preservedTranslationHashes": {
+        "cs": [
+          "1096a799cbc2127194603898d895f6f6a8011f9a1601a0c47060ee6b22963518"
+        ],
+        "pt_BR": [
+          "e220d12bc5e2c097bbeeb811c27730edfffa4ee5135c91291fa23324e701e896"
+        ]
       }
     },
     {
@@ -84,13 +92,21 @@
           "after": "Зодиак разделен на 12 фигур, в значительной степени идентичных классическим фигурам зодиака, известным в Европе. Следующая таблица взята из Корню, с фотографиями, показывающими фигуры, изображенные на круглой платформе. Автор задаётся вопросом, изображает ли фигура, соответствующая Раку, лягушку."
         },
         "sv": {
-          "before": "Zodiaken är uppdelad i 12 figurer som i stort sett är identiska med de klassiska figurerna i zodiaken som är kända i Europa. Följande tabell är från Cornu, med fotografier som visar de figurer som illustreras i den cirkulära plattformen. Notera kräftans oväntade utseende. Är det en groda?",
+          "before": "Zodiaken är indelad i 12 figurer som i stort sett är identiska med zodiakens klassiska figurer kända i Europa. Följande tabell kommer från Cornu och innehåller fotografier av figurerna på den cirkelformade plattformen. Lägg märke till Kräftans oväntade utseende. Är det en groda?",
           "after": "Zodiaken är uppdelad i 12 figurer som i stort sett är identiska med de klassiska figurerna i zodiaken som är kända i Europa. Följande tabell är från Cornu, med fotografier som visar de figurer som illustreras i den cirkulära plattformen. Författaren undrar om figuren som motsvarar Kräftan föreställer en groda."
         },
         "zh_CN": {
           "before": "黄道带被划分为12个宫，其图形与欧洲所知的经典黄道十二宫图形大体相同。下表来自Cornu，附有在圆形平台中显示的图案照片。注意巨蟹宫出人意料的外观。它是一只青蛙吗？",
           "after": "黄道带被划分为12个宫，其图形与欧洲所知的经典黄道十二宫图形大体相同。下表来自Cornu，附有在圆形平台中显示的图案照片。作者提出疑问：与巨蟹宫对应的图案是否描绘了一只青蛙？"
         }
+      },
+      "preservedTranslationHashes": {
+        "cs": [
+          "1096a799cbc2127194603898d895f6f6a8011f9a1601a0c47060ee6b22963518"
+        ],
+        "pt_BR": [
+          "e220d12bc5e2c097bbeeb811c27730edfffa4ee5135c91291fa23324e701e896"
+        ]
       }
     },
     {
@@ -129,13 +145,21 @@
           "after": "Следующая таблица взята из Корню. В этой таблице тибетский ряд нумеруется с нуля, а индийский — с 1."
         },
         "sv": {
-          "before": "Följande tabell är hämtad från Cornu. Observera att tibetanerna börjar räkna vid noll, medan indierna räknar från 1.",
+          "before": "Följande tabell är hämtad från Cornu. Observera att tibetanerna börjar räkna från noll, medan indierna räknar från 1.",
           "after": "Följande tabell är hämtad från Cornu. I denna tabell numreras den tibetanska serien från noll och den indiska serien från 1."
         },
         "zh_CN": {
           "before": "下表引自Cornu。请注意，藏族计数从0开始，而印度则从1开始。",
           "after": "下表引自Cornu。在这张表中，藏族月宿序列从0开始编号，印度月宿序列从1开始编号。"
         }
+      },
+      "preservedTranslationHashes": {
+        "cs": [
+          "1096a799cbc2127194603898d895f6f6a8011f9a1601a0c47060ee6b22963518"
+        ],
+        "pt_BR": [
+          "e220d12bc5e2c097bbeeb811c27730edfffa4ee5135c91291fa23324e701e896"
+        ]
       }
     },
     {
@@ -170,7 +194,7 @@
           "after": "Автор предварительно связывает большинство этих фигур с индийскими традициями, прежде всего с Калачакра-тантрой, и предполагает возможные связи с другими астрономическими традициями Китая, например в случае № 11. Только для зодиакальных созвездий предоставлены художественные работы. Еще несколько созвездий в Птолемеевской традиции показаны на северном небе, чтобы облегчить ориентацию, но их названия скрыты. Об этих дополнительных фигурах у автора не было сведений ни об их названиях и значении, ни о том, были ли они известны в тибетской традиции."
         },
         "sv": {
-          "before": "Det antas att de flesta härstammar från de indiska traditionerna, särskilt Kalacakra Tantra, men det verkar som om det också finns ett visst kinesiskt inflytande, t.ex. nr 11. Endast för zodiakens konstellationer finns illustrationer. Ytterligare några konstellationer i ptolemaisk tradition visas på norra himlen för att underlätta orienteringen, men deras namn är undertryckta. Vi har ingen information om deras namn, relevans eller ens publicitet för dessa i Tibet.",
+          "before": "De flesta antas komma från indiska traditioner, särskilt Kalacakra Tantra, men även vissa kinesiska influenser tycks finnas, exempelvis i nr 11. Endast zodiakstjärnbilderna har illustrationer. Ytterligare några stjärnbilder i ptolemeisk tradition visas på den norra himlen för att underlätta orienteringen, men utan namn. Vi har ingen information om deras namn, betydelse eller ens hur kända de är i Tibet.",
           "after": "Författaren kopplar preliminärt de flesta av dessa figurer till indiska traditioner, särskilt Kalacakra Tantra, och föreslår möjliga samband med andra astronomiska traditioner i Kina, till exempel för nr 11. Endast för zodiakens konstellationer finns illustrationer. Ytterligare några konstellationer i ptolemaisk tradition visas på norra himlen för att underlätta orienteringen, men deras namn är undertryckta. För dessa ytterligare figurer saknade författaren information om deras namn, betydelse eller om de var kända inom den tibetanska traditionen."
         },
         "zh_CN": {
@@ -181,6 +205,14 @@
           "before": "Se supone que la mayoría provienen de las tradiciones indias, especialmente del Kalacakra Tantra, pero parece que también hay influencia china, como por ejemplo, la n.° 11. Solo se proporciona la ilustración de las constelaciones zodiacales. Algunas constelaciones más de la tradición ptolemaica se muestran en el cielo norte para facilitar la orientación, pero se omiten sus nombres. Desconocemos sus nombres, relevancia o incluso su difusión en el Tíbet.",
           "after": "El autor relaciona tentativamente la mayoría de estas figuras con las tradiciones indias, especialmente con el Kalacakra Tantra, y sugiere posibles vínculos con otras tradiciones astronómicas de China, por ejemplo, en la n.° 11. Solo se proporciona la ilustración de las constelaciones zodiacales. Algunas constelaciones más de la tradición ptolemaica se muestran en el cielo norte para facilitar la orientación, pero se omiten sus nombres. Para estas figuras adicionales, el autor no disponía de información sobre sus nombres, su significado o si eran conocidas en la tradición tibetana."
         }
+      },
+      "preservedTranslationHashes": {
+        "cs": [
+          "1096a799cbc2127194603898d895f6f6a8011f9a1601a0c47060ee6b22963518"
+        ],
+        "pt_BR": [
+          "e220d12bc5e2c097bbeeb811c27730edfffa4ee5135c91291fa23324e701e896"
+        ]
       }
     },
     {
@@ -206,6 +238,20 @@
           "before": "We hebben de Tibetaanse namen aangevuld met het oorspronkelijke schrift (Dung dkar Blo bzang 'phrin las, 2002, p. 328), transliteratie en IPA. Het veld „oorspronkelijk” bevat de originele Tibetaanse spelling in Tibetaanse tekens. Er moet worden opgemerkt dat veel lettertypen het Tibetaanse schrift niet correct weergeven; we hebben de juiste Unicode-codepunten in het bestand bewaard ter referentie. De „transliteratie“ volgt het Tibetaanse Pinyin-systeem (Zangyu Hanyu Pinyin Zimu Yinyi Zhuanxie Fa), dat is gebaseerd op de uitspraak in Lhasa en een Hanyu Pinyin-achtig schema hanteert voor het transcriberen van de Tibetaanse uitspraak. Er bestaan verschillende romanisatiesystemen voor het Tibetaans; het hier gehanteerde systeem, hoewel het dicht bij Hanyu Pinyin ligt, is wellicht niet het meest intuïtief voor westerse lezers. Het veld „sci. translit.“ maakt gebruik van het Wylie-transliteratiesysteem, dat specifiek is ontworpen voor de Tibetaanse spelling en een verliesloze omzetting van het Tibetaanse schrift naar Latijnse letters mogelijk maakt. Het is belangrijk op te merken dat de Tibetaanse uitspraak en spelling niet consistent zijn — Tibet heeft al meer dan een millennium geen systematische spellinghervorming ondergaan, en de huidige spelling weerspiegelt de Oud-Tibetaanse uitspraak. We gebruiken daarom Wylie om de geschreven vorm weer te geven en Tibetaans Pinyin om de hedendaagse uitspraak in Lhasa weer te geven.",
           "after": "We hebben de Tibetaanse namen aangevuld met het oorspronkelijke schrift (Dung dkar Blo bzang 'phrin las, 2002, p. 328), transliteratie en IPA. Het veld „oorspronkelijk” bevat de originele Tibetaanse spelling in Tibetaanse tekens. Er moet worden opgemerkt dat veel lettertypen het Tibetaanse schrift niet correct weergeven; we hebben de juiste Unicode-codepunten in het bestand bewaard ter referentie. De „transliteratie“ volgt het Tibetaanse Pinyin-systeem (Zangyu Hanyu Pinyin Zimu Yinyi Zhuanxie Fa), dat is gebaseerd op de uitspraak in Lhasa en een Hanyu Pinyin-achtig schema hanteert voor het transcriberen van de Tibetaanse uitspraak. Er bestaan verschillende romanisatiesystemen voor het Tibetaans; het hier gehanteerde systeem ligt dicht bij Hanyu Pinyin, maar kan uitleg vergen voor lezers die niet vertrouwd zijn met de gebruikte conventies. Het veld „sci. translit.“ maakt gebruik van het Wylie-transliteratiesysteem, dat specifiek is ontworpen voor de Tibetaanse spelling en een verliesloze omzetting van het Tibetaanse schrift naar Latijnse letters mogelijk maakt. Het is belangrijk op te merken dat de Tibetaanse uitspraak en spelling niet consistent zijn — Tibet heeft al meer dan een millennium geen systematische spellinghervorming ondergaan, en de huidige spelling weerspiegelt de Oud-Tibetaanse uitspraak. We gebruiken daarom Wylie om de geschreven vorm weer te geven en Tibetaans Pinyin om de hedendaagse uitspraak in Lhasa weer te geven."
         }
+      },
+      "preservedTranslationHashes": {
+        "cs": [
+          "1096a799cbc2127194603898d895f6f6a8011f9a1601a0c47060ee6b22963518"
+        ],
+        "pt_BR": [
+          "e220d12bc5e2c097bbeeb811c27730edfffa4ee5135c91291fa23324e701e896"
+        ],
+        "sv": [
+          "06949e7a4c346ba85763f0ae50d24397df045705025450f3fa6432ebf37ba4ab"
+        ],
+        "zh_CN": [
+          "e558cfc2b6600afe29ebf14ebe2c6253e0d350777671eae67edafb6016f83f82"
+        ]
       }
     },
     {
@@ -231,6 +277,20 @@
           "before": "We zouden graag input ontvangen van moedertaalsprekers van het Tibetaans over de betekenis van de namen van de Tibetaanse maanhuizen. Tot nu toe hebben we de betekenis van slechts enkele daarvan kunnen vaststellen, bijvoorbeeld མགོ (mgo, go), wat ‘hoofd’ betekent. De Tibetaanse maanstations houden nauw verband met zowel de Indiase Nakṣatra’s als de Chinese tradities van maanhuizen, en vertonen met beide enkele semantische overeenkomsten – toch zijn ze met geen van beide volledig identiek, aangezien ze elk hun eigen culturele kenmerken vertonen. Momenteel worden de maanhuizen aangeduid met hun numerieke benamingen; we hopen deze in de toekomst te vervangen door hun daadwerkelijke semantische namen.",
           "after": "We zouden graag input ontvangen van moedertaalsprekers van het Tibetaans over de betekenis van de namen van de Tibetaanse maanhuizen. Tot nu toe hebben we de betekenis van slechts enkele daarvan kunnen vaststellen, bijvoorbeeld མགོ (mgo, go), wat ‘hoofd’ betekent. De Tibetaanse maanstations houden nauw verband met zowel de Indiase Nakṣatra’s als andere tradities van maanhuizen in China, en vertonen met beide enkele semantische overeenkomsten – toch zijn ze met geen van beide volledig identiek, aangezien ze elk hun eigen culturele kenmerken vertonen. Momenteel worden de maanhuizen aangeduid met hun numerieke benamingen; we hopen deze in de toekomst te vervangen door hun daadwerkelijke semantische namen."
         }
+      },
+      "preservedTranslationHashes": {
+        "cs": [
+          "1096a799cbc2127194603898d895f6f6a8011f9a1601a0c47060ee6b22963518"
+        ],
+        "pt_BR": [
+          "e220d12bc5e2c097bbeeb811c27730edfffa4ee5135c91291fa23324e701e896"
+        ],
+        "sv": [
+          "06949e7a4c346ba85763f0ae50d24397df045705025450f3fa6432ebf37ba4ab"
+        ],
+        "zh_CN": [
+          "e558cfc2b6600afe29ebf14ebe2c6253e0d350777671eae67edafb6016f83f82"
+        ]
       }
     }
   ],

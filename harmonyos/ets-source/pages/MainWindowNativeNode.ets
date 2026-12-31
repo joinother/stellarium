@@ -2331,6 +2331,9 @@ export struct WindowNativeNode {
       if (commandName === 'setObjectDetailTab') {
         if (this.objectDetailStore.selectedName.length > 0) {
           this.infoWindowStore.infoWinVisible = true
+          // 观测极简卡默认只渲染页头；语义命令要进入具体页签时必须先展开，
+          // 否则 0/1/2/3 页签切换不可见（真机读屏也只能看到页头）。
+          this.infoWindowStore.setObserveExpanded(true)
           this.selectObjectDetailTab(Number(event['payload']))
         }
         return
@@ -2405,6 +2408,11 @@ export struct WindowNativeNode {
         } else {
           hilog.warn(0x0000, 'StellariumArkUI', '[cli-ui] rejected empty plugin feature')
         }
+        return
+      }
+      if (commandName === 'previewSatellitePassCard') {
+        this.previewSatellitePassAlertCard()
+        hilog.info(0x0000, 'StellariumArkUI', '[cli-ui] preview satellite pass card')
         return
       }
       if (commandName === 'setLayerTab') {
@@ -3389,9 +3397,7 @@ export struct WindowNativeNode {
           if (isSat) {
             this.clearMeteorShowcase()
             this.satelliteCtl().setSatelliteFlag('hints', true)
-            if (!this.satelliteStore.satOrbitLines) {
-              this.satelliteCtl().setSatelliteFlag('orbitLines', true)
-            }
+            this.satelliteCtl().setSatelliteFlag('orbitLines', true)
           } else if (isMeteor) {
             this.activateMeteorShowcase(showerCode, event.title)
           } else if (event.kind === 'aurora-alert' && !this.layerStore.auroraEnabled) {
@@ -3580,8 +3586,6 @@ export struct WindowNativeNode {
         },
         setConfigTab: (tab: number): void => { this.configTab = tab },
         setSatelliteHints: (): void => { this.satelliteCtl().setSatelliteFlag('hints', true) },
-        satelliteOrbitLines: (): boolean =>
-          this.satelliteStore !== undefined && this.satelliteStore.satOrbitLines,
         enableSatelliteOrbitLines: (): void => { this.satelliteCtl().setSatelliteFlag('orbitLines', true) },
         auroraEnabled: (): boolean => this.layerStore.auroraEnabled,
         enableAurora: (): void => {
@@ -5931,9 +5935,7 @@ export struct WindowNativeNode {
     const target = (ev.target ?? '').trim()
     const searchArg = satId.length > 0 ? `object|Satellite|${satId}` : target
     this.satelliteCtl().setSatelliteFlag('hints', true)
-    if (this.satelliteStore !== undefined && !this.satelliteStore.satOrbitLines) {
-      this.satelliteCtl().setSatelliteFlag('orbitLines', true)
-    }
+    this.satelliteCtl().setSatelliteFlag('orbitLines', true)
     if (searchArg.length === 0) return
     this.callInteractive('searchObject', searchArg, (response: StellariumBridgeResponse) => {
       this.applySelectedObject(response, false, '', true)
@@ -5941,8 +5943,8 @@ export struct WindowNativeNode {
         this.callInteractive('moveToSelected', '', () => {
           if (response.aboveHorizon === false && this.flashHint !== undefined) {
             this.flashHint(I18n.getLanguage().startsWith('zh')
-              ? '该卫星即将升起，已开启轨道线并锁定目标'
-              : 'Satellite rising soon; orbit line enabled and target locked')
+              ? '该卫星即将升起，已开启轨道线并定位目标'
+              : 'Satellite rising soon; orbit line enabled and target centered')
           }
           this.refreshState()
         })
@@ -6221,9 +6223,7 @@ export struct WindowNativeNode {
     const selectAndFrame = (): void => {
       if (request.satelliteTrajectory) {
         this.satelliteCtl().setSatelliteFlag('hints', true)
-        if (this.satelliteStore !== undefined && !this.satelliteStore.satOrbitLines) {
-          this.satelliteCtl().setSatelliteFlag('orbitLines', true)
-        }
+        this.satelliteCtl().setSatelliteFlag('orbitLines', true)
       }
       if (request.target.length === 0 &&
         (request.selectType.length === 0 || request.selectId.length === 0)) {
@@ -9417,7 +9417,7 @@ export struct WindowNativeNode {
       primaryDockActions()[1],
       primaryDockActions()[2],
       primaryDockActions()[3],
-      { label: I18n.t('c_more_functions'), icon: 'more', panel: 'more', openHeight: PanelEntryHeight.Raised }
+      { label: I18n.t('dock_more'), icon: 'more', panel: 'more', openHeight: PanelEntryHeight.Raised }
     ] as ShellAction[]
   }
 
@@ -11193,9 +11193,7 @@ export struct WindowNativeNode {
     const endJD = typeof pass.endJD === 'number' && Number.isFinite(pass.endJD) ? pass.endJD : 0
     const targetJD = satellitePassJumpJd(startJD, peakJD, endJD)
     if (targetJD <= 0) return
-    if (!this.satelliteStore.satOrbitLines) {
-      this.satelliteCtl().setSatelliteFlag('orbitLines', true)
-    }
+    this.satelliteCtl().setSatelliteFlag('orbitLines', true)
     const nowMs = Date.now()
     const startMs = startJD > 0 ? (startJD - 2440587.5) * 86400000 : undefined
     const peakMs = (peakJD > 0 ? peakJD : targetJD - 0) > 0 ? ((peakJD > 0 ? peakJD : targetJD) - 2440587.5) * 86400000 : NaN
@@ -12634,7 +12632,7 @@ export struct WindowNativeNode {
                 fallbackKind: objectInspectorFallbackVisualKind(this.objectDetailStore.selectedObjectType, this.objectDetailStore.selectedType),
                 satelliteVisible: this.objectDetailStore.selectedObjectIsArtificialSatellite(),
                 tleEpoch: this.objectDetailStore.selectedSatelliteTleEpoch(),
-                cultureVisible: this.objectDetailStore.selectedObjectIsConstellation(),
+                cultureVisible: this.objectDetailStore.selectedObjectShowsCultureSection(),
                 detailX: this.detailCardX(),
                 detailY: this.detailCardY(),
                 detailWidth: this.detailCardWidth(),
@@ -12744,7 +12742,7 @@ export struct WindowNativeNode {
                 fallbackKind: objectInspectorFallbackVisualKind(this.objectDetailStore.selectedObjectType, this.objectDetailStore.selectedType),
                 satelliteVisible: this.objectDetailStore.selectedObjectIsArtificialSatellite(),
                 tleEpoch: this.objectDetailStore.selectedSatelliteTleEpoch(),
-                cultureVisible: this.objectDetailStore.selectedObjectIsConstellation(),
+                cultureVisible: this.objectDetailStore.selectedObjectShowsCultureSection(),
                 detailX: this.detailCardX(),
                 detailY: this.detailCardY(),
                 detailWidth: this.detailCardWidth(),
@@ -12881,7 +12879,7 @@ export struct WindowNativeNode {
                 fallbackKind: objectInspectorFallbackVisualKind(this.objectDetailStore.selectedObjectType, this.objectDetailStore.selectedType),
                 satelliteVisible: this.objectDetailStore.selectedObjectIsArtificialSatellite(),
                 tleEpoch: this.objectDetailStore.selectedSatelliteTleEpoch(),
-                cultureVisible: this.objectDetailStore.selectedObjectIsConstellation(),
+                cultureVisible: this.objectDetailStore.selectedObjectShowsCultureSection(),
                 detailX: this.detailCardX(),
                 detailY: this.detailCardY(),
                 detailWidth: this.detailCardWidth(),

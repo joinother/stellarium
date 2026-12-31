@@ -15,7 +15,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: stellarium@googlegroups.com\n"
-"POT-Creation-Date: 2026-08-24 18:46+0700\n"
+"POT-Creation-Date: 2026-12-21 13:35+0700\n"
 "PO-Revision-Date: 2022-10-05 14:25+0000\n"
 "Last-Translator: Nicolas Martignoni, 2026\n"
 "Language-Team: French (https://app.transifex.com/stellarium/teams/80998/fr/)\n"
@@ -52,7 +52,7 @@ msgstr "Le catalogue Jack Bennett des objets du ciel profond austral"
 
 #: scripts/bennett.ssc:48 scripts/best_ngc.ssc:27 scripts/binosky.ssc:20
 msgid "objects in all"
-msgstr "objets en tout"
+msgstr "objets au total"
 
 #: scripts/best_ngc.ssc:26
 msgid "Best objects in the New General Catalog"
@@ -93,7 +93,7 @@ msgstr "L'association de ɑ Persei"
 
 #: scripts/binocular_highlights.ssc:16
 msgid "M34: A True Binocular Cluster"
-msgstr "M34 : un véritable amas à observer aux jumelles"
+msgstr "M34 : un amas vraiment pour les jumelles"
 
 #: scripts/binocular_highlights.ssc:17
 msgid "Watching the Demon Star"
@@ -117,7 +117,7 @@ msgstr "Messier numéro un"
 
 #: scripts/binocular_highlights.ssc:22
 msgid "Auriga's Messier Clusters"
-msgstr "Les amas Messier du Cocher"
+msgstr "Les amas de Messier du Cocher"
 
 #: scripts/binocular_highlights.ssc:22
 msgid "M36 and M38"
@@ -169,7 +169,7 @@ msgstr "Cr 132 et Cr 140"
 
 #: scripts/binocular_highlights.ssc:31
 msgid "Two Southern Delights"
-msgstr "Deux merveilles du ciel du Sud"
+msgstr "Deux délices du ciel du Sud"
 
 #: scripts/binocular_highlights.ssc:31
 msgid "NGC 2477 and NGC 2451"
@@ -201,15 +201,15 @@ msgstr "M101 en représentation"
 
 #: scripts/binocular_highlights.ssc:36
 msgid "A Star-Hop to M51"
-msgstr "Un saut stellaire vers M51"
+msgstr "Un saut d'étoiles vers M51"
 
 #: scripts/binocular_highlights.ssc:37
 msgid "Galaxy Season"
-msgstr "C'est la saison des galaxies"
+msgstr "La saison des galaxies"
 
 #: scripts/binocular_highlights.ssc:38
 msgid "Steady on Galaxy M94"
-msgstr "Bien statique pour la galaxie M94"
+msgstr "Bien accrochée à la galaxie M94"
 
 #: scripts/binocular_highlights.ssc:39
 msgid "Globular Cluster M3"
@@ -225,7 +225,7 @@ msgstr "Un trio d'étoiles doubles dans le Bouvier"
 
 #: scripts/binocular_highlights.ssc:42
 msgid "R Cor Bor's Vanishing Act"
-msgstr "Disparition de R Cor Bor"
+msgstr "Tour de passe-passe de de R Cor Bor"
 
 #: scripts/binocular_highlights.ssc:43
 msgid "Two Doubles in Cancer"
@@ -237,7 +237,7 @@ msgstr "ρ et ι Cancri"
 
 #: scripts/binocular_highlights.ssc:44
 msgid "The Beehive Cluster"
-msgstr "L'amas de La Crèche"
+msgstr "L'amas de la Crèche"
 
 #: scripts/binocular_highlights.ssc:45
 msgid "A Visit to NGC 2903"
@@ -274,7 +274,7 @@ msgstr "V Hydrae"
 #: scripts/binocular_highlights.ssc:50
 msgid ""
 "It has been ranging from magnitude 6 to 10 with a period of about 550 days."
-msgstr "La magnitude a varié de 6 à 10 avec une période d'environ 550 jours."
+msgstr "Sa magnitude a varié de 6 à 10, avec une période d'environ 550 jours."
 
 #: scripts/binocular_highlights.ssc:51
 msgid "M104 and the Great Beyond"
@@ -310,11 +310,11 @@ msgstr "Le grand amas d'Hercule"
 
 #: scripts/binocular_highlights.ssc:57
 msgid "Double Delight Albireo"
-msgstr "La friandise double Albireo"
+msgstr "La double friandise Albireo"
 
 #: scripts/binocular_highlights.ssc:57
 msgid "Albireo's components are separated by 35\""
-msgstr "Les composantes d'Albireo sont séparés par 35\""
+msgstr "Les composantes d'Albireo sont séparées par 35\""
 
 #: scripts/binocular_highlights.ssc:58
 msgid "A Colorful Cygnus Triple"
@@ -366,7 +366,7 @@ msgid "M57 and Expectations"
 msgstr "M57 et perspectives"
 
 #: scripts/binocular_highlights.ssc:65
-msgid "Difficult deep-sky object for tests your observing skills..."
+msgid "Difficult deep-sky object for testing your observing skills..."
 msgstr ""
 "Un objet difficile du ciel profond, pour tester ses capacités "
 "d'observation..."
@@ -421,7 +421,7 @@ msgstr "IC 4665 dans le Serpentaire"
 
 #: scripts/binocular_highlights.ssc:74
 msgid "A Pair of Ophiuchus Globulars"
-msgstr "Deux amas globulaire dans le Serpentaire"
+msgstr "Deux amas globulaires dans le Serpentaire"
 
 #: scripts/binocular_highlights.ssc:74
 msgid "M10 and M12"
@@ -453,7 +453,7 @@ msgstr "Les composantes de ν Scorpii sont séparées par 41\""
 
 #: scripts/binocular_highlights.ssc:78
 msgid "Globular Cluster Season"
-msgstr "C'est la saison des amas globulaires"
+msgstr "La saison des amas globulaires"
 
 #: scripts/binocular_highlights.ssc:78
 msgid "M4 and M80"
@@ -525,7 +525,7 @@ msgstr "NGC 6939 et NGC 6946"
 
 #: scripts/binocular_highlights.ssc:89
 msgid "Magnificent Mu Cephei"
-msgstr "La magnifique Mu Cephei"
+msgstr "La magnifique µ Cephei"
 
 #: scripts/binocular_highlights.ssc:89
 msgid "A semiregular variable star"
@@ -533,11 +533,11 @@ msgstr "Une étoile variable semi-régulière"
 
 #: scripts/binocular_highlights.ssc:90
 msgid "Watching Delta Cephei"
-msgstr "À l'observation de Delta Cephei"
+msgstr "À l'observation de δ Cephei"
 
 #: scripts/binocular_highlights.ssc:90
 msgid "Well-known variable star and striking double also"
-msgstr "Également une variable bien connue, ainsi qu'une éblouissante double"
+msgstr "Une variable bien connue et en même temps une éblouissante double"
 
 #: scripts/binocular_highlights.ssc:91
 msgid "M52 in Cassiopeia"
@@ -597,7 +597,7 @@ msgstr "La fantomatique nébuleuse Hélix"
 
 #: scripts/binocular_highlights.ssc:103
 msgid "Challenging NGC 253 and NGC 288"
-msgstr "NGC 253 et NGC 288 : un défi"
+msgstr "Le défi NGC 253 et NGC 288"
 
 #: scripts/binocular_highlights.ssc:125
 msgid "Binocular Highlights"
@@ -659,7 +659,7 @@ msgstr "δ Tauri"
 
 #: scripts/double_stars.ssc:31
 msgid "δ1-δ2: 17.6 arcseconds (ESE); δ1-δ3: 43.25 arcseconds (NE)"
-msgstr "δ1-δ2 : 17.6 secondes d'arc (ESE); δ1-δ3 : 43.25 secondes d'arc (NE)"
+msgstr "δ1-δ2 : 17.6 secondes d'arc (ESE) ; δ1-δ3 : 43.25 secondes d'arc (NE)"
 
 #: scripts/double_stars.ssc:31
 msgid "Easy naked-eye triple"
@@ -675,7 +675,7 @@ msgstr "2.24 minutes d'arc (NW)"
 
 #: scripts/double_stars.ssc:32
 msgid "Very difficult because of stars and nebulosity in the area"
-msgstr "Très difficile en raison des étoiles et de la nébulosité de la région"
+msgstr "Très difficile en raison des étoiles et de la nébulosité de la zone"
 
 #: scripts/double_stars.ssc:33
 msgid "42 and 45 Orionis"
@@ -865,12 +865,12 @@ msgstr "Phénomène des ombres triples des satellites de Jupiter"
 #: scripts/morsels_1.ssc:62 scripts/morsels_2.ssc:78 scripts/morsels_3.ssc:52
 #: scripts/morsels_4.ssc:70
 msgid "phenomena in all"
-msgstr "phénomènes en tout"
+msgstr "phénomènes au total"
 
 #: scripts/morsels_1.ssc:77 scripts/morsels_2.ssc:98 scripts/morsels_3.ssc:62
 #: scripts/morsels_4.ssc:81
 msgid "Event #"
-msgstr "Événement #"
+msgstr "Événement №"
 
 #: scripts/morsels_1.ssc:78 scripts/morsels_2.ssc:99 scripts/morsels_3.ssc:63
 #: scripts/morsels_4.ssc:82
@@ -899,7 +899,7 @@ msgstr "Occultations mutuelles de planètes"
 
 #: scripts/supernova.ssc:23
 msgid "Europe, Uraniborg."
-msgstr "Europe, Uraniborg."
+msgstr "Uraniborg, île de Ven, près de Copenhague"
 
 #: scripts/supernova.ssc:31
 msgid "Evening of 20 October 1572"
@@ -919,7 +919,7 @@ msgstr "3 jours suivants..."
 
 #: scripts/supernova.ssc:73
 msgid "New star! But people have not seen it yet..."
-msgstr "Nouvelle étoile ! Mais personne ne l'a encore vue..."
+msgstr "Une nouvelle étoile ! Mais personne ne l'a encore vue..."
 
 #: scripts/supernova.ssc:78
 msgid "Evening of 31 October 1572"
@@ -927,11 +927,11 @@ msgstr "Soirée du 31 octobre 1572"
 
 #: scripts/supernova.ssc:86
 msgid "Evening of "
-msgstr "Soirée du"
+msgstr "Soirée du "
 
 #: scripts/supernova.ssc:86
 msgid " November 1572"
-msgstr "novembre 1572"
+msgstr " novembre 1572"
 
 #: scripts/supernova.ssc:93
 msgid "Hooray! First observations in Korea and Europe."
@@ -945,8 +945,8 @@ msgstr "Premières observations en Chine."
 msgid ""
 "The clouds are gone and Tycho Brahe the first time watching a new star!"
 msgstr ""
-"Les nuages s'en sont allés et Tycho Brahe observe une nouvelle étoile pour "
-"la première fois !"
+"Les nuages s'en sont allés et Tycho Brahe observe la nouvelle étoile pour la"
+" première fois !"
 
 #: scripts/supernova.ssc:118
 msgid "Next 60 days..."
@@ -977,8 +977,8 @@ msgid ""
 "published in 1864 of 5,000 objects, and hence also of the New General "
 "Catalogue."
 msgstr ""
-"publié en 1864, comportant 5'000 objets, et donc aussi du New General "
-"Catalogue (NGC)."
+"publié en 1864, comportant 5000 objets, et donc aussi du New General "
+"Catalogue."
 
 #: scripts/h400_tour.ssc:19
 msgid "Vital statistics:"
@@ -986,7 +986,7 @@ msgstr "Informations importantes :"
 
 #: scripts/h400_tour.ssc:20
 msgid "* The catalogue contains 400 objects"
-msgstr "* Le catalogue contient 400 objets"
+msgstr "* Le catalogue contient 400 objets ;"
 
 #: scripts/h400_tour.ssc:21
 msgid "* All objects are from the NGC"
@@ -994,11 +994,13 @@ msgstr "* tous les objets proviennent du NGC ;"
 
 #: scripts/h400_tour.ssc:22
 msgid "* All visible in mid northern latitudes"
-msgstr "* Tous visibles depuis les latitudes moyennes de l'hémisphère nord ;"
+msgstr ""
+"* Ils sont tous visibles depuis les latitudes moyennes de l'hémisphère "
+"nord ;"
 
 #: scripts/h400_tour.ssc:23
 msgid "* All visible in 150 mm (6\") or larger telescopes"
-msgstr "* Tous visibles au moyen de télescopes de 150 mm (6\") ou plus"
+msgstr "* Ils sont tous visibles au moyen de télescopes de 150 mm (6\") ou plus"
 
 #: scripts/largest_known_stars.ssc:12
 msgid "PZ Cassiopeiae"
@@ -1133,7 +1135,7 @@ msgstr "RW Cygni"
 
 #: scripts/largest_known_stars.ssc:35
 msgid "Antares A"
-msgstr "Antares A"
+msgstr "Antarès A"
 
 #: scripts/largest_known_stars.ssc:36
 msgid "Theta Muscae"
@@ -1180,7 +1182,7 @@ msgid ""
 "Can be occulted by the Moon, allowing accurate determination\n"
 "of its apparent diameter."
 msgstr ""
-"Elle peut être occultée par la Lune, permettant une détermination\n"
+"Elle est parfois occultée par la Lune, ce qui permet la détermination\n"
 "précise de son diamètre apparent."
 
 #: scripts/largest_known_stars.ssc:48
@@ -1249,7 +1251,7 @@ msgstr "Canopus (α Carinae)"
 
 #: scripts/largest_known_stars.ssc:64
 msgid "Second brightest star in the night sky."
-msgstr "Deuxième étoile la plus brillante du ciel nocturne."
+msgstr "Deuxième étoile la plus brillante du ciel nocturne"
 
 #: scripts/largest_known_stars.ssc:65
 msgid "Aldebaran (Alpha Tauri)"
@@ -1290,7 +1292,7 @@ msgstr "Jour"
 
 #: scripts/triple_sunrise_and_sunsets.ssc:92
 msgid "Sunrise #1"
-msgstr "Lever de Soleil No 1"
+msgstr "Lever de Soleil № 1"
 
 #: scripts/triple_sunrise_and_sunsets.ssc:120
 msgid "Retro"
@@ -1298,11 +1300,11 @@ msgstr "Rétro"
 
 #: scripts/triple_sunrise_and_sunsets.ssc:141
 msgid "Sunset #1"
-msgstr "Coucher de Soleil No 1"
+msgstr "Coucher de Soleil № 1"
 
 #: scripts/triple_sunrise_and_sunsets.ssc:159
 msgid "Sunrise #2"
-msgstr "Lever de Soleil No 2"
+msgstr "Lever de Soleil № 2"
 
 #: scripts/triple_sunrise_and_sunsets.ssc:173
 msgid "Later in the afternoon"
@@ -1310,15 +1312,15 @@ msgstr "Plus tard dans l'après-midi"
 
 #: scripts/triple_sunrise_and_sunsets.ssc:205
 msgid "Sunset #2"
-msgstr "Coucher de Soleil No 2"
+msgstr "Coucher de Soleil № 2"
 
 #: scripts/triple_sunrise_and_sunsets.ssc:225
 msgid "Sunrise #3"
-msgstr "Lever de Soleil No 3"
+msgstr "Lever de Soleil № 3"
 
 #: scripts/triple_sunrise_and_sunsets.ssc:244
 msgid "Sunset #3"
-msgstr "Coucher de Soleil No 3"
+msgstr "Coucher de Soleil № 3"
 
 #: scripts/saturnian_analemma.ssc:17
 msgid "Saturnian analemma"
@@ -1332,426 +1334,425 @@ msgstr "Jour solaire"
 msgid "Uranian analemma"
 msgstr "Analemme uranienne"
 
-#: scripts/messier_marathon.ssc:35
+#: scripts/messier_marathon.ssc:37
 msgid "Messier Marathon"
 msgstr "Marathon de Messier"
 
-#: scripts/messier_marathon.ssc:54
+#: scripts/messier_marathon.ssc:56
 msgid "Difficulty is 0"
 msgstr "Aucune difficulté"
 
-#: scripts/messier_marathon.ssc:55
+#: scripts/messier_marathon.ssc:57
 msgid "Very diffuse, very dark, very difficult"
 msgstr "Très diffus, très sombre, très difficile"
 
-#: scripts/messier_marathon.ssc:56
+#: scripts/messier_marathon.ssc:58
 msgid "Easier than M74, small"
 msgstr "Petit, plus facile que M74"
 
-#: scripts/messier_marathon.ssc:57
+#: scripts/messier_marathon.ssc:59
 msgid "Visible to the naked eye, no difficulty"
 msgstr "Visible à l'œil nu, aucune difficulté"
 
-#: scripts/messier_marathon.ssc:58
+#: scripts/messier_marathon.ssc:60
 msgid "More difficult than M110 to verify, small"
 msgstr "Petit, plus difficile que M110"
 
-#: scripts/messier_marathon.ssc:59
+#: scripts/messier_marathon.ssc:61
 msgid "In the west of M31, it is easy to detect"
 msgstr "À l'ouest de M31, facile à détecter"
 
-#: scripts/messier_marathon.ssc:60
+#: scripts/messier_marathon.ssc:62
 msgid "Diffuse, great, brighter"
 msgstr "Diffus, grand, brillant"
 
-#: scripts/messier_marathon.ssc:61
-msgid "Small, easy to locate, not as horror as imagined"
-msgstr "Petit, facile à trouver, pas aussi difficile qu'imaginé"
+#: scripts/messier_marathon.ssc:63
+msgid "Small, easy to locate, not as horrible as imagined"
+msgstr ""
 
-#: scripts/messier_marathon.ssc:62
+#: scripts/messier_marathon.ssc:64
 msgid "Difficult to locate, easy to detect and verify"
 msgstr "Difficile à trouver, facile à détecter et à vérifier"
 
-#: scripts/messier_marathon.ssc:63
+#: scripts/messier_marathon.ssc:65
 msgid "Small, easy to locate, don't confuse with NGC663"
 msgstr "Petit, facile à trouver, à ne pas confondre avec NGC663"
 
-#: scripts/messier_marathon.ssc:64
+#: scripts/messier_marathon.ssc:66
 msgid "Large, scattered, easy"
 msgstr "Grand, épars, facile"
 
-#: scripts/messier_marathon.ssc:65
+#: scripts/messier_marathon.ssc:67
 msgid "Fuzzy, easy to find, accompanied by a small star"
 msgstr "Diffus, facile à trouver, contient une petite étoile"
 
-#: scripts/messier_marathon.ssc:66
+#: scripts/messier_marathon.ssc:68
 msgid "Visible to the naked eye, better than M31"
 msgstr "Visible à l’œil nu, plus facile que M31"
 
-#: scripts/messier_marathon.ssc:67
+#: scripts/messier_marathon.ssc:69
 msgid "Very close to M42, not easy to see the fuzzy"
 msgstr "Très proche de M42, pas facile de distinguer la nébulosité"
 
-#: scripts/messier_marathon.ssc:68
+#: scripts/messier_marathon.ssc:70
 msgid "Small, dark, few stars around"
 msgstr "Petit, sombre, quelques étoiles aux alentours"
 
-#: scripts/messier_marathon.ssc:69
-msgid "Easy to locate, easy to detect in a good transparency."
-msgstr "Facile à trouver, facile à détecter en cas de bonne transparence"
+#: scripts/messier_marathon.ssc:71
+msgid "Easy to locate, easy to detect in good transparency"
+msgstr ""
 
-#: scripts/messier_marathon.ssc:70
-msgid "Visible to the naked eye, easier"
-msgstr "Visible à l’œil nu, assez facile"
+#: scripts/messier_marathon.ssc:72
+msgid "Visible to the naked eye, easy"
+msgstr ""
 
-#: scripts/messier_marathon.ssc:71 scripts/messier_marathon.ssc:123
-#: scripts/messier_marathon.ssc:154
+#: scripts/messier_marathon.ssc:73 scripts/messier_marathon.ssc:125
+#: scripts/messier_marathon.ssc:156
 msgid "Easy to locate and verify"
 msgstr "Facile à trouver et à vérifier"
 
-#: scripts/messier_marathon.ssc:72 scripts/messier_marathon.ssc:73
+#: scripts/messier_marathon.ssc:74 scripts/messier_marathon.ssc:75
 msgid "Large, scattered"
 msgstr "Grand, épars"
 
-#: scripts/messier_marathon.ssc:74
+#: scripts/messier_marathon.ssc:76
 msgid "Bright, easy to verify, difficult to locate"
 msgstr "Lumineux, difficile à trouver, facile à vérifier"
 
-#: scripts/messier_marathon.ssc:75
+#: scripts/messier_marathon.ssc:77
 msgid "Large, difficult to locate, easy to confuse with NGC2506"
 msgstr "Grand, difficile à trouver, souvent confondu avec NGC2506"
 
-#: scripts/messier_marathon.ssc:76
+#: scripts/messier_marathon.ssc:78
 msgid "Easy, more scattered"
 msgstr "Facile, plutôt épars"
 
-#: scripts/messier_marathon.ssc:77
+#: scripts/messier_marathon.ssc:79
 msgid "Easy, fuzzy"
 msgstr "Facile à observer, diffus"
 
-#: scripts/messier_marathon.ssc:78
+#: scripts/messier_marathon.ssc:80
 msgid "Easy, scattered"
 msgstr "Facile, épars"
 
-#: scripts/messier_marathon.ssc:79
+#: scripts/messier_marathon.ssc:81
 msgid "Easy, large, scattered"
 msgstr "Facile, grand, épars"
 
-#: scripts/messier_marathon.ssc:80
+#: scripts/messier_marathon.ssc:82
 msgid "Very close to M96 and M105"
 msgstr "Très proche de M96 et M105"
 
-#: scripts/messier_marathon.ssc:81
+#: scripts/messier_marathon.ssc:83
 msgid "Easy to locate and verify, assist to verify M95 and M105"
 msgstr ""
 "Facile à trouver et à vérifier, facilite la vérification de M95 et de M105"
 
-#: scripts/messier_marathon.ssc:82
+#: scripts/messier_marathon.ssc:84
 msgid "Dark"
 msgstr "Sombre"
 
-#: scripts/messier_marathon.ssc:83
-msgid "Very close, it’s like M81 and M82"
-msgstr "Très proche de M66, un peu comme M81 et M82"
+#: scripts/messier_marathon.ssc:85
+msgid "Very close to M66, like M81 and M82"
+msgstr ""
 
-#: scripts/messier_marathon.ssc:84
+#: scripts/messier_marathon.ssc:86
 msgid "There is NGC3628 nearby, don't think you have found a new comet"
 msgstr ""
 "NGC3628 est aux alentours, donc ne pas penser avoir découvert une nouvelle "
 "comète"
 
-#: scripts/messier_marathon.ssc:85
-msgid "Like the darkened M33, require a high sky conditions"
-msgstr "Comme une M33 en plus sombre, nécessite un ciel d'excellente qualité"
+#: scripts/messier_marathon.ssc:87
+msgid "Like the darkened M33, requires high quality sky conditions"
+msgstr ""
 
-#: scripts/messier_marathon.ssc:86
+#: scripts/messier_marathon.ssc:88
 msgid "Difficult to locate, 4 stars of the inverted 7 shape beside"
 msgstr "Difficile à trouver, à côté de 4 étoiles formant un 7 inversé"
 
-#: scripts/messier_marathon.ssc:87
+#: scripts/messier_marathon.ssc:89
 msgid "Easy, you can see the companion galaxy"
 msgstr "Facile, la galaxie compagnon peut être observée"
 
-#: scripts/messier_marathon.ssc:88
+#: scripts/messier_marathon.ssc:90
 msgid "Easy to verify"
 msgstr "Facile à vérifier"
 
-#: scripts/messier_marathon.ssc:89
+#: scripts/messier_marathon.ssc:91
 msgid "Not easy to locate, small, slightly dark"
 msgstr "Pas facile à trouver, petit, un peu sombre"
 
-#: scripts/messier_marathon.ssc:90
+#: scripts/messier_marathon.ssc:92
 msgid "Not easy to locate, bright"
 msgstr "Pas facile à trouver, lumineux"
 
-#: scripts/messier_marathon.ssc:91
+#: scripts/messier_marathon.ssc:93
 msgid "Not easy to locate, no bright stars nearby"
 msgstr "Difficile à trouver, pas d'étoile brillante à proximité"
 
-#: scripts/messier_marathon.ssc:92
+#: scripts/messier_marathon.ssc:94
 msgid "Easy to locate"
 msgstr "Facile à trouver"
 
-#: scripts/messier_marathon.ssc:93
+#: scripts/messier_marathon.ssc:95
 msgid "Beside M60, it is easy to verify"
 msgstr "À côté de M60, facile à vérifier"
 
-#: scripts/messier_marathon.ssc:94
+#: scripts/messier_marathon.ssc:96
 msgid "It’s an easier one"
 msgstr "Observation facile"
 
-#: scripts/messier_marathon.ssc:95
+#: scripts/messier_marathon.ssc:97
 msgid "As bright as M85, easy to verify"
 msgstr "Aussi lumineux que M85, facile à vérifier"
 
-#: scripts/messier_marathon.ssc:96
-msgid "Dark, hard to look"
-msgstr "Sombre, difficile à à observer"
-
-#: scripts/messier_marathon.ssc:97
-msgid "Easy to detect than M89, easy to locate"
-msgstr "Plus facile à détecter que M89, facile à trouver"
-
 #: scripts/messier_marathon.ssc:98
-msgid "Easy to locate, detect once"
-msgstr "Facile à trouver après détection"
+msgid "Dark, hard to see"
+msgstr ""
 
 #: scripts/messier_marathon.ssc:99
-msgid "There is an NGC4438 near M84 and M86, don't make a mistake"
-msgstr "Ne pas confondre avec NGC4438, qui est proche de M84 et M86"
+msgid "Easier to detect than M89; easy to locate"
+msgstr "Plus facile à détecter que M89 ; facile à trouver"
 
 #: scripts/messier_marathon.ssc:100
-msgid "M84 are together, closer to NGC4438"
-msgstr "Proche de M84 et de NGC4438"
+msgid "Easy to locate, once detected"
+msgstr ""
 
 #: scripts/messier_marathon.ssc:101
+msgid "There is NGC4438 near M84 and M86, don't make a mistake"
+msgstr ""
+
+#: scripts/messier_marathon.ssc:102
+msgid "M86 is close to M84 and is the nearer of the two to NGC 4438"
+msgstr "M86 est proche de M84 ; c'est la plus proche des deux de NGC 4438"
+
+#: scripts/messier_marathon.ssc:103
 msgid "Just above M90, almost like M90"
 msgstr "Juste au-dessus et presque identique à M90"
 
-#: scripts/messier_marathon.ssc:102
+#: scripts/messier_marathon.ssc:104
 msgid "Look hard"
 msgstr "Difficile à observer"
 
-#: scripts/messier_marathon.ssc:103
+#: scripts/messier_marathon.ssc:105
 msgid "This bunch of things in the Virgo Cluster is not easy"
 msgstr "Ensemble d'objets pas facile dans l'amas de la Vierge"
 
-#: scripts/messier_marathon.ssc:104
+#: scripts/messier_marathon.ssc:106
 msgid "M99 is easier to verify than M98"
 msgstr "Plus facile à vérifier que M98"
 
-#: scripts/messier_marathon.ssc:105
+#: scripts/messier_marathon.ssc:107
 msgid "First find M100 and then find M98 and M99"
 msgstr "Trouver d'abord M100, ensuite M98 et M99"
 
-#: scripts/messier_marathon.ssc:106
+#: scripts/messier_marathon.ssc:108
 msgid "Far away, but very bright, easy to find"
 msgstr "Lointain, mais très lumineux et facile à trouver"
 
-#: scripts/messier_marathon.ssc:107
+#: scripts/messier_marathon.ssc:109
 msgid "Small, not easy to locate, a little difficult"
 msgstr "Petit, plutôt difficile à trouver"
 
-#: scripts/messier_marathon.ssc:108
+#: scripts/messier_marathon.ssc:110
 msgid "Not easy to locate, easy to verify"
 msgstr "Pas facile à trouver, facile à vérifier"
 
-#: scripts/messier_marathon.ssc:109
+#: scripts/messier_marathon.ssc:111
 msgid "Easy to locate and verify, small"
 msgstr "Facile à trouver et vérifier, petit"
 
-#: scripts/messier_marathon.ssc:110
-msgid "Easy to verify, a star 5 magnitude nearby"
-msgstr "Facile à vérifier, proche d'une étoile de magnitude 5"
+#: scripts/messier_marathon.ssc:112
+msgid "Easy to verify, a 5th magnitude star nearby"
+msgstr ""
 
-#: scripts/messier_marathon.ssc:111
+#: scripts/messier_marathon.ssc:113
 msgid "Visible to the naked eye, big, bright"
 msgstr "Visible à l’œil nu, grand, lumineux"
 
-#: scripts/messier_marathon.ssc:112
+#: scripts/messier_marathon.ssc:114
 msgid "Bright and big in the galaxies, not hard to find"
 msgstr "Galaxie étendue et lumineuse, pas difficile à trouver"
 
-#: scripts/messier_marathon.ssc:113
+#: scripts/messier_marathon.ssc:115
 msgid "Bright, easy to verify"
 msgstr "Lumineux, facile à vérifier"
 
-#: scripts/messier_marathon.ssc:114
+#: scripts/messier_marathon.ssc:116
 msgid "Easy to verify in a right location"
 msgstr "Facile à vérifier à partir d'un emplacement adéquat"
 
-#: scripts/messier_marathon.ssc:115
+#: scripts/messier_marathon.ssc:117
 msgid "Famous, like the shoulder pole star"
 msgstr "Célèbre amas globulaire, facile"
 
-#: scripts/messier_marathon.ssc:116
+#: scripts/messier_marathon.ssc:118
 msgid "It may be easier to locate from the Dragon"
 msgstr "Plus facile à trouver en partant du Dragon"
 
-#: scripts/messier_marathon.ssc:117
-msgid "Small, 20 times or more is still easy to detect"
-msgstr "Petite, facile à détecter à partir d'un grossissement de x20"
+#: scripts/messier_marathon.ssc:119
+msgid "Small, needs 20 times or more, still easy to detect"
+msgstr ""
 
-#: scripts/messier_marathon.ssc:118
+#: scripts/messier_marathon.ssc:120
 msgid "More difficult than M57, not easy to locate, very small"
 msgstr "Plus difficile que M57, pas facile à trouver, très petit"
 
-#: scripts/messier_marathon.ssc:119
+#: scripts/messier_marathon.ssc:121
 msgid "Easy, small, looks like a cluster of stars 7-8 magnitude"
 msgstr "Facile, petit, ressemble à un amas d'étoiles de magnitude 7-8"
 
-#: scripts/messier_marathon.ssc:120
+#: scripts/messier_marathon.ssc:122
 msgid "Larger than imagined, very scattered, not easy to locate"
 msgstr "Plus grand qu'on ne l'imagine, très épars, pas facile à trouver"
 
-#: scripts/messier_marathon.ssc:121
-msgid "Find M71 first, then find M27, and will be easier to locate"
-msgstr "Trouver d'abord M71, puis M27, et elle sera plus facile à trouver"
-
-#: scripts/messier_marathon.ssc:122
-msgid "Easy to locate, easy to verify in 50 binos"
-msgstr "Facile à trouver, facile à vérifier avec des jumelles x50"
+#: scripts/messier_marathon.ssc:123
+msgid "Find M71 first, then find M27, and it will be easier to locate"
+msgstr ""
 
 #: scripts/messier_marathon.ssc:124
+msgid "Easy to locate, easy to verify in 50mm binos"
+msgstr ""
+
+#: scripts/messier_marathon.ssc:126
 msgid "Bright, like M13, easy to find"
 msgstr "Lumineux, comme M13, facile à trouver"
 
-#: scripts/messier_marathon.ssc:125
+#: scripts/messier_marathon.ssc:127
 msgid "Detect it with M12, brighter than M12"
 msgstr "À trouver avec M12, plus lumineuse que M12"
 
-#: scripts/messier_marathon.ssc:126
+#: scripts/messier_marathon.ssc:128
 msgid "Difficult to locate, easy to verify"
 msgstr "Difficile à trouver, facile à vérifier"
 
-#: scripts/messier_marathon.ssc:127 scripts/messier_marathon.ssc:155
+#: scripts/messier_marathon.ssc:129 scripts/messier_marathon.ssc:157
 msgid "Small, not easy to verify"
 msgstr "Petit, pas facile à vérifier"
 
-#: scripts/messier_marathon.ssc:128
+#: scripts/messier_marathon.ssc:130
 msgid "Bright, big, don't forget to detect NGC6144 nearby"
 msgstr "Lumineux, étendu, ne pas oublier d'observer NGC6144 tout proche"
 
-#: scripts/messier_marathon.ssc:129
+#: scripts/messier_marathon.ssc:131
 msgid "Not easy to verify at low power, easy at high power"
 msgstr ""
 "Pas facile à vérifier à faible grossissement, facile à fort grossissement"
 
-#: scripts/messier_marathon.ssc:130
+#: scripts/messier_marathon.ssc:132
 msgid "Follow the line of M4 and Antares, easy to verify"
 msgstr "Suivre la ligne menant de M4 à Antarès, facile à vérifier"
 
-#: scripts/messier_marathon.ssc:131
+#: scripts/messier_marathon.ssc:133
 msgid "Looking down from M19, darker than M19, but easy to verify"
 msgstr "Située plus bas que M19, plus sombre que M19, mais facile à vérifier"
 
-#: scripts/messier_marathon.ssc:132
+#: scripts/messier_marathon.ssc:134
 msgid "Easy to locate, bright, and almost like M13"
 msgstr "Facile à trouver, lumineux, presque comme M13"
 
-#: scripts/messier_marathon.ssc:133
+#: scripts/messier_marathon.ssc:135
 msgid "Easy to locate M26 by M11"
 msgstr "Facile à trouver à partir de M11"
 
-#: scripts/messier_marathon.ssc:134 scripts/messier_marathon.ssc:135
-#: scripts/messier_marathon.ssc:136
+#: scripts/messier_marathon.ssc:136 scripts/messier_marathon.ssc:137
+#: scripts/messier_marathon.ssc:138
 msgid "Easy"
 msgstr "Facile"
 
-#: scripts/messier_marathon.ssc:137
+#: scripts/messier_marathon.ssc:139
 msgid "Rather large, Milky Way star patch with open cluster NGC6603"
 msgstr ""
-"Plutôt grand, une étendue d'étoiles dans la Voie lactée, avec l'amas ouvert "
-"NGC6603"
+"Zone assez étendue d'étoiles de la Voie lactée, avec l'amas ouvert NGC6603"
 
-#: scripts/messier_marathon.ssc:138 scripts/messier_marathon.ssc:161
+#: scripts/messier_marathon.ssc:140 scripts/messier_marathon.ssc:163
 msgid "Difficult to locate, bright, easy to verify"
 msgstr "Difficile à trouver, lumineux, facile à vérifier"
 
-#: scripts/messier_marathon.ssc:139
+#: scripts/messier_marathon.ssc:141
 msgid "Beside M81, vertical to each other"
 msgstr "À coté de M81, à la verticale l'une de l'autre"
 
-#: scripts/messier_marathon.ssc:140
+#: scripts/messier_marathon.ssc:142
 msgid "Large, a little fuzzy"
 msgstr "Étendu, un peu diffus"
 
-#: scripts/messier_marathon.ssc:141
+#: scripts/messier_marathon.ssc:143
 msgid "Beside M20"
 msgstr "À coté de M20"
 
-#: scripts/messier_marathon.ssc:142
+#: scripts/messier_marathon.ssc:144
 msgid "It’s not hard to see the diffuse nebula"
 msgstr "La nébulosité est assez facile à observer"
 
-#: scripts/messier_marathon.ssc:143
+#: scripts/messier_marathon.ssc:145
 msgid "Visible to the naked eye, extremely easy"
 msgstr "Visible à l’œil nu, très facile"
 
-#: scripts/messier_marathon.ssc:144
+#: scripts/messier_marathon.ssc:146
 msgid "Big, easy"
 msgstr "Étendu, facile"
 
-#: scripts/messier_marathon.ssc:145
+#: scripts/messier_marathon.ssc:147
 msgid "Easy to locate and verify, bright"
 msgstr "Facile à trouver et à vérifier, lumineux"
 
-#: scripts/messier_marathon.ssc:146
-msgid "M13 second"
-msgstr "Semblable à M13"
+#: scripts/messier_marathon.ssc:148
+msgid "A second M13"
+msgstr ""
 
-#: scripts/messier_marathon.ssc:147 scripts/messier_marathon.ssc:151
+#: scripts/messier_marathon.ssc:149 scripts/messier_marathon.ssc:153
 msgid "Small and dim, difficult"
 msgstr "Petit et peu lumineux, difficile"
 
-#: scripts/messier_marathon.ssc:148
+#: scripts/messier_marathon.ssc:150
 msgid "A bit smaller and brighter than M69"
 msgstr "Un peu plus petit, mais plus brillant que M69"
 
-#: scripts/messier_marathon.ssc:149
+#: scripts/messier_marathon.ssc:151
 msgid "Very small and fuzzy, difficult"
 msgstr "Très petit et flou, difficile"
 
-#: scripts/messier_marathon.ssc:150
-msgid "Pretty large, faint, yet still clear"
-msgstr "Assez large, peu lumineux, mais tout de même clair"
-
 #: scripts/messier_marathon.ssc:152
+msgid "Pretty large, faint, yet still clear"
+msgstr "Assez grand, peu lumineux, mais tout de même clair"
+
+#: scripts/messier_marathon.ssc:154
 msgid "Too big, scattered, not easy to verify"
 msgstr "Trop étendu, épars, pas facile à vérifier"
 
-#: scripts/messier_marathon.ssc:153
+#: scripts/messier_marathon.ssc:155
 msgid "Bigger than M6"
 msgstr "Plus étendu que M6"
 
-#: scripts/messier_marathon.ssc:156
+#: scripts/messier_marathon.ssc:158
 msgid "Small, difficult"
 msgstr "Petit, difficile"
 
-#: scripts/messier_marathon.ssc:157
-msgid "Faint, check the Y shape of the star pattern"
-msgstr "Peu visible, observer la forme en Y des étoiles"
-
-#: scripts/messier_marathon.ssc:158
-msgid "Brighter than imagined, can be detected with 60 binos"
-msgstr "Plus lumineux qu'imaginé, peut être détecté avec les jumelles x60"
-
 #: scripts/messier_marathon.ssc:159
+msgid "Faint, check the Y shape of the star pattern"
+msgstr "Peu visible ; observer la forme en Y des étoiles"
+
+#: scripts/messier_marathon.ssc:160
+msgid "Brighter than imagined, can be detected with 60mm binos"
+msgstr ""
+
+#: scripts/messier_marathon.ssc:161
 msgid "Darker than M97, long strips, look hard"
 msgstr "Plus sombre que M97, présence de longues bandes, difficile à observer"
 
-#: scripts/messier_marathon.ssc:160
+#: scripts/messier_marathon.ssc:162
 msgid "Easy to verify with more than 20 times binos"
 msgstr "Facile à vérifier avec des jumelles x20"
 
-#: scripts/messier_marathon.ssc:162
+#: scripts/messier_marathon.ssc:164
 msgid "In the morning light, it looks too hard, dark"
 msgstr "Dans la lumière du matin, très difficile à observer, sombre"
 
-#: scripts/messier_marathon.ssc:163
+#: scripts/messier_marathon.ssc:165
 msgid "Very dim, the most difficult object to get!"
 msgstr "Très peu lumineux, le plus difficile objet de Messier à observer !"
 
-#: scripts/messier_marathon.ssc:274
+#: scripts/messier_marathon.ssc:276
 msgid "cannot be seen now"
 msgstr "n'est pas visible maintenant"

@@ -52,7 +52,7 @@ def section_coverage(name, source, entries, locale):
 def build_report(root=ROOT):
     cultures = {}
     for file in sorted((root / 'skycultures').glob('*/description.md')):
-        cultures[file.parent.name] = source_sections(file.read_text())
+        cultures[file.parent.name] = source_sections(file.read_text(encoding='utf-8'))
     catalogs = []
     failures = []
     for file in sorted((root / 'po/stellarium-skycultures-descriptions').glob('*.po')):

@@ -1,0 +1,281 @@
+[
+    {
+        "name": "setFlagShow",
+        "category": "Sky Layers - Display",
+        "signature": "setFlagShow(bool b)",
+        "description": "Shows or hides the sky background images (deep-sky object textures, DSS images, etc.).\n\nShortcut: I (can be reassigned in the keyboard settings).",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to show sky background images, false to hide",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('StelSkyLayerMgr.flagShow', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.10.0",
+            "notes": "Default: true. Shortcut: I. Saved to settings. Also available as the property StelSkyLayerMgr.flagShow."
+        },
+        "example": "// Show sky background images\nStelSkyLayerMgr.setFlagShow(true);\n\n// Hide them\nStelSkyLayerMgr.setFlagShow(false);\n\n// Toggle pattern (read via Q_PROPERTY)\nvar current = core.getStelProperty('StelSkyLayerMgr.flagShow');\nStelSkyLayerMgr.setFlagShow(!current);"
+    },
+    {
+        "name": "loadSkyImage",
+        "category": "Sky Layers - Loading",
+        "signature": "loadSkyImage(QString id, QString filename, double long0, double lat0, double long1, double lat1, double long2, double lat2, double long3, double lat3, double minRes, double maxBright, bool visible, int frameType, bool withAberration, int decimateBy)",
+        "description": "Loads an image from a file into a quad described with 4 corner coordinates. The corners are given counterclockwise starting from top-left.\n\n**Important:** This function is NOT thread-safe and should NOT be called directly from scripts. Use `core.loadSkyImage(...)` instead, which is the thread-safe scripting wrapper.\n\nFor frameType=AzAlt, azimuth is counted from South towards East.\n\nKnown limitation: some images are not visible close to screen center, only when in the corners.",
+        "parameters": [
+            {
+                "name": "id",
+                "type": "QString",
+                "description": "String identifier for the image",
+                "required": true
+            },
+            {
+                "name": "filename",
+                "type": "QString",
+                "description": "Image file name (will be searched via StelFileMgr; partial names are fine)",
+                "required": true
+            },
+            {
+                "name": "long0",
+                "type": "double",
+                "description": "Right ascension/longitude/azimuth of top-left corner 0 in degrees",
+                "required": true
+            },
+            {
+                "name": "lat0",
+                "type": "double",
+                "description": "Declination/latitude/altitude of corner 0 in degrees",
+                "required": true
+            },
+            {
+                "name": "long1",
+                "type": "double",
+                "description": "Right ascension/longitude/azimuth of bottom-left corner 1 in degrees",
+                "required": true
+            },
+            {
+                "name": "lat1",
+                "type": "double",
+                "description": "Declination/latitude/altitude of corner 1 in degrees",
+                "required": true
+            },
+            {
+                "name": "long2",
+                "type": "double",
+                "description": "Right ascension/longitude/azimuth of bottom-right corner 2 in degrees",
+                "required": true
+            },
+            {
+                "name": "lat2",
+                "type": "double",
+                "description": "Declination/latitude/altitude of corner 2 in degrees",
+                "required": true
+            },
+            {
+                "name": "long3",
+                "type": "double",
+                "description": "Right ascension/longitude/azimuth of top-right corner 3 in degrees",
+                "required": true
+            },
+            {
+                "name": "lat3",
+                "type": "double",
+                "description": "Declination/latitude/altitude of corner 3 in degrees",
+                "required": true
+            },
+            {
+                "name": "minRes",
+                "type": "double",
+                "description": "Minimum resolution setting for the image",
+                "required": true
+            },
+            {
+                "name": "maxBright",
+                "type": "double",
+                "description": "Maximum brightness setting for the image",
+                "required": true
+            },
+            {
+                "name": "visible",
+                "type": "bool",
+                "description": "Initial visibility setting",
+                "required": true
+            },
+            {
+                "name": "frameType",
+                "type": "int",
+                "description": "Coordinate frame type. Default: StelCore::FrameJ2000. For azaltimuthal frames, azimuth is counted from South towards East.",
+                "required": false,
+                "default": "StelCore::FrameJ2000"
+            },
+            {
+                "name": "withAberration",
+                "type": "bool",
+                "description": "Apply aberration effects. Only used for FrameJ2000 images. Default: true.",
+                "required": false,
+                "default": "true"
+            },
+            {
+                "name": "decimateBy",
+                "type": "int",
+                "description": "Texture reduction factor on loading (useful on very limited hardware). Default: 1.",
+                "required": false,
+                "default": "1"
+            }
+        ],
+        "returnType": "bool",
+        "returnDescription": "true if the image was successfully loaded, false otherwise.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.10.0",
+            "notes": "NOT thread-safe — use core.loadSkyImage(...) from scripts instead. Returns true if loaded successfully."
+        },
+        "example": "// NOT recommended from scripts — use core.loadSkyImage() instead\n// (StelSkyLayerMgr.loadSkyImage is not thread-safe)\n\n// For scripts, use the core wrapper:\ncore.loadSkyImage('my_image', 'my_image.png',\n    10, 20, 30, 20, 30, 40, 10, 40,\n    2.5, 14, true, 'EqJ2000', true);"
+    },
+    {
+        "name": "showLayer",
+        "category": "Sky Layers - Display",
+        "signature": "showLayer(QString id, bool b)",
+        "description": "Shows or hides a sky layer by its ID.",
+        "parameters": [
+            {
+                "name": "id",
+                "type": "QString",
+                "description": "The ID of the layer whose status is to be changed",
+                "required": true
+            },
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to show the layer, false to hide it",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.10.0",
+            "notes": "If the ID does not exist, nothing happens."
+        },
+        "example": "// Show a specific layer\nStelSkyLayerMgr.showLayer('my_image', true);\n\n// Hide it\nStelSkyLayerMgr.showLayer('my_image', false);\n\n// Check the current status\nvar visible = StelSkyLayerMgr.getShowLayer('my_image');\ncore.debug('Layer visible: ' + visible);"
+    },
+    {
+        "name": "getShowLayer",
+        "category": "Sky Layers - Display",
+        "signature": "getShowLayer(QString id)",
+        "description": "Returns whether a specific sky layer is currently shown. Returns false if the layer does not exist.",
+        "parameters": [
+            {
+                "name": "id",
+                "type": "QString",
+                "description": "The ID of the layer whose status is queried",
+                "required": true
+            }
+        ],
+        "returnType": "bool",
+        "returnDescription": "true if the layer is shown, false if hidden or not found.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.10.0",
+            "notes": "Returns false if the layer does not exist."
+        },
+        "example": "if (StelSkyLayerMgr.getShowLayer('my_image')) {\n    core.debug('My image is currently visible');\n} else {\n    core.debug('My image is hidden');\n}"
+    },
+    {
+        "name": "insertSkyImage",
+        "category": "Sky Layers - Loading",
+        "signature": "insertSkyImage(QString uri, QString keyHint, bool show, int decimateBy)",
+        "description": "Adds a new sky image from a URI (URL or local file name). The image is owned by the manager and will be destroyed at the end of the program or when removeSkyLayer is called with the same key.\n\nThe URI can be a local file or a URL pointing to a JSON image description.",
+        "parameters": [
+            {
+                "name": "uri",
+                "type": "QString",
+                "description": "Local file path or URL of the JSON image description",
+                "required": true
+            },
+            {
+                "name": "keyHint",
+                "type": "QString",
+                "description": "Hint for the key to use for later referencing the image",
+                "required": false,
+                "default": "\"\""
+            },
+            {
+                "name": "show",
+                "type": "bool",
+                "description": "true to show the image by default, false to hide",
+                "required": false,
+                "default": "true"
+            },
+            {
+                "name": "decimateBy",
+                "type": "int",
+                "description": "Image size reduction factor (e.g., 2...8) on very limited hardware",
+                "required": false,
+                "default": "1"
+            }
+        ],
+        "returnType": "QString",
+        "returnDescription": "The reference key to use when accessing this image later.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.10.0",
+            "notes": "Returns the reference key. The key may get a suffix (_01, _02, ...) if a duplicate exists."
+        },
+        "example": "// Insert a sky image from a local file\nvar key = StelSkyLayerMgr.insertSkyImage('my_image.json', 'my_image');\ncore.debug('Image inserted with key: ' + key);\n\n// Insert without showing\nvar key2 = StelSkyLayerMgr.insertSkyImage('my_image2.json', '', false);\n\n// Insert with texture reduction\nvar key3 = StelSkyLayerMgr.insertSkyImage('my_image3.json', '', true, 2);\n\n// Remove it later\nStelSkyLayerMgr.removeSkyLayer(key);"
+    },
+    {
+        "name": "removeSkyLayer",
+        "category": "Sky Layers - Loading",
+        "signature": "removeSkyLayer(QString key)",
+        "description": "Removes a sky layer from the list by its key.\n\n**Important:** This function is NOT thread-safe and should NOT be called directly from scripts. Use `core.removeSkyImage(...)` instead, which is the thread-safe scripting wrapper.\n\nUse the special key `\"*\"` to remove all sky images that have been added by scripts.",
+        "parameters": [
+            {
+                "name": "key",
+                "type": "QString",
+                "description": "The reference key (id) generated by insertSkyImage. Use \"*\" to remove all script-added images.",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.10.0",
+            "notes": "NOT thread-safe — use core.removeSkyImage(...) from scripts instead. Use \"*\" to remove all script-added images (preserves 'Nebulae')."
+        },
+        "example": "// NOT recommended from scripts — use core.removeSkyImage() instead\n// (StelSkyLayerMgr.removeSkyLayer is not thread-safe)\n\n// For scripts, use the core wrapper:\ncore.removeSkyImage('my_image');\n\n// If you must use this function directly:\n// StelSkyLayerMgr.removeSkyLayer('my_image');\n// StelSkyLayerMgr.removeSkyLayer('*');  // remove all script-added images"
+    },
+    {
+        "name": "getAllKeys",
+        "category": "Sky Layers - Information",
+        "signature": "getAllKeys()",
+        "description": "Returns the list of all currently loaded sky layer keys.",
+        "parameters": [],
+        "returnType": "QStringList",
+        "returnDescription": "List of all currently loaded sky layer keys.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.10.0",
+            "notes": "Returns a list of all keys, including system-loaded layers (e.g., 'Nebulae')."
+        },
+        "example": "// List all loaded sky layer keys\nvar keys = StelSkyLayerMgr.getAllKeys();\ncore.debug('Total sky layers: ' + keys.length);\n\n// Print all keys\nfor (var i = 0; i < keys.length; i++) {\n    core.debug('Layer: ' + keys[i]);\n}"
+    }
+]

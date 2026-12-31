@@ -90,6 +90,7 @@ SET(stellarium_lib_SRCS
      core/StelSkyCultureSkyPartition.hpp
      core/StelTextureMgr.cpp
      core/StelTextureMgr.hpp
+     core/StelTextureLoadQueue.hpp
      core/StelTexture.cpp
      core/StelTexture.hpp
      core/StelTextureTypes.hpp
@@ -108,6 +109,8 @@ SET(stellarium_lib_SRCS
      core/StelIniParser.hpp
      core/StelUtils.cpp
      core/StelUtils.hpp
+     core/StelVersion.hpp
+     "${CMAKE_CURRENT_BINARY_DIR}/StelVersion.cpp"
      core/StelTranslator.cpp
      core/StelTranslator.hpp
      core/VecMath.hpp
@@ -589,7 +592,7 @@ IF(ENABLE_SPOUT AND SPOUT_LIBRARY_DLL)
      CONFIGURE_FILE(${SPOUT_LIBRARY_DLL} ${CMAKE_CURRENT_BINARY_DIR} COPYONLY)
 ENDIF()
 
-SET(STELMAIN_DEPS ${MD4C_STEL_LIBRARIES} ${ZLIB_LIBRARIES} glues_stel ${STELLARIUM_STATIC_PLUGINS_LIBRARIES} ${STELLARIUM_QT_LIBRARIES} ${SPOUT_LIBRARY} ${STD_EXECUTION_LIBS})
+SET(STELMAIN_DEPS ${MD4C_STEL_LIBRARIES} ${ZLIB_LIBRARIES} ${EXIV2_LIBRARIES} glues_stel ${STELLARIUM_STATIC_PLUGINS_LIBRARIES} ${STELLARIUM_QT_LIBRARIES} ${SPOUT_LIBRARY} ${STD_EXECUTION_LIBS})
 IF(USE_BUNDLED_QTCOMPRESS)
      SET(STELMAIN_DEPS ${STELMAIN_DEPS} qtcompress_stel)
 ENDIF()
@@ -598,6 +601,10 @@ IF(ENABLE_LIBGPS)
 ENDIF()
 IF(ENABLE_XLSX)
      SET(STELMAIN_DEPS ${STELMAIN_DEPS} QXlsx::QXlsx)
+ENDIF()
+
+IF(CMAKE_HOST_SOLARIS)
+     SET(STELMAIN_DEPS ${STELMAIN_DEPS} kstat)
 ENDIF()
 
 IF(HAIKU)
@@ -610,7 +617,7 @@ ENDIF()
 
 IF(WIN32 AND NOT MSVC)
      # explicit link to wbemuuid for mingw setup, otherwise CLSID_WbemLocator and IID_IWbemLocator are undefined.
-     SET(STELMAIN_DEPS ${STELMAIN_DEPS} wbemuuid)
+     SET(STELMAIN_DEPS ${STELMAIN_DEPS} wbemuuid ole32 oleaut32 dxgi)
 ENDIF()
 
 IF(ANDROID)
@@ -648,6 +655,20 @@ ELSE()
      ENDIF()
 ENDIF()
 SET_TARGET_PROPERTIES(stellarium PROPERTIES QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_SOURCE_DIR}/android")
+
+IF(ANDROID AND NOT ("${ANDROID_SSL_PATH}" STREQUAL "NONE"))
+     IF(ANDROID_SSL_PATH)
+          INCLUDE("${ANDROID_SSL_PATH}/android_openssl.cmake")
+     ELSE()
+          CPMAddPackage(NAME android_openssl
+                        URL https://github.com/KDAB/android_openssl/archive/b71f1470962019bd89534a2919f5925f93bc5779.tar.gz
+                        URL_HASH SHA256=6c1dfff0af367bba2f2c2a27f1c2061019537524dc7892ee8efbdc8e1c6224fa
+                        DOWNLOAD_ONLY yes)
+          INCLUDE("${android_openssl_SOURCE_DIR}/android_openssl.cmake")
+     ENDIF()
+     add_android_openssl_libraries(stellarium)
+ENDIF()
+
 IF(ENABLE_PCH)
      # prepend an include to each cpp file which itself includes the most frequently used includes.
      target_precompile_headers(stelMain PRIVATE
@@ -669,6 +690,24 @@ TARGET_INCLUDE_DIRECTORIES(stelMain PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../plugins/Satellites/src/gui"
     "${CMAKE_CURRENT_SOURCE_DIR}/../plugins/MeteorShowers/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/../plugins/MeteorShowers/src/gui")
+
+IF(HAIKU)
+     TARGET_INCLUDE_DIRECTORIES(stelMain PRIVATE "/boot/system/develop/headers/private/shared")
+ENDIF()
+
+if(WIN32 AND EXIV2_LIBRARIES)
+     GET_TARGET_PROPERTY(_exiv2_type ${EXIV2_LIBRARIES} TYPE)
+     IF(_exiv2_type STREQUAL "SHARED_LIBRARY")
+          add_custom_command(TARGET stellarium POST_BUILD
+               COMMAND ${CMAKE_COMMAND} -E copy_if_different
+               $<TARGET_FILE:${EXIV2_LIBRARIES}>
+               $<TARGET_FILE_DIR:stellarium>
+               COMMENT "Copying Exiv2 runtime library..."
+               VERBATIM)
+          INSTALL(FILES "$<TARGET_FILE:${EXIV2_LIBRARIES}>" DESTINATION bin)
+     ENDIF()
+endif()
+
 
 SET_TARGET_PROPERTIES(stellarium PROPERTIES ENABLE_EXPORTS TRUE)
 
@@ -870,6 +909,36 @@ IF(ENABLE_TESTING)
      ADD_TEST(testStelIniParser testStelIniParser)
      SET_TARGET_PROPERTIES(testStelIniParser PROPERTIES FOLDER "src/tests")
 
+     SET(tests_testStelTextureLoadQueue_SRCS
+          tests/testStelTextureLoadQueue.hpp
+          tests/testStelTextureLoadQueue.cpp
+     )
+     ADD_EXECUTABLE(testStelTextureLoadQueue ${tests_testStelTextureLoadQueue_SRCS})
+     TARGET_LINK_LIBRARIES(testStelTextureLoadQueue ${TESTS_LIBRARIES})
+     ADD_DEPENDENCIES(buildTests testStelTextureLoadQueue)
+     ADD_TEST(testStelTextureLoadQueue testStelTextureLoadQueue)
+     SET_TARGET_PROPERTIES(testStelTextureLoadQueue PROPERTIES FOLDER "src/tests")
+
+     SET(tests_testSimbadSearcher_SRCS
+          tests/testSimbadSearcher.hpp
+          tests/testSimbadSearcher.cpp
+     )
+     ADD_EXECUTABLE(testSimbadSearcher ${tests_testSimbadSearcher_SRCS})
+     TARGET_LINK_LIBRARIES(testSimbadSearcher ${TESTS_LIBRARIES} Qt${QT_VERSION_MAJOR}::Network)
+     ADD_DEPENDENCIES(buildTests testSimbadSearcher)
+     ADD_TEST(testSimbadSearcher testSimbadSearcher)
+     SET_TARGET_PROPERTIES(testSimbadSearcher PROPERTIES FOLDER "src/tests")
+
+     SET(tests_testStelSkyImageTile_SRCS
+          tests/testStelSkyImageTile.hpp
+          tests/testStelSkyImageTile.cpp
+     )
+     ADD_EXECUTABLE(testStelSkyImageTile ${tests_testStelSkyImageTile_SRCS})
+     TARGET_LINK_LIBRARIES(testStelSkyImageTile ${TESTS_LIBRARIES})
+     ADD_DEPENDENCIES(buildTests testStelSkyImageTile)
+     ADD_TEST(testStelSkyImageTile testStelSkyImageTile)
+     SET_TARGET_PROPERTIES(testStelSkyImageTile PROPERTIES FOLDER "src/tests")
+
      SET(tests_testStelVertexArray_SRCS
           tests/testStelVertexArray.hpp
           tests/testStelVertexArray.cpp
@@ -919,6 +988,16 @@ IF(ENABLE_TESTING)
      ADD_DEPENDENCIES(buildTests testComparisons)
      ADD_TEST(testComparisons testComparisons)
      SET_TARGET_PROPERTIES(testComparisons PROPERTIES FOLDER "src/tests")
+
+     SET(tests_testStarDesignation_SRCS
+          tests/testStarDesignation.hpp
+          tests/testStarDesignation.cpp
+     )
+     ADD_EXECUTABLE(testStarDesignation ${tests_testStarDesignation_SRCS})
+     TARGET_LINK_LIBRARIES(testStarDesignation ${TESTS_LIBRARIES})
+     ADD_DEPENDENCIES(buildTests testStarDesignation)
+     ADD_TEST(testStarDesignation testStarDesignation)
+     SET_TARGET_PROPERTIES(testStarDesignation PROPERTIES FOLDER "src/tests")
 
      SET(tests_testExtinction_SRCS
           tests/testExtinction.hpp

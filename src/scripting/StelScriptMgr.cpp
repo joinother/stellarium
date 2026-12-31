@@ -54,6 +54,7 @@
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSet>
+#include <memory>
 #include <QStringList>
 #include <QTemporaryFile>
 #include <QVariant>
@@ -509,6 +510,10 @@ void StelScriptMgr::defVecClasses(QScriptEngine *engine)
 
 	// For accessing star scale, twinkle etc.
 	objectValue = engine->newQObject(StelApp::getInstance().getCore()->getSkyDrawer());
+	// Preserve the old script entry point after removing the C++ slot.
+	// FIXME: maybe it's better to remove it?
+	objectValue.setProperty("getBortleScaleIndex", engine->evaluate(
+		"(function(api) { return function() { return api.getBortleScaleIndex(); }; })(core)"));
 	engine->globalObject().setProperty("StelSkyDrawer", objectValue);
 
 	setScriptRate(1.0);
@@ -1091,6 +1096,21 @@ void StelScriptMgr::captureSessionState()
 	sessionState.valid = true;
 }
 
+#if defined(__OHOS__)
+// Stable identity list of the current selection, used to notice that a later
+// landing/user action replaced the selection restored by applyRestoredState().
+static QStringList ohosSelectionIdentityKey(const QList<StelObjectP>& objects)
+{
+	QStringList keys;
+	for (const StelObjectP& object : objects)
+	{
+		if (object)
+			keys.append(object->getType() + QLatin1Char('/') + object->getID() + QLatin1Char('/') + object->getEnglishName());
+	}
+	return keys;
+}
+#endif
+
 void StelScriptMgr::restoreSessionState(bool deferred)
 {
 	if (!sessionState.valid || !StelApp::isInitialized())
@@ -1236,8 +1256,38 @@ void StelScriptMgr::restoreSessionState(bool deferred)
 	applyRestoredState();
 	if (deferred)
 	{
+#if defined(__OHOS__)
+		// A notification landing (selection + moveToSelected) may run between
+		// the immediate restore and these queued timers on cold start. Capture
+		// the restored selection identity and the OHOS view-session epoch; skip
+		// the deferred pass if a newer selection or user/landing action has
+		// happened since.
+		auto restoredSelection = std::make_shared<QStringList>(
+			ohosSelectionIdentityKey(objectMgr.getSelectedObject()));
+		auto restoredViewEpoch = std::make_shared<quint64>(ohosGetViewSessionEpoch());
+		auto applyDeferredRestoredState = [applyRestoredState, restoredSelection, restoredViewEpoch]() {
+			if (!StelApp::isInitialized())
+				return;
+			StelObjectMgr& currentObjectMgr = StelApp::getInstance().getStelObjectMgr();
+			const QStringList currentSelection = ohosSelectionIdentityKey(currentObjectMgr.getSelectedObject());
+			const quint64 currentViewEpoch = ohosGetViewSessionEpoch();
+			const bool selectionChanged = currentSelection != *restoredSelection;
+			if (selectionChanged || currentViewEpoch != *restoredViewEpoch)
+			{
+				qInfo() << "[Scripting] deferred restore skipped after state change; selectionChanged="
+						<< selectionChanged << "viewEpoch" << *restoredViewEpoch << "->" << currentViewEpoch;
+				return;
+			}
+			applyRestoredState();
+			*restoredSelection = ohosSelectionIdentityKey(currentObjectMgr.getSelectedObject());
+			*restoredViewEpoch = ohosGetViewSessionEpoch();
+		};
+		QTimer::singleShot(0, qApp, applyDeferredRestoredState);
+		QTimer::singleShot(120, qApp, applyDeferredRestoredState);
+#else
 		QTimer::singleShot(0, qApp, applyRestoredState);
 		QTimer::singleShot(120, qApp, applyRestoredState);
+#endif
 	}
 	qInfo() << "[Scripting] restored pre-script session state; JD=" << sessionState.jd
 		<< "timeRate=" << sessionState.timeRate << "projection=" << sessionState.projectionKey

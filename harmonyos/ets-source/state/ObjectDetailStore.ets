@@ -237,6 +237,19 @@ export class ObjectDetailStore {
     return type.indexOf('constellation') >= 0 || type.indexOf('星座') >= 0
   }
 
+  // 选中天体是否星群（Stellarium 26.4 起天空文化 description.md 可提供星群叙述）。
+  selectedObjectIsAsterism(): boolean {
+    const type = (this.selectedType + ' ' + this.selectedObjectType).toLowerCase()
+    return type.indexOf('asterism') >= 0 || type.indexOf('星群') >= 0
+  }
+
+  // 详情卡是否显示天空文化介绍区：星座始终显示（无介绍时给出说明），
+  // 星群仅在有专属叙述时显示，避免无描述星群出现“暂无该星座介绍”的误导文案。
+  selectedObjectShowsCultureSection(): boolean {
+    if (this.selectedObjectIsConstellation()) return true
+    return this.selectedObjectIsAsterism() && this.selectedConstellationCultureDescription.length > 0
+  }
+
   // 选中天体是否为人工卫星。
   selectedObjectIsArtificialSatellite(): boolean {
     if (this.selectedSatellitePassesLoaded) return true

@@ -84,7 +84,7 @@ A01 L3 自称资源来自 build 759；不能因其整理于 2026 年 11 月或�
 | 面板请求状态 | `harmonyos/ets-source/capability/AstronomyCalendarController.ets:34–78,89–139`：月请求序号保护、增量结果、已有响应语言转换 | 已实现。面板与订阅共享模型/原生命令，**并未共享同一个缓存 loader**；不得把订阅缓存覆盖范围写成整个 UI |
 | 有限订阅与结构化失败 | `harmonyos/ets-source/capability/NotificationController.ets:220–313`；`harmonyos/ets-source/qability/AstronomySubscriptionPolicy.ts:23–52`；`harmonyos/ets-source/capability/AstronomyCalendarController.ets:183–208` | 已实现前台/隐私/revision 检查、真实当前时间过滤、静默/提前量/去重及预算；提醒结果读取 service 的 `ok`，不解析本地化文案判断成功 |
 | 持久化提醒元数据 | `harmonyos/ets-source/qability/AstronomyReminderMetadata.ts:32–99`；`harmonyos/ets-source/qability/AstronomyReminderService.ets:71–168,243–351,359–417` | 已实现独立 journal 与恢复，不再依赖系统 list 原样保留 `parameters`。详情见下一节；不是星历结果缓存，也不是跨进程事务保证 |
-| 卫星安全边界 | `src/StelMainView.cpp:14198–14203`；`harmonyos/ets-source/capability/AstronomySubscriptionFeed.ets:126–159`；`docs/harmonyos/specs/SATELLITE-REFRESH-SAFETY.md:13–27` | 显式 `startJD` 当前返回 `explicit_epoch_prediction_unsupported`，订阅保留失败；不得省略时间参数回退到共享模拟状态，也不得显示成功 |
+| 卫星安全边界 | `src/StelMainView.cpp:14198–14203`；`harmonyos/ets-source/capability/AstronomySubscriptionFeed.ets:126–159`；`docs/harmonyos/specs/SATELLITE.md` §2 | 2026-11-11 时显式 `startJD` 返回 `explicit_epoch_prediction_unsupported`、订阅保留失败；2026-12-22 后只读 `getPassPredictionsAtEpoch()` 已落地，当前契约见 `SATELLITE.md`；仍不得省略时间参数回退到共享模拟状态 |
 | 资源发布链 | `docs/harmonyos/server/CONTENT-NOTIFICATION-ARCHITECTURE-2026-11-11.md:9,68–86`；`deploy/content-service/contracts.mjs:37–69` | 签名清单、generation、校验、暂存/原子激活是已记录设计及部分契约，不是全链已上线。收到 hint 只应触发受控检查 |
 
 ### 5.1 月缓存依赖：现状与建议分开

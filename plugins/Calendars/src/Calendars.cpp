@@ -24,6 +24,7 @@
 #include <QFont>
 #include "StelGuiItems.hpp"
 #include "StelApp.hpp"
+#include "StelVersion.hpp"
 #include "StelCore.hpp"
 #include "StelGui.hpp"
 #include "SkyGui.hpp"
@@ -93,7 +94,7 @@ StelPluginInfo CalendarsStelPluginInterface::getPluginInfo() const
 	info.authors = "Georg Zotti";
 	info.contact = STELLARIUM_DEV_URL;
 	info.description = N_("Calendars of the world");
-	info.version = CALENDARS_PLUGIN_VERSION;
+	info.version = PACKAGE_VERSION;
 	info.license = CALENDARS_PLUGIN_LICENSE;
 	return info;
 }
@@ -316,8 +317,8 @@ void Calendars::init()
 		// We must set JD explicitly to enforce creation of parts for a debug mode test in StelMainView::init().
 		cal->setJD(jd);
 #endif
-		connect(cal, SIGNAL(jdChanged(double)), StelApp::getInstance().getCore(), SLOT(setJD(double)));
-		connect(&StelApp::getInstance(), SIGNAL(languageChanged()), cal, SLOT(retranslate()));
+		connect(cal, &Calendar::jdChanged, StelApp::getInstance().getCore(), &StelCore::setJD);
+		connect(&StelApp::getInstance(), &StelApp::languageChanged, cal, &Calendar::retranslate);
 		connect(cal, &Calendar::jdChanged, this, [this]() { conversionInputsValid = false; });
 	}
 	const auto invalidateConversions = [this]() { conversionInputsValid = false; };

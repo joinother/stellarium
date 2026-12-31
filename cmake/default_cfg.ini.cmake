@@ -60,7 +60,7 @@ date_display_format                 = yyyymmdd
 
 [search]
 flag_search_online                  = false
-simbad_server_url                   = https://simbad.u-strasbg.fr/
+simbad_server_url                   = https://simbad.cds.unistra.fr/
 
 # Keep first launch offline. Catalogue updates and online search can be
 # enabled explicitly by the user after the app is ready.

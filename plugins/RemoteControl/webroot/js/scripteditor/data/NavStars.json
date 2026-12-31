@@ -1,0 +1,503 @@
+[
+    {
+        "name": "setNavStarsMarks",
+        "category": "NavStars - Display",
+        "signature": "setNavStarsMarks(bool b)",
+        "description": "Shows or hides markers for the navigational stars.\n\nWhen enabled, star labels are temporarily hidden (they are restored when disabled). If `flagUseUTCTime` is also enabled, the timezone is switched to UTC while the marks are visible.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show navigational star markers, false to hide", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('NavStars.navStarsVisible', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: false. Toggles star labels (hides them when marks are shown). Changes timezone to UTC if flagUseUTCTime is enabled. Also available as the property NavStars.navStarsVisible."
+        },
+        "example": "// Show navigational star markers\nNavStars.setNavStarsMarks(true);\n\n// Read back\nvar visible = NavStars.getNavStarsMarks();\ncore.debug('NavStars markers visible: ' + visible);\n\n// Hide them\nNavStars.setNavStarsMarks(false);"
+    },
+    {
+        "name": "getNavStarsMarks",
+        "category": "NavStars - Display",
+        "signature": "getNavStarsMarks()",
+        "description": "Returns whether navigational star markers are currently shown.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if navigational star markers are visible, false otherwise.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('NavStars.navStarsVisible')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: false."
+        },
+        "example": "if (NavStars.getNavStarsMarks()) {\n    core.debug('Navigational star markers are visible');\n} else {\n    core.debug('Navigational star markers are hidden');\n}"
+    },
+    {
+        "name": "setEnableAtStartup",
+        "category": "NavStars - Configuration",
+        "signature": "setEnableAtStartup(bool b)",
+        "description": "Sets whether the NavStars plugin should be enabled automatically when Stellarium starts.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to enable at startup, false to disable", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('NavStars.displayAtStartup', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: false. Also available as the property NavStars.displayAtStartup."
+        },
+        "example": "// Enable NavStars at startup\nNavStars.setEnableAtStartup(true);\n\n// Read back\nvar enabled = NavStars.getEnableAtStartup();\ncore.debug('Enable at startup: ' + enabled);\n\n// Disable at startup\nNavStars.setEnableAtStartup(false);"
+    },
+    {
+        "name": "getEnableAtStartup",
+        "category": "NavStars - Configuration",
+        "signature": "getEnableAtStartup()",
+        "description": "Returns whether the NavStars plugin will be enabled automatically when Stellarium starts.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if enabled at startup, false otherwise.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('NavStars.displayAtStartup')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: false."
+        },
+        "example": "if (NavStars.getEnableAtStartup()) {\n    core.debug('NavStars will be enabled on next startup');\n} else {\n    core.debug('NavStars will NOT be enabled on next startup');\n}"
+    },
+    {
+        "name": "setHighlightWhenVisible",
+        "category": "NavStars - Display",
+        "signature": "setHighlightWhenVisible(bool b)",
+        "description": "Sets whether navigational star markers should only be shown when the star is bright enough to be visible (based on the current limiting magnitude).\n\nWhen enabled, stars fainter than the limiting magnitude are not marked.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to only highlight visible stars, false to show all marked stars", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('NavStars.highlightWhenVisible', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: false. Also available as the property NavStars.highlightWhenVisible."
+        },
+        "example": "// Only highlight stars visible at current sky conditions\nNavStars.setHighlightWhenVisible(true);\n\n// Read back\nvar highlight = NavStars.getHighlightWhenVisible();\ncore.debug('Highlight when visible: ' + highlight);\n\n// Show all marked stars regardless of visibility\nNavStars.setHighlightWhenVisible(false);"
+    },
+    {
+        "name": "getHighlightWhenVisible",
+        "category": "NavStars - Display",
+        "signature": "getHighlightWhenVisible()",
+        "description": "Returns whether navigational star markers are only shown when the star is bright enough to be visible.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if only visible stars are highlighted, false otherwise.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('NavStars.highlightWhenVisible')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: false."
+        },
+        "example": "if (NavStars.getHighlightWhenVisible()) {\n    core.debug('Only visible navigational stars are highlighted');\n} else {\n    core.debug('All navigational stars are highlighted');\n}"
+    },
+    {
+        "name": "setLimitInfoToNavStars",
+        "category": "NavStars - Info Display",
+        "signature": "setLimitInfoToNavStars(bool b)",
+        "description": "Sets whether navigational data in the InfoPanel should be limited to the currently active navigational stars (and a few permitted exceptions: Sun, Moon, Venus, Mars, Jupiter, Saturn).\n\nWhen disabled, navigational data is shown for any selected object.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to limit info to navigational stars and permitted objects, false to show for all objects", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('NavStars.limitInfoToNavStars', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: false. Permitted exceptions: Sun, Moon, Venus, Mars, Jupiter, Saturn. Also available as the property NavStars.limitInfoToNavStars."
+        },
+        "example": "// Limit info to navigational stars only\nNavStars.setLimitInfoToNavStars(true);\n\n// Read back\nvar limit = NavStars.getLimitInfoToNavStars();\ncore.debug('Limit info to NavStars: ' + limit);\n\n// Show info for all objects\nNavStars.setLimitInfoToNavStars(false);"
+    },
+    {
+        "name": "getLimitInfoToNavStars",
+        "category": "NavStars - Info Display",
+        "signature": "getLimitInfoToNavStars()",
+        "description": "Returns whether navigational data in the InfoPanel is limited to navigational stars (and a few permitted exceptions).",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if info is limited to navigational stars, false otherwise.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('NavStars.limitInfoToNavStars')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: false."
+        },
+        "example": "if (NavStars.getLimitInfoToNavStars()) {\n    core.debug('Navigational info is limited to navigational stars');\n} else {\n    core.debug('Navigational info is shown for all objects');\n}"
+    },
+    {
+        "name": "setUpperLimb",
+        "category": "NavStars - Info Display",
+        "signature": "setUpperLimb(bool b)",
+        "description": "Sets whether the upper limb or lower limb is used for the altitude calculation of the Sun and Moon.\n\n- true: upper limb (the highest part of the Sun/Moon)\n- false: lower limb (the lowest part)\n\nOnly has an effect when the Sun or Moon is selected.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true for upper limb, false for lower limb", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('NavStars.upperLimb', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: false. Only affects Sun and Moon calculations. Also available as the property NavStars.upperLimb."
+        },
+        "example": "// Use upper limb for Sun/Moon\nNavStars.setUpperLimb(true);\n\n// Read back\nvar upper = NavStars.getUpperLimb();\ncore.debug('Upper limb: ' + upper);\n\n// Use lower limb (default)\nNavStars.setUpperLimb(false);"
+    },
+    {
+        "name": "getUpperLimb",
+        "category": "NavStars - Info Display",
+        "signature": "getUpperLimb()",
+        "description": "Returns whether the upper limb or lower limb is used for the altitude calculation of the Sun and Moon.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if upper limb is used, false for lower limb.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('NavStars.upperLimb')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: false. Only affects Sun and Moon calculations."
+        },
+        "example": "if (NavStars.getUpperLimb()) {\n    core.debug('Using upper limb for Sun/Moon');\n} else {\n    core.debug('Using lower limb for Sun/Moon');\n}"
+    },
+    {
+        "name": "setTabulatedDisplay",
+        "category": "NavStars - Info Display",
+        "signature": "setTabulatedDisplay(bool b)",
+        "description": "Sets whether navigational data in the InfoPanel is displayed in a tabulated format (like Nautical Almanac tables) or in a standard paired-lines format.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true for tabulated format, false for standard format", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('NavStars.tabulatedDisplay', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: false. Also available as the property NavStars.tabulatedDisplay."
+        },
+        "example": "// Use tabulated format like Nautical Almanac\nNavStars.setTabulatedDisplay(true);\n\n// Read back\nvar tabulated = NavStars.getTabulatedDisplay();\ncore.debug('Tabulated display: ' + tabulated);\n\n// Use standard paired-lines format\nNavStars.setTabulatedDisplay(false);"
+    },
+    {
+        "name": "getTabulatedDisplay",
+        "category": "NavStars - Info Display",
+        "signature": "getTabulatedDisplay()",
+        "description": "Returns whether navigational data in the InfoPanel is displayed in tabulated format.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if tabulated format is used, false otherwise.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('NavStars.tabulatedDisplay')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: false."
+        },
+        "example": "if (NavStars.getTabulatedDisplay()) {\n    core.debug('Using tabulated format');\n} else {\n    core.debug('Using standard format');\n}"
+    },
+    {
+        "name": "setShowExtraDecimals",
+        "category": "NavStars - Info Display",
+        "signature": "setShowExtraDecimals(bool b)",
+        "description": "Sets whether extra decimal places are shown in the navigational calculations (for advanced users).\n\nWhen enabled, more digits are shown for computed values.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to show extra decimals, false for standard precision", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('NavStars.showExtraDecimals', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: false. Also available as the property NavStars.showExtraDecimals."
+        },
+        "example": "// Show extra decimal places\nNavStars.setShowExtraDecimals(true);\n\n// Read back\nvar decimals = NavStars.getShowExtraDecimals();\ncore.debug('Extra decimals: ' + decimals);\n\n// Use standard precision\nNavStars.setShowExtraDecimals(false);"
+    },
+    {
+        "name": "getShowExtraDecimals",
+        "category": "NavStars - Info Display",
+        "signature": "getShowExtraDecimals()",
+        "description": "Returns whether extra decimal places are shown in the navigational calculations.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if extra decimals are shown, false otherwise.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('NavStars.showExtraDecimals')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: false."
+        },
+        "example": "if (NavStars.getShowExtraDecimals()) {\n    core.debug('Showing extra decimals');\n} else {\n    core.debug('Using standard precision');\n}"
+    },
+    {
+        "name": "setFlagUseUTCTime",
+        "category": "NavStars - Time",
+        "signature": "setFlagUseUTCTime(bool b)",
+        "description": "Sets whether UTC time should be used while the navigational star markers are active. When enabled and markers are shown, the timezone is switched to UTC.",
+        "parameters": [
+            {"name": "b", "type": "bool", "description": "true to use UTC time, false to use local time", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('NavStars.useUTCTime', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: false. Only affects timezone while markers are visible. Also available as the property NavStars.useUTCTime."
+        },
+        "example": "// Use UTC time while markers are visible\nNavStars.setFlagUseUTCTime(true);\n\n// Read back\nvar useUTC = NavStars.getFlagUseUTCTime();\ncore.debug('Use UTC time: ' + useUTC);\n\n// Use local time\nNavStars.setFlagUseUTCTime(false);"
+    },
+    {
+        "name": "getFlagUseUTCTime",
+        "category": "NavStars - Time",
+        "signature": "getFlagUseUTCTime()",
+        "description": "Returns whether UTC time is used while the navigational star markers are active.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if UTC time is used, false otherwise.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('NavStars.useUTCTime')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: false."
+        },
+        "example": "if (NavStars.getFlagUseUTCTime()) {\n    core.debug('UTC time is used while markers are visible');\n} else {\n    core.debug('Local time is used');\n}"
+    },
+    {
+        "name": "setCurrentNavigationalStarsSet",
+        "category": "NavStars - Star Sets",
+        "signature": "setCurrentNavigationalStarsSet(int nsset)",
+        "description": "Sets the current set of navigational stars.\n\nThe set is specified by its numeric enum value. Use `getCurrentNavigationalStarsSetKey()` to get the string key, or use `setCurrentNavigationalStarsSetKey()` for a more convenient string-based approach.\n\nAvailable sets include: AngloAmerican (0), French (1), British (2), Wrinkles (3), Russian (4), USSRAvia (5), USSRSpace (6), German (7), GeminiAPS (8), MeadeLX200 (9), MeadeETX (10), MeadeAS494 (11), MeadeAS497 (12), CelestronNS (13), Apollo (14), SkywatcherSS (15), VixenSB (16), ArgoNavis (17), OrionIS (18), SkyCommander (19).",
+        "parameters": [
+            {"name": "nsset", "type": "int", "description": "Numeric enum value of the navigational stars set (0 = AngloAmerican, 1 = French, ... 19 = SkyCommander)", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: AngloAmerican (0). Use setCurrentNavigationalStarsSetKey() for a more convenient string-based approach."
+        },
+        "example": "// Set to French navigational stars (enum value 1)\nNavStars.setCurrentNavigationalStarsSet(1);\n\n// Read back\nvar current = NavStars.getCurrentNavigationalStarsSet();\ncore.debug('Current set: ' + current);\n\n// Set to Russian (enum value 4)\nNavStars.setCurrentNavigationalStarsSet(4);"
+    },
+    {
+        "name": "getCurrentNavigationalStarsSet",
+        "category": "NavStars - Star Sets",
+        "signature": "getCurrentNavigationalStarsSet()",
+        "description": "Returns the current set of navigational stars as a numeric enum value.\n\nUse `getCurrentNavigationalStarsSetKey()` to get the string key instead.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Numeric enum value of the current navigational stars set.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: AngloAmerican (0). Use getCurrentNavigationalStarsSetKey() for the string key."
+        },
+        "example": "var current = NavStars.getCurrentNavigationalStarsSet();\ncore.debug('Current set (enum value): ' + current);\n\n// Get the string key\nvar key = NavStars.getCurrentNavigationalStarsSetKey();\ncore.debug('Current set key: ' + key);"
+    },
+    {
+        "name": "getCurrentNavigationalStarsSetKey",
+        "category": "NavStars - Star Sets",
+        "signature": "getCurrentNavigationalStarsSetKey()",
+        "description": "Returns the key (string name) of the current set of navigational stars (e.g., 'AngloAmerican', 'French', 'Russian').",
+        "parameters": [],
+        "returnType": "QString",
+        "returnDescription": "The key of the current navigational stars set.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Default: 'AngloAmerican'. Returns the enum key as a string."
+        },
+        "example": "var key = NavStars.getCurrentNavigationalStarsSetKey();\ncore.debug('Current set key: ' + key);\n\n// Compare with known keys\nif (key === 'AngloAmerican') {\n    core.debug('Using the Anglo-American set');\n}"
+    },
+    {
+        "name": "getCurrentNavigationalStarsSetDescription",
+        "category": "NavStars - Star Sets",
+        "signature": "getCurrentNavigationalStarsSetDescription()",
+        "description": "Returns the description of the current set of navigational stars (in the current UI language).",
+        "parameters": [],
+        "returnType": "QString",
+        "returnDescription": "The description of the current navigational stars set.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Returns a translated description of the current set."
+        },
+        "example": "var desc = NavStars.getCurrentNavigationalStarsSetDescription();\ncore.debug('Set description: ' + desc);"
+    },
+    {
+        "name": "setCurrentNavigationalStarsSetKey",
+        "category": "NavStars - Star Sets",
+        "signature": "setCurrentNavigationalStarsSetKey(QString key)",
+        "description": "Sets the current set of navigational stars from its string key (e.g., 'AngloAmerican', 'French', 'Russian').\n\nIf the key is unknown, the set is reset to 'AngloAmerican'.",
+        "parameters": [
+            {"name": "key", "type": "QString", "description": "The key of the navigational stars set (e.g., 'AngloAmerican', 'French', 'Russian')", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "If the key is unknown, the set is reset to 'AngloAmerican'."
+        },
+        "example": "// Set to French navigational stars\nNavStars.setCurrentNavigationalStarsSetKey('French');\n\n// Read back\nvar key = NavStars.getCurrentNavigationalStarsSetKey();\ncore.debug('Current set: ' + key);\n\n// Set to Russian\nNavStars.setCurrentNavigationalStarsSetKey('Russian');\n\n// Unknown key resets to AngloAmerican\nNavStars.setCurrentNavigationalStarsSetKey('InvalidSet');\ncore.debug('After invalid: ' + NavStars.getCurrentNavigationalStarsSetKey());"
+    },
+    {
+        "name": "addExtraInfo",
+        "category": "NavStars - Info Display",
+        "signature": "addExtraInfo(StelCore* core)",
+        "description": "Adds navigational extra info for the currently selected object. Called automatically by the plugin's draw() method.\n\n**Note:** This function requires a `StelCore*` parameter — it is **NOT callable from scripts** (scripts cannot create or pass `StelCore*` pointers). It is documented here for completeness only.",
+        "parameters": [
+            {"name": "core", "type": "StelCore*", "description": "The StelCore instance (not scriptable — requires C++ pointer)", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "NOT callable from scripts — requires a StelCore* pointer. Called automatically by draw()."
+        },
+        "example": "// NOT callable from scripts — requires a StelCore* pointer\n// This function is called automatically by the plugin's draw() method."
+    },
+    {
+        "name": "extraInfo",
+        "category": "NavStars - Info Display",
+        "signature": "extraInfo(StelCore* core, StelObjectP selectedObject)",
+        "description": "Adds navigational extra info for the specified object in a format matching the Nautical Almanac.\n\n**Note:** This function requires `StelCore*` and `StelObjectP` parameters — it is **NOT callable from scripts**. It is documented here for completeness only.",
+        "parameters": [
+            {"name": "core", "type": "StelCore*", "description": "The StelCore instance (not scriptable)", "required": true},
+            {"name": "selectedObject", "type": "StelObjectP", "description": "The selected object (not scriptable)", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "NOT callable from scripts — requires StelCore* and StelObjectP pointers."
+        },
+        "example": "// NOT callable from scripts — requires StelCore* and StelObjectP pointers\n// This function is called internally by addExtraInfo()."
+    },
+    {
+        "name": "displayStandardInfo",
+        "category": "NavStars - Info Display",
+        "signature": "displayStandardInfo(StelObjectP selectedObject, NavStarsCalculator calc, QString extraText)",
+        "description": "Displays the navigational extra info in standard paired-lines format (e.g., GHA/Dec pairs).\n\n**Note:** This function requires `StelObjectP` and `NavStarsCalculator` parameters — it is **NOT callable from scripts**. It is documented here for completeness only.",
+        "parameters": [
+            {"name": "selectedObject", "type": "StelObjectP", "description": "The selected object (not scriptable)", "required": true},
+            {"name": "calc", "type": "NavStarsCalculator", "description": "The calculator instance (not scriptable)", "required": true},
+            {"name": "extraText", "type": "QString", "description": "Extra text to append (e.g., upper/lower limb note)", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "NOT callable from scripts — requires StelObjectP and NavStarsCalculator parameters."
+        },
+        "example": "// NOT callable from scripts — requires StelObjectP and NavStarsCalculator parameters"
+    },
+    {
+        "name": "displayTabulatedInfo",
+        "category": "NavStars - Info Display",
+        "signature": "displayTabulatedInfo(StelObjectP selectedObject, NavStarsCalculator calc, QString extraText)",
+        "description": "Displays the navigational extra info in tabulated format (like Nautical Almanac tables).\n\n**Note:** This function requires `StelObjectP` and `NavStarsCalculator` parameters — it is **NOT callable from scripts**. It is documented here for completeness only.",
+        "parameters": [
+            {"name": "selectedObject", "type": "StelObjectP", "description": "The selected object (not scriptable)", "required": true},
+            {"name": "calc", "type": "NavStarsCalculator", "description": "The calculator instance (not scriptable)", "required": true},
+            {"name": "extraText", "type": "QString", "description": "Extra text to append (e.g., upper/lower limb note)", "required": true}
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "NOT callable from scripts — requires StelObjectP and NavStarsCalculator parameters."
+        },
+        "example": "// NOT callable from scripts — requires StelObjectP and NavStarsCalculator parameters"
+    },
+    {
+        "name": "oneRowTwoCells",
+        "category": "NavStars - Info Display",
+        "signature": "oneRowTwoCells(QString a, QString b, QString extra, bool tabulatedView)",
+        "description": "Returns a formatted string with two cells in one row, consistent with the current tabulated/standard display mode.\n\n**Note:** This is a `static` utility function. It is **callable from scripts** but requires a `NavStarsCalculator` context for most use cases — it is primarily used internally.",
+        "parameters": [
+            {"name": "a", "type": "QString", "description": "The left cell value (e.g., 'GHA')", "required": true},
+            {"name": "b", "type": "QString", "description": "The right cell value (e.g., '123.45')", "required": true},
+            {"name": "extra", "type": "QString", "description": "Extra text to append", "required": true},
+            {"name": "tabulatedView", "type": "bool", "description": "true for tabulated format, false for standard format", "required": true}
+        ],
+        "returnType": "QString",
+        "returnDescription": "A formatted HTML string with one row and two cells.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Static utility function. Primarily used internally — may not be useful from scripts directly."
+        },
+        "example": "// Static utility function — callable from scripts but primarily used internally\nvar row = NavStars.oneRowTwoCells('GHA', '123.45', '', true);\ncore.debug('Formatted row: ' + row);"
+    },
+    {
+        "name": "isPermittedObject",
+        "category": "NavStars - Info Display",
+        "signature": "isPermittedObject(QString s)",
+        "description": "Returns whether the given object name is in the permitted list of objects that always get navigational info (even when `limitInfoToNavStars` is enabled).\n\nThe permitted list is: Sun, Moon, Venus, Mars, Jupiter, Saturn.",
+        "parameters": [
+            {"name": "s", "type": "QString", "description": "The English name of the object to check", "required": true}
+        ],
+        "returnType": "bool",
+        "returnDescription": "true if the object is in the permitted list, false otherwise.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.14.0",
+            "notes": "Static utility function. Permitted list: Sun, Moon, Venus, Mars, Jupiter, Saturn."
+        },
+        "example": "// Check if an object is permitted\nif (NavStars.isPermittedObject('Sun')) {\n    core.debug('Sun is permitted for navigational info');\n}\n\nif (NavStars.isPermittedObject('Sirius')) {\n    core.debug('Sirius is permitted');\n} else {\n    core.debug('Sirius is NOT permitted (not in the list)');\n}"
+    }
+]

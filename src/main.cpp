@@ -27,6 +27,7 @@
 #include "CLIProcessor.hpp"
 #include "StelIniParser.hpp"
 #include "StelUtils.hpp"
+#include "core/StelVersion.hpp"
 #ifdef ENABLE_SCRIPTING
 #include "StelScriptOutput.hpp"
 #endif
@@ -162,11 +163,16 @@ void clearCache()
 // Main stellarium procedure
 int main(int argc, char **argv)
 {
+#ifdef Q_OS_ANDROID
+	// adb logcat output already contains timestamps and log level, no need to add them to our emitted string
+	qSetMessagePattern("%{if-category}[%{category}] %{endif}%{message}");
+#else
 	qSetMessagePattern("[%{time process}][%{if-debug}DBG %{endif}"
 	                                     "%{if-info}INFO%{endif}"
 	                                     "%{if-warning}WARN%{endif}"
 	                                     "%{if-critical}CRIT%{endif}"
-	                                     "%{if-fatal}FATAL%{endif}] %{message}");
+	                                     "%{if-fatal}FATAL%{endif}]%{if-category} [%{category}]%{endif} %{message}");
+#endif
 	Q_INIT_RESOURCE(mainRes);
 #ifndef NO_GUI
 	Q_INIT_RESOURCE(guiRes);
@@ -471,10 +477,13 @@ int main(int argc, char **argv)
 
 	// Set the default application font and font size.
 	// Note that style sheet will possibly override this setting.
+	// Use QApplication::setFont() rather than QGuiApplication::setFont(): only the former also resets
+	// the per-widget-class fonts that some platform themes (notably macOS) assign to e.g. QCheckBox,
+	// QLabel and QPushButton, which would otherwise keep the system font and ignore our font size.
 	QString baseFont = confSettings->value("gui/base_font_name", "Noto Sans").toString();
 	QFont tmpFont(baseFont);
 	tmpFont.setPixelSize(confSettings->value("gui/gui_font_size", DEFAULT_FONT_SIZE).toInt());
-	QGuiApplication::setFont(tmpFont);
+	QApplication::setFont(tmpFont);
 
 	if (qApp->property("onetime_fontinfo").toBool())
 	{
@@ -535,6 +544,12 @@ int main(int argc, char **argv)
 		// the normal window. Therefore we crop the normal window to the
 		// screen area to ensure that the majority is not on another screen.
 		mainWin.setGeometry(mainWin.geometry() & screenGeom);
+		// This shows the window. Don't call mainWin.show() after this, or
+		// it will replace fullscreen with the platform default, which is
+		// "maximized" on Android, not "fullscreen".
+		// A notable difference is that in maximized state the notification
+		// bar overlap the app screen, absorbing taps and making it impossible
+		// to drag windows from there or select stars.
 		mainWin.setFullScreen(true);
 	}
 	else
@@ -544,10 +559,10 @@ int main(int argc, char **argv)
 		const int y = confSettings->value("video/screen_y", 0).toInt();
 		mainWin.move(screenGeom.x() + x/pixelRatio,
 			     screenGeom.y() + y/pixelRatio);
-#endif
+	#endif
+		mainWin.show();
 	}
 
-	mainWin.show();
 #if defined(__OHOS__)
 	mainWin.startOhosRenderPump();
 #endif

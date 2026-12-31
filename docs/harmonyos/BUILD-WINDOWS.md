@@ -116,7 +116,7 @@ zoom ≥4 时使用。该步骤依赖 ffmpeg（解析顺序见 §5 第 2 条）�
 | --- | --- | --- |
 | `hvigor ERROR: spawn java ENOENT` | DevEco 开着时它的 hvigor 常驻 daemon 接管任务，而 daemon 的 PATH 里没有 `java` | 加 `--no-daemon`，并把 `<DevEco>\jbr\bin` 加进 PATH（脚本已处理） |
 | `Path not found. At file: ...\harmonyos\entry` | 在源码镜像目录里跑 hvigor | 一律在 `build/libstellarium-harmonyos` 下构建 |
-| `00303038 Schema validate failed ... easy_go.json` | API 26 已移除 `multiModalInputOptions` | `easy_go.json` 置空 |
+| `00303038 Schema validate failed ... easy_go.json` | API 26 已移除 `multiModalInputOptions`，但 schema 仍要求顶层 `common` 对象 | `easy_go.json` 保留 `{"common": {}}` |
 | `Class 'QtWindowStageAdapter' incorrectly implements interface 'WindowStage'` | API 26 新增 `setImageForRecent` / `removeImageForRecent` | 在适配器里补这两个委托方法 |
 | `Unknown resource name 'ic_globe'` 等 34 个 | `sync-ohos-build-sources.sh` 的显式文件清单过期 | 脚本已改为**整目录镜像** |
 | `Cannot find module '../process/QChildProcess'` | 同上，清单漏了 34 个 ets/ts | 同上 |

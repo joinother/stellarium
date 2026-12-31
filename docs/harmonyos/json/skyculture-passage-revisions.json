@@ -42,6 +42,17 @@
           "before": "这些传统观念至今仍影响着中国、韩国和日本的文化生活。相关占星与占卜体系具有各自的历史背景；本文将其作为文化史内容介绍，不据此评价当地民众的科学素养。",
           "after": "这些传统观念至今仍影响着中国、韩国和日本的文化生活。相关占星与占卜体系具有各自的历史背景；本文将其作为文化史内容介绍，不据此评价当地民众的科学素养。"
         }
+      },
+      "preservedTranslationHashes": {
+        "cs": [
+          "de918b9c4ae78ed69a6f0cd3725355295a383f6d98692b8bfa395015d31f99a4"
+        ],
+        "pt_BR": [
+          "5302ffecbec0ece15ef420121665ab4846c84d23cabd04357cd6a4f4c343fe1a"
+        ],
+        "sv": [
+          "f2d41a117cee66e97f32295feae15d2ef965b473cc857a64bc038f3fdc14aa11"
+        ]
       }
     },
     {
@@ -78,6 +89,17 @@
           "before": "与宿有关的传说是亚洲民族天文学的研究内容之一。本文所述日本传统对这些联系的解释涉及农业需求及自然万物具有灵性的观念；其中与四象相关的神祇可被理解为自然的具象表达。",
           "after": "与宿有关的传说是亚洲民族天文学的研究内容之一。本文所述日本传统对这些联系的解释涉及农业需求及自然万物具有灵性的观念；其中与四象相关的神祇可被理解为自然的具象表达。"
         }
+      },
+      "preservedTranslationHashes": {
+        "cs": [
+          "de918b9c4ae78ed69a6f0cd3725355295a383f6d98692b8bfa395015d31f99a4"
+        ],
+        "pt_BR": [
+          "5302ffecbec0ece15ef420121665ab4846c84d23cabd04357cd6a4f4c343fe1a"
+        ],
+        "sv": [
+          "f2d41a117cee66e97f32295feae15d2ef965b473cc857a64bc038f3fdc14aa11"
+        ]
       }
     },
     {
@@ -126,6 +148,113 @@
           "before": "原作者 Georg Zotti 记述，他于2019年在中国西藏自治区考察时，接触到当地传承已久、内容复杂的天文与历法计算体系。",
           "after": "原作者 Georg Zotti 记述，他于2019年在中国西藏自治区考察时，接触到当地传承已久、内容复杂的天文与历法计算体系。"
         }
+      },
+      "preservedTranslationHashes": {
+        "ar": [
+          "7840f2a6c14b3be3ee867b67e13b8f5c4a3faa57177ed0993fd496a410a137e5"
+        ],
+        "bn": [
+          "de9fc7cf87e895c79f38a6646ee1e2dbc5df2a18774f3f94c626ca4c3100e03e"
+        ],
+        "cs": [
+          "2a43c9e04113f59b75b6c292eccf4c1e0e5d0fcc093ed3e87a2cc0d38e046e2c"
+        ],
+        "da": [
+          "3ee7031950da1d9d224dc51d9d78fbe0c9869788a7c8877fd1efd9500f5b7d97"
+        ],
+        "de": [
+          "fa8950a3f9568b7569e0582bcd8a157e3759ad91312c572cff7b7c04a4f38514"
+        ],
+        "el": [
+          "d78e353262bd2178c1a1558430ea53d4d77843aef24f6fe8f9a7c0ea2e47c5f8"
+        ],
+        "fa": [
+          "d8e65e39f7ade45f6ffe2634d0c85137b64ebe79c1d957db1e8f28a745562ef2"
+        ],
+        "fi": [
+          "2e3feccadd1f3fd8033e341845715829c80aea0709e63eac73737e87acd3dba8"
+        ],
+        "fr": [
+          "3bd164386b500033fcd31560cb760d311eefbff332a4834837258ebdfd789a3f"
+        ],
+        "gu": [
+          "6d9f7df9392ce9aa12bfd9edc7592de23cc7c7aee0a1626c64cae02209576a7c"
+        ],
+        "he": [
+          "42fc3e90f5221af46c4d53b2bc54e432aa057a40e8bdf087d219b38a965f5a24"
+        ],
+        "hi": [
+          "886cbeb32d8d983052d327f9270be012d03809f885bfdb724941ec2a35da9107"
+        ],
+        "hr": [
+          "f536803524d1587e96fbfc078dce7d78ec0e9963b724c1540b21af25a59bb5f1"
+        ],
+        "hu": [
+          "1eddf700b7ac00543c5bb1f476b8b8ad68d0b435785e5838718555a8ef1b92f4"
+        ],
+        "id": [
+          "ce651b0d52664f17a307f6687dc5dcb8c75b10e91bb5002fd6088d7b1e816dcc"
+        ],
+        "it": [
+          "d5f4e0baf336370a2ea4e7b4ea5c7c5d423eb123fa34389fa943f3db1037d2c7"
+        ],
+        "ja": [
+          "27f5179ed6167d5f0e35badff2f2cdd3adbbaa9d5d5edfc5a8f12adfbfd58ad2"
+        ],
+        "ko": [
+          "babaeb6f7f640c6b029ee89c14d2e5029e306545f7896b5705545891efcd97d1"
+        ],
+        "ml": [
+          "b963891b9aa855017fd64218becfee0ee4b5141e055a194abc2ddf74dea7c74c"
+        ],
+        "mr": [
+          "909e4597cdb86925a0ad19bcdac6cec715ea6517b962d7851fb9f315a2afb806"
+        ],
+        "ms": [
+          "098c6deec140b32c83e433fa613ec2746cb3813a53032e2d4eadb315d5ac4a8e"
+        ],
+        "nb": [
+          "cfe25ca592db2fd6b4d8cf5b0c1ce095a243241ee0c4f5de75fa85aa84f4321f"
+        ],
+        "ne": [
+          "ec2036c054505fddeaece7ba58389b8a765c3bfdf8893085b9411bee331ae2ae"
+        ],
+        "pl": [
+          "2604c75fe26ca732dc73bb417bb5deb50e066ad4cba10bffc906035e2f6ce829"
+        ],
+        "pt": [
+          "c4d523df4997f6c693a94c5aa9da9e4a5882c1a2c07298cad9188d09155c2840"
+        ],
+        "pt_BR": [
+          "cf3d2c47dc9bc1674e0bb994f5b4b77fe4c2b8c97e6d17937a16e9d8a1f573e5"
+        ],
+        "ro": [
+          "1eec9d2aefd972f1cd6869fa383492305a4243cbbfbbe572a6b959cd59751834"
+        ],
+        "si": [
+          "80fc81f2aca3eb09b90fed147d43518441f4bdc0d4adaf5c7d0d1e32b4092ae1"
+        ],
+        "sl": [
+          "33ba4651d361ce88eecca244fbecf0f35a124674c7dbc15d050d734442855fcd"
+        ],
+        "ta": [
+          "341d0ae15551fdf85578fd61294352ea4537bf8d0ab9a602ced0e1588d94a678"
+        ],
+        "te": [
+          "d247abea2ab3643327cc0e9f043067d7f005f7db66915666c0e6a7c00590d8dd"
+        ],
+        "th": [
+          "b63f22e702b11f3eb4f232ab25adb7c1b3973c1df9303424917fc7f6b01dbb00"
+        ],
+        "vi": [
+          "3a2c0ed42afb243c662388e20d133a1b1833a40564460bbdbfa44a19d4064d85"
+        ],
+        "zh_HK": [
+          "c835f55adc5c8a993d5b6572d77c0ba53e49592306a0ca0636603490e9d0c085"
+        ],
+        "zh_TW": [
+          "c835f55adc5c8a993d5b6572d77c0ba53e49592306a0ca0636603490e9d0c085"
+        ]
       }
     },
     {
@@ -161,7 +290,37 @@
         "zh_CN": {
           "before": "萨满教最古老、最原始的崇拜形式就是",
           "after": "相关萨满教传统中的一种崇拜形式是"
+        },
+        "ru": {
+          "before": "Древнейшей и самой примитивной формой поклонения в шаманизме является",
+          "after": "Одной из форм поклонения в этих шаманских традициях является"
         }
+      },
+      "preservedTranslationHashes": {
+        "cs": [
+          "1f968136325d5c089bde1366b65d42d5ab58212541aa9eb59c8d0fdf01e9b66d"
+        ],
+        "de": [
+          "6f3d34deef23b1a708a8010a86f8db011ec7f3683bc7ac90220c71928e63cf61"
+        ],
+        "fr": [
+          "5dc0895fa3866fb5970720c518764ebac95d3c2ac9fe34f4926ce3c90ed50194"
+        ],
+        "ja": [
+          "6eb7eaaca88d56af06b8bd117a30f84f62efc6312d702c40a6a792404359ec01"
+        ],
+        "ko": [
+          "9c19b150582c323ae305095494b9a9cf784d437ab538545af4d4dfe4f918195c"
+        ],
+        "pt_BR": [
+          "fc67b1e1a48625a4eb2c4cd4497095af5b9dc98046a5d0d13df2c1343d13655f"
+        ],
+        "sv": [
+          "3744f08563517f1201348f08363ee3dfbd184101b73692146c50e6e3228976bb"
+        ],
+        "zh_TW": [
+          "df3355583ba5e55815cd75678a51ed97931239e3cbab489cbf0f71657f223cce"
+        ]
       }
     },
     {
@@ -194,6 +353,17 @@
           "before": "一套有效的原始历法系统",
           "after": "一套服务于生产生活的传统历法系统"
         }
+      },
+      "preservedTranslationHashes": {
+        "cs": [
+          "24ef5c50cb0c782e5b43895a62e775de6e75b78348e1af90960c6b441b9d77f0"
+        ],
+        "pt_BR": [
+          "1fb86ad2c6c39ab88c50e8d85cedf7ad724ff3f1855c529bdb86b103048a5f5d"
+        ],
+        "sv": [
+          "f9fad8e2c3ba14e7e5f89ba5b8a5cc516b2d25c21d2f69aca8272f43c8177bac"
+        ]
       }
     },
     {
@@ -226,6 +396,17 @@
           "before": "这反映了对天地未分时混沌状态的朴素想象。",
           "after": "这是有关天地未分时混沌状态的传统叙述。"
         }
+      },
+      "preservedTranslationHashes": {
+        "cs": [
+          "24ef5c50cb0c782e5b43895a62e775de6e75b78348e1af90960c6b441b9d77f0"
+        ],
+        "pt_BR": [
+          "1fb86ad2c6c39ab88c50e8d85cedf7ad724ff3f1855c529bdb86b103048a5f5d"
+        ],
+        "sv": [
+          "f9fad8e2c3ba14e7e5f89ba5b8a5cc516b2d25c21d2f69aca8272f43c8177bac"
+        ]
       }
     }
   ]

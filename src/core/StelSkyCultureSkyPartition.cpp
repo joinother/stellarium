@@ -30,6 +30,7 @@
 #include "StelSkyCultureMgr.hpp"
 #include "StelSkyCultureSkyPartition.hpp"
 #include "GridLinesMgr.hpp"
+#include "ConstellationMgr.hpp"
 
 StelSkyCultureSkyPartition::StelSkyCultureSkyPartition(const QJsonObject &json):
 	frameType(StelCore::FrameObservercentricEclipticOfDate),
@@ -136,6 +137,7 @@ StelSkyCultureSkyPartition::StelSkyCultureSkyPartition(const QJsonObject &json):
 		name.pronounce = nameObj["pronounce"].toString();
 		name.transliteration = nameObj["transliteration"].toString();
 		name.translated = nameObj["english"].toString();
+		nameContext = nameObj["context"].toString();
 	}
 	else
 	{
@@ -170,8 +172,9 @@ StelSkyCultureSkyPartition::StelSkyCultureSkyPartition(const QJsonObject &json):
 		offset=obj["offset"].toDouble();
 	}
 
-	// Font size is 14
-	fontSize = StelApp::getInstance().getScreenFontSize()+1;
+	// Font size is linked to Constellation label size
+	static ConstellationMgr *cstMgr=GETSTELMODULE(ConstellationMgr);
+	setFontSize(cstMgr->getFontSize());
 	updateLabels();
 
 	// Recapitulate what we have loaded:
@@ -226,7 +229,6 @@ void StelSkyCultureSkyPartition::draw(StelPainter& sPainter, const Vec3d &obsVel
 		else
 			offsetFromAries=ra*M_180_PI-offset;
 	}
-
 
 	if (linkStars.length()>1)
 	{
@@ -477,21 +479,21 @@ void StelSkyCultureSkyPartition::updateI18n()
 	const StelTranslator& trans = StelApp::getInstance().getLocaleMgr().getSkyTranslator();
 
 	// The name of the system
-	name.translatedI18n = trans.tryQtranslate(name.translated, context);
+	name.translatedI18n = trans.tryQtranslate(name.translated, nameContext);
 	if (name.translatedI18n.isEmpty())
 	{
-		if (context.isEmpty())
+		if (nameContext.isEmpty())
 			name.translatedI18n = q_(name.translated);
 		else
-			name.translatedI18n = qc_(name.translated, context);
+			name.translatedI18n = qc_(name.translated, nameContext);
 	}
-	name.pronounceI18n = trans.tryQtranslate(name.pronounce, context);
+	name.pronounceI18n = trans.tryQtranslate(name.pronounce, nameContext);
 	if (name.pronounceI18n.isEmpty())
 	{
-		if (context.isEmpty())
+		if (nameContext.isEmpty())
 			name.pronounceI18n = q_(name.pronounce);
 		else
-			name.pronounceI18n = qc_(name.pronounce, context);
+			name.pronounceI18n = qc_(name.pronounce, nameContext);
 	}
 
 	// names array

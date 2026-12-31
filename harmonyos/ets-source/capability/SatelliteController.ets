@@ -363,15 +363,18 @@ export class SatelliteController {
   }
 
   // 显示开关写回（同值短路 + mutationId 代际回滚）。
+  // 冷启动后 store 字段尚未与引擎同步（satFlagsHydrated=false）时，同值短路
+  // 不可信：默认 true 可能掩盖引擎里实际为 false，必须照常发送幂等命令。
   setSatelliteFlag(name: string, v: boolean): void {
-    if ((name === 'labels' && this.satelliteStore.satLabels === v) ||
-      (name === 'orbitLines' && this.satelliteStore.satOrbitLines === v) ||
-      (name === 'markerLayer' && this.satelliteStore.satMarkerLayer === v) ||
-      (name === 'stationComplexes' && this.satelliteStore.satStationComplexes === v) ||
-      (name === 'hints' && this.satelliteStore.satHints === v) ||
-      (name === 'iconicMode' && this.satelliteStore.satIconicMode === v) ||
-      (name === 'hideInvisible' && this.satelliteStore.satHideInvisible === v) ||
-      (name === 'showDebris' && this.satelliteStore.satShowDebris === v)) return
+    if (this.satelliteStore.satFlagsHydrated &&
+      ((name === 'labels' && this.satelliteStore.satLabels === v) ||
+        (name === 'orbitLines' && this.satelliteStore.satOrbitLines === v) ||
+        (name === 'markerLayer' && this.satelliteStore.satMarkerLayer === v) ||
+        (name === 'stationComplexes' && this.satelliteStore.satStationComplexes === v) ||
+        (name === 'hints' && this.satelliteStore.satHints === v) ||
+        (name === 'iconicMode' && this.satelliteStore.satIconicMode === v) ||
+        (name === 'hideInvisible' && this.satelliteStore.satHideInvisible === v) ||
+        (name === 'showDebris' && this.satelliteStore.satShowDebris === v))) return
     const mutationId = ++this.satelliteStore.satelliteFlagMutationId
     let previous: boolean | undefined
     if (name == 'labels') { previous = this.satelliteStore.satLabels; this.satelliteStore.satLabels = v }

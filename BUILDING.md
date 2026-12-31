@@ -42,7 +42,7 @@ your distribution. Here's a list.
 
 - A C++ compiler able to compile C++17 code ([GCC](https://gcc.gnu.org/) 7 or later, 
   Clang 6 or later, MSVC 2017 (15.7) or later; MSVC2019 required for Qt6)
-- [CMake](https://www.cmake.org/) 3.16.0 or later - buildsystem used by many open source projects
+- [CMake](https://www.cmake.org/) 3.22.0 or later - buildsystem used by many open source projects
 - [Qt Framework](https://www.qt.io/) 5.12.0/6.2.0 or later. We recommend 5.15.2 or 6.5.1
 - [OpenGL](https://www.opengl.org/) - graphics library
 - [Zlib](https://www.zlib.net) - compression library
@@ -137,6 +137,18 @@ sudo dnf install cmake gcc graphviz doxygen gettext git \
                  qt5-qtbase-devel qt5-qtbase-private-devel qt5-qttools-devel qt5-qtscript-devel \
                  qt5-qtsvg-devel qt5-qtmultimedia-devel qt5-qtserialport-devel qt5-qtlocation-devel \
                  qt5-qtcharts-devel qt5-qtwebengine-devel exiv2-devel
+```
+
+#### openSUSE
+
+Note: These packages are for the Qt 6 build, which is the default.
+
+```
+sudo zypper install cmake gcc gcc-c++ make graphviz doxygen gettext git \
+                 qt6-base-devel qt6-charts-devel qt6-gui-private-devel qt6-linguist-devel \
+                 qt6-multimedia-devel qt6-multimediawidgets-devel qt6-positioning-devel \
+                 qt6-serialport-devel qt6-svg-devel qt6-tools-devel \
+                 qt6-webenginewidgets-devel libexiv2-devel
 ```
 
 #### Linux with outdated Qt
@@ -305,9 +317,9 @@ https://github.com/Stellarium/stellarium/releases
 Do this command in a terminal (if you prefer, you might use arK or some other graphical archive tool): 
 
 ```
-$ tar zxf stellarium-26.3.tar.gz
+$ tar zxf stellarium-26.4.tar.gz
 ```
-You should now have a directory `stellarium-26.3` with the source code in it.
+You should now have a directory `stellarium-26.4` with the source code in it.
 
 
 ### Clone project from GitHub
@@ -346,7 +358,7 @@ GitHub by web.
 
 #### Windows specifics
 
-On Windows save the file (`master.zip` or `stellarium-26.3.tar.gz`) to the `C:/Devel` directory as 
+On Windows save the file (`master.zip` or `stellarium-26.4.tar.gz`) to the `C:/Devel` directory as 
 example. You will need a decompression program installed in Windows, for example [7-Zip](http://www.7-zip.org/). 
 The root of the source tree will be `C:/Devel/stellarium` for simplicity.
 
@@ -424,7 +436,7 @@ example and may not apply to your setup.
 
 {
   "version": 3,
-  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "cmakeMinimumRequired": { "major": 3, "minor": 22, "patch": 0 },
   "configurePresets": [
     {
       "name": "vs2022-multi-config",
@@ -445,11 +457,6 @@ example and may not apply to your setup.
         "ENABLE_GPS": "ON",
         "ENABLE_TESTING": "ON",
         "ENABLE_NLS": "ON",
-        "SCM_SHOULD_ENABLE_CONVERTER": "TRUE",
-        "GETTEXTPO_LIBRARY": "C:/Dev/Libs/gettextpo/lib/libgettextpo.lib",
-        "GETTEXTPO_INCLUDE_DIR": "C:/Dev/Libs/gettextpo/include",
-        "LIBTIDY_LIBRARY": "C:/Dev/Libs/libtidy/lib/libtidy.lib",
-        "LIBTIDY_INCLUDE_DIR": "C:/Dev/Libs/libtidy/include",
         "EXIV2_LIBRARY": "C:/Dev/Libs/exiv2-0.28.7/lib/exiv2.lib",
         "EXIV2_INCLUDE_DIR": "C:/Dev/Libs/exiv2-0.28.7/include",
         "exiv2_DIR": "C:/Dev/Libs/exiv2-0.28.7/lib/cmake/exiv2",
@@ -540,7 +547,7 @@ Use a slightly different CMakePresets.json file, and adapt it to your developmen
 <CMakePresets.json file example for VS 2026>
 {
   "version": 3,
-  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "cmakeMinimumRequired": { "major": 3, "minor": 22, "patch": 0 },
   "configurePresets": [
     {
       "name": "vs2026-multi-config",
@@ -561,11 +568,6 @@ Use a slightly different CMakePresets.json file, and adapt it to your developmen
         "ENABLE_GPS": "ON",
         "ENABLE_TESTING": "ON",
         "ENABLE_NLS": "ON",
-        "SCM_SHOULD_ENABLE_CONVERTER": "TRUE",
-        "GETTEXTPO_LIBRARY": "C:/Dev/Libs/gettextpo/lib/libgettextpo.lib",
-        "GETTEXTPO_INCLUDE_DIR": "C:/Dev/Libs/gettextpo/include",
-        "LIBTIDY_LIBRARY": "C:/Dev/Libs/libtidy/lib/libtidy.lib",
-        "LIBTIDY_INCLUDE_DIR": "C:/Dev/Libs/libtidy/include",
         "EXIV2_LIBRARY": "C:/Dev/Libs/exiv2-0.28.7/lib/exiv2.lib",
         "EXIV2_INCLUDE_DIR": "C:/Dev/Libs/exiv2-0.28.7/include",
         "exiv2_DIR": "C:/Dev/Libs/exiv2-0.28.7/lib/cmake/exiv2",
@@ -613,6 +615,48 @@ sub-directory <stel_dir>\build\src\RelWithDebInfo.
 Upon completion of the build process for all three configurations, you can close the folder and open the Stellarium solution, 
 the same way as it is described for VS 2022 above.
 
+
+### For Android (not officially supported; developers only)
+
+Android is not officially supported, primarily because Stellarium does not yet have a mobile-friendly interface. Developers interested in improving Android support can follow the instructions below to build an Android APK.
+
+These instructions use Qt Creator on Ubuntu 26.04. Adjust the example paths and version numbers to match your installation.
+
+1. In QtCreator choose *Edit* → *Preferences* → *SDKs*
+2. If the JDK location field text is red, hover mouse cursor over it to find out what's wrong. In my case `bin/javac` was missing in the automatically chosen path `/usr/lib/jvm/java-21-openjdk-amd64`, so I had to install `openjdk-21-jdk-headless`.
+3. Choose a location for Android SDK and press *Set Up SDK* to automatically install all the necessary packages (may need to accept a bunch of package licenses in the process).
+4. If you're using QtCreator older than 20.0.2, it isn't compatible with cmdline-tools version 23, so after you install the SDK via the *Set Up SDK*, you have to install version 22 manually and present it to QtCreator as latest:
+   ```bash
+   # NOTE: replace ~/opt/android with the SDK path configured in Qt Creator
+   cd ~/opt/android/
+   ./cmdline-tools/latest/bin/sdkmanager "cmdline-tools;22.0"
+   mv -vi cmdline-tools/latest{,.bak} # back up the actual latest version
+   ln -sv 22.0 cmdline-tools/latest
+   ```
+   Restart Qt Creator afterwards so that it can find the installed tools.
+5. Click *SDK Manager*, in the new dialog expand your Android platform entry (e.g. 'Android 9.0 ("Pie")') and check *SDK Platform*.
+6. In the same dialog, under *Tools* check Android SDK Build-Tools 37 (or whatever you have).
+7. Also under *Tools* check NDK (Side by side) 27.x.y (whatever the *x*≥2 and *y* you have).
+8. Press Apply.
+9. Install aqtinstall (via pip3 or pipx). You may need to add `~/.local/bin` to your `PATH`, so that `aqt` executable can be found.
+10. Install Qt for Android and the corresponding desktop tools (replace the Qt version and installation path as needed).
+    ```bash
+    aqt install-qt all_os android 6.10.2 android_arm64_v8a \
+        -O ~/opt/qt-android --autodesktop \
+        -m qtcharts qtpositioning qtserialport qtmultimedia qtimageformats
+    ```
+11. Add the installed Qt version under *Kits* → *Qt Versions* in Qt Creator's preferences.
+12. Open Stellarium's top-level `CMakeLists.txt` using *Open File or Project...* in Qt Creator and select the Android kit.
+13. In Qt Creator's CMake parameters, set `Qt6LinguistTools_DIR` to `$HOME/opt/qt-android/6.10.2/gcc_64/lib/cmake/Qt6LinguistTools`. Replace `$HOME` manually with your home directory, and adjust the prefix and version to match your Qt installation.
+14. If you've configured the OpenSSL path in Qt Creator under *SDKs* → *Android* → *Android OpenSSL Settings* → *OpenSSL binaries location*, set the CMake parameter `ANDROID_SSL_PATH` to the directory shown in the GUI. This reuses Qt Creator's OpenSSL installation; leaving `ANDROID_SSL_PATH` empty makes CMake download it using CPM instead.
+15. Run CMake and build the project as usual.
+16. After a successful debug build, you'll get an APK file in `src/android-build-stellarium/build/outputs/apk/debug/android-build-stellarium-debug.apk` relative to the build directory.
+17. After you install the APK, don't forget to also copy Stellarium's data to the device. The assets are not included in the APK to make updates easier, so the app requires file management permissions.
+
+    One way to collect all the necessary assets is to build Stellarium for the host machine, install somewhere (e.g. in `~/opt/stellarium`), and use `adb`:
+    ```bash
+    adb push ~/opt/stellarium/share/stellarium /storage/emulated/0/
+    ```
 
 ### Supported CMake parameters
 
@@ -697,6 +741,8 @@ Then you can double-click this link, or even place it in your task bar.
 
 ## Code testing
 
+### Test suite
+
 There are several test programs in the repository. To build them, define `-DENABLE_TESTING=ON` (or 
 `-DENABLE_TESTING=1`), or configure cmake in QtCreator's Projects tab.
 
@@ -715,6 +761,12 @@ or
 ```
 $ ctest --output-on-failure
 ```
+
+### Manual testing
+
+Some functionality, especially that which requires additional hardware, is better tested manually.
+See [TESTING.md](TESTING.md) for some techniques to avoid the need to have the necessary hardware
+while still exercising Stellarium's support for it.
 
 ## Packaging
 
@@ -777,7 +829,7 @@ $ hdiutil create -format UDZO -srcfolder Stellarium Stellarium.dmg
 
 ### Windows specifics
 
-To create a Windows installer you need to have installed [Inno Setup](http://www.jrsoftware.org/).
+To create a Windows installer you need to have installed [Inno Setup 6](https://www.jrsoftware.org/inno-setup) (version 6.2 or later).
 
 If you have followed all the above procedures the current build will generate the necessary 
 `stellarium.iss` file in `C:\Devel\stellarium\builds\msvc`.

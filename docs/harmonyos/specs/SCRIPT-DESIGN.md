@@ -85,3 +85,10 @@ Qt 6 的脚本引擎没有可靠的暂停/继续接口，因此原生 `.ssc` 脚
 - **CLI/自动化**：命令目录是唯一公开控制面。新增脚本或插件能力先登记命令、参数编码、返回结构、离线属性和确认要求，再接入 ArkUI，避免出现只能点击、不能自动化的孤立功能。
 
 当前不支持直接把任意 `.ssc` 脚本录成可逆的逐帧电影：录制器记录的是业务命令，不记录连续拖动和陀螺仪采样。需要视频输出时走独立的帧序列录制；需要可重复的交互流程时走命令录制。
+
+## 脚本会话恢复与通知落地让权（2026-12-29）
+
+- `runPreprocessedScript()` 执行前调用 `captureSessionState()` 保存选择、视角、FOV、时间、时区、投影、星空文化等；`scriptEnded()` 调用 `restoreSessionState()`，立即 `applyRestoredState()` 并再以 `QTimer::singleShot(0)`、`QTimer::singleShot(120)` 各延后恢复一次，用于吸收脚本遗留的 pending zoom/observer 事件。即使仓库内置 `startup.ssc` 只有注释，启动时也会触发这套恢复；启动快照中没有选中对象，因此每次 `applyRestoredState()` 都会 `objectMgr.unSelect()`。
+- **OHOS 守卫：** `src/scripting/StelScriptMgr.cpp` 的 `#if defined(__OHOS__)` 分支在立即恢复后记录 `ohosSelectionIdentityKey()`（选中对象 `type/id/englishName` 列表）和 `ohosGetViewSessionEpoch()`；0ms/120ms 延迟回调执行前比较当前选中身份与代际，任一变化则跳过并输出 `[Scripting] deferred restore skipped after state change; selectionChanged= true|false viewEpoch A -> B`，成功应用后刷新基线。无外部操作时仍按原逻辑恢复三次，非 OHOS 平台保留原有两个无条件定时器。
+- **代际范围：** 计数定义在 OHOS 移植层 `src/StelMainView.{hpp,cpp}`（`s_ohosViewSessionEpoch`），只在 `StellariumOhos_command` 收到 `isOhosViewSessionCommand()` 白名单命令时推进：选择/居中（`searchObject`/`selectAt`/`clearSelection`/`moveToSelected*`）、时间（`setJD`/`setTimeRate`/`advanceTime`/`triggerAction` 等）、地点/投影/缩放/手势/模式（`setLocation*`/`setObserverPlanet`/`setProjectionType`/`setFOV`/`zoom*`/`dragView`/`panBy`/`setGyroView` 等）与 `applySessionState`/`sendKey`。不挂在通用 `markOhosInteraction()` 上，`setLanguage`、`setActionChecked`、`setSatellitesFlag` 等启动后台命令不会误取消正在收敛的恢复。
+- **验证：** `scripts/test-ohos-session-restore-guard.mjs` 断言守卫结构与命令白名单；真机普通无路由冷启动无跳过日志；本地/云端通知冷启动落地均命中跳过日志且选中/轨道保留。

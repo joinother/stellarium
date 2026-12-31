@@ -1,0 +1,388 @@
+[
+    {
+        "name": "setFlagShowPulsarsButton",
+        "category": "Pulsars - GUI",
+        "signature": "setFlagShowPulsarsButton(bool b)",
+        "description": "Shows or hides the Pulsars button on the toolbar.",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to show the button, false to hide it",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Only works when Stellarium is built with GUI support. Default: true."
+        },
+        "example": "// Show the Pulsars button on the toolbar\nPulsars.setFlagShowPulsarsButton(true);\n\n// Check current state\nvar visible = Pulsars.getFlagShowPulsarsButton();\ncore.debug('Button visible: ' + visible);\n\n// Hide the button\nPulsars.setFlagShowPulsarsButton(false);"
+    },
+    {
+        "name": "getFlagShowPulsarsButton",
+        "category": "Pulsars - GUI",
+        "signature": "getFlagShowPulsarsButton()",
+        "description": "Returns whether the Pulsars button is visible on the toolbar.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if the button is visible, false if hidden.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: true."
+        },
+        "example": "if (Pulsars.getFlagShowPulsarsButton()) {\n    core.debug('Pulsars toolbar button is visible');\n} else {\n    core.debug('Pulsars toolbar button is hidden');\n}"
+    },
+    {
+        "name": "setFlagShowPulsars",
+        "category": "Pulsars - Core",
+        "signature": "setFlagShowPulsars(bool b)",
+        "description": "Shows or hides pulsars on the sky.\n\nShortcut: Ctrl+Alt+P (can be reassigned in the keyboard settings).",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to show pulsars, false to hide",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('Pulsars.pulsarsVisible', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false. Shortcut: Ctrl+Alt+P. Also available as the property Pulsars.pulsarsVisible."
+        },
+        "example": "// Show pulsars\nPulsars.setFlagShowPulsars(true);\n\n// Check current state\nvar visible = Pulsars.getFlagShowPulsars();\ncore.debug('Pulsars visible: ' + visible);\n\n// Hide pulsars\nPulsars.setFlagShowPulsars(false);"
+    },
+    {
+        "name": "getFlagShowPulsars",
+        "category": "Pulsars - Core",
+        "signature": "getFlagShowPulsars()",
+        "description": "Returns whether pulsars are currently shown on the sky.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if pulsars are visible, false if hidden.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('Pulsars.pulsarsVisible')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false."
+        },
+        "example": "if (Pulsars.getFlagShowPulsars()) {\n    core.debug('Pulsars are visible');\n} else {\n    Pulsars.setFlagShowPulsars(true);\n}"
+    },
+    {
+        "name": "setFilteredMode",
+        "category": "Pulsars - Filtering",
+        "signature": "setFilteredMode(bool b)",
+        "description": "Enables or disables filtering of pulsars. When enabled, only pulsars with DM (Dispersion Measure) less than the filter value are shown.",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to enable filtering, false to disable",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false."
+        },
+        "example": "// Enable filtering\nPulsars.setFilteredMode(true);\n\n// Check current state\nvar filtered = Pulsars.getFilteredMode();\ncore.debug('Filtering enabled: ' + filtered);\n\n// Show only nearby pulsars (DM < 150)\nPulsars.setFilteredMode(true);\nPulsars.setFilterValue(150);\n\n// Disable filtering\nPulsars.setFilteredMode(false);"
+    },
+    {
+        "name": "getFilteredMode",
+        "category": "Pulsars - Filtering",
+        "signature": "getFilteredMode()",
+        "description": "Returns whether filtering of pulsars is enabled. When enabled, only pulsars with DM (Dispersion Measure) less than the filter value are shown.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if filtering is enabled, false if disabled.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false."
+        },
+        "example": "if (Pulsars.getFilteredMode()) {\n    core.debug('Pulsar filter is enabled');\n} else {\n    core.debug('Pulsar filter is disabled');\n}"
+    },
+    {
+        "name": "setFilterValue",
+        "category": "Pulsars - Filtering",
+        "signature": "setFilterValue(float v)",
+        "description": "Sets the DM (Dispersion Measure) filter value in pc/cm³. Only pulsars with DM less than this value are shown when filtering is enabled.\n\nRecommended range: 0-1000.",
+        "parameters": [
+            {
+                "name": "v",
+                "type": "float",
+                "description": "DM filter value in pc/cm³ (recommended: 0-1000)",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: 150.0."
+        },
+        "example": "// Show only low DM pulsars (nearby)\nPulsars.setFilterValue(100);\n\n// Check current value\nvar current = Pulsars.getFilterValue();\ncore.debug('DM filter value: ' + current + ' pc/cm³');\n\n// Show higher DM pulsars\nPulsars.setFilterValue(300);"
+    },
+    {
+        "name": "getFilterValue",
+        "category": "Pulsars - Filtering",
+        "signature": "getFilterValue()",
+        "description": "Returns the current DM (Dispersion Measure) filter value in pc/cm³. Only pulsars with DM less than this value are shown when filtering is enabled.",
+        "parameters": [],
+        "returnType": "float",
+        "returnDescription": "DM filter value in pc/cm³ (default: 150.0).",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: 150.0."
+        },
+        "example": "var filterValue = Pulsars.getFilterValue();\ncore.debug('DM filter value: ' + filterValue + ' pc/cm³');\n\nif (filterValue === 150) {\n    core.debug('Using default filter value');\n}"
+    },
+    {
+        "name": "getDisplayMode",
+        "category": "Pulsars - Display Mode",
+        "signature": "getDisplayMode()",
+        "description": "Returns whether distribution mode is enabled for pulsars (showing density distribution rather than individual markers).",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if distribution mode is enabled, false if not.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('Pulsars.flagDisplayMode')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false."
+        },
+        "example": "if (Pulsars.getDisplayMode()) {\n    core.debug('Pulsar distribution mode is enabled');\n} else {\n    core.debug('Pulsar distribution mode is disabled');\n}"
+    },
+    {
+        "name": "setDisplayMode",
+        "category": "Pulsars - Display Mode",
+        "signature": "setDisplayMode(bool b)",
+        "description": "Enables or disables distribution mode for pulsars.\n\n- true: show density distribution\n- false: show individual markers",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to enable distribution mode, false to show individual markers",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('Pulsars.flagDisplayMode', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false. Also available as the property Pulsars.flagDisplayMode."
+        },
+        "example": "// Show pulsar distribution density\nPulsars.setDisplayMode(true);\n\n// Check current state\nvar mode = Pulsars.getDisplayMode();\ncore.debug('Display mode: ' + mode);\n\n// Show individual pulsar markers\nPulsars.setDisplayMode(false);"
+    },
+    {
+        "name": "getGlitchFlag",
+        "category": "Pulsars - Appearance",
+        "signature": "getGlitchFlag()",
+        "description": "Returns whether a separate color is used for pulsars that have experienced glitches (sudden changes in rotation period).",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if separate color is used for glitching pulsars, false otherwise.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('Pulsars.flagGlitchMode')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false."
+        },
+        "example": "if (Pulsars.getGlitchFlag()) {\n    core.debug('Glitching pulsars have separate color');\n} else {\n    core.debug('Glitching pulsars use the same color');\n}"
+    },
+    {
+        "name": "setGlitchFlag",
+        "category": "Pulsars - Appearance",
+        "signature": "setGlitchFlag(bool b)",
+        "description": "Sets whether a separate color should be used for pulsars that have experienced glitches.\n\n- true: use separate color for glitching pulsars\n- false: use the same color for all pulsars",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to use separate color for glitching pulsars, false to use same color",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('Pulsars.flagGlitchMode', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false. Also available as the property Pulsars.flagGlitchMode."
+        },
+        "example": "// Highlight glitching pulsars with different color\nPulsars.setGlitchFlag(true);\n\n// Check current state\nvar flag = Pulsars.getGlitchFlag();\ncore.debug('Glitch flag: ' + flag);\n\n// Use same color for all pulsars\nPulsars.setGlitchFlag(false);"
+    },
+    {
+        "name": "getMarkerColor",
+        "category": "Pulsars - Appearance",
+        "signature": "getMarkerColor()",
+        "description": "Returns the color used for normal pulsar markers as a color object. Wrap the result in new Color(...) before reading its components.\n\nDefault: blue (0.4, 0.5, 1.0).",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as a color object. Wrap in new Color(...) to read components.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('Pulsars.markerColor')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: '0.4,0.5,1.0' (blue). Wrap the result in new Color(...) before reading components on Qt6."
+        },
+        "example": "// Correct: wrap the returned color in a Color object\nvar color = new Color(Pulsars.getMarkerColor());\ncore.debug('Pulsar marker color: ' + color.toRGBString());\ncore.debug('Hex: ' + color.toHex());\n\nvar r = color.getR();\nvar g = color.getG();\nvar b = color.getB();\ncore.debug('R=' + r + ' G=' + g + ' B=' + b);"
+    },
+    {
+        "name": "setMarkerColor",
+        "category": "Pulsars - Appearance",
+        "signature": "setMarkerColor(Vec3f c)",
+        "description": "Sets the color used for normal pulsar markers.\n\nPass a color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f().\n\nDefault: blue (0.4, 0.5, 1.0).",
+        "parameters": [
+            {
+                "name": "c",
+                "type": "Vec3f",
+                "description": "RGB color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f(), where r,g,b range 0.0-1.0.",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('Pulsars.markerColor', core.vec3f(0.2, 0.8, 0.2))",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: '0.4,0.5,1.0' (blue). Also available as the property Pulsars.markerColor."
+        },
+        "example": "// Method 1: simple color with core.vec3f\nPulsars.setMarkerColor(core.vec3f(0.2, 0.8, 0.2));\ncore.debug('Set pulsar markers to green');\n\n// Method 2: Color object (recommended when computing/modifying)\nvar cyan = new Color(0.2, 0.7, 0.9);\nPulsars.setMarkerColor(cyan.toVec3f());\ncore.debug('Set pulsar markers to cyan');\n\n// Read back the current color\nvar current = new Color(Pulsars.getMarkerColor());\ncore.debug('Current marker color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getGlitchColor",
+        "category": "Pulsars - Appearance",
+        "signature": "getGlitchColor()",
+        "description": "Returns the color used for pulsars with glitches (when glitch mode is enabled) as a color object. Wrap the result in new Color(...) before reading its components.\n\nDefault: darker blue (0.2, 0.3, 1.0).",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as a color object. Wrap in new Color(...) to read components.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('Pulsars.glitchColor')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: '0.2,0.3,1.0' (darker blue). Wrap the result in new Color(...) before reading components on Qt6."
+        },
+        "example": "// Correct: wrap the returned color in a Color object\nvar color = new Color(Pulsars.getGlitchColor());\ncore.debug('Glitching pulsar color: ' + color.toRGBString());\ncore.debug('Hex: ' + color.toHex());\n\nvar r = color.getR();\nvar g = color.getG();\nvar b = color.getB();\ncore.debug('R=' + r + ' G=' + g + ' B=' + b);"
+    },
+    {
+        "name": "setGlitchColor",
+        "category": "Pulsars - Appearance",
+        "signature": "setGlitchColor(Vec3f c)",
+        "description": "Sets the color used for pulsars with glitches.\n\nPass a color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f().\n\nDefault: darker blue (0.2, 0.3, 1.0).",
+        "parameters": [
+            {
+                "name": "c",
+                "type": "Vec3f",
+                "description": "RGB color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f(), where r,g,b range 0.0-1.0.",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('Pulsars.glitchColor', core.vec3f(1.0, 0.5, 0.2))",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: '0.2,0.3,1.0' (darker blue). Also available as the property Pulsars.glitchColor."
+        },
+        "example": "// Method 1: simple color with core.vec3f\nPulsars.setGlitchColor(core.vec3f(1.0, 0.5, 0.2));\ncore.debug('Set glitching pulsars to orange');\n\n// Method 2: Color object (recommended when computing/modifying)\nvar darkBlue = new Color(0.2, 0.3, 1.0);\nPulsars.setGlitchColor(darkBlue.toVec3f());\ncore.debug('Reset glitching pulsars to darker blue');\n\n// Read back the current color\nvar current = new Color(Pulsars.getGlitchColor());\ncore.debug('Current glitch color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getCountPulsars",
+        "category": "Pulsars - Information",
+        "signature": "getCountPulsars()",
+        "description": "Returns the number of pulsars currently loaded in the catalog. The default ATNF catalog contains about 2,800 pulsars.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Number of pulsars in the catalog.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Updated via internet updates. Default catalog contains approximately 2,800 pulsars."
+        },
+        "example": "var count = Pulsars.getCountPulsars();\ncore.debug('Pulsars in catalog: ' + count);\n\nif (count > 0) {\n    core.debug('Catalog loaded successfully');\n} else {\n    core.debug('Catalog is empty or not loaded');\n}"
+    },
+    {
+        "name": "updateJSON",
+        "category": "Pulsars - Updates",
+        "signature": "updateJSON()",
+        "description": "Updates the pulsar catalog from the internet. Requires an internet connection. If an update is already running, nothing happens. The catalog reloads automatically when the download finishes.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Requires internet connection. Does nothing if an update is already in progress."
+        },
+        "example": "// Update the pulsar catalog\nPulsars.updateJSON();\ncore.debug('Pulsar catalog update started...');\n\n// The catalog reloads automatically when the download completes"
+    },
+    {
+        "name": "setFontSize",
+        "category": "Pulsars - Appearance",
+        "signature": "setFontSize(int s)",
+        "description": "Sets the font size (in pixels) used for pulsar labels. Automatically updates when the screen font size changes.",
+        "parameters": [
+            {
+                "name": "s",
+                "type": "int",
+                "description": "Font size in pixels",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Initialized at startup from the screen font size. There is no script function to read the current value."
+        },
+        "example": "// Set font size for pulsar labels\nPulsars.setFontSize(14);\ncore.debug('Pulsar label font size set to 14');\n\n// Set larger font for presentations\nPulsars.setFontSize(20);\ncore.debug('Pulsar label font size set to 20');"
+    }
+]

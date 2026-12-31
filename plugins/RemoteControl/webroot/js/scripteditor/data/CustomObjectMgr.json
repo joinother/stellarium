@@ -1,0 +1,347 @@
+[
+    {
+        "name": "searchByEnglishName",
+        "category": "Custom Objects - Search",
+        "signature": "searchByEnglishName(QString customObjectEnglishName)",
+        "description": "Searches for a custom object by its English name and returns it. Returns null if not found. The name comparison is case-sensitive.",
+        "parameters": [
+            {
+                "name": "customObjectEnglishName",
+                "type": "QString",
+                "description": "The English name of the custom object to search for (case-sensitive)",
+                "required": true
+            }
+        ],
+        "returnType": "CustomObjectP",
+        "returnDescription": "The custom object, or null if not found.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.15.0",
+            "notes": "Case-sensitive name comparison."
+        },
+        "example": "// Search for a custom marker\nvar obj = CustomObjectMgr.searchByEnglishName('My Marker');\nif (obj) {\n    core.debug('Found: ' + obj.getEnglishName());\n} else {\n    core.debug('Custom object not found');\n}"
+    },
+    {
+        "name": "addCustomObject",
+        "category": "Custom Objects - Object Management",
+        "signature": "addCustomObject(QString designation, Vec3d coordinates, bool isVisible)",
+        "description": "Adds a temporary custom object (marker) at the specified J2000 equatorial coordinates. Temporary objects are removed when Stellarium exits or when removeCustomObjects() is called.\n\nPass coordinates created with core.vec3d(x, y, z) or new V3d(x, y, z).toVec3d().",
+        "parameters": [
+            {
+                "name": "designation",
+                "type": "QString",
+                "description": "Name or identifier for the custom object (e.g., 'My Star', 'Marker 1')",
+                "required": true
+            },
+            {
+                "name": "coordinates",
+                "type": "Vec3d",
+                "description": "J2000 equatorial coordinates as a 3D vector. Pass core.vec3d(x, y, z) or new V3d(x, y, z).toVec3d().",
+                "required": true
+            },
+            {
+                "name": "isVisible",
+                "type": "bool",
+                "description": "true to show as a marker (cross symbol), false to hide",
+                "required": false,
+                "default": "false"
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.15.0",
+            "notes": "Temporary object — removed when Stellarium exits or when removeCustomObjects() is called."
+        },
+        "example": "// Add a visible marker at a specific J2000 position\nvar position = core.vec3d(0.5, 0.5, 0.707);\nCustomObjectMgr.addCustomObject('My Marker', position, true);\ncore.debug('Marker added');\n\n// Add a hidden custom object (for data storage)\nvar hiddenPos = core.vec3d(0.2, 0.3, 0.933);\nCustomObjectMgr.addCustomObject('Hidden Object', hiddenPos, false);\ncore.debug('Hidden object added');"
+    },
+    {
+        "name": "addCustomObject",
+        "category": "Custom Objects - Object Management",
+        "signature": "addCustomObject(QString designation, QString ra, QString dec, bool isVisible)",
+        "description": "Adds a temporary custom object (marker) at the specified J2000 equatorial coordinates using right ascension and declination strings. This is the most convenient way to add custom objects from a script.",
+        "parameters": [
+            {
+                "name": "designation",
+                "type": "QString",
+                "description": "Name or identifier for the custom object",
+                "required": true
+            },
+            {
+                "name": "ra",
+                "type": "QString",
+                "description": "Right Ascension in J2000 frame (e.g., '5h 35m 17.3s' or '83.822°')",
+                "required": true
+            },
+            {
+                "name": "dec",
+                "type": "QString",
+                "description": "Declination in J2000 frame (e.g., '-5° 23′ 28″' or '-5.391°')",
+                "required": true
+            },
+            {
+                "name": "isVisible",
+                "type": "bool",
+                "description": "true to show as a marker, false to hide",
+                "required": false,
+                "default": "false"
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.15.0",
+            "notes": "Coordinates are J2000 (converted directly)."
+        },
+        "example": "// Add a marker at Orion Nebula position\nCustomObjectMgr.addCustomObject('Orion Nebula', '5h 35m 17.3s', '-5° 23′ 28″', true);\ncore.debug('Orion Nebula marker added');\n\n// Add a marker at Sirius position\nCustomObjectMgr.addCustomObject('Sirius', '6h 45m 8.9s', '-16° 42′ 58″', true);\ncore.debug('Sirius marker added');"
+    },
+    {
+        "name": "addCustomObjectRaDec",
+        "category": "Custom Objects - Object Management",
+        "signature": "addCustomObjectRaDec(QString designation, QString ra, QString dec, bool isVisible)",
+        "description": "Adds a temporary custom object (marker) at the specified equatorial coordinates using the current date's Right Ascension/Declination (not J2000). The coordinates are automatically converted to J2000.",
+        "parameters": [
+            {
+                "name": "designation",
+                "type": "QString",
+                "description": "Name or identifier for the custom object",
+                "required": true
+            },
+            {
+                "name": "ra",
+                "type": "QString",
+                "description": "Right Ascension for the current date (e.g., '5h 35m 17.3s')",
+                "required": true
+            },
+            {
+                "name": "dec",
+                "type": "QString",
+                "description": "Declination for the current date (e.g., '-5° 23′ 28″')",
+                "required": true
+            },
+            {
+                "name": "isVisible",
+                "type": "bool",
+                "description": "true to show as a marker, false to hide",
+                "required": false,
+                "default": "false"
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.15.0",
+            "notes": "Coordinates are for the current date, automatically converted to J2000."
+        },
+        "example": "// Add a marker using current date coordinates\nCustomObjectMgr.addCustomObjectRaDec('Current Position', '2h 10m 15s', '60d 01m 15s', true);\ncore.debug('Marker added at current date coordinates');\n\n// Add a marker at the Sun's current position\nvar sunInfo = core.getObjectInfo('Sun');\nCustomObjectMgr.addCustomObjectRaDec('Sun Now', sunInfo['ra'], sunInfo['dec'], true);\ncore.debug('Sun marker added');"
+    },
+    {
+        "name": "addCustomObjectAltAzi",
+        "category": "Custom Objects - Object Management",
+        "signature": "addCustomObjectAltAzi(QString designation, QString alt, QString azi, bool isVisible)",
+        "description": "Adds a temporary custom object (marker) at the specified Altitude/Azimuth coordinates. The coordinates are automatically converted to J2000 equatorial coordinates.",
+        "parameters": [
+            {
+                "name": "designation",
+                "type": "QString",
+                "description": "Name or identifier for the custom object",
+                "required": true
+            },
+            {
+                "name": "alt",
+                "type": "QString",
+                "description": "Altitude angle (e.g., '45°', '30d', '0.5rad')",
+                "required": true
+            },
+            {
+                "name": "azi",
+                "type": "QString",
+                "description": "Azimuth angle (e.g., '90°' for East, '180°' for South)",
+                "required": true
+            },
+            {
+                "name": "isVisible",
+                "type": "bool",
+                "description": "true to show as a marker, false to hide",
+                "required": false,
+                "default": "false"
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.15.0",
+            "notes": "Alt/Azi strings are automatically converted to J2000."
+        },
+        "example": "// Add a marker at zenith (directly overhead)\nCustomObjectMgr.addCustomObjectAltAzi('Zenith', '90°', '0°', true);\ncore.debug('Zenith marker added');\n\n// Add a marker on the eastern horizon\nCustomObjectMgr.addCustomObjectAltAzi('East Point', '0°', '90°', true);\ncore.debug('East Point marker added');"
+    },
+    {
+        "name": "removeCustomObjects",
+        "category": "Custom Objects - Object Management",
+        "signature": "removeCustomObjects()",
+        "description": "Removes all temporary custom objects (markers) from the sky. Persistent objects remain unaffected.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.15.0",
+            "notes": "Does NOT remove persistent objects. Use removePersistentObjects() for those."
+        },
+        "example": "// Clear all temporary markers\nCustomObjectMgr.removeCustomObjects();\ncore.debug('All temporary custom markers removed');\n\n// Add some markers then clear them\nCustomObjectMgr.addCustomObject('Marker 1', '2h', '30d', true);\nCustomObjectMgr.addCustomObject('Marker 2', '4h', '45d', true);\ncore.wait(3);\nCustomObjectMgr.removeCustomObjects();\ncore.debug('Temporary markers cleared');"
+    },
+    {
+        "name": "removeCustomObject",
+        "category": "Custom Objects - Object Management",
+        "signature": "removeCustomObject(QString englishName)",
+        "description": "Removes a specific temporary custom object by its English name. Persistent objects are NOT removed by this call.",
+        "parameters": [
+            {
+                "name": "englishName",
+                "type": "QString",
+                "description": "The English name of the custom object to remove (case-sensitive)",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.15.0",
+            "notes": "Only searches temporary objects. Does NOT remove persistent objects — use removePersistentObjects() for those."
+        },
+        "example": "// Remove a specific temporary marker by name\nCustomObjectMgr.removeCustomObject('My Marker');\ncore.debug('Removed My Marker');\n\n// Check if exists before removing\nvar obj = CustomObjectMgr.searchByEnglishName('Orion Nebula');\nif (obj) {\n    CustomObjectMgr.removeCustomObject('Orion Nebula');\n    core.debug('Removed Orion Nebula marker');\n} else {\n    core.debug('Marker not found');\n}"
+    },
+    {
+        "name": "setMarkersColor",
+        "category": "Custom Objects - Appearance",
+        "signature": "setMarkersColor(Vec3f color)",
+        "description": "Sets the color used for custom object markers (the cross symbols displayed on screen).\n\nPass a color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f().",
+        "parameters": [
+            {
+                "name": "color",
+                "type": "Vec3f",
+                "description": "RGB color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f(), where r,g,b range 0.0-1.0.",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.15.0",
+            "notes": "Not saved to settings — change persists only for the current session."
+        },
+        "example": "// Method 1: simple color with core.vec3f\nCustomObjectMgr.setMarkersColor(core.vec3f(1.0, 0.0, 0.0));\ncore.debug('Marker color changed to red');\n\n// Method 2: Color object (recommended when computing/modifying)\nvar cyan = new Color(0.0, 0.8, 0.9);\nCustomObjectMgr.setMarkersColor(cyan.toVec3f());\ncore.debug('Marker color changed to cyan');\n\n// Read back the current color\nvar current = new Color(CustomObjectMgr.getMarkersColor());\ncore.debug('Current marker color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getMarkersColor",
+        "category": "Custom Objects - Appearance",
+        "signature": "getMarkersColor()",
+        "description": "Returns the current color used for custom object markers as a color object. Wrap the result in new Color(...) before reading its components.",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as a color object. Wrap in new Color(...) to read components.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.15.0",
+            "notes": "Wrap the result in new Color(...) before reading components on Qt6."
+        },
+        "example": "// Correct: wrap the returned color in a Color object\nvar color = new Color(CustomObjectMgr.getMarkersColor());\ncore.debug('Marker color: ' + color.toRGBString());\ncore.debug('Hex: ' + color.toHex());\n\nvar r = color.getR();\nvar g = color.getG();\nvar b = color.getB();\ncore.debug('R=' + r + ' G=' + g + ' B=' + b);"
+    },
+    {
+        "name": "setMarkersSize",
+        "category": "Custom Objects - Appearance",
+        "signature": "setMarkersSize(float size)",
+        "description": "Sets the size of custom object markers (the cross symbols) in pixels. Recommended range: 1-20.",
+        "parameters": [
+            {
+                "name": "size",
+                "type": "float",
+                "description": "Marker size in pixels (default: 5.0, recommended range: 1-20)",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.15.0",
+            "notes": "Not saved to settings — change persists only for the current session. Default: 5.0."
+        },
+        "example": "// Small markers for minimal visual impact\nCustomObjectMgr.setMarkersSize(3.0);\ncore.debug('Marker size set to 3 pixels');\n\n// Read back\nvar currentSize = CustomObjectMgr.getMarkersSize();\ncore.debug('Current marker size: ' + currentSize + ' pixels');\n\n// Large, visible markers for presentations\nCustomObjectMgr.setMarkersSize(8.0);\ncore.debug('Marker size set to 8 pixels');"
+    },
+    {
+        "name": "getMarkersSize",
+        "category": "Custom Objects - Appearance",
+        "signature": "getMarkersSize()",
+        "description": "Returns the current size of custom object markers in pixels.",
+        "parameters": [],
+        "returnType": "float",
+        "returnDescription": "Marker size in pixels (default: 5.0).",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.15.0",
+            "notes": "Default: 5.0."
+        },
+        "example": "var size = CustomObjectMgr.getMarkersSize();\ncore.debug('Current marker size: ' + size + ' pixels');"
+    },
+    {
+        "name": "setSelectPriority",
+        "category": "Custom Objects - Advanced Settings",
+        "signature": "setSelectPriority(float priority)",
+        "description": "Sets the selection priority for custom objects. Higher values make custom objects easier to select when multiple objects are near each other.",
+        "parameters": [
+            {
+                "name": "priority",
+                "type": "float",
+                "description": "Selection priority (default: -2.0, higher = more selectable)",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.15.0",
+            "notes": "Not saved to settings — change persists only for the current session. Default: -2.0."
+        },
+        "example": "// Increase selection priority to make markers easily selectable\nCustomObjectMgr.setSelectPriority(5.0);\ncore.debug('Selection priority increased to 5.0');\n\n// Read back\nvar current = CustomObjectMgr.getSelectPriority();\ncore.debug('Current priority: ' + current);\n\n// Lower priority (harder to select)\nCustomObjectMgr.setSelectPriority(-10.0);\ncore.debug('Selection priority lowered to -10.0');"
+    },
+    {
+        "name": "getSelectPriority",
+        "category": "Custom Objects - Advanced Settings",
+        "signature": "getSelectPriority()",
+        "description": "Returns the current selection priority for custom objects.",
+        "parameters": [],
+        "returnType": "float",
+        "returnDescription": "Selection priority value (default: -2.0).",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.15.0",
+            "notes": "Default: -2.0."
+        },
+        "example": "var priority = CustomObjectMgr.getSelectPriority();\ncore.debug('Current custom object select priority: ' + priority);\n\nif (priority > 0) {\n    core.debug('Custom objects have high selection priority');\n} else if (priority < -5) {\n    core.debug('Custom objects are difficult to select');\n}"
+    }
+]

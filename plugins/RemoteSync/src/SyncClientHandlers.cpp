@@ -30,6 +30,7 @@
 #include "StelObserver.hpp"
 #include "StelObjectMgr.hpp"
 #include "StelPropertyMgr.hpp"
+#include "StelVersion.hpp"
 
 using namespace SyncProtocol;
 
@@ -61,7 +62,7 @@ bool ClientErrorHandler::handleMessage(QDataStream &stream, SyncProtocol::tPaylo
 ClientAuthHandler::ClientAuthHandler(SyncClient *client)
 	: ClientHandler(client)
 {
-	connect(this, SIGNAL(authenticated()),client,SIGNAL(connected()));
+	connect(this, &ClientAuthHandler::authenticated, client, &SyncClient::connected);
 }
 
 

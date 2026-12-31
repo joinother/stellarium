@@ -74,14 +74,26 @@ test('panel diagnostics remain available before scroll attachment and after clos
   assert.equal(state.orbitLines, false);
 });
 
-test('same-value satellite switch callbacks never dispatch native writes', () => {
+test('same-value satellite switch callbacks never dispatch native writes once hydrated', () => {
   const guard = controllerMethod('setSatelliteFlag').split('const mutationId')[0];
   const check = new Function('name', 'v', guard + '; return "changed";');
-  const model = { satelliteStore: { satLabels: true, satOrbitLines: false, satHints: true, satIconicMode: false, satHideInvisible: true } };
+  const model = { satelliteStore: { satFlagsHydrated: true, satLabels: true, satOrbitLines: false, satHints: true, satIconicMode: false, satHideInvisible: true } };
   for (const [name, value] of [['labels', true], ['orbitLines', false], ['hints', true], ['iconicMode', false], ['hideInvisible', true]]) {
     assert.equal(check.call(model, name, value), undefined);
     assert.equal(check.call(model, name, !value), 'changed');
   }
+});
+
+test('unhydrated cold-start store never short-circuits an orbit-lines enable', () => {
+  const guard = controllerMethod('setSatelliteFlag').split('const mutationId')[0];
+  const check = new Function('name', 'v', guard + '; return "changed";');
+  // Cold start: store default satOrbitLines=true, engine flag may actually be off.
+  const model = { satelliteStore: { satFlagsHydrated: false, satLabels: true, satOrbitLines: true, satHints: false } };
+  assert.equal(check.call(model, 'orbitLines', true), 'changed');
+  assert.equal(check.call(model, 'hints', true), 'changed');
+  // After a full getSatellites sync the same-value guard is trusted again.
+  model.satelliteStore.satFlagsHydrated = true;
+  assert.equal(check.call(model, 'orbitLines', true), undefined);
 });
 
 test('orbit preview does not rewrite saved per-object flags and keeps position updates parallel', () => {

@@ -19,7 +19,7 @@ def main():
     parser.add_argument('--lconvert', default=os.environ.get('LCONVERT', 'lconvert'))
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    context = json.loads((ROOT / 'data/skyculture_editorial_context.json').read_text())
+    context = json.loads((ROOT / 'data/skyculture_editorial_context.json').read_text(encoding='utf-8'))
     languages = context['priorityLanguages']
     _, sections = REVIEWS.load_reviews()
     sections = [section for section in sections if section['section'] == 'Introduction']

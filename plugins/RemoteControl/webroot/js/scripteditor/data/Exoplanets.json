@@ -1,0 +1,548 @@
+[
+    {
+        "name": "updateJSON",
+        "category": "Exoplanets - Updates",
+        "signature": "updateJSON()",
+        "description": "Updates the exoplanet catalog from the internet. Requires an internet connection. If an update is already running, nothing happens. The catalog reloads automatically when the download finishes.",
+        "parameters": [],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Requires internet connection. Does nothing if an update is already in progress."
+        },
+        "example": "// Update the exoplanet catalog\nExoplanets.updateJSON();\ncore.debug('Exoplanet catalog update started...');\n\n// The catalog reloads automatically when the download completes"
+    },
+    {
+        "name": "setFlagShowExoplanets",
+        "category": "Exoplanets - Core",
+        "signature": "setFlagShowExoplanets(bool b)",
+        "description": "Shows or hides exoplanet systems on the sky. Systems are displayed as markers around host stars.\n\nShortcut: Ctrl+Alt+E (can be reassigned in the keyboard settings).",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to show exoplanet systems, false to hide",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('Exoplanets.showExoplanets', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false. Shortcut: Ctrl+Alt+E. Also available as the property Exoplanets.showExoplanets."
+        },
+        "example": "// Show exoplanet systems\nExoplanets.setFlagShowExoplanets(true);\n\n// Check current state\nvar visible = Exoplanets.getFlagShowExoplanets();\ncore.debug('Exoplanets visible: ' + visible);\n\n// Hide exoplanet systems\nExoplanets.setFlagShowExoplanets(false);"
+    },
+    {
+        "name": "getFlagShowExoplanets",
+        "category": "Exoplanets - Core",
+        "signature": "getFlagShowExoplanets()",
+        "description": "Returns whether exoplanet systems are currently shown on the sky.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if exoplanet systems are visible, false if hidden.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('Exoplanets.showExoplanets')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false."
+        },
+        "example": "if (Exoplanets.getFlagShowExoplanets()) {\n    core.debug('Exoplanet systems are visible');\n} else {\n    Exoplanets.setFlagShowExoplanets(true);\n}"
+    },
+    {
+        "name": "setFlagShowExoplanetsDesignations",
+        "category": "Exoplanets - Display Flags",
+        "signature": "setFlagShowExoplanetsDesignations(bool b)",
+        "description": "Shows or hides designations of exoplanetary systems (e.g., 'HD 209458', 'Kepler-10').",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to show designations, false to hide",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('Exoplanets.flagShowExoplanetsDesignations', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: true. Also available as the property Exoplanets.flagShowExoplanetsDesignations."
+        },
+        "example": "// Show exoplanet system designations\nExoplanets.setFlagShowExoplanetsDesignations(true);\n\n// Check current state\nvar visible = Exoplanets.getFlagShowExoplanetsDesignations();\ncore.debug('Designations visible: ' + visible);\n\n// Hide designations\nExoplanets.setFlagShowExoplanetsDesignations(false);"
+    },
+    {
+        "name": "getFlagShowExoplanetsDesignations",
+        "category": "Exoplanets - Display Flags",
+        "signature": "getFlagShowExoplanetsDesignations()",
+        "description": "Returns whether designations of exoplanetary systems are currently displayed as labels.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if designations are visible, false if hidden.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('Exoplanets.flagShowExoplanetsDesignations')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: true."
+        },
+        "example": "if (Exoplanets.getFlagShowExoplanetsDesignations()) {\n    core.debug('Exoplanet designations are visible');\n}"
+    },
+    {
+        "name": "setFlagShowExoplanetsNumbers",
+        "category": "Exoplanets - Display Flags",
+        "signature": "setFlagShowExoplanetsNumbers(bool b)",
+        "description": "Shows or hides the number of exoplanets in each system next to the marker.",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to show planet numbers, false to hide",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('Exoplanets.flagShowExoplanetsNumbers', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false. Also available as the property Exoplanets.flagShowExoplanetsNumbers."
+        },
+        "example": "// Show how many exoplanets each system has\nExoplanets.setFlagShowExoplanetsNumbers(true);\n\n// Check current state\nvar visible = Exoplanets.getFlagShowExoplanetsNumbers();\ncore.debug('Numbers visible: ' + visible);\n\n// Hide planet counts\nExoplanets.setFlagShowExoplanetsNumbers(false);"
+    },
+    {
+        "name": "getFlagShowExoplanetsNumbers",
+        "category": "Exoplanets - Display Flags",
+        "signature": "getFlagShowExoplanetsNumbers()",
+        "description": "Returns whether the number of exoplanets in each system is currently displayed next to the marker.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if planet numbers are visible, false if hidden.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('Exoplanets.flagShowExoplanetsNumbers')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false."
+        },
+        "example": "if (Exoplanets.getFlagShowExoplanetsNumbers()) {\n    core.debug('Exoplanet counts are shown');\n}"
+    },
+    {
+        "name": "setFlagShowExoplanetsButton",
+        "category": "Exoplanets - GUI",
+        "signature": "setFlagShowExoplanetsButton(bool b)",
+        "description": "Shows or hides the Exoplanets button on the toolbar.",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to show the button, false to hide it",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Only works when Stellarium is built with GUI support. Default: true."
+        },
+        "example": "// Show the Exoplanets button on the toolbar\nExoplanets.setFlagShowExoplanetsButton(true);\n\n// Check current state\nvar visible = Exoplanets.getFlagShowExoplanetsButton();\ncore.debug('Button visible: ' + visible);\n\n// Hide the button\nExoplanets.setFlagShowExoplanetsButton(false);"
+    },
+    {
+        "name": "getFlagShowExoplanetsButton",
+        "category": "Exoplanets - GUI",
+        "signature": "getFlagShowExoplanetsButton()",
+        "description": "Returns whether the Exoplanets button is visible on the toolbar.",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if the button is visible, false if hidden.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: true."
+        },
+        "example": "if (Exoplanets.getFlagShowExoplanetsButton()) {\n    core.debug('Exoplanets button is visible on the toolbar');\n}"
+    },
+    {
+        "name": "getDisplayMode",
+        "category": "Exoplanets - Display Mode",
+        "signature": "getDisplayMode()",
+        "description": "Returns whether distribution mode is enabled for exoplanets (showing density distribution rather than individual markers).",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if distribution mode is enabled, false if not.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('Exoplanets.flagDisplayMode')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false."
+        },
+        "example": "if (Exoplanets.getDisplayMode()) {\n    core.debug('Exoplanet distribution mode is enabled');\n} else {\n    core.debug('Exoplanet distribution mode is disabled');\n}"
+    },
+    {
+        "name": "setDisplayMode",
+        "category": "Exoplanets - Display Mode",
+        "signature": "setDisplayMode(bool b)",
+        "description": "Enables or disables distribution mode for exoplanets.\n\n- true: show density distribution\n- false: show individual markers",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to enable distribution mode, false to show individual markers",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('Exoplanets.flagDisplayMode', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false. Also available as the property Exoplanets.flagDisplayMode."
+        },
+        "example": "// Show exoplanet distribution density\nExoplanets.setDisplayMode(true);\n\n// Check current state\nvar mode = Exoplanets.getDisplayMode();\ncore.debug('Display mode: ' + mode);\n\n// Show individual system markers\nExoplanets.setDisplayMode(false);"
+    },
+    {
+        "name": "getTimelineMode",
+        "category": "Exoplanets - Discovery Timeline",
+        "signature": "getTimelineMode()",
+        "description": "Returns whether timeline mode is enabled (showing only exoplanets discovered by the current simulation date).",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if timeline mode is enabled, false if all systems are shown.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('Exoplanets.flagTimelineMode')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false. Shows exoplanets as they were discovered historically."
+        },
+        "example": "if (Exoplanets.getTimelineMode()) {\n    core.debug('Only exoplanets discovered by current date are shown');\n} else {\n    core.debug('All exoplanets are shown');\n}"
+    },
+    {
+        "name": "setTimelineMode",
+        "category": "Exoplanets - Discovery Timeline",
+        "signature": "setTimelineMode(bool b)",
+        "description": "Enables or disables timeline mode, showing only exoplanets that were discovered by the current simulation date.",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to enable timeline mode, false to disable",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('Exoplanets.flagTimelineMode', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false. Also available as the property Exoplanets.flagTimelineMode."
+        },
+        "example": "// Show only exoplanets discovered by current date\nExoplanets.setTimelineMode(true);\n\n// Check current state\nvar mode = Exoplanets.getTimelineMode();\ncore.debug('Timeline mode: ' + mode);\n\n// Show all known exoplanets\nExoplanets.setTimelineMode(false);\n\n// Set date to 1995 to see first exoplanets\ncore.setDate('1995-12-01T00:00:00');\nExoplanets.setTimelineMode(true);"
+    },
+    {
+        "name": "getHabitableMode",
+        "category": "Exoplanets - Habitable Zone",
+        "signature": "getHabitableMode()",
+        "description": "Returns whether habitable mode is enabled (showing only exoplanetary systems with potentially habitable exoplanets).",
+        "parameters": [],
+        "returnType": "bool",
+        "returnDescription": "true if only habitable systems are shown, false if all systems are shown.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('Exoplanets.flagHabitableMode')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false. Based on data from the Habitable Exoplanets Catalog (PHL)."
+        },
+        "example": "if (Exoplanets.getHabitableMode()) {\n    core.debug('Only systems with potentially habitable planets are shown');\n} else {\n    core.debug('All systems are shown');\n}"
+    },
+    {
+        "name": "setHabitableMode",
+        "category": "Exoplanets - Habitable Zone",
+        "signature": "setHabitableMode(bool b)",
+        "description": "Filters exoplanet systems to show only those with potentially habitable exoplanets.\n\n- true: show only habitable systems\n- false: show all systems",
+        "parameters": [
+            {
+                "name": "b",
+                "type": "bool",
+                "description": "true to show only habitable systems, false to show all",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('Exoplanets.flagHabitableMode', true)",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: false. Also available as the property Exoplanets.flagHabitableMode."
+        },
+        "example": "// Show only potentially habitable exoplanets\nExoplanets.setHabitableMode(true);\n\n// Check current state\nvar mode = Exoplanets.getHabitableMode();\ncore.debug('Habitable mode: ' + mode);\n\n// Show all exoplanets\nExoplanets.setHabitableMode(false);"
+    },
+    {
+        "name": "getMarkerColor",
+        "category": "Exoplanets - Appearance",
+        "signature": "getMarkerColor()",
+        "description": "Returns the color used for exoplanet markers as a color object. Wrap the result in new Color(...) before reading its components.\n\nDefault: light green (0.4, 0.9, 0.5).",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as a color object. Wrap in new Color(...) to read components.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('Exoplanets.markerColor')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: '0.4,0.9,0.5' (light green). Wrap the result in new Color(...) before reading components on Qt6."
+        },
+        "example": "// Correct: wrap the returned color in a Color object\nvar color = new Color(Exoplanets.getMarkerColor());\ncore.debug('Exoplanet marker color: ' + color.toRGBString());\ncore.debug('Hex: ' + color.toHex());\n\nvar r = color.getR();\nvar g = color.getG();\nvar b = color.getB();\ncore.debug('R=' + r + ' G=' + g + ' B=' + b);"
+    },
+    {
+        "name": "setMarkerColor",
+        "category": "Exoplanets - Appearance",
+        "signature": "setMarkerColor(Vec3f color)",
+        "description": "Sets the color used for exoplanet markers.\n\nPass a color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f().\n\nDefault: light green (0.4, 0.9, 0.5).",
+        "parameters": [
+            {
+                "name": "color",
+                "type": "Vec3f",
+                "description": "RGB color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f(), where r,g,b range 0.0-1.0.",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('Exoplanets.markerColor', core.vec3f(0.4, 0.9, 0.5))",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: '0.4,0.9,0.5' (light green). Also available as the property Exoplanets.markerColor."
+        },
+        "example": "// Method 1: simple color with core.vec3f\nExoplanets.setMarkerColor(core.vec3f(0.2, 0.8, 0.9));\ncore.debug('Set exoplanet markers to cyan');\n\n// Method 2: Color object (recommended when computing/modifying)\nvar orange = new Color(1.0, 0.7, 0.2);\nExoplanets.setMarkerColor(orange.toVec3f());\ncore.debug('Set exoplanet markers to orange');\n\n// Read back the current color\nvar current = new Color(Exoplanets.getMarkerColor());\ncore.debug('Current marker color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getHabitableColor",
+        "category": "Exoplanets - Appearance",
+        "signature": "getHabitableColor()",
+        "description": "Returns the color used for potentially habitable exoplanet systems as a color object. Wrap the result in new Color(...) before reading its components.\n\nDefault: orange (1.0, 0.5, 0.0).",
+        "parameters": [],
+        "returnType": "Vec3f",
+        "returnDescription": "RGB color as a color object. Wrap in new Color(...) to read components.",
+        "type": "slot",
+        "alternative": "core.getStelProperty('Exoplanets.habitableColor')",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: '1.0,0.5,0.0' (orange). Wrap the result in new Color(...) before reading components on Qt6."
+        },
+        "example": "// Correct: wrap the returned color in a Color object\nvar color = new Color(Exoplanets.getHabitableColor());\ncore.debug('Habitable exoplanet color: ' + color.toRGBString());\ncore.debug('Hex: ' + color.toHex());\n\nvar r = color.getR();\nvar g = color.getG();\nvar b = color.getB();\ncore.debug('R=' + r + ' G=' + g + ' B=' + b);"
+    },
+    {
+        "name": "setHabitableColor",
+        "category": "Exoplanets - Appearance",
+        "signature": "setHabitableColor(Vec3f color)",
+        "description": "Sets the color used for potentially habitable exoplanet systems.\n\nPass a color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f().\n\nDefault: orange (1.0, 0.5, 0.0).",
+        "parameters": [
+            {
+                "name": "color",
+                "type": "Vec3f",
+                "description": "RGB color created with core.vec3f(r, g, b) or new Color(r, g, b).toVec3f(), where r,g,b range 0.0-1.0.",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "alternative": "core.setStelProperty('Exoplanets.habitableColor', core.vec3f(0.2, 0.9, 0.2))",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: '1.0,0.5,0.0' (orange). Also available as the property Exoplanets.habitableColor."
+        },
+        "example": "// Method 1: simple color with core.vec3f\nExoplanets.setHabitableColor(core.vec3f(0.2, 0.9, 0.2));\ncore.debug('Set habitable exoplanets to bright green');\n\n// Method 2: Color object (recommended when computing/modifying)\nvar gold = new Color(1.0, 0.8, 0.2);\nExoplanets.setHabitableColor(gold.toVec3f());\ncore.debug('Set habitable exoplanets to gold');\n\n// Read back the current color\nvar current = new Color(Exoplanets.getHabitableColor());\ncore.debug('Current habitable color: ' + current.toRGBString());"
+    },
+    {
+        "name": "getCountPlanetarySystems",
+        "category": "Exoplanets - Information",
+        "signature": "getCountPlanetarySystems()",
+        "description": "Returns the number of planetary systems (stars with exoplanets) currently loaded in the catalog.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Number of planetary systems.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Updated via internet updates."
+        },
+        "example": "var systems = Exoplanets.getCountPlanetarySystems();\ncore.debug('Planetary systems: ' + systems);\n\n// Compare with total exoplanets\nvar totalPlanets = Exoplanets.getCountAllExoplanets();\ncore.debug('Total exoplanets: ' + totalPlanets);"
+    },
+    {
+        "name": "getCountAllExoplanets",
+        "category": "Exoplanets - Information",
+        "signature": "getCountAllExoplanets()",
+        "description": "Returns the total number of confirmed exoplanets currently loaded in the catalog.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Total number of confirmed exoplanets.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Updated via internet updates."
+        },
+        "example": "var count = Exoplanets.getCountAllExoplanets();\ncore.debug('Total confirmed exoplanets: ' + count);\n\n// Compare with habitable count\nvar habitable = Exoplanets.getCountHabitableExoplanets();\ncore.debug('Potentially habitable: ' + habitable);"
+    },
+    {
+        "name": "getCountHabitableExoplanets",
+        "category": "Exoplanets - Information",
+        "signature": "getCountHabitableExoplanets()",
+        "description": "Returns the number of potentially habitable exoplanets currently loaded in the catalog. Based on data from the Habitable Exoplanets Catalog (PHL).",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Number of potentially habitable exoplanets.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Based on PHL's Habitable Exoplanets Catalog."
+        },
+        "example": "var habitable = Exoplanets.getCountHabitableExoplanets();\ncore.debug('Potentially habitable exoplanets: ' + habitable);\n\n// Show summary\ncore.debug('Habitable exoplanets in catalog: ' + habitable);\ncore.debug('Total exoplanets: ' + Exoplanets.getCountAllExoplanets());\ncore.debug('Planetary systems: ' + Exoplanets.getCountPlanetarySystems());"
+    },
+    {
+        "name": "setCurrentTemperatureScale",
+        "category": "Exoplanets - Appearance",
+        "signature": "setCurrentTemperatureScale(int tscale)",
+        "description": "Sets the temperature scale for displaying exoplanet temperatures.\n\nValues: 0 = Kelvin, 1 = Celsius, 2 = Fahrenheit.",
+        "parameters": [
+            {
+                "name": "tscale",
+                "type": "int",
+                "description": "Temperature scale: 0 = Kelvin, 1 = Celsius, 2 = Fahrenheit",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Values: 0 = Kelvin, 1 = Celsius, 2 = Fahrenheit. Default: Celsius."
+        },
+        "example": "// Use Celsius for exoplanet temperatures\nExoplanets.setCurrentTemperatureScale(1);\n\n// Check current scale\nvar current = Exoplanets.getCurrentTemperatureScale();\ncore.debug('Temperature scale: ' + current);\n\n// Use Fahrenheit\nExoplanets.setCurrentTemperatureScale(2);\n\n// Use Kelvin (scientific)\nExoplanets.setCurrentTemperatureScale(0);"
+    },
+    {
+        "name": "getCurrentTemperatureScale",
+        "category": "Exoplanets - Appearance",
+        "signature": "getCurrentTemperatureScale()",
+        "description": "Returns the current temperature scale used for exoplanet display.\n\nValues: 0 = Kelvin, 1 = Celsius, 2 = Fahrenheit.",
+        "parameters": [],
+        "returnType": "int",
+        "returnDescription": "Temperature scale: 0 = Kelvin, 1 = Celsius, 2 = Fahrenheit.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: Celsius (1)."
+        },
+        "example": "var scale = Exoplanets.getCurrentTemperatureScale();\nvar scaleName = scale === 0 ? 'Kelvin' : (scale === 1 ? 'Celsius' : 'Fahrenheit');\ncore.debug('Temperature scale: ' + scaleName);\n\nif (scale === 0) {\n    core.debug('Using scientific Kelvin scale');\n} else if (scale === 1) {\n    core.debug('Using Celsius');\n} else {\n    core.debug('Using Fahrenheit');\n}"
+    },
+    {
+        "name": "getCurrentTemperatureScaleKey",
+        "category": "Exoplanets - Appearance",
+        "signature": "getCurrentTemperatureScaleKey()",
+        "description": "Returns the key name of the current temperature scale as a string: 'Kelvin', 'Celsius', or 'Fahrenheit'.",
+        "parameters": [],
+        "returnType": "QString",
+        "returnDescription": "Temperature scale key: 'Kelvin', 'Celsius', or 'Fahrenheit'.",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Default: 'Celsius'."
+        },
+        "example": "var scaleKey = Exoplanets.getCurrentTemperatureScaleKey();\ncore.debug('Temperature scale: ' + scaleKey);\n\nif (scaleKey === 'Kelvin') {\n    core.debug('Using scientific Kelvin scale');\n} else if (scaleKey === 'Celsius') {\n    core.debug('Using Celsius');\n} else if (scaleKey === 'Fahrenheit') {\n    core.debug('Using Fahrenheit');\n}"
+    },
+    {
+        "name": "setCurrentTemperatureScaleKey",
+        "category": "Exoplanets - Appearance",
+        "signature": "setCurrentTemperatureScaleKey(QString key)",
+        "description": "Sets the temperature scale by its key name: 'Kelvin', 'Celsius', or 'Fahrenheit'.\n\nIf an unknown key is provided, the scale is set to 'Celsius' instead.",
+        "parameters": [
+            {
+                "name": "key",
+                "type": "QString",
+                "description": "Temperature scale key: 'Kelvin', 'Celsius', or 'Fahrenheit'",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "If the key is unknown, the scale is set to 'Celsius'."
+        },
+        "example": "// Set temperature scale by key\nExoplanets.setCurrentTemperatureScaleKey('Celsius');\n\n// Check current scale\nvar current = Exoplanets.getCurrentTemperatureScaleKey();\ncore.debug('Temperature scale: ' + current);\n\n// Set to Fahrenheit\nExoplanets.setCurrentTemperatureScaleKey('Fahrenheit');\ncore.debug('Temperature scale: ' + Exoplanets.getCurrentTemperatureScaleKey());\n\n// Set to Kelvin\nExoplanets.setCurrentTemperatureScaleKey('Kelvin');\ncore.debug('Temperature scale: ' + Exoplanets.getCurrentTemperatureScaleKey());"
+    },
+    {
+        "name": "setFontSize",
+        "category": "Exoplanets - Appearance",
+        "signature": "setFontSize(int s)",
+        "description": "Sets the font size (in pixels) used for exoplanet labels. Automatically updates when the screen font size changes.",
+        "parameters": [
+            {
+                "name": "s",
+                "type": "int",
+                "description": "Font size in pixels",
+                "required": true
+            }
+        ],
+        "returnType": "void",
+        "type": "slot",
+        "compatibility": {
+            "qt5": true,
+            "qt6": true,
+            "minVersion": "0.12.0",
+            "notes": "Initialized at startup from the screen font size. There is no script function to read the current value."
+        },
+        "example": "// Set font size for exoplanet labels\nExoplanets.setFontSize(14);\ncore.debug('Exoplanet label font size set to 14');\n\n// Set larger font for presentations\nExoplanets.setFontSize(20);\ncore.debug('Exoplanet label font size set to 20');"
+    }
+]

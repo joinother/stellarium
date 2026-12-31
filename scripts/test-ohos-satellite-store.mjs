@@ -50,6 +50,9 @@ function fixture() {
         callback(state.pending ? { ok: false, error: 'pending' } : {
           ok: true, satellites: { groups: [], items: [], count: 42, matchedCount: 42,
             newestUpdate: '2026-11-10T00:00:00Z', outdatedCount: 0,
+            labels: true, orbitLines: state.orbitLines ?? true, markerLayer: true,
+            stationComplexes: true, hints: false, iconicMode: false,
+            hideInvisible: false, showDebris: true,
             offline: false, observerIsEarth: true, dateInRange: true }
         });
       } else assert.fail(name);
@@ -113,4 +116,49 @@ test('unloaded settings never claim the saved automatic choice is disabled', () 
   context.store.observePanel(true);
   assert.equal(context.store.satUpdateSettings.updatesEnabled, true);
   assert.equal(context.store.satelliteUpdateStatusText(), 'sat_update_hours');
+});
+
+test('flag fields stay unhydrated until the engine getSatellites reply arrives', () => {
+  const context = fixture();
+  // Cold start: store defaults to orbit lines on even if the engine has them off.
+  assert.equal(context.store.satFlagsHydrated, false);
+  assert.equal(context.store.satOrbitLines, true);
+  context.state.orbitLines = false;
+  context.store.observePanel(true);
+  context.flush();
+  assert.equal(context.store.satFlagsHydrated, true);
+  assert.equal(context.store.satOrbitLines, false);
+});
+
+test('a stale catalogue reply never hydrates or overwrites flags after a local mutation', () => {
+  const context = fixture();
+  let deferredReply = null;
+  // Capture the getSatellites callback, mutate the flag, then deliver the old reply.
+  context.store.attachPort({
+    requestWhenReady(name, payload, callback) {
+      if (name === 'getSatellites') {
+        deferredReply = callback;
+      } else if (name === 'getSatelliteSources') {
+        callback({ ok: true, sources: [], settings: {
+          updatesEnabled: true, autoAddEnabled: false, autoRemoveEnabled: false,
+          updateDisplayed: true, updateFrequencyHours: 2, secondsToUpdate: 0,
+          updateState: 1, lastCheckResult: 1, lastCheckedAt: '2026-11-12T00:00:00Z'
+        } });
+      } else if (name === 'listSatelliteOems') {
+        callback({ ok: true, oemTracks: [] });
+      }
+    }
+  }, () => {});
+  context.store.observePanel(true);
+  context.flush();
+  assert.equal(typeof deferredReply, 'function');
+  context.store.satelliteFlagMutationId += 1;
+  context.store.satOrbitLines = true;
+  deferredReply({ ok: true, satellites: { groups: [], items: [], count: 42, matchedCount: 42,
+    newestUpdate: '2026-11-10T00:00:00Z', outdatedCount: 0,
+    labels: true, orbitLines: false, markerLayer: true, stationComplexes: true,
+    hints: false, iconicMode: false, hideInvisible: false, showDebris: true,
+    offline: false, observerIsEarth: true, dateInRange: true } });
+  assert.equal(context.store.satFlagsHydrated, false);
+  assert.equal(context.store.satOrbitLines, true);
 });

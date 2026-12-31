@@ -11,7 +11,9 @@ const MARKER = 'stars/hip_gaia3/defaultStarsConfig.json';
 const MULTILINGUAL_SEARCH_INDEX = 'data/search/multilingual-sky-aliases.tsv';
 const CATALOG_MANIFEST = 'data/ohos/catalog-manifest.json';
 const SKYCULTURE_ART_COMPAT_MARKER = 'data/ohos/skyculture_art_rgba_v1.txt';
-const SKYCULTURE_EDITORIAL_MARKER = 'data/ohos/.skyculture_editorial_20260908_v4';
+// Stellarium 26.4 ships Skycultures 2.0 asterism narration in description.md;
+// bump the upgrade marker so existing installs refresh the descriptions too.
+const SKYCULTURE_EDITORIAL_MARKER = 'data/ohos/.skyculture_editorial_20261230_v6';
 const DEEP_STAR_CATALOG = 'stars/hip_gaia3/stars_4_1v0_6.cat';
 const DEEP_STAR_CATALOG_BYTES = 55759776;
 const RAW_NEBULAE_ROOT = `${RAW_ROOT}/nebulae/default`

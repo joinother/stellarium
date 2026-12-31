@@ -30,6 +30,7 @@
 #include "StelObjectMgr.hpp"
 #include "StelPropertyMgr.hpp"
 #include "StelUtils.hpp"
+#include "StelVersion.hpp"
 #include "NavStars.hpp"
 #include "NavStarsWindow.hpp"
 #include "NavStarsCalculator.hpp"
@@ -56,7 +57,7 @@ StelPluginInfo NavStarsStelPluginInterface::getPluginInfo() const
 	info.authors = "Alexander Wolf, Andy Kirkham";
 	info.contact = STELLARIUM_URL;
 	info.description = N_("This plugin marks navigational stars from a selected set.");
-	info.version = NAVSTARS_PLUGIN_VERSION;
+	info.version = PACKAGE_VERSION;
 	info.license = NAVSTARS_PLUGIN_LICENSE;
 	return info;
 }
@@ -124,8 +125,8 @@ void NavStars::init()
 #ifndef NO_GUI
 	addAction("actionShow_NavStars_dialog", N_("Navigational Stars"), N_("Show settings dialog"),        mainWindow, "visible");
 #endif
-	connect(StelApp::getInstance().getCore(), SIGNAL(configurationDataSaved()), this, SLOT(saveSettings()));
-	connect(&StelApp::getInstance(), SIGNAL(flagUseDecDegreesCoordsChanged(bool)), this, SLOT(setUseDecimalDegrees(bool)));
+	connect(StelApp::getInstance().getCore(), &StelCore::configurationDataSaved, this, &NavStars::saveSettings);
+	connect(&StelApp::getInstance(), &StelApp::flagUseDecDegreesCoordsChanged, this, &NavStars::setUseDecimalDegrees);
 	setUseDecimalDegrees(StelApp::getInstance().getFlagUseDecDegreesCoords());
 
 #ifndef NO_GUI

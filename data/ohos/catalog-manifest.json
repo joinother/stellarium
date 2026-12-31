@@ -117,11 +117,11 @@
       "source": "catalog.exoplanets",
       "sourceMode": "upstream",
       "resolvedEndpoint": "https://www.stellarium.org/json/exoplanets.json",
-      "fetchedAt": "2026-11-02T17:09:38.082Z",
-      "bytes": 3419253,
-      "entries": 5682,
+      "fetchedAt": "2026-12-30T12:55:37.129Z",
+      "bytes": 3516044,
+      "entries": 5867,
       "version": "1",
-      "sha256": "ea4f580f57f5d6eecfe2495376b4497a4059b11cdf8e41a05c750517d1b33238",
+      "sha256": "7df9f801aaf779e289ae012bcbfbc48e72ffa5b71da81758082606618d474f73",
       "verified": true
     },
     "catalog.meteor-showers": {

@@ -54,6 +54,10 @@ export struct AboutSection {
     return this.tools.aboutVersion.length > 0 ? this.tools.aboutVersion : I18n.t('c_loading')
   }
 
+  private upstreamVersionText(): string {
+    return this.tools.aboutUpstreamVersion.length > 0 ? this.tools.aboutUpstreamVersion : UPSTREAM_STELLARIUM_VERSION
+  }
+
   private qtText(): string {
     return this.tools.aboutQt.length > 0 ? this.tools.aboutQt : '—'
   }
@@ -94,7 +98,7 @@ export struct AboutSection {
       this.sectionTitle(I18n.t('about_section_info'))
       Column({ space: 0 }) {
         InfoRow({ label: I18n.t('about_distribution_version'), value: this.versionText() })
-        InfoRow({ label: I18n.t('about_upstream_version'), value: UPSTREAM_STELLARIUM_VERSION })
+        InfoRow({ label: I18n.t('about_upstream_version'), value: this.upstreamVersionText() })
         InfoRow({ label: 'Qt', value: this.qtText() })
         InfoRow({ label: I18n.t('s0352'), value: this.platformText() })
         InfoRow({ label: I18n.t('about_maintainer'), value: I18n.t('about_maintainer_name') })
@@ -152,7 +156,7 @@ export struct AboutSection {
           .fontColor(this.c.text).width('100%').padding({ left: 10, right: 10, top: 2, bottom: 2 })
         InfoRow({ label: I18n.t('about_maintainer'), value: I18n.t('about_maintainer_name') })
         this.linkRow(I18n.t('about_distribution_source'), 'GitHub', DISTRIBUTION_SOURCE_URL)
-        InfoRow({ label: I18n.t('about_upstream_version'), value: UPSTREAM_STELLARIUM_VERSION })
+        InfoRow({ label: I18n.t('about_upstream_version'), value: this.upstreamVersionText() })
         InfoRow({ label: I18n.t('resource_license'), value: DISTRIBUTION_LICENSE })
         Text(I18n.t('about_distribution_note')).fontSize(10).fontColor(this.c.sub).width('100%')
           .padding({ left: 10, right: 10, top: 4, bottom: 6 })

@@ -17,6 +17,14 @@ assert.match(ability, /request\.commandName === 'getAppFilingInfo'/);
 assert.match(ability, /number: APP_ICP_FILING_NUMBER, verificationUrl: APP_ICP_FILING_URL/);
 assert.match(read('src/StelOhosCommandCatalog.hpp'), /getAppFilingInfo/);
 assert.doesNotMatch(constants, /新ICP备2026008516号-1/);
+// 关于页上游版本取自引擎 STELLARIUM_PUBLIC_VERSION（26.4 合并后不再硬编码 26.3）。
+assert.match(constants, /UPSTREAM_STELLARIUM_VERSION = '26\.4'/);
+assert.match(read('src/StelMainView.cpp'), /#include "core\/StelVersion\.hpp"/);
+assert.match(read('src/StelMainView.cpp'), /result\["upstreamVersion"\] = QString::fromLatin1\(STELLARIUM_PUBLIC_VERSION\)/);
+assert.match(models, /export interface AboutResponse[\s\S]*?upstreamVersion\?: string/);
+assert.match(read('harmonyos/ets-source/state/ToolsStore.ets'), /aboutUpstreamVersion = resp\.upstreamVersion \?\? ''/);
+assert.match(about, /this\.upstreamVersionText\(\)/);
+assert.doesNotMatch(about, /label: I18n\.t\('about_upstream_version'\), value: UPSTREAM_STELLARIUM_VERSION/);
 assert.match(models, /OFFLINE_APPGALLERY_BUILD: boolean = (true|false)/);
 for (const path of ['common/QtAppConstants.ets', 'common/ui/AppFilingInfo.ets', 'panels/settings/AboutSection.ets', 'qability/QAbility.ets']) {
   assert.equal(read('harmonyos/ets-source/' + path), read('build/libstellarium-harmonyos/entry/src/main/ets/' + path), path);

@@ -30,6 +30,7 @@
 #include "StelJsonParser.hpp"
 #include "StelFileMgr.hpp"
 #include "StelUtils.hpp"
+#include "StelVersion.hpp"
 #include "StelTranslator.hpp"
 #include "StarMgr.hpp"
 #include "LabelMgr.hpp"
@@ -78,7 +79,7 @@ StelPluginInfo ExoplanetsStelPluginInterface::getPluginInfo() const
 	info.authors = "Alexander Wolf";
 	info.contact = STELLARIUM_DEV_URL;
 	info.description = N_("This plugin plots the position of stars with exoplanets. Exoplanets data is derived from the 'Extrasolar Planets Encyclopaedia' at exoplanet.eu");
-	info.version = EXOPLANETS_PLUGIN_VERSION;
+	info.version = PACKAGE_VERSION;
 	info.license = EXOPLANETS_PLUGIN_LICENSE;
 	return info;
 }
@@ -108,7 +109,7 @@ Exoplanets::Exoplanets()
 	setObjectName("Exoplanets");
 	conf = StelApp::getInstance().getSettings();
 	setFontSize(StelApp::getInstance().getScreenFontSize());
-	connect(&StelApp::getInstance(), SIGNAL(screenFontSizeChanged(int)), this, SLOT(setFontSize(int)));
+	connect(&StelApp::getInstance(), &StelApp::screenFontSizeChanged, this, &Exoplanets::setFontSize);
 }
 
 /*
@@ -197,6 +198,37 @@ void Exoplanets::init()
 	}
 
 	// If the json file does not already exist, create it from the resource in the Qt resource
+#if defined(__OHOS__) || defined(OHOS_PLATFORM)
+	// HarmonyOS builds ship the catalog inside the binary. Refresh an older
+	// sandbox copy on app upgrade when its content differs from the bundled resource.
+	if (QFileInfo::exists(jsonCatalogPath))
+	{
+		QFile bundled(":/Exoplanets/exoplanets.json");
+		QFile existing(jsonCatalogPath);
+		bool differs = true;
+		if (bundled.open(QIODevice::ReadOnly) && existing.open(QIODevice::ReadOnly))
+		{
+			differs = bundled.readAll() != existing.readAll();
+		}
+		if (differs)
+		{
+			bundled.close();
+			existing.close();
+			qInfo().noquote() << "[Exoplanets] HarmonyOS bundled catalog changed; refreshing local copy";
+			if (QFileInfo::exists(jsonCatalogPath))
+			{
+				// Backup removes the original on success; if the sandbox rejects the
+				// backup copy, remove the stale file so the resource copy can proceed.
+				if (!backupJsonFile(true) && QFileInfo::exists(jsonCatalogPath))
+				{
+					if (!QFile::remove(jsonCatalogPath))
+						qWarning().noquote() << "[Exoplanets] Cannot remove stale local catalog:" << QDir::toNativeSeparators(jsonCatalogPath);
+				}
+			}
+			restoreDefaultJsonFile();
+		}
+	}
+#endif
 	if(QFileInfo::exists(jsonCatalogPath))
 	{
 		if (!checkJsonFileFormat() || getJsonFileFormatVersion()<CATALOG_FORMAT_VERSION)
@@ -223,17 +255,17 @@ void Exoplanets::init()
 	updateTimer = new QTimer(this);
 	updateTimer->setSingleShot(false);   // recurring check for update
 	updateTimer->setInterval(13000);     // check once every 13 seconds to see if it is time for an update
-	connect(updateTimer, SIGNAL(timeout()), this, SLOT(checkForUpdate()));
+	connect(updateTimer, &QTimer::timeout, this, &Exoplanets::checkForUpdate);
 	updateTimer->start();
 #endif
 #else
 	qInfo() << "[Exoplanets] HarmonyOS offline build: online catalog updates are disabled.";
 #endif
 
-	connect(this, SIGNAL(jsonUpdateComplete(void)), this, SLOT(reloadCatalog()));
-	connect(StelApp::getInstance().getCore(), SIGNAL(configurationDataSaved()), this, SLOT(saveSettings()));
+	connect(this, &Exoplanets::jsonUpdateComplete, this, &Exoplanets::reloadCatalog);
+	connect(StelApp::getInstance().getCore(), &StelCore::configurationDataSaved, this, &Exoplanets::saveSettings);
 	StarMgr* smgr = GETSTELMODULE(StarMgr);
-	connect(smgr, SIGNAL(starLabelsDisplayedChanged(bool)), this, SLOT(setFlagSyncShowLabels(bool)));
+	connect(smgr, &StarMgr::starLabelsDisplayedChanged, this, &Exoplanets::setFlagSyncShowLabels);
 
 	GETSTELMODULE(StelObjectMgr)->registerStelObjectMgr(this);
 }
@@ -973,8 +1005,6 @@ QString Exoplanets::getCurrentTemperatureScaleKey() const
 void Exoplanets::deleteDownloadProgressBar()
 {
 #ifndef NO_GUI
-	disconnect(this, SLOT(updateDownloadProgress(qint64,qint64)));
-
 	if (progressBar)
 	{
 		StelApp::getInstance().removeProgressBar(progressBar);
@@ -998,7 +1028,7 @@ void Exoplanets::startDownload(const QString &urlString)
 	progressBar->setValue(0);
 	progressBar->setRange(0, 0);
 #endif
-	connect(networkManager, SIGNAL(finished(QNetworkReply*)), this, SLOT(downloadComplete(QNetworkReply*)));
+	connect(networkManager, &QNetworkAccessManager::finished, this, &Exoplanets::downloadComplete);
 	QNetworkRequest request;
 	request.setUrl(QUrl(updateUrl));
 	request.setRawHeader("User-Agent", StelUtils::getUserAgentString().toUtf8());
@@ -1006,7 +1036,7 @@ void Exoplanets::startDownload(const QString &urlString)
 	request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, true);
 #endif
 	downloadReply = networkManager->get(request);
-	connect(downloadReply, SIGNAL(downloadProgress(qint64,qint64)), this, SLOT(updateDownloadProgress(qint64,qint64)));
+	connect(downloadReply, &QNetworkReply::downloadProgress, this, &Exoplanets::updateDownloadProgress);
 
 	updateState = Exoplanets::Updating;
 	emit updateStateChanged(updateState);
@@ -1043,7 +1073,7 @@ void Exoplanets::downloadComplete(QNetworkReply *reply)
 	if (reply == Q_NULLPTR)
 		return;
 
-	disconnect(networkManager, SIGNAL(finished(QNetworkReply*)), this, SLOT(downloadComplete(QNetworkReply*)));
+	disconnect(networkManager, &QNetworkAccessManager::finished, this, &Exoplanets::downloadComplete);
 	deleteDownloadProgressBar();
 
 	if (reply->error() || reply->bytesAvailable()==0)

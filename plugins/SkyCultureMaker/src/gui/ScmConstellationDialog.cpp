@@ -148,6 +148,7 @@ void ScmConstellationDialog::retranslate()
 	if (dialog)
 	{
 		ui->retranslateUi(dialog);
+		markRequiredFieldLabels();
 		updateTranslatableStrings();
 	}
 }
@@ -169,14 +170,15 @@ void ScmConstellationDialog::createDialogContent()
 {
 	isDialogInitialized = true;
 	ui->setupUi(dialog);
+	markRequiredFieldLabels();
 	imageItem->hide();
 	ui->artwork_image->setScene(imageItem->scene());
 	ui->bind_star->setEnabled(false);
 
 	setIsDarkConstellation(false);
 
-	connect(&StelApp::getInstance(), SIGNAL(languageChanged()), this, SLOT(retranslate()));
-	connect(ui->titleBar, SIGNAL(movedTo(QPoint)), this, SLOT(handleMovedTo(QPoint)));
+	connect(&StelApp::getInstance(), &StelApp::languageChanged, this, &ScmConstellationDialog::retranslate);
+	connect(ui->titleBar, &TitleBar::movedTo, this, &ScmConstellationDialog::handleMovedTo);
 	connect(ui->titleBar, &TitleBar::closeClicked, this, &ScmConstellationDialog::close);
 	connect(ui->tabs, &QTabWidget::currentChanged, this, &ScmConstellationDialog::tabChanged);
 
@@ -564,6 +566,14 @@ void ScmConstellationDialog::handleDialogSizeChanged(QSizeF size)
 	StelDialog::handleDialogSizeChanged(size);
 
 	ui->artwork_image->fitInView(imageItem, Qt::KeepAspectRatio);
+}
+
+void ScmConstellationDialog::markRequiredFieldLabels()
+{
+	for (const auto label : {ui->enNameLbl, ui->idLbl})
+	{
+		label->setText(label->text() + QLatin1Char('*'));
+	}
 }
 
 void ScmConstellationDialog::updateTranslatableStrings()

@@ -412,7 +412,7 @@ export default class QAbility extends UIAbility {
       commandName === 'openObservationEditForm' || commandName === 'applyObserverLocation') return true;
     if (commandName === 'setOcularsTab' || commandName === 'setOcularsScroll' ||
       commandName === 'openOcularEquipmentEditor' || commandName === 'closeOcularEquipmentEditor') return true;
-    return commandName === 'openUiPanel' || commandName === 'openPluginFeature' || commandName === 'closeUiPanel' || commandName === 'backUiPanel' ||
+    return commandName === 'openUiPanel' || commandName === 'openPluginFeature' || commandName === 'previewSatellitePassCard' || commandName === 'closeUiPanel' || commandName === 'backUiPanel' ||
       commandName === 'setLayerTab' || commandName === 'setSkyCultureMakerTab' || commandName === 'setGyroscopeEnabled' || commandName === 'setTelescopeLivePosition' || commandName === 'setLocationMapProvider' || commandName === 'setUiLayoutMode';
   }
 
@@ -967,11 +967,13 @@ export default class QAbility extends UIAbility {
       }
       const response = request.commandName === 'openUiPanel' && value.length === 0
         ? JSON.stringify({ ok: false, error: 'panel name is required' })
-        : request.commandName === 'setTelescopeLivePosition' && !['1', 'true', 'on', '0', 'false', 'off'].includes(value.toLowerCase())
-          ? JSON.stringify({ ok: false, error: 'expected on or off' })
-          : request.commandName === 'setTelescopeLivePosition'
-            ? JSON.stringify({ ok: true, accepted: true, enabled: ['1', 'true', 'on'].includes(value.toLowerCase()) })
-            : JSON.stringify({ ok: true, accepted: true, panel: value });
+        : request.commandName === 'previewSatellitePassCard'
+          ? JSON.stringify({ ok: true, accepted: true, preview: true })
+          : request.commandName === 'setTelescopeLivePosition' && !['1', 'true', 'on', '0', 'false', 'off'].includes(value.toLowerCase())
+            ? JSON.stringify({ ok: false, error: 'expected on or off' })
+            : request.commandName === 'setTelescopeLivePosition'
+              ? JSON.stringify({ ok: true, accepted: true, enabled: ['1', 'true', 'on'].includes(value.toLowerCase()) })
+              : JSON.stringify({ ok: true, accepted: true, panel: value });
       this.finishCliRequest(request, response);
       return;
     }

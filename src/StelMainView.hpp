@@ -25,21 +25,32 @@
 #include <QEventLoop>
 #include <QOpenGLContext>
 #include <QTimer>
+#include <QFileInfo>
 #ifdef OPENGL_DEBUG_LOGGING
 class QOpenGLDebugLogger;
 class QOpenGLDebugMessage;
 #endif
 #include "VecMath.hpp"
 #include "StelApp.hpp"
+#include "StelProjectorType.hpp"
 
 class StelGLWidget;
 class StelGraphicsScene;
+class QIODevice;
 class QMoveEvent;
 class QResizeEvent;
 class StelGuiBase;
 class QMoveEvent;
 class QSettings;
 class QJsonObject;
+
+#if defined(__OHOS__)
+//! Monotonic counter of view/selection/time ownership changes made through
+//! OHOS bridge commands. Deferred script session restores compare it so a
+//! notification landing cannot be overwritten by an older snapshot.
+void ohosNoteViewSessionChange();
+quint64 ohosGetViewSessionEpoch();
+#endif
 
 //! @class StelMainView
 //! Reimplement a QGraphicsView for Stellarium.
@@ -61,6 +72,13 @@ class StelMainView : public QGraphicsView
 	Q_PROPERTY(int  customScreenshotHeight     READ getCustomScreenshotHeight     WRITE setCustomScreenshotHeight     NOTIFY customScreenshotHeightChanged)
 	Q_PROPERTY(int  screenshotDpi	           READ getScreenshotDpi              WRITE setScreenshotDpi              NOTIFY screenshotDpiChanged)
 	Q_PROPERTY(QString screenShotFormat        READ getScreenshotFormat           WRITE setScreenshotFormat           NOTIFY screenshotFormatChanged)
+#ifdef HAVE_EXIV2
+	Q_PROPERTY(bool flagScreenShotWriteExif    READ getFlagScreenshotWriteExif    WRITE setFlagScreenshotWriteExif    NOTIFY flagScreenshotWriteExifChanged)
+	Q_PROPERTY(bool flagScreenShotWriteHostID  READ getFlagScreenshotWriteHostID  WRITE setFlagScreenshotWriteHostID  NOTIFY flagScreenshotWriteHostIDChanged)
+	Q_PROPERTY(QString screenShotArtist        READ getScreenshotArtist           WRITE setScreenshotArtist           NOTIFY screenshotArtistChanged)
+	Q_PROPERTY(QString screenShotCopyright     READ getScreenshotCopyright        WRITE setScreenshotCopyright        NOTIFY screenshotCopyrightChanged)
+	Q_PROPERTY(QString screenShotTerms         READ getScreenshotTerms            WRITE setScreenshotTerms            NOTIFY screenshotTermsChanged)
+#endif
 	Q_PROPERTY(bool flagCursorTimeout          READ getFlagCursorTimeout          WRITE setFlagCursorTimeout          NOTIFY flagCursorTimeoutChanged)
 	Q_PROPERTY(double cursorTimeout            READ getCursorTimeout              WRITE setCursorTimeout              NOTIFY cursorTimeoutChanged)
 	Q_PROPERTY(Vec3f skyBackgroundColor        READ getSkyBackgroundColor         WRITE setSkyBackgroundColor         NOTIFY skyBackgroundColorChanged)
@@ -148,7 +166,7 @@ public:
 
 public slots:
 
-	//! Set whether fullscreen is activated or not
+	//! Set whether fullscreen is activated or not, and shows the window if it's invisible
 	void setFullScreen(bool);
 
 	//! Return focus to the sky item.  To be used when we close a dialog.
@@ -186,6 +204,29 @@ public slots:
 	bool captureOhosSkyHero(int width, int height, const QString& outputPath,
 		double jd, const QString& targetName, double raHours, double decDegrees,
 		double marginPercent, double centerYRatio, bool satellite, QJsonObject& result);
+#endif
+
+#ifdef HAVE_EXIV2
+	//! @arg writeEfif true to write EXIF and other metadata into screenshots
+	void setFlagScreenshotWriteExif(const bool writeExif);
+	bool getFlagScreenshotWriteExif() const {return flagScreenShotWriteExif;}
+
+	//! @arg writeEfif true to write hostname and OS version into screenshots
+	void setFlagScreenshotWriteHostID(const bool writeHostID);
+	bool getFlagScreenshotWriteHostID() const {return flagScreenShotWriteHostID;}
+
+	//! @arg artistName Name of artist to be used in the EXIF information of a screenshot (TIF(F), JP(E)G, PNG only)
+	void setScreenshotArtist(const QString artistName);
+	QString getScreenshotArtist() const {return screenShotArtist;}
+
+	//! @arg copyrightName Name of copyright holder to be used in the EXIF information of a screenshot (TIF(F), JP(E)G, PNG only)
+	void setScreenshotCopyright(const QString copyrightName);
+	QString getScreenshotCopyright() const {return screenShotCopyright;}
+
+	//! @arg copyrightTerms copyright terms to be used in the EXIF information of a screenshot (TIF(F), JP(E)G, PNG only)
+	//! Examples: All rights reserved. / Public domain.
+	void setScreenshotTerms(const QString terms);
+	QString getScreenshotTerms() const {return screenShotTerms;}
 #endif
 
 	//! Get whether colors are inverted when saving screenshot
@@ -266,6 +307,8 @@ public slots:
 	Vec3f getSkyBackgroundColor() const;
 
 protected:
+	//! Handle touchscreen pinch gestures.
+	bool event(QEvent* event) override;
 	//! Hack to determine current monitor pixel ratio
 	//! @todo Find a better way to handle this
 	void moveEvent(QMoveEvent* event) override;
@@ -303,7 +346,13 @@ signals:
 	void screenshotDpiChanged(int dpi);
 	void screenshotFormatChanged(QString format);
 	void screenshotFileMaskChanged(QString format);
-
+#ifdef HAVE_EXIV2
+	void flagScreenshotWriteExifChanged(bool writeExif);
+	void flagScreenshotWriteHostIDChanged(bool writeHostID);
+	void screenshotArtistChanged(QString artist);
+	void screenshotCopyrightChanged(QString copyright);
+	void screenshotTermsChanged(QString terms);
+#endif
 	void skyBackgroundColorChanged(Vec3f color);
 
 	void flagCursorTimeoutChanged(bool b);
@@ -339,6 +388,11 @@ private slots:
 	void reloadShaders();
 
 private:
+#ifdef Q_OS_ANDROID
+	//! Handle Android Back by closing a window, deselecting an object, or backgrounding the app.
+	void handleAndroidBack();
+#endif
+
 	//! The graphics scene notifies us when a draw finished, so that we can queue the next one
 	void drawEnded();
 #if defined(__OHOS__)
@@ -384,7 +438,25 @@ private:
 	QString screenShotFormat; //! file type like "png" or "jpg".
 	QString screenShotFileMask;
 	QString screenShotDir;
-
+#ifdef HAVE_EXIV2
+	//! Write an encoded screenshot to the open output device, adding EXIF and XMP when possible.
+	//! Return true if the complete image was written.
+	//! These are
+	//! - EXIF Image
+	//! - EXIF GPSInfo location
+	//! - EXIF Photo DateTimeOriginal (simulation date), DateTimeDigitized (file creation time)
+	//! - XMP GPano for equirectangular panoramas
+	//! - XMP AVM (Astronomical Visualization Metadata) https://noirlab.edu/public/education/avm/
+	//!           A full table is at https://noirlab.edu/public/media/archives/techdocs/pdf/techdoc115.pdf
+	//! - Exif.Photo.UserComment other data in JSON format. If an object is selected, its infoMap is integrated into the JSON.
+	bool writeExif(StelCore *core, const QByteArray& imageBytes, QIODevice& output,
+	               const int imWidth, const int imHeight, const StelProjectorP& screenshotProjector);
+	bool flagScreenShotWriteExif; // Write metadata EXIF/XMP tags into screenshots, including anything of the following
+	bool flagScreenShotWriteHostID; // Write computer name and OS
+	QString screenShotArtist;
+	QString screenShotCopyright;
+	QString screenShotTerms;
+#endif
 	bool flagCursorTimeout;
 	//! Timer that triggers with the cursor timeout.
 	QTimer* cursorTimeoutTimer;
